@@ -89,10 +89,10 @@ let mockTargets: Target[] = [
 ];
 Object.assign(workspaces.find((w) => w.id === "w7")!, { targetId: "t-ssh", path: "~/orbit/.orbit-worktrees/relay/profile-the-sync-worker-3f2a" });
 // w2's PR has two unresolved reviewer threads that Orbit has not handed to the agent yet.
-const mockCommentsPr: PrStatus = { number: 118, title: "feat(billing): webhook retries", url: "https://github.com/o/r/pull/118", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "", checks: { passed: 4, failed: 0, pending: 0, failing: [] } };
+const mockCommentsPr: PrStatus = { number: 829, title: "feat(billing): idempotent Stripe webhooks", url: "https://github.com/acme/relay/pull/829", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "", checks: { passed: 4, failed: 0, pending: 0, failing: [] } };
 workspaces.find((w) => w.id === "w2")!.commentsNew = 2;
 // w6 has a green PR you have already looked at, so the board shows it under Review.
-const mockReadyPr: PrStatus = { number: 790, title: "feat(pricing): three-column layout", url: "https://github.com/o/r/pull/790", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "REVIEW_REQUIRED", checks: { passed: 6, failed: 0, pending: 0, failing: [] } };
+const mockReadyPr: PrStatus = { number: 822, title: "feat(pricing): three-column layout", url: "https://github.com/acme/relay/pull/822", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "REVIEW_REQUIRED", checks: { passed: 6, failed: 0, pending: 0, failing: [] } };
 workspaces.find((w) => w.id === "w6")!.seenSeq = 21;
 workspaces.find((w) => w.id === "w3")!.behind = 2;
 // w5 waits for w2's PR to merge before it starts.
@@ -116,9 +116,7 @@ const attemptGroups: AttemptGroup[] = [{
 
 // w1 running (seen), w2 finished unseen, w3 asked a question unseen, w4 failed unseen, w1's PR has failing checks.
 const seenSeq: Record<string, number> = { w1: 40, w2: 6, w3: 5, w4: 3 };
-workspaces[1].profile = "shipkit:reviewer";
-workspaces[2].profile = "shipkit:planner";
-workspaces[3].profile = "shipkit:debugger";
+workspaces[2].profile = "shipkit:planner"; // the one role chip: a read-only planning workspace
 workspaces[0].issueNumber = 398;
 for (const w of workspaces) w.seenSeq = seenSeq[w.id] ?? 0;
 // Trunk handling: w2's ship gate failed, w5's auto-sync hit conflicts, w6 is old and far behind base.
@@ -155,14 +153,10 @@ const summaries: Summary[] = [
 ];
 
 // Images and files saved through the mock `save_image` / `save_file`, keyed by their fake path.
-const svgUrl = (label: string, a: string, b: string) =>
-  "data:image/svg+xml;utf8," +
-  encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="320" height="200" fill="url(#g)"/><text x="160" y="108" font-family="sans-serif" font-size="22" text-anchor="middle" fill="#fff">${label}</text></svg>`,
-  );
+// The two seeded screenshots are real PNGs rendered from HTML and served from public/mock.
 const mockImages = new Map<string, string>([
-  ["C:/mock/images/crash.svg", svgUrl("crash screenshot", "#555", "#222")],
-  ["C:/mock/images/signup.svg", svgUrl("signup form", "#777", "#333")],
+  ["C:/mock/images/signup-error.png", "/mock/signup-error.png"],
+  ["C:/mock/images/crash-console.png", "/mock/crash-console.png"],
 ]);
 let mockImageSeq = 0;
 let mockFileSeq = 0;
@@ -173,14 +167,17 @@ const transcript: StoredEvent[] = [
   e({
     type: "userMessage",
     text: "The onboarding flow crashes when the org name is empty. Find the cause and fix it, with a test.",
-    images: [{ path: "C:/mock/images/crash.svg", mediaType: "image/svg+xml" }],
+    images: [
+      { path: "C:/mock/images/signup-error.png", mediaType: "image/png" },
+      { path: "C:/mock/images/crash-console.png", mediaType: "image/png" },
+    ],
     files: [{ path: "C:/mock/files/1/report.pdf", name: "report.pdf", mediaType: "application/pdf", size: 482_300 }],
   }),
   e({ type: "message", text: "I'll trace the onboarding submit path and find where an empty org name blows up." }),
   e({ type: "toolCall", id: "t1", name: "Grep", input: { pattern: "createOrganization" } }),
   e({ type: "toolResult", id: "t1", output: "src/onboarding/submit.ts:42\nsrc/api/org.ts:17", isError: false }),
   e({ type: "toolCall", id: "t2", name: "Read", input: { file_path: "src/onboarding/submit.ts" } }),
-  e({ type: "toolResult", id: "t2", output: "…", isError: false, images: [{ path: "C:/mock/images/signup.svg", mediaType: "image/svg+xml" }] }),
+  e({ type: "toolResult", id: "t2", output: "…", isError: false }),
   e({ type: "toolCall", id: "t3", name: "Bash", input: { command: "bun test src/onboarding" } }),
   e({ type: "toolResult", id: "t3", output: "1 fail: slugify(undefined)", isError: true }),
   e({
@@ -196,6 +193,17 @@ const transcript: StoredEvent[] = [
   e({ type: "turnCompleted", durationMs: 74000, costUsd: 0.214, isError: false, error: null }),
   e({ type: "userMessage", text: "mention the slug fallback", skill: "shipkit:ship" }),
   e({ type: "toolCall", id: "t5", name: "Bash", input: { command: "git push -u origin HEAD" } }),
+];
+
+const historyTranscript: StoredEvent[] = [
+  ...transcript.map(row => row.event.type === "turnCompleted" ? { ...row, commitSha: "1".repeat(40) } : row),
+  { ...e({ type: "turnCompleted", durationMs: 2000, costUsd: 0.01, isError: false, error: null }), commitSha: "2".repeat(40) },
+  e({ type: "userMessage", text: "Add onboarding validation" }),
+  e({ type: "message", text: "Added validation to src/onboarding/submit.ts." }),
+  { ...e({ type: "turnCompleted", durationMs: 3000, costUsd: 0.02, isError: false, error: null }), commitSha: "3".repeat(40) },
+  e({ type: "userMessage", text: "Cover the onboarding edge case" }),
+  e({ type: "message", text: "The onboarding test now covers empty names." }),
+  { ...e({ type: "turnCompleted", durationMs: 4000, costUsd: 0.02, isError: false, error: null }), commitSha: "4".repeat(40) },
 ];
 
 const changes: FileChange[] = [
@@ -251,7 +259,7 @@ function mockStackPlan(id: string): StackPlan {
 
 const mcpServers: McpServer[] = [
   { id: "mcp-files", name: "files", transport: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "C:/code"], env: {}, url: null, headers: {}, enabled: true },
-  { id: "mcp-docs", name: "docs", transport: "http", command: "", args: [], env: {}, url: "https://example.com/mcp", headers: {}, enabled: true },
+  { id: "mcp-docs", name: "docs", transport: "http", command: "", args: [], env: {}, url: "https://docs.acme.dev/mcp", headers: {}, enabled: true },
 ];
 
 function validateMcpServer(server: McpServer) {
@@ -263,7 +271,7 @@ function validateMcpServer(server: McpServer) {
 
 const packs: Pack[] = [
   { name: "shipkit", plugin: "shipkit", description: "Ship work from an Orbit workspace.", path: "", source: null, builtin: true, enabled: true, skillCount: 0, commandCount: 6 },
-  { name: "team-skills", plugin: "team", description: "Example user-installed pack (mock data).", path: "", source: "https://github.com/example/team-skills.git", builtin: false, enabled: true, skillCount: 2, commandCount: 1 },
+  { name: "team-skills", plugin: "team", description: "Team conventions: TDD, release notes and build fixes.", path: "", source: "https://github.com/acme/team-skills.git", builtin: false, enabled: true, skillCount: 2, commandCount: 1 },
 ];
 const sk = (id: string, kind: Skill["kind"], description: string, argumentHint: string | null = null): Skill => ({
   id, kind, description, argumentHint, pack: id.split(":")[0], name: id.split(":")[1], path: "",
@@ -295,7 +303,7 @@ const profiles: Profile[] = [
   }),
 ];
 const pr: PrStatus = {
-  number: 827, title: "fix(onboarding): handle empty org name", url: "https://github.com/o/r/pull/827", state: "OPEN",
+  number: 827, title: "fix(onboarding): handle empty org name", url: "https://github.com/acme/relay/pull/827", state: "OPEN",
   isDraft: false, mergeable: "MERGEABLE", reviewDecision: "CHANGES_REQUESTED",
   checks: { passed: 5, failed: 1, pending: 1, failing: ["test (ubuntu)"] },
 };
@@ -417,8 +425,8 @@ function emitAgentEvent(workspaceId: string, event: AgentEvent) {
   void emit("agent-event", { workspaceId, seq: eventSeq, ts: Date.now(), event });
   if (event.type === "turnCompleted" && (settings.pairWorkspaces[workspaceId] ?? settings.pairDefault) && settings.modelPairReview !== "off" && settings.pairMaxPerTurn > 0) {
     emitAgentEvent(workspaceId, { type: "pairNotes", notes: [
-      { path: "add.js", line: 1, severity: "warn", text: "add subtracts b; return a + b to add the arguments." },
-      { path: "add.js", line: 2, severity: "info", text: "Remove the leftover debug log." },
+      { path: "src/lib/slug.ts", line: 3, severity: "warn", text: "slugify returns an empty string for names with no letters; callers need a fallback." },
+      { path: "src/lib/slug.ts", line: 3, severity: "info", text: "Trim before matching so a leading space does not become a hyphen." },
     ] });
   }
   if (event.type === "turnCompleted" && settings.previewScreenshots !== "off" && workspaceRuns[workspaceId]?.status === "running") {
@@ -612,7 +620,7 @@ const memoryNotes: Record<string, string> = {
   "repo:r1": "## Commands\n- Run bun run check:guards after changing database locks.\n- Use scripts/cargo.cmd for Rust builds on Windows.\n",
 };
 const memoryProposals: MemoryProposal[] = [
-  { id: "memory-1", scope: "repo", repoId: "r1", workspaceId: "w1", text: "Bind database results before calling helpers that lock the database.", reason: "The database mutex is not reentrant.", status: "pending", createdAt: now - 60_000, decidedAt: null },
+  { id: "memory-1", scope: "repo", repoId: "r1", workspaceId: "w2", text: "Run `bun test` before every push; CI runs the same command.", reason: "You asked for this on two recent tasks.", status: "pending", createdAt: now - 60_000, decidedAt: null },
   { id: "memory-2", scope: "user", repoId: null, workspaceId: "w2", text: "Include the verification commands in completion reports.", reason: "Repeated user preference.", status: "pending", createdAt: now - 120_000, decidedAt: null },
 ];
 const memoryKey = (scope: string, repoId?: string) => {
@@ -694,23 +702,23 @@ let routines: Routine[] = [
     action: { kind: "simplify" }, lastRunAt: now - 6 * day, lastStatus: "done",
   }),
   rt("rt6", "r1", "Dependency bump check", { kind: "weekly", weekday: 1, time: "08:00" }, "Check for outdated dependencies and open a draft PR with the safe bumps. Note anything risky in the PR description.", {
-    teammate: "builder", model: "sonnet", lastRunAt: now - 2 * day, lastStatus: "done",
+    model: "sonnet", lastRunAt: now - 2 * day, lastStatus: "done",
   }),
 ];
 const run = (id: string, routineId: string, ageMin: number, status: RoutineRun["status"], summary: string | null, workspaceId: string | null = null): RoutineRun => ({
   id, routineId, workspaceId, startedAt: now - ageMin * min, finishedAt: status === "running" ? null : now - ageMin * min + 4 * min, status, summary,
 });
 let routineRuns: RoutineRun[] = [
-  run("ru1", "rt1", 60, "done", "Labelled 4 new issues (2 bug, 1 feature, 1 docs). #412 duplicates #398. Nothing needs a human today.", "w2"),
+  run("ru1", "rt1", 60, "done", "Labelled 4 new issues (2 bug, 1 feature, 1 docs). #405 (invite links expire early) is a p1 and needs a human; the rest can wait.", "w2"),
   run("ru2", "rt1", 60 + 24 * 60, "quiet", "No new issues since yesterday."),
   run("ru3", "rt1", 60 + 48 * 60, "done", "Triaged 7 issues; #391 and #377 look like quick wins.", "w3"),
   run("ru4", "rt2", 9 * 60, "quiet", "All checks pass; nothing to fix."),
   run("ru5", "rt2", 33 * 60, "skipped", "The previous run was still going"),
   run("ru6", "rt3", 3 * 24 * 60, "error", "Build failed: cannot resolve ./hero.png", "w4"),
-  run("ru7", "rt4", 24 * 60, "done", "Hero updated; opened draft PR #31.", "w4"),
-  run("ru8", "rt5", 6 * 24 * 60, "done", "Simplified 3 spots in the slug and session code and opened draft PR #34. One candidate was skipped because the checks failed.", "w2"),
+  run("ru7", "rt4", 24 * 60, "done", "Hero updated; opened draft PR #826.", "w4"),
+  run("ru8", "rt5", 6 * 24 * 60, "done", "Simplified 3 spots in the slug and session code and opened draft PR #824. One candidate was skipped because the checks failed.", "w2"),
   run("ru9", "rt5", 13 * 24 * 60, "quiet", "Looked at 4 files changed in the last 7 days and found 2 candidates (0 low-risk)."),
-  run("ru10", "rt6", 2 * 24 * 60, "done", "Bumped 5 dev dependencies; 2 majors left for you. Draft PR #422.", "w6"),
+  run("ru10", "rt6", 2 * 24 * 60, "done", "Bumped 5 dev dependencies; 2 majors left for you. Draft PR #821.", "w6"),
 ];
 
 function saveMockRoutine(input: RoutineInput): Routine {
@@ -756,8 +764,8 @@ const MOCK_DEFAULT_APPROVAL_RULES: ApprovalRule[] = [
   { kind: "command", pattern: String.raw`\b(?:npm|pnpm|yarn|bun)\s+publish\b|\bcargo\s+publish\b`, action: "ask" },
 ];
 let mockApprovals: Approval[] = [{
-  id: "ap1", workspaceId: "w1", agent: "claude", kind: "command", summary: "git push --force origin fix/onboarding-crash",
-  detail: { tool: "Bash", why: "git push --force", suggestedPattern: String.raw`^git push --force(\s|$)` },
+  id: "ap1", workspaceId: "w5", agent: "claude", kind: "command", summary: "git push --force-with-lease origin you/migrate-billing-schema",
+  detail: { tool: "Bash", why: "Rewrites the remote branch after the rebase", suggestedPattern: String.raw`^git push --force(\s|$)` },
   rule: "gitForce", status: "pending", note: null, createdAt: now - 60_000, decidedAt: null,
 }];
 
@@ -875,32 +883,29 @@ function seedTeammates() {
   tmThreads.builder = [
     tmMsg("builder", 1500, { role: "user", kind: "message", text: "Make the Stripe webhook handler idempotent", workspaceId: "w2" }),
     tmMsg("builder", 1499, { role: "teammate", kind: "task_started", text: "Billing webhooks", workspaceId: "w2", status: "running" }),
-    tmMsg("builder", 1470, { role: "teammate", kind: "task_report", text: "Webhook retries now back off exponentially and the handler is idempotent. Draft PR #412 is open with tests for duplicate delivery.", workspaceId: "w2", status: "done", files: 6 }),
+    tmMsg("builder", 1470, { role: "teammate", kind: "task_report", text: "Webhook retries now back off exponentially and the handler is idempotent. Draft PR #829 is open with tests for duplicate delivery.", workspaceId: "w2", status: "done", files: 6 }),
     tmMsg("builder", 12, { role: "user", kind: "message", text: "The onboarding flow crashes when the org name is empty. Find the cause and fix it, with a test.", workspaceId: "w1" }),
     tmMsg("builder", 12, { role: "teammate", kind: "task_started", text: "Fix onboarding crash", workspaceId: "w1", status: "running" }),
   ];
-  tmTasks.push(tmTask("builder", "w2", "done", 1500, "Idempotent webhook handler; draft PR #412."), tmTask("builder", "w1", "running", 12));
-  workspaces[0].teammate = "builder";
-  workspaces[1].teammate = "builder";
+  tmTasks.push(tmTask("builder", "w2", "done", 1500, "Idempotent webhook handler; draft PR #829."), tmTask("builder", "w1", "running", 12));
+  workspaces[1].teammate = "builder"; // the only workspace that carries a teammate label
   // A scheduled run: the routine "Dependency bump check" started this task two days ago.
   tmThreads.builder.splice(
     0, 0,
     tmMsg("builder", 2880, { role: "system", kind: "brief", text: "Check for outdated dependencies and open a draft PR with the safe bumps. Note anything risky in the PR description.", workspaceId: "w6", meta: "routine" }),
     tmMsg("builder", 2880, { role: "teammate", kind: "task_started", text: "Dependency bump check", workspaceId: "w6", status: "running" }),
-    tmMsg("builder", 2870, { role: "teammate", kind: "task_report", text: "Bumped 5 dev dependencies; 2 majors left for you. Draft PR #422.", workspaceId: "w6", status: "done", files: 2 }),
+    tmMsg("builder", 2870, { role: "teammate", kind: "task_report", text: "Bumped 5 dev dependencies; 2 majors left for you. Draft PR #821.", workspaceId: "w6", status: "done", files: 2 }),
   );
-  const bumpTask = tmTask("builder", "w6", "done", 2880, "Bumped 5 dev dependencies; 2 majors left for you. Draft PR #422.");
+  const bumpTask = tmTask("builder", "w6", "done", 2880, "Bumped 5 dev dependencies; 2 majors left for you. Draft PR #821.");
   Object.assign(bumpTask, { originKind: "routine", originRef: "Dependency bump check" });
   tmTasks.push(bumpTask);
-  workspaces[5].teammate = "builder";
   // Debugger: asked a question and waits.
   tmThreads.debugger = [
     tmMsg("debugger", 190, { role: "user", kind: "message", text: "Refresh the homepage hero crashes the build", workspaceId: "w4" }),
     tmMsg("debugger", 190, { role: "teammate", kind: "task_started", text: "Refresh homepage hero", workspaceId: "w4", status: "running" }),
-    tmMsg("debugger", 180, { role: "teammate", kind: "task_report", text: "The build fails because hero.png is imported but was never committed.\n\nShould I regenerate it from the Figma export, or drop the image and use the gradient?", workspaceId: "w4", status: "waiting", files: 1 }),
+    tmMsg("debugger", 180, { role: "teammate", kind: "task_report", text: "The build fails because hero.png is imported but was never committed. I dropped the image import and used the gradient; the build passes.", workspaceId: "w4", status: "done", files: 1 }),
   ];
-  tmTasks.push(tmTask("debugger", "w4", "waiting", 190, "hero.png is missing."));
-  workspaces[3].teammate = "debugger";
+  tmTasks.push(tmTask("debugger", "w4", "done", 190, "Dropped the missing hero.png; build passes."));
   // Reviewer: finished, report unseen.
   tmThreads.reviewer = [
     tmMsg("reviewer", 40, { role: "user", kind: "message", text: "Review the refactor/auth-flow branch", workspaceId: "w3" }),
@@ -908,10 +913,9 @@ function seedTeammates() {
     tmMsg("reviewer", 31, { role: "teammate", kind: "task_report", text: "Two findings. High: refreshSession can double-submit when the token expires mid-request (src/auth/session.ts:61). Low: the new cookie helper has no test for the legacy path.", workspaceId: "w3", status: "done", files: 0 }),
   ];
   tmTasks.push(tmTask("reviewer", "w3", "done", 40, "Two findings."));
-  workspaces[2].teammate = "reviewer";
   tmSeen.builder = now;
-  tmSeen.debugger = now - 300 * min;
-  tmSeen.reviewer = now - 60 * min;
+  tmSeen.debugger = now;
+  tmSeen.reviewer = now;
   // Planner and the rest start with empty threads.
   tmThreads.planner = [
     tmMsg("planner", 3000, { role: "user", kind: "message", text: "Plan the invoice table migration" }),
@@ -924,7 +928,6 @@ function seedTeammates() {
 /** Chief: a running plan (one part done, one running, one waiting on both) and a fresh one waiting for Start. */
 function seedChief() {
   const builderDone = tmTasks.find((k) => k.slug === "builder" && k.workspaceId === "w2")!;
-  workspaces[4].teammate = "planner";
   workspaces[4].status = "running";
   const plannerTask = tmTask("planner", "w5", "running", 9);
   tmTasks.push(plannerTask);
@@ -977,7 +980,7 @@ function tmView(t: Teammate): TeammateView {
   let status: TeammateView["status"] = open.some((k) => k.status === "running") ? "working" : open.length || unseen ? "needsYou" : "idle";
   if (t.slug === "chief") {
     const live = tmPlans.map(planView);
-    const needs = live.some((p) => p.status === "proposed" || (p.status === "running" && p.views.some((v) => v.state === "failed" || v.state === "waiting")));
+    const needs = live.some((p) => (p.status === "running" && p.views.some((v) => v.state === "failed" || v.state === "waiting")));
     const working = live.some((p) => p.status === "planning" || (p.status === "running" && p.views.some((v) => v.state === "running" || v.state === "pending")));
     status = needs ? "needsYou" : working ? "working" : unseen ? "needsYou" : "idle";
   }
@@ -1245,7 +1248,7 @@ function mockSimplifyFind(workspaceId: string): SimplifyState {
       rows: candidates.map((c) => ({ candidateId: c.id, status: "queued", detail: null, commit: null, linesRemoved: 0, unchecked: false })),
       scopeFiles: empty ? 2 : 7,
       scopeNote: null,
-      checkCommand: workspaceId === "w3" ? null : "bun run typecheck",
+      checkCommand: "bun run typecheck",
     });
   }, 2200);
   return finding;
@@ -1339,7 +1342,7 @@ async function mockVoiceDownload(id: VoiceModelId) {
   }
 }
 
-const mockGoals: Goal[] = [{ testFirst: false, phase: "implement", startSha: null, redSha: null, redTail: null, redFiles: [], testWarningSent: false, id: "goal-demo", workspaceId: "w1", objective: "Fix the billing webhook checks", checks: ["bun run typecheck"], maxTurns: 20, maxTokens: null, maxMinutes: 120, status: "running", reason: null, turnsUsed: 3, tokensUsed: 12000, startedAt: Date.now() - 180000, updatedAt: Date.now(), lastCheck: [{ command: "bun run typecheck", ok: false, tail: "Expected a valid webhook signature" }], history: [] }];
+const mockGoals: Goal[] = [{ testFirst: false, phase: "implement", startSha: null, redSha: null, redTail: null, redFiles: [], testWarningSent: false, id: "goal-demo", workspaceId: "w2", objective: "Fix the billing webhook checks", checks: ["bun run typecheck"], maxTurns: 20, maxTokens: null, maxMinutes: 120, status: "running", reason: null, turnsUsed: 3, tokensUsed: 12000, startedAt: Date.now() - 180000, updatedAt: Date.now(), lastCheck: [{ command: "bun run typecheck", ok: false, tail: "Expected a valid webhook signature" }], history: [] }];
 function mockGoalChanged(g: Goal) {
   g.updatedAt = Date.now();
   emitAgentEvent(g.workspaceId, { type: "goal", status: g.status, reason: `${g.phase === "test" ? "Writing a failing test" : "Implementing"}${g.reason ? `: ${g.reason}` : ""}`, turn: g.turnsUsed, maxTurns: g.maxTurns });
@@ -1384,6 +1387,31 @@ export function installMockBackend() {
     async (cmd, args) => {
       const a = (args ?? {}) as { id?: string; slug?: string; workspaceId?: string; repoId?: string; path?: string; editable?: boolean; enabled?: boolean };
       const id = a.id ?? "";
+      if (cmd === "export_run") return "C:/mock/exports/orbit-run.html";
+      if (cmd === "code_file_at_commit") {
+        const input = args as { sha: string; rel: string };
+        return `// ${input.rel} - after turn ${input.sha[0]}\nexport function validateOrg(name: string) {\n  return name.trim().length >= ${input.sha[0]};\n}\n`;
+      }
+      if (cmd === "code_turn_changes") {
+        const input = args as { rel?: string; sha: string; previous?: string };
+        return { files: ["src/onboarding/submit.ts", "README.md"], diff: input.sha === input.previous ? "" : `--- a/${input.rel ?? "src/onboarding/submit.ts"}\n+++ b/${input.rel ?? "src/onboarding/submit.ts"}\n@@ -1 +1 @@\n-return name.length > 0;\n+return name.trim().length >= ${input.sha[0]};\n` };
+      }
+      if (cmd === "search_transcripts") {
+        const { query, filters } = args as { query: string; filters: import("./ipc").TranscriptFilters };
+        const needle = query.replace(/^who touched /, "").toLowerCase();
+        if (!needle.trim()) return [];
+        return [workspaces[0], workspaces[1], archived[0]].filter(Boolean).flatMap(w => {
+          if ((filters.repo && filters.repo !== w.repoId) || (filters.agent && filters.agent !== w.agent)) return [];
+          return historyTranscript.flatMap(row => {
+            const ev = row.event;
+            const kind = ev.type === "toolResult" && ev.isError ? "error" : ev.type;
+            const text = ev.type === "message" || ev.type === "userMessage" ? ev.text : ev.type === "toolCall" ? `${ev.name} ${JSON.stringify(ev.input)}` : ev.type === "error" ? ev.message : ev.type === "toolResult" && ev.isError ? ev.output : "";
+            const at = text.toLowerCase().indexOf(needle);
+            if (at < 0 || (query.startsWith("who touched ") && kind !== "toolCall") || (filters.kind && kind !== filters.kind) || (filters.since && row.ts < filters.since)) return [];
+            return [{ workspaceId: w.id, workspaceName: w.name, archived: archived.some(a => a.id === w.id), seq: row.seq, kind, snippet: `${text.slice(0,at)}[[${text.slice(at,at+needle.length)}]]${text.slice(at+needle.length)}`, ts: row.ts }];
+          });
+        }).slice(0,200);
+      }
       if (ORCHESTRATOR_COMMANDS.has(cmd)) return mockOrchestrator.command(cmd, args);
       if (cmd === "goals_list") return structuredClone(mockGoals);
       if (cmd === "goal_get") return structuredClone(mockGoals.find(g => g.workspaceId === a.workspaceId) ?? null);
@@ -1513,7 +1541,7 @@ export function installMockBackend() {
         case "list_workspaces":
           return [...workspaces];
         case "load_events":
-          return [...(rewoundMockEvents.get(id) ?? (LAUNCH ? launchEvents(id, transcript) : transcript)), ...(pairHistory.get(id) ?? [])];
+          return [...(rewoundMockEvents.get(id) ?? (LAUNCH ? launchEvents(id, transcript) : historyTranscript)), ...(pairHistory.get(id) ?? [])];
         case "latest_plan": {
           const workspaceId = a.workspaceId ?? "";
           if (latestPlans.has(workspaceId)) return latestPlans.get(workspaceId);
@@ -2067,7 +2095,7 @@ Thanks to everyone who contributed.`;
             const number = ++mockStackPr;
             return {
               branch: `${branch}-stack-${i + 1}-${l.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30)}`,
-              title: l.title, body: l.body, files: l.files, prNumber: number, url: `https://github.com/o/r/pull/${number}`, state: "OPEN", isDraft: false,
+              title: l.title, body: l.body, files: l.files, prNumber: number, url: `https://github.com/acme/relay/pull/${number}`, state: "OPEN", isDraft: false,
               checksPassed: 3, checksFailed: 0, checksPending: 0, reviewDecision: "", baseBranch: "main", tip: `tip${i}`,
             };
           });

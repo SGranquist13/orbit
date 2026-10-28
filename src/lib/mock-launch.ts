@@ -26,10 +26,10 @@ const REPOS: Repo[] = [
 
 // [id, repo, name, agent, status, profile, issue, ageMin, seenSeq]
 const FLEET: [string, string, string, "claude" | "codex", Workspace["status"], string | null, number | null, number, number][] = [
-  ["w1", "r1", "Onboarding crash", "claude", "idle", "shipkit:builder", 398, 2, 40],
+  ["w1", "r1", "Onboarding crash", "claude", "idle", null, 398, 2, 40],
   ["w2", "r1", "Idempotent webhooks", "codex", "done", null, 377, 4, 6],
-  ["w3", "r1", "Split auth module", "claude", "idle", "shipkit:planner", null, 11, 5],
-  ["w4", "r2", "Homepage hero", "claude", "error", "shipkit:debugger", null, 26, 3],
+  ["w3", "r1", "Split auth module", "claude", "idle", null, null, 11, 5],
+  ["w4", "r2", "Homepage hero", "claude", "error", null, null, 26, 3],
   ["w5", "r1", "Invoice tables", "claude", "running", null, null, 0, 20],
   ["w6", "r3", "Rate-limit API", "codex", "running", null, null, 0, 21],
   ["w7", "r1", "CSV billing export", "claude", "idle", null, 391, 48, 30],
@@ -212,7 +212,7 @@ export function applyLaunchSeed(d: {
 
 /** Teammate labels in the sidebar, applied after the default mock assigns its own by index. */
 export function launchTeammates(workspaces: Workspace[]) {
-  const by: Record<string, string> = { w2: "builder", w4: "debugger", w6: "builder" };
+  const by: Record<string, string> = { w2: "builder" };
   for (const w of workspaces) w.teammate = by[w.id] ?? null;
 }
 
