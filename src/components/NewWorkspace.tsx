@@ -1,5 +1,5 @@
 import { GoalFields, goalChecks } from "./Goal";
-import { goalApi } from "../lib/ipc";
+import { goalApi, orchestratorApi } from "../lib/ipc";
 import { FolderPlus, Lock, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type AgentKind, type Profile } from "../lib/ipc";
@@ -43,6 +43,7 @@ export function NewWorkspace() {
   // Chips stay hidden behind "Add role" unless a default role is configured.
   const [pickerOpen, setPickerOpen] = useState(() => !!settings?.defaultProfile);
   const [prompt, setPrompt] = useState(() => useApp.getState().newWorkspacePrefill?.prompt ?? "");
+  const [orchestrate, setOrchestrate] = useState(() => useApp.getState().newOrchestration);
   const [goalMode, setGoalMode] = useState(false);
   const [checks, setChecks] = useState("");
   const [turns, setTurns] = useState(() => settings?.goalDefaultTurns ?? 20);
@@ -59,7 +60,7 @@ export function NewWorkspace() {
   });
   const patchExtra = (i: number, patch: Partial<{ agent: AgentKind; model: string }>) =>
     setExtras((list) => list.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-  const attempts = !goalMode && count > 1 && !!prompt.trim();
+  const attempts = !orchestrate && !goalMode && count > 1 && !!prompt.trim();
 
   useEffect(() => {
     if (!repos.some((r) => r.id === repoId)) setRepoId(selectedRepo ?? repos[0]?.id ?? "");
@@ -78,10 +79,18 @@ export function NewWorkspace() {
   const close = () => useApp.getState().setNewWorkspaceOpen(false);
 
   const create = async () => {
-    if (!repoId || busy || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1))) return;
+    if (!repoId || busy || (orchestrate && !prompt.trim()) || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1))) return;
     setBusy(true);
     localStorage.setItem("lastRepo", repoId);
     try {
+      if (orchestrate) {
+        const o = await orchestratorApi.plan(repoId, prompt.trim());
+        useApp.getState().upsertOrchestration(o);
+        for (const w of await api.listWorkspaces()) useApp.getState().upsertWorkspace(w);
+        useApp.getState().select(o.leadWorkspaceId);
+        close();
+        return;
+      }
       if (attempts) {
         const group = await api.startAttempts({
           repoId,
@@ -146,7 +155,7 @@ export function NewWorkspace() {
           className="block w-full resize-none bg-transparent px-4 py-3 text-[15px] font-medium leading-relaxed placeholder:text-mute focus:outline-none"
         />
 
-        <label className="flex items-center gap-2 border-t border-line px-4 py-2 text-[12px] text-dim"><input type="checkbox" checked={goalMode} onChange={e => setGoalMode(e.target.checked)} />Run as goal</label>
+        <div className="flex items-center gap-4 border-t border-line px-4 py-2 text-[12px] text-dim"><label><input type="checkbox" checked={goalMode} onChange={e => { setGoalMode(e.target.checked); if (e.target.checked) setOrchestrate(false); }} /> Run as goal</label><label><input type="checkbox" checked={orchestrate} onChange={e => { setOrchestrate(e.target.checked); if (e.target.checked) setGoalMode(false); }} /> Orchestrate</label>{orchestrate && <span className="text-mute">Split into parts that run on Claude and Codex in parallel</span>}</div>
         {goalMode && <GoalFields checks={checks} setChecks={setChecks} turns={turns} setTurns={setTurns} minutes={minutes} setMinutes={setMinutes} repoId={repoId} />}
         {profiles.length > 0 && !pickerOpen && (
           <div className="flex items-center gap-2 border-t border-line px-4 py-2 text-[12px] text-mute">
@@ -179,7 +188,7 @@ export function NewWorkspace() {
           </div>
         )}
 
-        <div data-testid="attempts-control" hidden={goalMode} className="border-t border-line px-3 py-2.5">
+        <div data-testid="attempts-control" hidden={goalMode || orchestrate} className="border-t border-line px-3 py-2.5">
           <div className="flex items-center gap-2">
             <span className="label text-mute">Attempts</span>
             <div className="flex rounded-[4px] border-[1.5px] border-line-strong p-0.5">
@@ -293,9 +302,9 @@ export function NewWorkspace() {
             <Kbd>Ctrl</Kbd>
             <Kbd>Enter</Kbd>
           </span>
-          <Button variant="primary" onClick={() => void create()} disabled={!repoId || busy}>
+          <Button variant="primary" onClick={() => void create()} disabled={!repoId || busy || (orchestrate && !prompt.trim())}>
             {busy && <LoaderCircle className="size-3.5 animate-spin" />}
-            {attempts ? `Start ${count} attempts` : prompt.trim() ? "Start" : "Create"}
+            {orchestrate ? "Plan orchestration" : attempts ? `Start ${count} attempts` : prompt.trim() ? "Start" : "Create"}
           </Button>
         </div>
       </div>

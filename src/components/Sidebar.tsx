@@ -37,7 +37,8 @@ export function Sidebar() {
   const usage = useApp((s) => s.usage);
   const handoffSuggestAt = useApp((s) => s.settings?.handoffSuggestAt ?? 80);
   const goals = useApp((s) => s.goals);
-  const needsYou = workspaces.filter((w) => attentionReason(w, summaries[w.id], prs[w.id], undefined, reviews[w.id]?.review, { contextTokens: usage[w.id]?.contextTokens ?? null, contextWindow: usage[w.id]?.contextWindow ?? null, suggestAt: handoffSuggestAt }, goals[w.id])).length + teammatesNeedYou;
+  const orchestrations = useApp(s => s.orchestrations);
+  const needsYou = workspaces.filter((w) => attentionReason(w, summaries[w.id], prs[w.id], undefined, reviews[w.id]?.review, { contextTokens: usage[w.id]?.contextTokens ?? null, contextWindow: usage[w.id]?.contextWindow ?? null, suggestAt: handoffSuggestAt }, goals[w.id], Object.values(orchestrations).find(o => o.leadWorkspaceId === w.id))).length + teammatesNeedYou;
   const memoryCount = useMemory((s) => s.proposals.length);
   const activeRoutines = useApp((s) => s.routines.filter((r) => r.enabled).length);
   const reviewRequests = usePrReview((s) => s.queue?.filter((q) => q.sources.includes("requested")).length ?? 0);
@@ -301,11 +302,13 @@ function NavItem({
 function RepoGroup({ repo, workspaces }: { repo: Repo; workspaces: Workspace[] }) {
   const [collapsed, setCollapsed] = useState(false);
   const groups = useApp((s) => s.attemptGroups);
+  const orchestrations = useApp(s => s.orchestrations);
   // Best of N attempts collapse into one row (at the position of their first member) with A/B/C children.
   const items = useMemo(() => {
     const out: ({ kind: "ws"; ws: Workspace } | { kind: "group"; id: string; members: Workspace[] })[] = [];
     const seen = new Set<string>();
     for (const ws of workspaces) {
+      if (Object.values(orchestrations).some(o => o.parts.some(p => p.workspaceId === ws.id || p.reviewerWorkspaceId === ws.id))) continue;
       // A decided group (kept or cancelled) is just a workspace again.
       if (!ws.attemptGroup || (groups[ws.attemptGroup] && groups[ws.attemptGroup].status !== "running")) out.push({ kind: "ws", ws });
       else if (!seen.has(ws.attemptGroup)) {
@@ -314,7 +317,7 @@ function RepoGroup({ repo, workspaces }: { repo: Repo; workspaces: Workspace[] }
       }
     }
     return out;
-  }, [workspaces, groups]);
+  }, [workspaces, groups, orchestrations]);
   return (
     <section className="mt-3">
       <button
@@ -327,11 +330,18 @@ function RepoGroup({ repo, workspaces }: { repo: Repo; workspaces: Workspace[] }
       </button>
       {!collapsed && (
         <ul className="mt-0.5 space-y-px">
-          {items.map((it) => (it.kind === "ws" ? <WorkspaceRow key={it.ws.id} ws={it.ws} /> : <AttemptGroupRow key={it.id} id={it.id} members={it.members} />))}
+          {items.map((it) => (it.kind === "ws" ? <OrchestrationRow key={it.ws.id} ws={it.ws} members={workspaces} /> : <AttemptGroupRow key={it.id} id={it.id} members={it.members} />))}
         </ul>
       )}
     </section>
   );
+}
+
+function OrchestrationRow({ ws, members }: { ws: Workspace; members: Workspace[] }) {
+  const o = useApp(s => Object.values(s.orchestrations).find(x => x.leadWorkspaceId === ws.id));
+  const [open, setOpen] = useState(true);
+  if (!o) return <WorkspaceRow ws={ws} />;
+  return <li><div className="flex items-center"><button className="px-1 text-mute" onClick={() => setOpen(!open)} aria-label={open ? "Collapse orchestration" : "Expand orchestration"}>{open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}</button><ul className="min-w-0 flex-1"><WorkspaceRow ws={ws} suffix="Orchestration" /></ul></div>{open && <ul className="ml-4 space-y-px border-l border-line pl-1">{o.parts.map(p => { const child = members.find(w => w.id === p.workspaceId); return child ? <WorkspaceRow key={p.id} ws={child} label={`Part ${p.idx + 1}`} /> : null; })}</ul>}</li>;
 }
 
 function AttemptGroupRow({ id, members }: { id: string; members: Workspace[] }) {
@@ -447,7 +457,7 @@ The branch ${ws.branch} is kept.`, "Archive");
   );
 }
 
-function WorkspaceRow({ ws, label }: { ws: Workspace; label?: string }) {
+function WorkspaceRow({ ws, label, suffix }: { ws: Workspace; label?: string; suffix?: string }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(ws.name);
@@ -516,6 +526,7 @@ function WorkspaceRow({ ws, label }: { ws: Workspace; label?: string }) {
         {/* A running goal replaces the status dot so the narrow row keeps room for the name. */}
         {goal?.status === "running" ? <Target className="relative size-3 shrink-0 text-run" aria-label="Goal running" /> : <StatusDot status={ws.status} unread={unread} />}
         <span className={cn("relative min-w-0 flex-1 truncate", unread && "text-fg")}>{label ?? ws.name}</span>
+        {suffix && <span className="relative shrink-0 text-[10px] text-mute">{suffix}</span>}
         {ws.teammate && <TeammateLabel slug={ws.teammate} className="relative max-w-[72px] truncate" />}
         {ws.routineId && (
           <span title="Started by a routine" className="relative shrink-0 text-mute">

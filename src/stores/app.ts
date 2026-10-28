@@ -2,7 +2,8 @@ import { startScriptEvents } from "./scripts";
 import { archiveWithWorktree } from "../lib/archive";
 import { create } from "zustand";
 import {
-  api, goalApi,
+  api, goalApi, orchestratorApi,
+  type OrchestrationView,
   type Goal,
   type AttemptGroup,
   type AgentKind,
@@ -38,6 +39,10 @@ import { applyUsage } from "../lib/usage";
 export type View = "memory" | "code" | "workspace" | "inbox" | "issues" | "settings" | "routines" | "teammate" | "attempts" | "review";
 
 interface AppState {
+  orchestrations: Record<string, OrchestrationView>;
+  upsertOrchestration: (o: OrchestrationView) => void;
+  newOrchestration: boolean;
+  openNewOrchestration: () => void;
   repos: Repo[];
   workspaces: Workspace[];
   goals: Record<string, Goal>;
@@ -232,6 +237,10 @@ const planLoads = new Map<string, object>();
 
 export const useApp = create<AppState>((set, get) => ({
   repos: [],
+  orchestrations: {},
+  newOrchestration: false,
+  openNewOrchestration: () => set({ newWorkspaceOpen: true, newOrchestration: true, paletteOpen: false }),
+  upsertOrchestration: (o) => set(s => ({ orchestrations: { ...s.orchestrations, [o.id]: o } })),
   workspaces: [],
   goals: {},
   refreshGoals: async () => {
@@ -379,6 +388,8 @@ export const useApp = create<AppState>((set, get) => ({
         .then((list) => set((s) => ({ rateLimits: { ...s.rateLimits, ...Object.fromEntries(list.map((l) => [l.agent, l])) } })))
         .catch(() => {});
       await events.onRateLimits((l) => set((s) => ({ rateLimits: { ...s.rateLimits, [l.agent]: l } })));
+      await orchestratorApi.onChanged(o => { get().upsertOrchestration(o); void api.listWorkspaces().then(workspaces => set({ workspaces })); });
+      for (const o of await orchestratorApi.list()) get().upsertOrchestration(o);
       await events.onGoalChanged(() => void get().refreshGoals());
       await get().refreshGoals();
       await events.onWorkspace((ws) => get().upsertWorkspace(ws));
@@ -733,7 +744,7 @@ Uncommitted work is saved as a commit first.`, "Rewind");
   },
 
   setPacksOpen: (open) => set({ packsOpen: open }),
-  setNewWorkspaceOpen: (open) => set({ newWorkspaceOpen: open, ...(!open ? { newWorkspacePrefill: null, newWorkspaceAttempts: 1 } : {}) }),
+  setNewWorkspaceOpen: (open) => set({ newWorkspaceOpen: open, ...(!open ? { newWorkspacePrefill: null, newWorkspaceAttempts: 1, newOrchestration: false } : {}) }),
   newWorkspaceWithAttempts: () => set({ newWorkspaceOpen: true, newWorkspaceAttempts: 2, paletteOpen: false }),
   openAttempts: (id) => set((s) => ({ selectedAttemptGroup: id, view: "attempts", previousView: "attempts", paletteOpen: false, selectedId: s.selectedId })),
   upsertAttemptGroup: (g) => set((s) => ({ attemptGroups: { ...s.attemptGroups, [g.id]: g } })),

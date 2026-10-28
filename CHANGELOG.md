@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+Agents that remember, keep going until the job is done, and work together: memory, goal mode and an orchestrator for Claude and Codex.
+
+- Preview: memory. Your notes and each repository's notes reach every Claude and Codex agent; after a substantial turn Orbit suggests new notes for you to approve (Memory view, Alt+7).
+- Preview: hand-off brief. New session starts the next agent with the goal, decisions, what's done and what's left, and the inbox suggests a fresh session when context is almost full.
+- Preview: checks after every turn. Orbit runs your check command after a turn that changed files and can send failures back to the agent to fix (Settings > Git).
+- Preview: goal mode. Give a workspace an objective and acceptance checks; it keeps going until they pass, within a turn, token and time budget, and stops when stuck or when it needs you.
+- Preview: orchestrator. One prompt becomes parts that run on Claude and Codex in parallel, each reviewed by the other agent and merged into one lead workspace; parts move to the other agent when one hits its plan limit.
+
 ## 0.4.0 - 2026-10-26
 
 Review your agents' work and your team's pull requests in one place, without leaving Orbit.

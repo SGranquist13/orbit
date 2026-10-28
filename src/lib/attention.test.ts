@@ -47,3 +47,16 @@ test("goal reasons and actions respect priority and dismissal", () => {
   expect(ruleSuggestions("goalBudget", { hasPr: false, changedFiles: 0 }).map(x => x.label)).toEqual(["+5 turns", "Stop"]);
   expect(ruleSuggestions("goalDone", { hasPr: false, changedFiles: 0 })[0].kind).toBe("ship");
 });
+
+
+test("orchestration lead reasons and actions", () => {
+  const o = { leadWorkspaceId: "w", status: "running", parts: [{ status: "failed" }] } as unknown as import("./ipc").OrchestrationView;
+  const unseen = { ...summary, lastSeq: 11 };
+  const reason = (value: typeof o, row = ws) => attentionReason(row, unseen, null, undefined, null, undefined, undefined, value);
+  expect(reason(o)).toBe("orchPartFailed");
+  expect(ruleSuggestions("orchPartFailed", { hasPr: false, changedFiles: 0 }).map(x => x.label)).toEqual(["Retry part", "Open part"]);
+  expect(reason({ ...o, parts: [{ status: "merging" } as typeof o.parts[number]] }, { ...ws, status: "running" })).toBe("orchConflict");
+  expect(reason({ ...o, status: "done", parts: [] })).toBe("orchDone");
+  expect(reason(o, { ...ws, dismissedSeq: 11 })).toBeNull();
+  expect(reason({ ...o, leadWorkspaceId: "other" })).toBeNull();
+});

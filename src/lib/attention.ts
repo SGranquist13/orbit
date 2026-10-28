@@ -1,9 +1,11 @@
 // Pure rules for the attention inbox: which workspaces need the user, and why.
-import type { Goal, PrStatus, Review, Summary, Workspace } from "./ipc";
+import type { OrchestrationView, Goal, PrStatus, Review, Summary, Workspace } from "./ipc";
 
-export type Reason = "goalDone" | "goalStuck" | "goalBudget" | "goalBlocked" | "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "checks" | "changes" | "review" | "done" | "stale" | "teammate";
+export type Reason = "orchDone" | "orchPartFailed" | "orchConflict" | "goalDone" | "goalStuck" | "goalBudget" | "goalBlocked" | "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "checks" | "changes" | "review" | "done" | "stale" | "teammate";
 
 export type Suggestion =
+  | { label: string; kind: "orchRetry" }
+  | { label: string; kind: "orchOpen" }
   | { label: string; kind: "goalAddTurns" }
   | { label: string; kind: "goalStop" }
   | { label: string; kind: "compactContinue" }
@@ -85,8 +87,15 @@ export function attentionReason(
   review?: Pick<Review, "findings"> | null,
   context?: { contextTokens: number | null; contextWindow: number | null; suggestAt: number },
   goal?: Goal,
+  orchestration?: OrchestrationView,
 ): Reason | null {
-  if (!summary || ws.status === "running") return null;
+  if (!summary) return null;
+  if (orchestration?.leadWorkspaceId === ws.id && !isSnoozed(ws) && ws.dismissedSeq < summary.lastSeq) {
+    if (orchestration.parts.some(p => p.status === "merging")) return "orchConflict";
+    if (orchestration.parts.some(p => p.status === "failed")) return "orchPartFailed";
+    if (orchestration.status === "done" && summary.lastSeq > ws.seenSeq) return "orchDone";
+  }
+  if (ws.status === "running") return null;
   if (isSnoozed(ws)) return null;
   if (ws.dismissedSeq >= summary.lastSeq) return null;
   const unseen = summary.lastSeq > ws.seenSeq;
@@ -116,6 +125,9 @@ export function contextAlmostFull(context?: { contextTokens: number | null; cont
 }
 
 const meta: Record<Reason, { label: string; tone: string }> = {
+  orchDone: { label: "Orchestration done", tone: "text-ok" },
+  orchPartFailed: { label: "Part failed", tone: "text-bad" },
+  orchConflict: { label: "Merge conflict", tone: "text-warn" },
   goalDone: { label: "Goal met", tone: "text-ok" },
   goalStuck: { label: "Stuck", tone: "text-bad" },
   goalBudget: { label: "Out of budget", tone: "text-warn" },
@@ -169,6 +181,9 @@ export function ruleSuggestions(
   const skill = (label: string, skillId: string): Suggestion => ({ label, kind: "skill", skillId });
   const ship = (label: string, anyway = false): Suggestion => ({ label, kind: "ship", anyway });
   switch (reason) {
+    case "orchDone":
+    case "orchConflict": return [];
+    case "orchPartFailed": return [{ label: "Retry part", kind: "orchRetry" }, { label: "Open part", kind: "orchOpen" }];
     case "goalDone": return [ship("Ship it")];
     case "goalStuck": return [text("Try another approach"), { label: "Compact and continue", kind: "compactContinue" }, { label: "Stop", kind: "goalStop" }];
     case "goalBudget": return [{ label: "+5 turns", kind: "goalAddTurns" }, { label: "Stop", kind: "goalStop" }];

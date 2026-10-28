@@ -10,7 +10,7 @@ import { Headphones, Mic, Volume2, SquareArrowOutUpRight, AlarmClock, Archive, C
 import { snoozeOptions } from "../lib/attention";
 import { confirmAction } from "../lib/confirm";
 import { openSelectedInEditor } from "../lib/openEditor";
-import { goalApi, api, activeProfile, workspacePackItems } from "../lib/ipc";
+import { goalApi, orchestratorApi, api, activeProfile, workspacePackItems } from "../lib/ipc";
 import { useApp } from "../stores/app";
 import { usePrReview } from "../stores/prReview";
 import { startDevServer, stopDevServer } from "../stores/scripts";
@@ -30,6 +30,8 @@ export function Palette() {
   const skills = useApp((s) => s.skills);
   const profiles = useApp((s) => s.profiles);
   const teammates = useApp((s) => s.teammates);
+  const orchestrations = useApp(s => s.orchestrations);
+  const orchestration = Object.values(orchestrations).find(o => o.leadWorkspaceId === useApp.getState().selectedId);
   const attemptGroups = useApp((s) => s.attemptGroups);
   // "Ask a teammate" narrows the palette to teammates; the scope can come from the store (openPalette("teammates")) or the entry.
   const [scope, setScope] = useState(useApp.getState().paletteScope);
@@ -99,6 +101,11 @@ export function Palette() {
               // Restore the editor after the palette unmounts before invoking editor commands.
               window.setTimeout(() => executeCommand(c.id), 0);
             })}><span className="min-w-0 flex-1">{c.title}</span><span className="text-[11px] text-mute">{keyLabel(c.id)}</span></Command.Item>)}
+          </Command.Group>
+          <Command.Group heading="Orchestration" className={heading}>
+            <Command.Item className={item} onSelect={run(() => useApp.getState().openNewOrchestration())}>Orchestrate a task...</Command.Item>
+            {orchestration?.status === "proposed" && <Command.Item className={item} onSelect={run(() => prAct(() => orchestratorApi.start(orchestration.id)))}>Start orchestration</Command.Item>}
+            {orchestration && ["proposed", "running", "merging"].includes(orchestration.status) && <Command.Item className={item} onSelect={run(() => prAct(() => orchestratorApi.cancel(orchestration.id)))}>Cancel orchestration</Command.Item>}
           </Command.Group>
           <Command.Group heading="Attempts" className={heading}>
             <Command.Item className={item} value="New workspace with attempts… (Best of N)" onSelect={run(() => useApp.getState().newWorkspaceWithAttempts())}>New workspace with attempts…</Command.Item>
