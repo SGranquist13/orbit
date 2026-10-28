@@ -9,7 +9,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { previewTimes } from "./routines";
 import { LAUNCH, applyLaunchSeed, launchIssueName, launchMerge, launchSetHero, launchTeammates, launchChanges, launchEvents, launchPr, launchSend, launchSuggestions } from "./mock-launch";
-import type { Goal, MemoryProposal, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, HandoffChip, PartState, PlanPart, PlanView, Teammate, TeammateInput, TeammateMessage, TeammateTask, TeammateView, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs } from "./ipc";
+import type { Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, HandoffChip, PartState, PlanPart, PlanView, Teammate, TeammateInput, TeammateMessage, TeammateTask, TeammateView, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs } from "./ipc";
 
 const mockReviews = new Map<string, Review>();
 function fakeReview(workspaceId: string): Review {
@@ -193,6 +193,22 @@ const bigChanges: FileChange[] = [
   { path: "src/ui/LoginForm.tsx", additions: 120, deletions: 30, untracked: false },
   { path: "src/ui/LoginForm.test.tsx", additions: 55, deletions: 0, untracked: true },
 ];
+/** Release helper: repos that already got a release this session (the next plan starts from it). */
+const mockReleased: Record<string, string> = {};
+function mockReleasePlan(repoId: string): ReleaseInfo {
+  const repo = repos.find((r) => r.id === repoId);
+  const last = mockReleased[repoId] ?? "1.2.0";
+  const fresh = !mockReleased[repoId];
+  return {
+    repoId, repoName: repo?.name ?? "repo", base: repo?.baseBranch ?? "main", lastTag: `v${last}`, currentVersion: last,
+    files: [{ path: "package.json", kind: "package.json", version: last }, { path: "Cargo.toml", kind: "Cargo.toml", version: last }],
+    commits: fresh ? 3 : 0, prs: fresh ? 3 : 0, source: fresh ? "prs" : "none",
+    notes: fresh ? "### Features\n\n- ui: add the release panel (#41) by @sam\n\n### Fixes\n\n- crash when the base branch is missing (#40) by @ann\n\n### Other changes\n\n- bump dependencies (#39) by @sam" : "",
+    bump: fresh ? "minor" : "patch",
+    version: fresh ? "1.3.0" : (() => { const [a, b, c] = last.split(".").map(Number); return `${a}.${b}.${c + 1}`; })(),
+    clean: true, hasRemote: true,
+  };
+}
 const mockStacks: Record<string, Stack> = {};
 let mockStackPr = 200;
 
@@ -510,6 +526,7 @@ let settings: Settings = {
   modelMemorySuggest: "default",
   modelGoalJudge: "default",
   modelStackPlan: "default",
+  modelReleaseNotes: "off",
   stackSuggestLines: 400,
   modelPairReview: "default",
   pairDefault: false,
@@ -1808,6 +1825,27 @@ export function installMockBackend() {
             void emit("workspace", { ...w });
           }, 600);
           return null;
+        }
+        case "release_plan":
+          return mockReleasePlan((args as { repoId: string }).repoId);
+        case "release_polish":
+          return `${(args as { notes: string }).notes}
+
+Thanks to everyone who contributed.`;
+        case "release_apply": {
+          const { repoId, version, options } = args as { repoId: string; version: string; options: ReleaseOptions };
+          if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) throw `${version} is not a valid version (expected like 1.2.3)`;
+          if (options.githubRelease && !options.push) throw "A GitHub release needs the tag pushed first";
+          for (const step of ["Bumping versions, writing the changelog, committing and tagging", ...(options.push ? ["Pushing the commit and tag"] : []), ...(options.githubRelease ? ["Creating the GitHub release"] : [])]) {
+            void emit("release-progress", { repoId, step });
+            await new Promise((r) => setTimeout(r, 250));
+          }
+          mockReleased[repoId] = version;
+          const result: ReleaseResult = {
+            version, tag: `v${version}`, commit: "9f2c1ab4e7d03b5a6c8e1f2a3b4c5d6e7f8091a2", pushed: options.push,
+            releaseUrl: options.githubRelease ? `https://github.com/o/r/releases/tag/v${version}` : null, draft: options.draft, error: null,
+          };
+          return result;
         }
         case "stack_plan":
           return mockStackPlan(a.workspaceId!);

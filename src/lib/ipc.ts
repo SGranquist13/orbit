@@ -112,6 +112,40 @@ export interface StackLayer {
   baseBranch: string;
   tip: string;
 }
+/** A file whose version a release bumps. */
+export interface VersionFile { path: string; kind: string; version: string }
+export type ReleaseBump = "patch" | "minor" | "major";
+export interface ReleaseInfo {
+  repoId: string;
+  repoName: string;
+  base: string;
+  lastTag: string | null;
+  currentVersion: string | null;
+  files: VersionFile[];
+  commits: number;
+  prs: number;
+  /** Where the draft notes came from. */
+  source: "prs" | "commits" | "unreleased" | "none";
+  notes: string;
+  bump: ReleaseBump;
+  /** The proposed version (no `v`). */
+  version: string;
+  /** The base checkout has no uncommitted changes. */
+  clean: boolean;
+  hasRemote: boolean;
+}
+export interface ReleaseOptions { push: boolean; githubRelease: boolean; draft: boolean }
+export interface ReleaseResult {
+  version: string;
+  tag: string;
+  commit: string;
+  pushed: boolean;
+  releaseUrl: string | null;
+  draft: boolean;
+  /** The outward step that failed after the local release succeeded. */
+  error: string | null;
+}
+
 export interface Stack {
   workspaceId: string;
   base: string;
@@ -592,6 +626,7 @@ export interface Settings {
   modelMemorySuggest: string;
   modelGoalJudge: string;
   modelStackPlan: string;
+  modelReleaseNotes: string;
   stackSuggestLines: number;
   modelPairReview: string;
   pairDefault: boolean;
@@ -1016,6 +1051,10 @@ export const api = {
   stackCreate: (workspaceId: string, layers: StackPlanLayer[], commitFirst = false) => invoke<Stack>("stack_create", { workspaceId, layers, commitFirst }),
   stackStatus: (workspaceId: string) => invoke<Stack | null>("stack_status", { workspaceId }),
   stackRestack: (workspaceId: string) => invoke<Stack | null>("stack_restack", { workspaceId }),
+  releasePlan: (repoId: string) => invoke<ReleaseInfo>("release_plan", { repoId }),
+  /** Bumps, writes the changelog, commits and tags locally; pushes and creates the GitHub release only when `options` says so. */
+  releaseApply: (repoId: string, version: string, notes: string, options: ReleaseOptions) => invoke<ReleaseResult>("release_apply", { repoId, version, notes, options }),
+  releasePolish: (version: string, notes: string) => invoke<string>("release_polish", { version, notes }),
   stackResolve: (workspaceId: string) => invoke<void>("stack_resolve", { workspaceId }),
   getRepoAutoAddress: (repoId: string) => invoke<AutoAddressMode | null>("get_repo_auto_address", { repoId }),
   setRepoAutoAddress: (repoId: string, mode: AutoAddressMode | null) => invoke<void>("set_repo_auto_address", { repoId, mode }),
@@ -1336,6 +1375,8 @@ export const events = {
   onTeammateChanged: (cb: (slug: string) => void): Promise<UnlistenFn> => listen<string>("teammate-changed", (e) => cb(e.payload)),
   onReview: (cb: (event: ReviewEvent) => void): Promise<UnlistenFn> =>
     listen<ReviewEvent>("review", (e) => cb(e.payload)),
+  onReleaseProgress: (cb: (e: { repoId: string; step: string }) => void): Promise<UnlistenFn> =>
+    listen<{ repoId: string; step: string }>("release-progress", (e) => cb(e.payload)),
   onSimplify: (cb: (s: SimplifyState) => void): Promise<UnlistenFn> =>
     listen<SimplifyState>("simplify", (e) => cb(e.payload)),
 };

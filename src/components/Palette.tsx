@@ -6,13 +6,14 @@ import { explorerAction, type ExplorerAction } from "./code/Explorer";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { Command } from "cmdk";
 import { useState } from "react";
-import { Headphones, Layers, Mic, Volume2, SquareArrowOutUpRight, AlarmClock, Archive, CalendarClock, Check, Cpu, FolderPlus, FolderSymlink, Gauge, GitBranch, GitMerge, GitPullRequest, History, ListChecks, Minimize2, Package, Paperclip, Play, Plug, Plus, Rocket, RotateCcw, ScanSearch, Shrink, Smartphone, Sparkles, Square, Trash2, Undo2, UserRound, Users, Zap } from "lucide-react";
+import { Headphones, Layers, Mic, Volume2, SquareArrowOutUpRight, AlarmClock, Archive, CalendarClock, Check, Cpu, FolderPlus, FolderSymlink, Gauge, GitBranch, GitMerge, GitPullRequest, History, ListChecks, Minimize2, Package, Paperclip, Play, Plug, Plus, Rocket, RotateCcw, ScanSearch, Shrink, Smartphone, Sparkles, Square, Tag, Trash2, Undo2, UserRound, Users, Zap } from "lucide-react";
 import { snoozeOptions } from "../lib/attention";
 import { confirmAction } from "../lib/confirm";
 import { openSelectedInEditor } from "../lib/openEditor";
 import { goalApi, orchestratorApi, api, activeProfile, workspacePackItems } from "../lib/ipc";
 import { useApp } from "../stores/app";
 import { useStacks } from "../stores/stacks";
+import { useRelease } from "../stores/release";
 import { usePrReview } from "../stores/prReview";
 import { startDevServer, stopDevServer } from "../stores/scripts";
 import { useVoice } from "../stores/voice";
@@ -104,6 +105,15 @@ export function Palette() {
               window.setTimeout(() => executeCommand(c.id), 0);
             })}><span className="min-w-0 flex-1">{c.title}</span><span className="text-[11px] text-mute">{keyLabel(c.id)}</span></Command.Item>)}
           </Command.Group>
+          {repos.length > 0 && (
+            <Command.Group heading="Release" className={heading}>
+              {repos.map((r) => (
+                <Command.Item key={r.id} className={item} value={`Release ${r.name}... (cut a release: bump version, changelog, tag)`} onSelect={run(() => void useRelease.getState().open(r.id))}>
+                  <Tag className="size-3.5" /> Release {r.name}...
+                </Command.Item>
+              ))}
+            </Command.Group>
+          )}
           <Command.Group heading="Orchestration" className={heading}>
             <Command.Item className={item} onSelect={run(() => useApp.getState().openNewOrchestration())}>Orchestrate a task...</Command.Item>
             {orchestration?.status === "proposed" && <Command.Item className={item} onSelect={run(() => prAct(() => orchestratorApi.start(orchestration.id)))}>Start orchestration</Command.Item>}

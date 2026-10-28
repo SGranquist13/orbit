@@ -9,13 +9,14 @@ import { Dot, Row, Segmented, Select, SubHeading, TextInput, Toggle, save, useSe
 /** Small instruct model that returned valid JSON in our tests, ~2 GB. */
 const SUGGESTED_MODEL = "llama3.2:3b";
 
-type TaskField = "modelPairReview" | "modelOrchestratePlan" | "modelGoalJudge" | "modelStackPlan" | "modelHandoffBrief" | "modelMemorySuggest" | "modelSuggestions" | "modelWorkspaceName" | "modelCommitMessage" | "modelRoutineSummary" | "modelPrDescription" | "modelTeammateReport" | "modelChiefPlan" | "modelVoiceTidy";
+type TaskField = "modelPairReview" | "modelOrchestratePlan" | "modelGoalJudge" | "modelStackPlan" | "modelReleaseNotes" | "modelHandoffBrief" | "modelMemorySuggest" | "modelSuggestions" | "modelWorkspaceName" | "modelCommitMessage" | "modelRoutineSummary" | "modelPrDescription" | "modelTeammateReport" | "modelChiefPlan" | "modelVoiceTidy";
 
 const TASKS: { field: TaskField; label: string; description: string; optional: boolean }[] = [
   { field: "modelOrchestratePlan", label: "Orchestrator plans", description: "Splits one request into independent parts for Claude and Codex, with dependencies and acceptance checks.", optional: false },
   { field: "modelPairReview", label: "Pair review", description: "Short warnings while the agent edits. Default uses Claude Haiku.", optional: true },
   { field: "modelGoalJudge", label: "Goal completion", description: "Confirms completion when a goal has no acceptance checks. Off trusts the agent DONE marker.", optional: true },
   { field: "modelStackPlan", label: "Stack plans", description: "Proposes how to split a large change into a stack of small PRs. An unusable answer falls back to one layer per folder.", optional: false },
+  { field: "modelReleaseNotes", label: "Release notes", description: "Tidies the drafted changelog in the Release panel on request. Off keeps the notes exactly as drafted.", optional: true },
   { field: "modelHandoffBrief", label: "Session hand-off brief", description: "Preserves goals, decisions and remaining work when starting a fresh session.", optional: false },
   { field: "modelMemorySuggest", label: "Memory suggestions", description: "Durable notes proposed after substantial agent turns.", optional: true },
   { field: "modelSuggestions", label: "Inbox suggestions", description: "Next-prompt ideas on each inbox item.", optional: true },

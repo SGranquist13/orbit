@@ -10,6 +10,7 @@ import { api, type Repo, type Workspace } from "../lib/ipc";
 import { diffTotals, useApp } from "../stores/app";
 import { useMemory } from "../stores/memory";
 import { usePrReview } from "../stores/prReview";
+import { useRelease } from "../stores/release";
 import { TeammateLabel } from "./TeammateAvatar";
 import { AgentIcon, DiffStat, Kbd, OrbitMark, StatusDot, ThemeToggle, cn } from "./ui";
 
@@ -301,6 +302,7 @@ function NavItem({
 
 function RepoGroup({ repo, workspaces }: { repo: Repo; workspaces: Workspace[] }) {
   const [collapsed, setCollapsed] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const groups = useApp((s) => s.attemptGroups);
   const orchestrations = useApp(s => s.orchestrations);
   // Best of N attempts collapse into one row (at the position of their first member) with A/B/C children.
@@ -320,8 +322,14 @@ function RepoGroup({ repo, workspaces }: { repo: Repo; workspaces: Workspace[] }
   }, [workspaces, groups, orchestrations]);
   return (
     <section className="mt-3">
+      {menu && <RepoMenu repo={repo} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       <button
         onClick={() => setCollapsed((c) => !c)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setMenu({ x: e.clientX, y: e.clientY });
+        }}
+        data-repo={repo.id}
         className="label flex h-6 w-full items-center gap-1 px-2 text-mute hover:text-dim"
       >
         {collapsed ? <ChevronRight className="size-3" strokeWidth={3} /> : <ChevronDown className="size-3" strokeWidth={3} />}
@@ -376,27 +384,17 @@ function AttemptGroupRow({ id, members }: { id: string; members: Workspace[] }) 
 
 type MenuItem = { label: string; run: () => void; danger?: boolean; disabled?: boolean } | "sep";
 
-/** Right-click menu for a workspace row; closes on any outside click, scroll, resize or Escape. */
-function WorkspaceMenu({ ws, x, y, onRename, onClose }: { ws: Workspace; x: number; y: number; onRename: () => void; onClose: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ x, y });
-  useEffect(() => {
-    const r = ref.current?.getBoundingClientRect();
-    if (r) setPos({ x: Math.max(4, Math.min(x, window.innerWidth - r.width - 4)), y: Math.max(4, Math.min(y, window.innerHeight - r.height - 4)) });
-    const close = () => onClose();
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("mousedown", close);
-    window.addEventListener("blur", close);
-    window.addEventListener("resize", close);
-    window.addEventListener("keydown", key);
-    return () => {
-      window.removeEventListener("mousedown", close);
-      window.removeEventListener("blur", close);
-      window.removeEventListener("resize", close);
-      window.removeEventListener("keydown", key);
-    };
-  }, [x, y, onClose]);
+/** Right-click menu for a repository header. */
+function RepoMenu({ repo, x, y, onClose }: { repo: Repo; x: number; y: number; onClose: () => void }) {
+  const items: MenuItem[] = [
+    { label: "Release...", run: () => void useRelease.getState().open(repo.id) },
+    { label: "Open repository folder", run: () => void revealItemInDir(repo.path).catch((e) => useApp.getState().setError(String(e))) },
+  ];
+  return <PopMenu x={x} y={y} items={items} onClose={onClose} />;
+}
 
+/** Right-click menu for a workspace row. */
+function WorkspaceMenu({ ws, x, y, onRename, onClose }: { ws: Workspace; x: number; y: number; onRename: () => void; onClose: () => void }) {
   const fail = (e: unknown) => useApp.getState().setError(String(e));
   const items: MenuItem[] = [
     { label: "Rename", run: onRename },
@@ -424,6 +422,30 @@ The branch ${ws.branch} is kept.`, "Archive");
       },
     },
   ];
+  return <PopMenu x={x} y={y} items={items} onClose={onClose} />;
+}
+
+/** Floating menu; closes on any outside click, blur, resize or Escape. */
+function PopMenu({ items, x, y, onClose }: { items: MenuItem[]; x: number; y: number; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ x, y });
+  useEffect(() => {
+    const r = ref.current?.getBoundingClientRect();
+    if (r) setPos({ x: Math.max(4, Math.min(x, window.innerWidth - r.width - 4)), y: Math.max(4, Math.min(y, window.innerHeight - r.height - 4)) });
+    const close = () => onClose();
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("mousedown", close);
+    window.addEventListener("blur", close);
+    window.addEventListener("resize", close);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("blur", close);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("keydown", key);
+    };
+  }, [x, y, onClose]);
+
   return (
     <div
       ref={ref}

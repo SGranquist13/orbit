@@ -29,6 +29,7 @@ mod review;
 mod pr_review;
 mod pr_comments;
 mod stacks;
+mod release;
 mod skills;
 mod chief;
 mod orchestrator;
@@ -1780,6 +1781,9 @@ pub fn run() {
             stacks::stack_status,
             stacks::stack_restack,
             stacks::stack_resolve,
+            release::release_plan,
+            release::release_apply,
+            release::release_polish,
             pr_comments::get_repo_auto_address,
             pr_comments::set_repo_auto_address,
             environment_info,

@@ -3,6 +3,7 @@ import { Suspense, lazy, useEffect, useState } from "react";
 import { Chat } from "./components/Chat";
 import { NewWorkspace } from "./components/NewWorkspace";
 import { Palette } from "./components/Palette";
+import { ReleasePanel } from "./components/ReleasePanel";
 import { RightPanel } from "./components/RightPanel";
 import { Sidebar, pickRepo } from "./components/Sidebar";
 import { Button } from "./components/ui";
@@ -99,6 +100,7 @@ export default function App() {
         </Suspense>
       )}
       {paletteOpen && <Palette />}
+      <ReleasePanel />
       {packsOpen && <Lazy fallback={null}><Packs /></Lazy>}
       {ticketOpen && <Lazy fallback={null}><NewTicket /></Lazy>}
       {chordHint && <div role="status" className="fixed bottom-2 left-2 z-[70] rounded-[4px] border border-line bg-raised px-3 py-2 font-sans text-[12px] text-mute">{chordHint}</div>}

@@ -2379,4 +2379,43 @@ await step("pair-mode", async () => {
   }
 });
 
+await step("release-helper", async () => {
+  // A local repo with a v0.1.0 tag and a feat commit after it; no remote, so nothing is pushed or published.
+  const dir = path.join(scratch, "release-repo");
+  fs.mkdirSync(dir, { recursive: true });
+  gitIn(dir, "init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "release-repo", version: "0.1.0" }, null, 2) + "\n");
+  gitIn(dir, "add", "-A");
+  gitCommit(dir, "chore: init");
+  gitIn(dir, "-c", "user.name=e2e", "-c", "user.email=e2e@example.com", "tag", "-a", "v0.1.0", "-m", "v0.1.0");
+  fs.writeFileSync(path.join(dir, "feature.txt"), "feature\n");
+  gitIn(dir, "add", "-A");
+  gitCommit(dir, "feat: add the feature");
+  const repo = await invoke("add_repo", { path: dir });
+  await h.autoConfirm(true);
+  try {
+    await paletteRun(`Release ${repo.name}`, `Release ${repo.name}`);
+    await waitFor("release panel", `return !!document.querySelector('[data-release-version]')`, 15_000);
+    const proposed = await js(`return document.querySelector('[data-release-version]').value`);
+    if (proposed !== "0.2.0") throw new Error(`expected a proposed 0.2.0, got ${proposed}`);
+    const notes = await js(`return document.querySelector('[data-release-notes]').value`);
+    if (!/add the feature/.test(notes)) throw new Error(`draft notes miss the feat commit: ${notes}`);
+    // Push and GitHub release stay unticked: the release is local only.
+    const ticked = await js(`return [...document.querySelectorAll('[data-release-option]')].filter((c) => c.checked && c.dataset.releaseOption !== 'draft').length`);
+    if (ticked !== 0) throw new Error("outward options must not be ticked by default");
+    await shot("release-panel");
+    await js(`document.querySelector('[data-release-apply]').click()`);
+    await waitFor("release done", `return !!document.querySelector('[data-release-done]')`, 30_000);
+    if ((await js(`return document.querySelector('[data-release-tag]').innerText`)) !== "v0.2.0") throw new Error("the panel does not report v0.2.0");
+    if (gitIn(dir, "cat-file", "-t", "refs/tags/v0.2.0") !== "tag") throw new Error("v0.2.0 is not an annotated tag");
+    if (JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")).version !== "0.2.0") throw new Error("package.json was not bumped");
+    if (gitIn(dir, "log", "-1", "--format=%s") !== "chore(release): v0.2.0") throw new Error("missing the release commit");
+    if (!/## 0\.2\.0/.test(fs.readFileSync(path.join(dir, "CHANGELOG.md"), "utf8"))) throw new Error("CHANGELOG.md has no 0.2.0 section");
+    await shot("release-done");
+  } finally {
+    await h.autoConfirm(false);
+    await js(`document.querySelector('[data-release] button[title="Close"]')?.click()`);
+  }
+});
+
 await h.finish();

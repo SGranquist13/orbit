@@ -137,6 +137,7 @@ pub struct Settings {
     pub model_memory_suggest: String,
     pub model_goal_judge: String,
     pub model_stack_plan: String,
+    pub model_release_notes: String,
     pub stack_suggest_lines: u32,
     pub model_pair_review: String,
     pub pair_default: bool,
@@ -260,6 +261,7 @@ impl Default for Settings {
             model_memory_suggest: "default".into(),
             model_goal_judge: "default".into(),
             model_stack_plan: "default".into(),
+            model_release_notes: "off".into(),
             stack_suggest_lines: 400,
             model_pair_review: "default".into(),
             pair_default: false,
@@ -424,6 +426,7 @@ impl Settings {
         if self.model_pair_review != "haiku" { check_task_model("modelPairReview", &self.model_pair_review, true)?; }
         check_task_model("modelGoalJudge", &self.model_goal_judge, true)?;
         check_task_model("modelStackPlan", &self.model_stack_plan, false)?;
+        check_task_model("modelReleaseNotes", &self.model_release_notes, true)?;
         if !(1..=100_000).contains(&self.stack_suggest_lines) {
             return Err(format!("invalid stackSuggestLines {} (expected 1-100000)", self.stack_suggest_lines));
         }
@@ -673,6 +676,8 @@ mod tests {
         assert_eq!(d.patched(&json!({ "stackSuggestLines": 800, "modelStackPlan": "local:llama3.2:3b" })).unwrap().stack_suggest_lines, 800);
         assert!(d.patched(&json!({ "stackSuggestLines": 0 })).is_err());
         assert!(d.patched(&json!({ "modelStackPlan": "off" })).is_err());
+        assert_eq!(d.model_release_notes, "off");
+        assert_eq!(d.patched(&json!({ "modelReleaseNotes": "default" })).unwrap().model_release_notes, "default");
     }
 
     #[test]

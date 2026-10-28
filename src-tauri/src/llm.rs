@@ -31,12 +31,13 @@ pub enum Task {
     PairReview,
     HandoffBrief,
     StackPlan,
+    ReleaseNotes,
 }
 
 impl Task {
     /// Optional tasks are simply skipped when their backend fails; required ones fall back to Claude.
     pub fn optional(self) -> bool {
-        matches!(self, Task::PairReview | Task::Suggestions | Task::WorkspaceName | Task::VoiceTidy | Task::MemorySuggest | Task::GoalJudge)
+        matches!(self, Task::PairReview | Task::ReleaseNotes | Task::Suggestions | Task::WorkspaceName | Task::VoiceTidy | Task::MemorySuggest | Task::GoalJudge)
     }
 
     /// The task's setting: "default" | "off" | "local:<model>".
@@ -55,6 +56,7 @@ impl Task {
             Task::PairReview => &s.model_pair_review,
             Task::GoalJudge => &s.model_goal_judge,
             Task::StackPlan => &s.model_stack_plan,
+            Task::ReleaseNotes => &s.model_release_notes,
             Task::MemorySuggest => &s.model_memory_suggest,
         }
     }
@@ -131,6 +133,7 @@ pub fn last_errors() -> HashMap<String, String> {
 /// - `TeammateReport`: `{"summary": string, "needsYou": boolean, "question"?: string}`; required (`teammates::report`).
 /// - `ChiefPlan`: `{"summary": string, "parts": [{"teammate": string, "title": string, "brief": string, "dependsOn"?: integer[]}]}`; required (`chief::plan_request`).
 ///   The combined report of a finished plan reuses `TeammateReport`.
+/// - `ReleaseNotes`: `{"notes": string}`; optional, off by default (`release::release_polish`).
 /// - `PrDescription`: `{"title": string, "body": string}`; required. Only called when this task is
 ///   set to a local model (see `trunk::pr_draft_enabled`).
 pub async fn complete_json(state: &Inner, task: Task, system: &str, prompt: &str, schema: &Value) -> anyhow::Result<Option<Value>> {
