@@ -1,6 +1,7 @@
 import { createOrchestratorMock, ORCHESTRATOR_COMMANDS } from "./orchestrator/mock";
 import { mockCodeCommand, mockHistoricalFile, simulateCodeTurn } from "./code/mock";
 import { mockReviewCommand } from "./review/mock";
+import { mockInsightsCommand } from "./insights/mock";
 import { BUILTIN_MODELS } from "./settings";
 import { commentsSummary } from "./comments";
 // Browser-only mock backend: `bun run dev` + open http://localhost:1420 to iterate on UI
@@ -614,6 +615,13 @@ let settings: Settings = {
   memoryEnabled: true,
   memorySuggest: "suggest",
   modelMemorySuggest: "default",
+  modelPostmortem: "default",
+  modelDigest: "off",
+  weeklyDigest: false,
+  weeklyDigestDay: 1,
+  weeklyDigestTime: "09:00",
+  mcpServer: false,
+  mcpServerPort: 4399,
   modelGoalJudge: "default",
   modelStackPlan: "default",
   modelReleaseNotes: "off",
@@ -1511,6 +1519,8 @@ export function installMockBackend() {
       }
       // Code filesystem and the tiny PTY shell share the same per-root mock trees.
       if (cmd.startsWith("code_") || cmd.startsWith("pty_")) return mockCodeCommand(cmd, args);
+      // Outcomes, postmortems, the weekly digest and the Orbit MCP server live in their own mock.
+      { const insight = mockInsightsCommand(cmd, args); if (insight !== undefined) return insight; }
       if (cmd.startsWith("pr_review_") || cmd.startsWith("local_review")) return mockReviewCommand(cmd, args, {
         workspacePath: (id) => workspaces.find((w) => w.id === id)?.path ?? null,
         createWorkspace: (repoId, name, branch) => {
