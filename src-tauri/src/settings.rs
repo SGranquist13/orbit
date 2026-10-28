@@ -82,6 +82,8 @@ pub struct Settings {
     pub commit_messages: String,
     /// off | warn (inbox only, Ship proceeds) | block (Ship refused, "Ship anyway" in the inbox).
     pub checks_mode: String,
+    pub turn_checks: String,
+    pub turn_check_retries: u8,
     /// Per-run limit for a check (and for the dependency install before it); the process tree is killed after.
     pub check_timeout_minutes: u32,
     pub setup_timeout_minutes: u32,
@@ -184,6 +186,8 @@ impl Default for Settings {
             squash_wip: true,
             commit_messages: "prompt".into(),
             checks_mode: "block".into(),
+            turn_checks: "off".into(),
+            turn_check_retries: 2,
             check_timeout_minutes: 10,
             setup_timeout_minutes: 10,
             install_before_checks: true,
@@ -332,6 +336,8 @@ impl Settings {
         check("mergeMethod", &self.merge_method, MERGE_METHODS)?;
         check("suggestionModel", &self.suggestion_model, SUGGESTION_MODELS)?;
         check("defaultAgent", &self.default_agent, AGENTS)?;
+        check("turnChecks", &self.turn_checks, &["off", "report", "fix"])?;
+        if self.turn_check_retries > 5 { return Err("invalid turnCheckRetries (expected 0-5)".into()); }
         check("checksMode", &self.checks_mode, CHECKS_MODES)?;
         check("syncMode", &self.sync_mode, SYNC_MODES)?;
         check("commitMessages", &self.commit_messages, COMMIT_MESSAGES)?;
@@ -429,6 +435,18 @@ impl Settings {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn turn_check_settings_are_opt_in_and_bounded() {
+        let d = Settings::default();
+        assert_eq!((d.turn_checks.as_str(), d.turn_check_retries), ("off", 2));
+        for mode in ["off", "report", "fix"] {
+            for retries in [0, 5] { assert!(d.patched(&json!({"turnChecks": mode, "turnCheckRetries": retries})).is_ok()); }
+        }
+        assert!(d.patched(&json!({"turnChecks": "auto"})).is_err());
+        assert!(d.patched(&json!({"turnCheckRetries": 6})).is_err());
+        assert!(d.patched(&json!({"turnCheckRetries": -1})).is_err());
+    }
 
     #[test]
     fn handoff_defaults_and_validation() {

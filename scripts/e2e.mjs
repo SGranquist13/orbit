@@ -1507,6 +1507,28 @@ await step("trunk-warn-and-ship-anyway", async () => {
   }
 });
 
+await step("turn-checks", async () => {
+  const repoId = (await invoke("list_repos"))[0].id;
+  const previous = await invoke("get_check_command", { repoId });
+  try {
+    await invoke("set_check_command", { repoId, cmd: `node -e "process.exit(require('fs').existsSync('BROKEN')?1:0)"` });
+    await withSettings({ turnChecks: "fix", turnCheckRetries: 1, installBeforeChecks: false }, async () => {
+      const ws = await newWorkspace({ agent: "claude", model: "haiku", prompt: "Create a file named BROKEN containing the word hello. Do not commit. If Orbit reports a check failure afterward, delete BROKEN to fix it." });
+      await waitFor("failed checks block", `return !!document.querySelector('[data-checks="failed"]')`, 120_000);
+      await waitFor("Orbit fix message", `return [...document.querySelectorAll('[data-user-message]')].some(e => e.innerText.includes('Sent by Orbit') && e.innerText.includes('attempt 1 of 1'))`, 30_000);
+      await waitFor("passed checks block", `return !!document.querySelector('[data-checks="passed"]')`, 120_000);
+      if (fs.existsSync(path.join(ws.path, "BROKEN"))) throw new Error("agent did not delete BROKEN");
+      const events = (await invoke("load_events", { id: ws.id })).map(e => e.event);
+      const failed = events.findIndex(e => e.type === "checks" && e.status === "failed");
+      const fix = events.findIndex(e => e.type === "userMessage" && e.skill === "orbit:checks");
+      const passed = events.findIndex(e => e.type === "checks" && e.status === "passed");
+      if (!(failed >= 0 && fix > failed && passed > fix)) throw new Error("check feedback events missing or out of order");
+    });
+  } finally {
+    await invoke("set_check_command", { repoId, cmd: previous.override });
+  }
+});
+
 await step("checks-autodetect", async () => {
   const repoId = (await invoke("list_repos"))[0].id;
   const ws = await mkWs("autodetect checks");

@@ -1,5 +1,5 @@
 // Folds the flat normalized event stream into blocks the chat view renders.
-import type { FileRef, ImageRef, StoredEvent } from "./ipc";
+import type { AgentEvent, FileRef, ImageRef, StoredEvent } from "./ipc";
 
 export interface ToolCallView {
   id: string;
@@ -11,6 +11,7 @@ export interface ToolCallView {
 }
 
 export type Block =
+  | { kind: "checks"; key: string; event: Extract<AgentEvent, { type: "checks" }>; sentFix?: boolean }
   | { kind: "user"; key: string; text: string; skill?: string; images?: ImageRef[]; files?: FileRef[]; rewindSeq?: number }
   | { kind: "assistant"; key: string; text: string }
   | { kind: "tools"; key: string; calls: ToolCallView[] }
@@ -39,10 +40,19 @@ export function fold(events: StoredEvent[]): Block[] {
     const key = String(seq);
     const last = blocks[blocks.length - 1];
     switch (ev.type) {
+      case "checks":
+        if (last?.kind === "checks" && last.event.status === "running") last.event = ev;
+        else blocks.push({ kind: "checks", key, event: ev });
+        break;
       case "plan":
         if (ev.items.length) blocks.push({ kind: "plan", key, done: ev.items.filter((i) => i.status === "done").length, total: ev.items.length });
         break;
+      case "turnStarted":
+        if (last?.kind === "checks" && last.event.status === "running") blocks.pop();
+        break;
       case "userMessage":
+        if (last?.kind === "checks" && last.event.status === "running") blocks.pop();
+        if (ev.skill === "orbit:checks" && last?.kind === "checks") last.sentFix = true;
         blocks.push({ kind: "user", key, text: ev.text, skill: ev.skill, images: ev.images, files: ev.files, rewindSeq: lastTurnSeq });
         break;
       case "message":

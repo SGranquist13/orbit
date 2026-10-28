@@ -122,6 +122,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Save points after every turn with changes, squashed before Ship; Undo last turn | ✅ | |
 | Rewind a workspace to any earlier turn, or branch a new workspace from it (hover a message of yours) | 🧪 | Preview |
 | Per-repo check command, auto-detected or set by you | ✅ | Timeout and one-time dependency install |
+| Checks after each agent turn, with optional automatic fix retries | 🧪 | Opt in under Settings > Git; reports results in the transcript |
 | Ship gate: checks run before Ship (Off / Warn / Block) with "Ship anyway" | ✅ | |
 | After merge: archive, remove the worktree, delete the branch | ✅ | Each step is a setting |
 | Auto-sync idle workspaces onto the latest base; conflicts land in the inbox | 🧪 | Never while an agent is running |

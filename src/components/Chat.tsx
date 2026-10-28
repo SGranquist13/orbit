@@ -418,7 +418,7 @@ const BlockView = memo(function BlockView({ block, active, wsId }: { block: Bloc
           <div data-user-message className="selectable max-w-[80%] whitespace-pre-wrap rounded-[16px] rounded-br-[5px] border border-line bg-hover px-4 py-2.5 text-[14px] leading-relaxed text-fg">
             {block.skill && (
               <span className="mr-1.5 inline-flex items-center gap-1 rounded-[6px] border border-line-strong/60 bg-raised px-1.5 py-px align-[1px] text-[11.5px] font-medium text-dim">
-                <Zap className="size-3" />/{block.skill}
+                <Zap className="size-3" />{block.skill === "orbit:checks" ? "Sent by Orbit" : `/${block.skill}`}
               </span>
             )}
             {block.images && block.images.length > 0 && <ImageRow workspaceId={wsId} images={block.images} className={cn("justify-end", (block.text || block.files?.length) && "mb-2")} />}
@@ -462,6 +462,34 @@ const BlockView = memo(function BlockView({ block, active, wsId }: { block: Bloc
           <span className="dither-rule flex-1 bg-line-strong" />
         </div>
       );
+    case "checks": {
+      const ev = block.event;
+      const label = {
+        running: "Checks running",
+        passed: "Checks passed",
+        failed: "Checks failed",
+        timedOut: "Checks timed out",
+        installFailed: "Check dependencies failed to install",
+      }[ev.status];
+      const line = (
+        <span className="inline-flex items-center gap-1.5">
+          <span className={cn("size-1.5 rounded-full", ev.status === "passed" ? "bg-ok" : ev.status === "running" ? "bg-run" : "bg-bad")} />
+          {label}{" \u00b7 "}<code className="font-mono">{ev.command}</code>
+          {ev.durationMs !== null && ` \u00b7 ${formatDuration(ev.durationMs)}`}
+        </span>
+      );
+      return (
+        <div data-checks={ev.status} className="text-[11px] text-mute">
+          {ev.tail ? (
+            <details>
+              <summary className="cursor-pointer">{line}</summary>
+              <pre className="selectable mt-2 max-h-64 overflow-auto whitespace-pre-wrap font-mono text-dim">{ev.tail}</pre>
+            </details>
+          ) : line}
+          {block.sentFix && <div className="mt-1">Sent to the agent (attempt {ev.attempt} of {ev.max})</div>}
+        </div>
+      );
+    }
     case "plan":
       return (
         <div className="text-[11px] font-medium tabular-nums text-mute">

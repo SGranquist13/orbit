@@ -4,6 +4,7 @@
 
 mod agent;
 mod checks;
+mod turn_checks;
 mod code;
 mod db;
 mod gh;
@@ -191,6 +192,10 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
             on_agent_event(app, state, ws_id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: true, error: Some(error), interrupted: false });
         }
     }
+    turn_checks::on_event(state, ws_id, &ev);
+    let check_turn = if let AgentEvent::TurnCompleted { is_error, interrupted, .. } = &ev {
+        Some((turn_checks::generation(ws_id), *is_error, *interrupted, simplify::active(ws_id), state.db().running_run_for_workspace(ws_id).ok().flatten().is_some()))
+    } else { None };
     let completion_guard = matches!(ev, AgentEvent::TurnCompleted { .. }).then(rewind::operation_lock);
     let commit_sha = if completion_guard.is_some() {
         // The model message helper may block_on: run it outside the agent's Tokio task.
@@ -216,8 +221,8 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
             AgentEvent::SessionStarted { session_id, .. } if !session_id.is_empty() => {
                 let _ = db.set_agent_session(ws_id, session_id);
             }
-            // A new message supersedes the last failed-checks flag.
-            AgentEvent::UserMessage { .. } => {
+            // A real user message supersedes the flag; Orbit feedback keeps it until checks pass.
+            AgentEvent::UserMessage { skill, .. } if skill.as_deref() != Some(turn_checks::ORBIT_SKILL) => {
                 if db.clear_checks_failed(ws_id).unwrap_or(false) {
                     updated = db.workspace(ws_id).ok();
                 }
@@ -266,6 +271,9 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
     let _ = app.emit("agent-event", payload);
     if let Some(ws) = updated {
         emit_workspace(app, &ws);
+    }
+    if let Some((generation, error, interrupted, simplify, routine)) = check_turn {
+        turn_checks::after_turn(app, state, ws_id, generation, commit_sha.is_some(), error, interrupted, simplify, routine);
     }
 }
 

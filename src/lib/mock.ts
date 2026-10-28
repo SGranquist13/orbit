@@ -301,6 +301,8 @@ function mockSetup(workspaceId: string) {
   lines.forEach((l, i) => setTimeout(() => send("running", l), 300 + i * 500));
   setTimeout(() => send("done"), 300 + lines.length * 500);
 }
+const mockCheckTurns = new Map<string, boolean>();
+const mockCheckPending = new Set<string>();
 const latestPlans = new Map<string, Extract<AgentEvent, { type: "plan" }> | null>();
 const planTimers = new Map<string, ReturnType<typeof setTimeout>[]>();
 const mockPlan = (done: number): Extract<AgentEvent, { type: "plan" }> => ({
@@ -319,6 +321,11 @@ function emitAgentEvent(workspaceId: string, event: AgentEvent) {
   if (event.type === "plan") latestPlans.set(workspaceId, event);
   if (event.type === "turnCompleted" && !event.isError && !event.interrupted && latestPlans.get(workspaceId)) emitAgentEvent(workspaceId, mockPlan(4));
   void emit("agent-event", { workspaceId, seq: ++seq, ts: Date.now(), event });
+  if (event.type === "turnCompleted" && mockCheckPending.delete(workspaceId) && !event.isError && !event.interrupted && settings.turnChecks !== "off") {
+    const failed = !mockCheckTurns.get(workspaceId);
+    mockCheckTurns.set(workspaceId, failed);
+    setTimeout(() => emitAgentEvent(workspaceId, { type: "checks", status: failed ? "failed" : "passed", command: "npm test", tail: failed ? "Example test failed: expected true, received false" : null, attempt: 0, max: settings.turnCheckRetries, durationMs: 12000 }), 0);
+  }
   if (event.type === "turnStarted") {
     emitAgentEvent(workspaceId, mockPlan(0));
     planTimers.set(workspaceId, [1, 2, 3].map((done) => setTimeout(() => emitAgentEvent(workspaceId, mockPlan(done)), done * 150)));
@@ -381,6 +388,8 @@ let settings: Settings = {
   squashWip: true,
   commitMessages: "prompt",
   checksMode: "block",
+  turnChecks: "off",
+  turnCheckRetries: 2,
   checkTimeoutMinutes: 10,
   setupTimeoutMinutes: 10,
   installBeforeChecks: true,
@@ -475,6 +484,7 @@ const ENUMS: Record<string, string[]> = {
   suggestionModel: ["haiku", "sonnet"],
   defaultAgent: ["claude", "codex"],
   checksMode: ["off", "warn", "block"],
+  turnChecks: ["off", "report", "fix"],
   commitMessages: ["prompt", "model"],
   syncMode: ["off", "suggest", "auto"],
   memorySuggest: ["off", "suggest", "auto"],
@@ -1248,6 +1258,7 @@ export function installMockBackend() {
           return src;
         }
         case "send_message":
+          mockCheckPending.add(id);
           if (LAUNCH) launchSend(id, (args as { text: string }).text, emitAgentEvent, setLaunchStatus);
           else {
             const m = args as { text: string; images?: ImageRef[]; files?: FileRef[] };
@@ -1548,6 +1559,7 @@ export function installMockBackend() {
           for (const [k, v] of Object.entries(patch)) {
             if (ENUMS[k] && !ENUMS[k].includes(v as string)) throw `invalid ${k} "${v}"`;
           }
+          if (patch.turnCheckRetries !== undefined && (!Number.isInteger(patch.turnCheckRetries) || patch.turnCheckRetries < 0 || patch.turnCheckRetries > 5)) throw "invalid turnCheckRetries";
           if (patch.handoffSuggestAt !== undefined && (!Number.isInteger(patch.handoffSuggestAt) || patch.handoffSuggestAt < 0 || patch.handoffSuggestAt > 100)) throw "invalid handoffSuggestAt";
           if (patch.modelHandoffBrief === "off" || patch.modelHandoffBrief === "local:") throw "invalid modelHandoffBrief";
           settings = { ...settings, ...patch };

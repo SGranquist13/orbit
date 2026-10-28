@@ -98,6 +98,7 @@ pub enum AgentEvent {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         files: Vec<FileRef>,
     },
+    Checks { status: String, command: String, tail: Option<String>, attempt: u32, max: u32, duration_ms: Option<u64> },
     TurnStarted,
     Plan { items: Vec<PlanItem>, explanation: Option<String> },
     TextDelta { text: String },

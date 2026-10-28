@@ -236,6 +236,7 @@ export interface RateLimits {
 export type AgentEvent =
   | ({ type: "rateLimits" } & RateLimits)
   | { type: "sessionStarted"; sessionId: string; model: string | null }
+  | { type: "checks"; status: "running" | "passed" | "failed" | "timedOut" | "installFailed"; command: string; tail: string | null; attempt: number; max: number; durationMs: number | null }
   | { type: "userMessage"; text: string; skill?: string; images?: ImageRef[]; files?: FileRef[] }
   | { type: "turnStarted" }
   | { type: "plan"; items: PlanItem[]; explanation: string | null }
@@ -482,6 +483,8 @@ export interface Settings {
   squashWip: boolean;
   commitMessages: "prompt" | "model";
   checksMode: "off" | "warn" | "block";
+  turnChecks: "off" | "report" | "fix";
+  turnCheckRetries: number;
   checkTimeoutMinutes: number;
   setupTimeoutMinutes: number;
   installBeforeChecks: boolean;

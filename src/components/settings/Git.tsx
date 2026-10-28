@@ -76,6 +76,12 @@ export function Git() {
       </Row>
 
       <SubHeading>Checks</SubHeading>
+      <Row label="Checks after each turn" field="turnChecks" description="Opt in to run the repo check after file changes. Fix sends failures back to the agent, using additional time and agent usage.">
+        <Segmented<Settings["turnChecks"]> label="Checks after each turn" value={s.turnChecks} options={[{ value: "off", label: "Off" }, { value: "report", label: "Report" }, { value: "fix", label: "Fix" }]} onChange={(v) => void save({ turnChecks: v })} />
+      </Row>
+      <Row label="Automatic fix retries" field="turnCheckRetries" description="Maximum fix messages per user request, including timeouts and install failures.">
+        <Select label="Automatic fix retries" value={String(s.turnCheckRetries)} options={numberOptions(s.turnCheckRetries, [0, 1, 2, 3, 4, 5], String)} onChange={(v) => void save({ turnCheckRetries: Number(v) })} />
+      </Row>
       <Row
         label="Checks before Ship"
         field="checksMode"
