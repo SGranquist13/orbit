@@ -534,6 +534,7 @@ export interface Settings {
   memorySuggest: "off" | "suggest" | "auto";
   modelMemorySuggest: string;
   modelGoalJudge: string;
+  testGlobs: string[];
   goalDefaultTurns: number;
   goalDefaultMinutes: number;
   /** Turns dictated speech into a clean prompt. "off" (default) sends the transcript as heard. */
@@ -1398,13 +1399,14 @@ export interface GoalCheck { command: string; ok: boolean; tail: string }
 export interface TurnSig { failingHash: number | null; tools: string[]; toolSequence: string[]; changedFiles: boolean; error: boolean }
 export interface Goal {
   id: string; workspaceId: string; objective: string; checks: string[];
+  testFirst: boolean; phase: "test" | "implement"; startSha: string | null; redSha: string | null; redTail: string | null; redFiles: string[]; testWarningSent: boolean;
   maxTurns: number; maxTokens: number | null; maxMinutes: number | null;
   status: "running" | "paused" | "done" | "stuck" | "budget" | "blocked" | "stopped" | "failed";
   reason: string | null; turnsUsed: number; tokensUsed: number;
   startedAt: number; updatedAt: number; lastCheck: GoalCheck[] | null; history: TurnSig[];
 }
 export const goalApi = {
-  start: (workspaceId: string, objective: string, checks: string[] = [], maxTurns?: number, maxTokens?: number, maxMinutes?: number) => invoke<Goal>("goal_start", { workspaceId, objective, checks, maxTurns, maxTokens, maxMinutes }),
+  start: (workspaceId: string, objective: string, checks: string[] = [], maxTurns?: number, maxTokens?: number, maxMinutes?: number, testFirst = false) => invoke<Goal>("goal_start", { workspaceId, objective, checks, maxTurns, maxTokens, maxMinutes, testFirst }),
   pause: (id: string) => invoke<Goal>("goal_pause", { id }),
   resume: (id: string, extraTurns?: number) => invoke<Goal>("goal_resume", { id, extraTurns }),
   stop: (id: string) => invoke<Goal>("goal_stop", { id }),

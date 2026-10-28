@@ -21,6 +21,72 @@ pub const ERROR_RETRIES: usize = 2;
 pub const TAIL_BYTES: usize = 6000;
 pub const PROMPT_BYTES: usize = 24000;
 
+#[cfg(test)]
+mod test_first_tests {
+    use super::*;
+    #[test]
+    fn prompt_limits_work_to_failing_tests() {
+        let p = test_first_prompt("sum adds", &["node test.js".into()], &["**/*test*".into()]);
+        for s in ["sum adds", "node test.js", "**/*test*", "ONLY", "fail", "stop", "Commit nothing"] { assert!(p.contains(s), "{s}"); }
+    }
+    #[test]
+    fn globs_cover_root_nested_and_windows_paths() {
+        let files = ["test.js", "src/a.spec.ts", "tests/a.js", "src/__tests__/a.ts", "src\\test\\a.ts", "sum.js"].map(String::from);
+        assert_eq!(outside_globs(&files, &crate::settings::Settings::default().test_globs), vec!["sum.js"]);
+        assert_eq!(outside_globs(&files, &[]), files);
+        assert_eq!(outside_globs(&["src/a.ts".into()], &["[".into()]), vec!["src/a.ts"]);
+    }
+    #[test]
+    fn phase_gate_requires_allowed_changes_and_failed_checks() {
+        let files = vec!["test.js".into()];
+        assert_eq!(test_phase_decision(&["sum.js".into()], &files, Some(false)), TestPhaseDecision::Outside(vec!["sum.js".into()]));
+        assert_eq!(test_phase_decision(&[], &files, Some(true)), TestPhaseDecision::PassesAlready);
+        assert_eq!(test_phase_decision(&[], &files, Some(false)), TestPhaseDecision::Implement);
+        assert_eq!(test_phase_decision(&[], &[], Some(false)), TestPhaseDecision::MissingEvidence);
+        assert_eq!(test_phase_decision(&[], &files, None), TestPhaseDecision::MissingEvidence);
+    }
+    #[test]
+    fn shrinking_rule_warns_for_deletion_or_net_removal_only() {
+        assert!(shrinking_test(true, 10, 0));
+        assert!(shrinking_test(false, 2, 3));
+        assert!(!shrinking_test(false, 3, 3));
+        assert!(!shrinking_test(false, 4, 3));
+        assert!(!shrinking_test(false, 0, 0));
+    }
+
+    #[test]
+    fn git_evidence_includes_committed_dirty_untracked_and_deleted_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        let git = |args: &[&str]| crate::git::run(path, args).unwrap();
+        let commit = || {
+            git(&["add", "-A"]);
+            git(&["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "step"]);
+            git(&["rev-parse", "HEAD"])
+        };
+        git(&["init", "-q"]);
+        std::fs::write(path.join("sum.js"), "exports.sum = () => 0;\n").unwrap();
+        let start = commit();
+        std::fs::write(path.join("test.js"), "assert(sum(1, 2) === 3);\nassert(sum(2, 2) === 4);\n").unwrap();
+        assert_eq!(changed_since(path, &start).unwrap(), vec!["test.js"]);
+        let red = commit();
+        assert_eq!(changed_since(path, &start).unwrap(), vec!["test.js"]);
+        let mut g = super::tests::goal();
+        g.red_sha = Some(red);
+        g.red_files = vec!["test.js".into()];
+        assert!(weakened_tests(path, &g).unwrap().is_empty());
+        std::fs::write(path.join("test.js"), "assert(sum(1, 2) === 3);\n").unwrap();
+        assert_eq!(weakened_tests(path, &g).unwrap(), vec!["test.js"]);
+        commit(); // Detection must survive Orbit's save point.
+        assert_eq!(weakened_tests(path, &g).unwrap(), vec!["test.js"]);
+        std::fs::remove_file(path.join("test.js")).unwrap();
+        assert_eq!(weakened_tests(path, &g).unwrap(), vec!["test.js"]);
+        std::fs::write(path.join("sum.js"), "exports.sum = (a, b) => a + b;\n").unwrap();
+        std::fs::write(path.join("new file.txt"), "untracked").unwrap();
+        assert_eq!(changed_since(path, &start).unwrap(), vec!["new file.txt", "sum.js"]);
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Goal {
@@ -28,6 +94,13 @@ pub struct Goal {
     pub workspace_id: String,
     pub objective: String,
     pub checks: Vec<String>,
+    pub test_first: bool,
+    pub phase: String,
+    pub start_sha: Option<String>,
+    pub red_sha: Option<String>,
+    pub red_tail: Option<String>,
+    pub red_files: Vec<String>,
+    pub test_warning_sent: bool,
     pub max_turns: u32,
     pub max_tokens: Option<u64>,
     pub max_minutes: Option<u32>,
@@ -97,6 +170,47 @@ fn clip(s: &str, max: usize) -> &str {
         end -= 1;
     }
     &s[..end]
+}
+pub fn test_first_prompt(objective: &str, checks: &[String], test_globs: &[String]) -> String {
+    format!("Objective:\n{}\n\nONLY add or change tests that capture the objective and currently fail. Touch no files outside these test globs:\n{}\nAcceptance checks:\n{}\nDo not implement source changes. Commit nothing; Orbit saves the turn. Then stop.", clip(objective, 12000), clip(&test_globs.join("\n"), 4000), clip(&checks.join("\n"), 6000))
+}
+pub fn outside_globs(files: &[String], globs: &[String]) -> Vec<String> {
+    let matcher = crate::setup::matcher(Path::new("."), globs).ok();
+    files.iter().filter(|file| {
+        let normalized = file.replace('\\', "/");
+        !matcher.as_ref().is_some_and(|m| m.matched(Path::new(&normalized), false).is_whitelist())
+    }).cloned().collect()
+}
+#[derive(Debug, PartialEq)]
+pub enum TestPhaseDecision { Outside(Vec<String>), PassesAlready, MissingEvidence, Implement }
+pub fn test_phase_decision(outside: &[String], files: &[String], pass: Option<bool>) -> TestPhaseDecision {
+    if !outside.is_empty() { TestPhaseDecision::Outside(outside.to_vec()) }
+    else if pass == Some(true) { TestPhaseDecision::PassesAlready }
+    else if files.is_empty() || pass.is_none() { TestPhaseDecision::MissingEvidence }
+    else { TestPhaseDecision::Implement }
+}
+pub fn shrinking_test(deleted: bool, added: u64, removed: u64) -> bool { deleted || removed > added }
+fn changed_since(path: &Path, sha: &str) -> anyhow::Result<Vec<String>> {
+    let mut files: BTreeSet<String> = crate::git::run_raw(path, &["diff", "--no-renames", "--name-only", "-z", sha, "--"])?.split('\0').filter(|s| !s.is_empty()).map(String::from).collect();
+    files.extend(crate::git::run_raw(path, &["ls-files", "--others", "--exclude-standard", "-z"])?.split('\0').filter(|s| !s.is_empty()).map(String::from));
+    Ok(files.into_iter().collect())
+}
+fn weakened_tests(path: &Path, g: &Goal) -> anyhow::Result<Vec<String>> {
+    let Some(red) = &g.red_sha else { return Ok(vec![]); };
+    let mut warnings = vec![];
+    for file in &g.red_files {
+        let deleted = !path.join(file).exists();
+        let stat = crate::git::run_raw(path, &["diff", "--no-renames", "--numstat", red, "--", file])?;
+        let mut nums = stat.split_whitespace();
+        let added = nums.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+        let removed = nums.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+        if shrinking_test(deleted, added, removed) { warnings.push(file.clone()); }
+    }
+    Ok(warnings)
+}
+pub(crate) fn phase_reason(g: &Goal) -> String {
+    let phase = if g.phase == "test" { "Writing a failing test" } else { "Implementing" };
+    g.reason.as_ref().map(|r| format!("{phase}: {r}")).unwrap_or_else(|| phase.into())
 }
 pub fn goal_prompt(objective: &str, checks: &[String]) -> String {
     let checks = if checks.is_empty() {
@@ -317,7 +431,7 @@ fn publish(app: &AppHandle, state: &AppState, g: &Goal) {
         &g.workspace_id,
         AgentEvent::Goal {
             status: g.status.clone(),
-            reason: g.reason.clone(),
+            reason: Some(phase_reason(g)),
             turn: g.turns_used,
             max_turns: g.max_turns,
         },
@@ -458,15 +572,16 @@ fn current(state: &AppState, g: &Goal, epoch: u64) -> bool {
             .flatten()
             .is_some_and(|now| now.status == "running" && now.turns_used == g.turns_used)
 }
-fn followup(g: &Goal) -> String {
+fn followup(state: &AppState, g: &Goal) -> String {
+    if g.phase == "test" {
+        return format!("{}\n{}", g.reason.as_deref().unwrap_or("Continue writing the failing test."), test_first_prompt(&g.objective, &g.checks, &state.settings().test_globs));
+    }
+    let prompt = if g.test_first {
+        format!("{}\nThe failing test is in place; implement until it passes. Don't weaken or delete the tests from the first step.", continue_prompt(&g.objective, g.last_check.as_deref().unwrap_or(&[]), g.turns_used, g.max_turns))
+    } else { continue_prompt(&g.objective, g.last_check.as_deref().unwrap_or(&[]), g.turns_used, g.max_turns) };
     format!(
         "{}\nTokens used: {} (limit: {}). Elapsed minutes: {} (limit: {}).",
-        continue_prompt(
-            &g.objective,
-            g.last_check.as_deref().unwrap_or(&[]),
-            g.turns_used,
-            g.max_turns
-        ),
+        prompt,
         g.tokens_used,
         g.max_tokens
             .map(|n| n.to_string())
@@ -554,7 +669,7 @@ fn run_turn(app: &AppHandle, state: &AppState, mut g: Goal, events: Vec<AgentEve
             })
             .unwrap_or("");
         let mut marker = parse_marker(text);
-        if results.is_empty()
+        if g.phase != "test" && results.is_empty()
             && marker == Marker::Done
             && state.settings().model_goal_judge != "off"
         {
@@ -588,22 +703,63 @@ fn run_turn(app: &AppHandle, state: &AppState, mut g: Goal, events: Vec<AgentEve
         record_signature(&mut g.history, signature(&events, &results, changed));
         g.last_check = Some(results.clone());
         g.updated_at = db::now();
-        let decision = decide(
+        let mut decision = decide(
             &g,
-            (!results.is_empty()).then(|| results.iter().all(|c| c.ok)),
-            marker,
+            (g.phase != "test" && !results.is_empty()).then(|| results.iter().all(|c| c.ok)),
+            if g.phase == "test" && marker == Marker::Done { Marker::None } else { marker },
             g.tokens_used,
             (db::now() - g.started_at).max(0) as u64,
             stuck(&g.history),
         );
+        let mut next_prompt = None;
+        let mut phase_message = None;
+        let mut test_warning = false;
+        if g.phase == "test" && !g.history.last().is_some_and(|s| s.error) {
+            let files = changed_since(Path::new(&ws.path), g.start_sha.as_deref().ok_or_else(|| anyhow::anyhow!("Missing start SHA"))?)?;
+            let outside = outside_globs(&files, &state.settings().test_globs);
+            let gate = test_phase_decision(&outside, &files, (!results.is_empty()).then(|| results.iter().all(|c| c.ok)));
+            match gate {
+                TestPhaseDecision::Outside(files) => phase_message = Some(format!("You changed {}; revert them and only add tests", files.join(", "))),
+                TestPhaseDecision::PassesAlready => phase_message = Some("Your new test passes already; make it capture the missing behaviour".into()),
+                TestPhaseDecision::MissingEvidence => phase_message = Some("Add or change a test that captures the objective and fails the acceptance checks".into()),
+                TestPhaseDecision::Implement => {
+                    anyhow::ensure!(crate::git::is_clean(Path::new(&ws.path)), "Test first needs an Orbit save point; enable Save points and retry");
+                    g.red_sha = Some(crate::git::run(Path::new(&ws.path), &["rev-parse", "HEAD"])?);
+                    g.red_tail = Some(results.iter().filter(|c| !c.ok).map(|c| c.tail.clone()).collect::<Vec<_>>().join("\n"));
+                    g.red_files = files;
+                    g.phase = "implement".into();
+                    g.history.clear();
+                    phase_message = Some("Test failed first".into());
+                    next_prompt = Some(format!("{}\nThe failing test is in place; implement until it passes. Don't weaken or delete the tests from the first step.", goal_prompt(&g.objective, &g.checks)));
+                    if matches!(decision, Decision::Stuck(_)) { decision = Decision::Continue; }
+                }
+            }
+        } else if g.test_first && !g.test_warning_sent {
+            let weakened = weakened_tests(Path::new(&ws.path), &g)?;
+            if !weakened.is_empty() {
+                test_warning = true;
+                g.test_warning_sent = true;
+                let warning = format!("Warning: tests shrank or were deleted: {}. Restore the tests from the first step unless they were wrong; explain.", weakened.join(", "));
+                crate::on_agent_event(app, state, &g.workspace_id, AgentEvent::Goal { status: "warning".into(), reason: Some(format!("Implementing: {warning}")), turn: g.turns_used, max_turns: g.max_turns });
+                next_prompt = Some(format!("{}\n{warning}", followup(state, &g)));
+                if decision == Decision::Done {
+                    decision = decide(&g, Some(false), Marker::None, g.tokens_used,
+                        (db::now() - g.started_at).max(0) as u64, None);
+                }
+            }
+        }
         let (status, reason) = match decision {
             Decision::Done => ("done", Some("Acceptance criteria met".into())),
-            Decision::Continue => ("running", None),
+            Decision::Continue => ("running", phase_message),
             Decision::Budget(which) => ("budget", Some(format!("Goal {which} budget exhausted"))),
             Decision::Stuck(reason) => ("stuck", Some(reason.to_string())),
             Decision::Blocked(question) => ("blocked", Some(question)),
             Decision::Failed(message) => ("failed", Some(message)),
         };
+        // A paused budget/stuck goal has not sent the warning to the agent yet.
+        if test_warning && status != "running" {
+            g.test_warning_sent = false;
+        }
         let g = transition(app, state, g.clone(), status, reason)?;
         let failed = results.iter().find(|c| !c.ok);
         let updated = state
@@ -619,7 +775,9 @@ fn run_turn(app: &AppHandle, state: &AppState, mut g: Goal, events: Vec<AgentEve
             crate::emit_workspace(app, &ws);
         }
         if status == "running" {
-            let _ = send_goal(app, state, &g, followup(&g));
+            if let Err(error) = send_goal(app, state, &g, next_prompt.unwrap_or_else(|| followup(state, &g))) {
+                transition(app, state, g, "failed", Some(error.to_string()))?;
+            }
         } else {
             crate::notify_turn_done(
                 app,
@@ -659,12 +817,13 @@ pub async fn goal_start(
     max_turns: Option<u32>,
     max_tokens: Option<u64>,
     max_minutes: Option<u32>,
+    test_first: Option<bool>,
 ) -> Result<Goal, String> {
-    start_inner(&app, &state, workspace_id, objective, checks, max_turns, max_tokens, max_minutes)
+    start_inner(&app, &state, workspace_id, objective, checks, max_turns, max_tokens, max_minutes, test_first.unwrap_or(false))
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn start_inner(app: &AppHandle, state: &AppState, workspace_id: String, objective: String, checks: Vec<String>, max_turns: Option<u32>, max_tokens: Option<u64>, max_minutes: Option<u32>) -> Result<Goal, String> {
+pub(crate) fn start_inner(app: &AppHandle, state: &AppState, workspace_id: String, objective: String, checks: Vec<String>, max_turns: Option<u32>, max_tokens: Option<u64>, max_minutes: Option<u32>, test_first: bool) -> Result<Goal, String> {
     let _operation = crate::rewind::operation_lock();
     let ws = state.db().workspace(&workspace_id).map_err(crate::err)?;
     if ws.status == "running"
@@ -693,6 +852,16 @@ pub(crate) fn start_inner(app: &AppHandle, state: &AppState, workspace_id: Strin
     } else {
         checks
     };
+    if test_first && (checks.is_empty() || settings.test_globs.is_empty()) {
+        return Err("Test first requires acceptance checks and test globs".into());
+    }
+    if test_first && !settings.save_commits {
+        return Err("Test first requires Save points to be enabled in Settings > Git".into());
+    }
+    let start_sha = crate::git::run(Path::new(&ws.path), &["rev-parse", "HEAD"]).ok();
+    if test_first && (start_sha.is_none() || !crate::git::is_clean(Path::new(&ws.path))) {
+        return Err("Test first requires a clean worktree with a HEAD commit".into());
+    }
     let previous = state
         .db()
         .goal_for_workspace(&workspace_id)
@@ -714,6 +883,13 @@ pub(crate) fn start_inner(app: &AppHandle, state: &AppState, workspace_id: Strin
         workspace_id,
         objective: objective.trim().into(),
         checks,
+        test_first,
+        phase: if test_first { "test" } else { "implement" }.into(),
+        start_sha,
+        red_sha: None,
+        red_tail: None,
+        red_files: vec![],
+        test_warning_sent: false,
         max_turns: turns,
         max_tokens,
         max_minutes: Some(minutes),
@@ -728,7 +904,7 @@ pub(crate) fn start_inner(app: &AppHandle, state: &AppState, workspace_id: Strin
     };
     state.db().save_goal(&g).map_err(crate::err)?;
     publish(app, state, &g);
-    if let Err(e) = send_goal(app, state, &g, goal_prompt(&g.objective, &g.checks)) {
+    if let Err(e) = send_goal(app, state, &g, if test_first { test_first_prompt(&g.objective, &g.checks, &settings.test_globs) } else { goal_prompt(&g.objective, &g.checks) }) {
         // Without a first turn nothing would ever advance the loop.
         let _ = transition(app, state, g, "failed", Some(e.to_string()));
         return Err(e.to_string());
@@ -782,7 +958,7 @@ pub async fn goal_resume(
     let g = transition(&app, &state, g, "running", None).map_err(crate::err)?;
     let ws = state.db().workspace(&g.workspace_id).map_err(crate::err)?;
     if ws.status != "running" {
-        let _ = send_goal(&app, &state, &g, followup(&g));
+        let _ = send_goal(&app, &state, &g, followup(&state, &g));
     } else if !owns_turn(&g.workspace_id) {
         // Resume may be requested during a user-owned turn. Its completion advances the loop.
         let baseline = snapshot(&ws.path);
@@ -826,7 +1002,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn goal() -> Goal {
+    pub(super) fn goal() -> Goal {
         Goal {
             id: "g1".into(),
             workspace_id: "w1".into(),
@@ -834,6 +1010,9 @@ mod tests {
             checks: vec!["test answer".into()],
             max_turns: 20,
             max_tokens: Some(10000),
+            test_first: false,
+            phase: "implement".into(), start_sha: None, red_sha: None, red_tail: None,
+            red_files: vec![], test_warning_sent: false,
             max_minutes: Some(120),
             status: "running".into(),
             reason: None,
@@ -1190,7 +1369,7 @@ mod tests {
         assert_eq!(db.goal("done").unwrap(), Some(done));
         let events = db.events("w1").unwrap();
         assert!(
-            matches!(&events.last().unwrap().event, AgentEvent::Goal { status, reason, .. } if status == "paused" && reason.as_deref() == Some("Orbit restarted"))
+            matches!(&events.last().unwrap().event, AgentEvent::Goal { status, reason, .. } if status == "paused" && reason.as_deref() == Some("Implementing: Orbit restarted"))
         );
         drop(db);
         assert_eq!(

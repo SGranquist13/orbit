@@ -45,6 +45,7 @@ export function NewWorkspace() {
   const [prompt, setPrompt] = useState(() => useApp.getState().newWorkspacePrefill?.prompt ?? "");
   const [orchestrate, setOrchestrate] = useState(() => useApp.getState().newOrchestration);
   const [goalMode, setGoalMode] = useState(false);
+  const [testFirst, setTestFirst] = useState(false);
   const [checks, setChecks] = useState("");
   const [turns, setTurns] = useState(() => settings?.goalDefaultTurns ?? 20);
   const [minutes, setMinutes] = useState(() => settings?.goalDefaultMinutes ?? 120);
@@ -115,7 +116,7 @@ export function NewWorkspace() {
       useApp.getState().upsertWorkspace(ws);
       useApp.getState().select(ws.id);
       close();
-      if (goalMode) await goalApi.start(ws.id, prompt.trim(), goalChecks(checks), turns, undefined, minutes);
+      if (goalMode) await goalApi.start(ws.id, prompt.trim(), goalChecks(checks), turns, undefined, minutes, testFirst);
     } catch (e) {
       useApp.getState().setError(String(e));
       setBusy(false);
@@ -156,7 +157,7 @@ export function NewWorkspace() {
         />
 
         <div className="flex items-center gap-4 border-t border-line px-4 py-2 text-[12px] text-dim"><label><input type="checkbox" checked={goalMode} onChange={e => { setGoalMode(e.target.checked); if (e.target.checked) setOrchestrate(false); }} /> Run as goal</label><label><input type="checkbox" checked={orchestrate} onChange={e => { setOrchestrate(e.target.checked); if (e.target.checked) setGoalMode(false); }} /> Orchestrate</label>{orchestrate && <span className="text-mute">Split into parts that run on Claude and Codex in parallel</span>}</div>
-        {goalMode && <GoalFields checks={checks} setChecks={setChecks} turns={turns} setTurns={setTurns} minutes={minutes} setMinutes={setMinutes} repoId={repoId} />}
+        {goalMode && <GoalFields testFirst={testFirst} setTestFirst={setTestFirst} checks={checks} setChecks={setChecks} turns={turns} setTurns={setTurns} minutes={minutes} setMinutes={setMinutes} repoId={repoId} />}
         {profiles.length > 0 && !pickerOpen && (
           <div className="flex items-center gap-2 border-t border-line px-4 py-2 text-[12px] text-mute">
             <button data-testid="profile-change" onClick={() => setPickerOpen(true)} className="font-medium text-dim underline-offset-2 hover:text-fg hover:underline">

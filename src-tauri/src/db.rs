@@ -494,6 +494,14 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
         }
     }
     for (table, col, ddl) in [
+        ("goals", "test_first", "ALTER TABLE goals ADD COLUMN test_first INTEGER NOT NULL DEFAULT 0"),
+        ("goals", "phase", "ALTER TABLE goals ADD COLUMN phase TEXT NOT NULL DEFAULT 'implement'"),
+        ("goals", "start_sha", "ALTER TABLE goals ADD COLUMN start_sha TEXT"),
+        ("goals", "red_sha", "ALTER TABLE goals ADD COLUMN red_sha TEXT"),
+        ("goals", "red_tail", "ALTER TABLE goals ADD COLUMN red_tail TEXT"),
+        ("goals", "red_files", "ALTER TABLE goals ADD COLUMN red_files TEXT NOT NULL DEFAULT '[]'"),
+        ("goals", "test_warning_sent", "ALTER TABLE goals ADD COLUMN test_warning_sent INTEGER NOT NULL DEFAULT 0"),
+
         ("orchestration_parts", "base_sha", "ALTER TABLE orchestration_parts ADD COLUMN base_sha TEXT"),
         ("orchestration_parts", "reviewer_workspace_id", "ALTER TABLE orchestration_parts ADD COLUMN reviewer_workspace_id TEXT"),
         ("orchestration_parts", "review_verdict", "ALTER TABLE orchestration_parts ADD COLUMN review_verdict TEXT"),
@@ -535,10 +543,11 @@ impl Db {
             .prepare("SELECT * FROM goals WHERE status='running'")?
             .query_map([], Self::goal_row)?
             .collect::<Result<Vec<_>, _>>()?;
-        for g in running {
+        for mut g in running {
+            g.reason = Some("Orbit restarted".into());
             let event = AgentEvent::Goal {
                 status: "paused".into(),
-                reason: Some("Orbit restarted".into()),
+                reason: Some(crate::goals::phase_reason(&g)),
                 turn: g.turns_used,
                 max_turns: g.max_turns,
             };
@@ -553,8 +562,8 @@ impl Db {
     }
 
     pub fn save_goal(&self, g: &crate::goals::Goal) -> anyhow::Result<()> {
-        self.conn.execute("INSERT INTO goals (id,workspace_id,objective,checks,max_turns,max_tokens,max_minutes,status,reason,turns_used,tokens_used,started_at,updated_at,last_check,history) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15) ON CONFLICT(id) DO UPDATE SET max_turns=excluded.max_turns,max_tokens=excluded.max_tokens,max_minutes=excluded.max_minutes,status=excluded.status,reason=excluded.reason,turns_used=excluded.turns_used,tokens_used=excluded.tokens_used,updated_at=excluded.updated_at,last_check=excluded.last_check,history=excluded.history",
-            params![g.id,g.workspace_id,g.objective,serde_json::to_string(&g.checks)?,g.max_turns,g.max_tokens.map(|n| n.min(i64::MAX as u64) as i64),g.max_minutes,g.status,g.reason,g.turns_used,g.tokens_used.min(i64::MAX as u64) as i64,g.started_at,g.updated_at,g.last_check.as_ref().map(serde_json::to_string).transpose()?,serde_json::to_string(&g.history)?])?;
+        self.conn.execute("INSERT INTO goals (id,workspace_id,objective,checks,max_turns,max_tokens,max_minutes,status,reason,turns_used,tokens_used,started_at,updated_at,last_check,history,test_first,phase,start_sha,red_sha,red_tail,red_files,test_warning_sent) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22) ON CONFLICT(id) DO UPDATE SET max_turns=excluded.max_turns,max_tokens=excluded.max_tokens,max_minutes=excluded.max_minutes,status=excluded.status,reason=excluded.reason,turns_used=excluded.turns_used,tokens_used=excluded.tokens_used,updated_at=excluded.updated_at,last_check=excluded.last_check,history=excluded.history,test_first=excluded.test_first,phase=excluded.phase,start_sha=excluded.start_sha,red_sha=excluded.red_sha,red_tail=excluded.red_tail,red_files=excluded.red_files,test_warning_sent=excluded.test_warning_sent",
+            params![g.id,g.workspace_id,g.objective,serde_json::to_string(&g.checks)?,g.max_turns,g.max_tokens.map(|n| n.min(i64::MAX as u64) as i64),g.max_minutes,g.status,g.reason,g.turns_used,g.tokens_used.min(i64::MAX as u64) as i64,g.started_at,g.updated_at,g.last_check.as_ref().map(serde_json::to_string).transpose()?,serde_json::to_string(&g.history)?,g.test_first,g.phase,g.start_sha,g.red_sha,g.red_tail,serde_json::to_string(&g.red_files)?,g.test_warning_sent])?;
         Ok(())
     }
     fn goal_row(r: &Row<'_>) -> rusqlite::Result<crate::goals::Goal> {
@@ -594,6 +603,13 @@ impl Db {
                     )
                 })?,
             history: json(r, "history")?,
+            test_first: r.get("test_first")?,
+            phase: r.get("phase")?,
+            start_sha: r.get("start_sha")?,
+            red_sha: r.get("red_sha")?,
+            red_tail: r.get("red_tail")?,
+            red_files: json(r, "red_files")?,
+            test_warning_sent: r.get("test_warning_sent")?,
         })
     }
     pub fn goal(&self, id: &str) -> anyhow::Result<Option<crate::goals::Goal>> {
@@ -1387,6 +1403,45 @@ mod tests {
         assert!(db.memory_decide("missing", "accepted", None).is_err());
     }
 
+
+    #[test]
+    fn test_first_goal_migration_and_round_trip() {
+        let conn = Connection::open_in_memory().unwrap();
+        // SCHEMA is the original goals table; all test-first fields are migrations.
+        conn.execute_batch(SCHEMA).unwrap();
+        conn.execute("INSERT INTO repos VALUES ('r', 'repo', '/repo', 'main', 0)", []).unwrap();
+        conn.execute("INSERT INTO workspaces (id, repo_id, name, branch, path, agent, created_at, updated_at) VALUES ('w', 'r', 'task', 'b', '/w', 'claude', 0, 0)", []).unwrap();
+        conn.execute("INSERT INTO goals (id,workspace_id,objective,status,started_at,updated_at) VALUES ('g','w','sum adds','paused',1,1)", []).unwrap();
+        migrate(&conn).unwrap();
+        migrate(&conn).unwrap();
+        let db = Db { conn };
+        let mut g = db.goal("g").unwrap().unwrap();
+        assert!(!g.test_first);
+        assert_eq!(g.phase, "implement");
+        assert_eq!(g.start_sha, None);
+        assert_eq!(g.red_sha, None);
+        assert_eq!(g.red_tail, None);
+        assert!(g.red_files.is_empty());
+        assert!(!g.test_warning_sent);
+        g.test_first = true;
+        g.phase = "test".into();
+        g.start_sha = Some("start".into());
+        db.save_goal(&g).unwrap();
+        assert_eq!(db.goal("g").unwrap(), Some(g.clone()));
+        g.phase = "implement".into();
+        g.red_sha = Some("red".into());
+        g.red_tail = Some("expected 3, got 0".into());
+        g.red_files = vec!["test.js".into(), "tests/sum.js".into()];
+        g.test_warning_sent = true;
+        db.save_goal(&g).unwrap();
+        migrate(&db.conn).unwrap();
+        assert_eq!(db.goal("g").unwrap(), Some(g.clone()));
+        // Also cover INSERT with all of the new fields populated.
+        g.id = "new".into();
+        g.status = "done".into();
+        db.save_goal(&g).unwrap();
+        assert_eq!(db.goal("new").unwrap(), Some(g));
+    }
 
     #[test]
     fn workspace_pack_migration_and_round_trip() {

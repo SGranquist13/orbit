@@ -13,7 +13,7 @@ pub struct RepoScripts {
     pub copy_globs: Vec<String>,
 }
 
-fn matcher(root: &Path, globs: &[String]) -> anyhow::Result<ignore::overrides::Override> {
+pub(crate) fn matcher(root: &Path, globs: &[String]) -> anyhow::Result<ignore::overrides::Override> {
     let mut builder = ignore::overrides::OverrideBuilder::new(root);
     for glob in globs.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
         anyhow::ensure!(!glob.starts_with('!') && !glob.contains(['\n', '\r']), "copy globs must be positive single-line patterns");

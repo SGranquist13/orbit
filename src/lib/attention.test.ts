@@ -33,7 +33,7 @@ test("completed high-context workspace offers brief even when seen, respects dis
 
 
 test("goal reasons and actions respect priority and dismissal", () => {
-  const goal: Goal = { id: "g", workspaceId: "w", objective: "Fix it", checks: [], maxTurns: 20, maxTokens: null, maxMinutes: 120, status: "blocked", reason: "Which API?", turnsUsed: 3, tokensUsed: 0, startedAt: 0, updatedAt: 0, lastCheck: null, history: [] };
+  const goal: Goal = { testFirst: false, phase: "implement", startSha: null, redSha: null, redTail: null, redFiles: [], testWarningSent: false, id: "g", workspaceId: "w", objective: "Fix it", checks: [], maxTurns: 20, maxTokens: null, maxMinutes: 120, status: "blocked", reason: "Which API?", turnsUsed: 3, tokensUsed: 0, startedAt: 0, updatedAt: 0, lastCheck: null, history: [] };
   const unseen = { ...summary, lastSeq: 11, lastTurnSeq: 11 };
   const reason = (g: Goal, row = ws, sum = unseen) => attentionReason(row, sum, null, undefined, null, undefined, g);
   expect(reason(goal)).toBe("goalBlocked");

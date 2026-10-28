@@ -1597,6 +1597,42 @@ await step("goal-mode", async () => {
   }
 });
 
+// Written for Wave 4.1A; intentionally not run as part of implementation.
+await step("goal-test-first", async () => {
+  const dir = path.join(scratch, "test-first-repo");
+  fs.mkdirSync(dir, { recursive: true });
+  gitIn(dir, "init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(dir, "sum.js"), "exports.sum = (a, b) => 0;\n");
+  gitIn(dir, "add", "-A");
+  gitCommit(dir, "test-first fixture");
+  const repoId = (await invoke("add_repo", { path: dir })).id;
+  await withSettings({ saveCommits: true, commitMessages: "prompt", suggestionModel: "haiku", modelGoalJudge: "off", turnChecks: "off", installBeforeChecks: false, testGlobs: ["**/*test*", "**/*spec*", "**/tests/**", "**/__tests__/**", "**/test/**"] }, async () => {
+    const ws = await mkWs("sum test first", { repoId });
+    let goal;
+    try {
+      goal = await invoke("goal_start", { workspaceId: ws.id, objective: "sum must add two numbers", checks: ["node test.js"], testFirst: true, maxTurns: 5, maxTokens: null, maxMinutes: 5 });
+      if (goal.phase !== "test" || goal.redSha) throw new Error("Goal did not start in test phase");
+      const done = await until("test-first goal done", async () => {
+        const g = await invoke("goal_get", { workspaceId: ws.id });
+        if (["failed", "stuck", "budget", "blocked"].includes(g?.status)) throw new Error(`Test-first goal ended early: ${JSON.stringify(g)}`);
+        return g?.status === "done" ? g : null;
+      }, 240_000, 500);
+      if (done.phase !== "implement" || !done.redSha || !done.redTail || !done.redFiles.includes("test.js")) throw new Error(`Missing red evidence: ${JSON.stringify(done)}`);
+      if (gitIn(ws.path, "show", `${done.redSha}:sum.js`) !== "exports.sum = (a, b) => 0;") throw new Error("Source changed before red");
+      if (!gitIn(ws.path, "show", `${done.redSha}:test.js`).trim()) throw new Error("Red commit has no test");
+      if (!done.lastCheck?.every(c => c.ok)) throw new Error("Final checks did not pass");
+      const events = (await invoke("load_events", { id: ws.id })).map(e => e.event);
+      const test = events.findIndex(e => e.type === "goal" && /Writing a failing test/.test(e.reason ?? ""));
+      const implement = events.findIndex(e => e.type === "goal" && /Implementing/.test(e.reason ?? ""));
+      if (test < 0 || implement <= test || !events.some(e => e.type === "goal" && e.status === "done")) throw new Error("Missing ordered phase transitions");
+      execFileSync("node", ["test.js"], { cwd: ws.path });
+    } finally {
+      const g = goal && await invoke("goal_get", { workspaceId: ws.id });
+      if (g && !["done", "failed", "stopped"].includes(g.status)) await invoke("goal_stop", { id: g.id });
+    }
+  });
+});
+
 await step("checks-autodetect", async () => {
   const repoId = (await invoke("list_repos"))[0].id;
   const ws = await mkWs("autodetect checks");

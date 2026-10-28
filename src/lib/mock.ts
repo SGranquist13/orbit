@@ -451,6 +451,7 @@ let settings: Settings = {
   memorySuggest: "suggest",
   modelMemorySuggest: "default",
   modelGoalJudge: "default",
+  testGlobs: ["**/*test*", "**/*spec*", "**/tests/**", "**/__tests__/**", "**/test/**"],
   goalDefaultTurns: 20,
   goalDefaultMinutes: 120,
   modelVoiceTidy: "off",
@@ -1141,10 +1142,10 @@ async function mockVoiceDownload(id: VoiceModelId) {
   }
 }
 
-const mockGoals: Goal[] = [{ id: "goal-demo", workspaceId: "w1", objective: "Fix the billing webhook checks", checks: ["bun run typecheck"], maxTurns: 20, maxTokens: null, maxMinutes: 120, status: "running", reason: null, turnsUsed: 3, tokensUsed: 12000, startedAt: Date.now() - 180000, updatedAt: Date.now(), lastCheck: [{ command: "bun run typecheck", ok: false, tail: "Expected a valid webhook signature" }], history: [] }];
+const mockGoals: Goal[] = [{ testFirst: false, phase: "implement", startSha: null, redSha: null, redTail: null, redFiles: [], testWarningSent: false, id: "goal-demo", workspaceId: "w1", objective: "Fix the billing webhook checks", checks: ["bun run typecheck"], maxTurns: 20, maxTokens: null, maxMinutes: 120, status: "running", reason: null, turnsUsed: 3, tokensUsed: 12000, startedAt: Date.now() - 180000, updatedAt: Date.now(), lastCheck: [{ command: "bun run typecheck", ok: false, tail: "Expected a valid webhook signature" }], history: [] }];
 function mockGoalChanged(g: Goal) {
   g.updatedAt = Date.now();
-  emitAgentEvent(g.workspaceId, { type: "goal", status: g.status, reason: g.reason, turn: g.turnsUsed, maxTurns: g.maxTurns });
+  emitAgentEvent(g.workspaceId, { type: "goal", status: g.status, reason: `${g.phase === "test" ? "Writing a failing test" : "Implementing"}${g.reason ? `: ${g.reason}` : ""}`, turn: g.turnsUsed, maxTurns: g.maxTurns });
   void emit("goal-changed", { ...g });
 }
 const mockGoalTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -1161,11 +1162,13 @@ function mockGoalRun(g: Goal) {
     mockGoalTimers.delete(g.id);
     if (g.status !== "running") return;
     g.turnsUsed++; g.tokensUsed += 1000;
-    const ok = !g.checks.some(c => /impossible|exit\(1\)/.test(c));
+    const writingTest = g.phase === "test";
+    const ok = !writingTest && !g.checks.some(c => /impossible|exit\(1\)/.test(c));
     g.lastCheck = g.checks.map(command => ({ command, ok, tail: ok ? "" : "Acceptance check failed" }));
     g.history.push({ failingHash: ok ? null : 1, tools: [], toolSequence: [], changedFiles: ok, error: false });
     g.history = g.history.slice(-50);
     const budget = g.turnsUsed >= g.maxTurns ? "turns" : g.maxTokens !== null && g.tokensUsed >= g.maxTokens ? "tokens" : g.maxMinutes !== null && Date.now() - g.startedAt >= g.maxMinutes * 60000 ? "minutes" : null;
+    if (writingTest) { g.phase = "implement"; g.redSha = "mock-red-sha"; g.redTail = "Acceptance check failed"; g.redFiles = ["test.js"]; }
     g.status = ok ? "done" : budget ? "budget" : g.history.slice(-3).length === 3 && g.history.slice(-3).every(s => s.failingHash !== null) ? "stuck" : "running";
     g.reason = ok ? "Acceptance criteria met" : budget ? `Goal ${budget} budget exhausted` : g.status === "stuck" ? "The same check failed three turns in a row" : null;
     setLaunchStatus(g.workspaceId, "done");
@@ -1188,14 +1191,16 @@ export function installMockBackend() {
       if (cmd === "goals_list") return structuredClone(mockGoals);
       if (cmd === "goal_get") return structuredClone(mockGoals.find(g => g.workspaceId === a.workspaceId) ?? null);
       if (cmd === "goal_start") {
-        const input = args as { workspaceId: string; objective: string; checks: string[]; maxTurns?: number; maxTokens?: number; maxMinutes?: number };
+        const input = args as { workspaceId: string; objective: string; checks: string[]; maxTurns?: number; maxTokens?: number; maxMinutes?: number; testFirst?: boolean };
         if (mockGoals.some(g => g.workspaceId === input.workspaceId && g.status === "running")) throw "A goal is already running";
         if (!input.objective.trim() || (input.maxTurns ?? 1) < 1) throw "Invalid goal";
         for (const old of mockGoals.filter(g => g.workspaceId === input.workspaceId && ["paused", "blocked", "budget", "stuck"].includes(g.status))) { old.status = "stopped"; mockGoalChanged(old); }
         const repoId = workspaces.find(w => w.id === input.workspaceId)?.repoId;
         const command = repoId ? checkOverrides[repoId] ?? (repoId === "r1" ? "bun run typecheck" : null) : null;
         const checks = input.checks?.length ? input.checks : command ? [command] : [];
-        const g: Goal = { id: `goal-${Date.now()}`, workspaceId: input.workspaceId, objective: input.objective, checks, maxTurns: input.maxTurns ?? settings.goalDefaultTurns, maxTokens: input.maxTokens ?? null, maxMinutes: input.maxMinutes ?? settings.goalDefaultMinutes, status: "running", reason: null, turnsUsed: 0, tokensUsed: 0, startedAt: Date.now(), updatedAt: Date.now(), lastCheck: null, history: [] };
+        if (input.testFirst && !settings.saveCommits) throw "Test first requires Save points to be enabled in Settings > Git";
+        if (input.testFirst && (!checks.length || !settings.testGlobs.length)) throw "Test first requires acceptance checks and test globs";
+        const g: Goal = { testFirst: input.testFirst ?? false, phase: input.testFirst ? "test" : "implement", startSha: "mock-start-sha", redSha: null, redTail: null, redFiles: [], testWarningSent: false, id: `goal-${Date.now()}`, workspaceId: input.workspaceId, objective: input.objective, checks, maxTurns: input.maxTurns ?? settings.goalDefaultTurns, maxTokens: input.maxTokens ?? null, maxMinutes: input.maxMinutes ?? settings.goalDefaultMinutes, status: "running", reason: null, turnsUsed: 0, tokensUsed: 0, startedAt: Date.now(), updatedAt: Date.now(), lastCheck: null, history: [] };
         mockGoals.unshift(g); mockGoalChanged(g); mockGoalRun(g); return structuredClone(g);
       }
       if (["goal_pause", "goal_resume", "goal_stop"].includes(cmd)) {

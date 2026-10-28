@@ -996,6 +996,7 @@ function ReviewChip({ wsId }: { wsId: string }) {
 function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
   const [text, setText] = useState("");
   const [goalMode, setGoalMode] = useState(false);
+  const [testFirst, setTestFirst] = useState(false);
   const [checks, setChecks] = useState("");
   const settings = useApp(s => s.settings);
   const [turns, setTurns] = useState(() => useApp.getState().settings?.goalDefaultTurns ?? 20);
@@ -1131,7 +1132,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
     const skill = slash && resolveSkill(skills, slash[1]);
     try {
       // Unknown slash commands pass through untouched (e.g. Claude's own /compact).
-      if (goalMode) { await goalApi.start(ws.id, t, goalChecks(checks), turns, undefined, minutes); setGoalMode(false); }
+      if (goalMode) { await goalApi.start(ws.id, t, goalChecks(checks), turns, undefined, minutes, testFirst); setGoalMode(false); }
       else if (skill) await api.runSkill(ws.id, skill.id, slash[2]);
       else {
         const images = sent.flatMap((p) => (p.image ? [p.image] : []));
@@ -1242,7 +1243,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
             e.target.value = "";
           }}
         />
-        {goalMode && <GoalFields checks={checks} setChecks={setChecks} turns={turns} setTurns={setTurns} minutes={minutes} setMinutes={setMinutes} repoId={ws.repoId} />}
+        {goalMode && <GoalFields testFirst={testFirst} setTestFirst={setTestFirst} checks={checks} setChecks={setChecks} turns={turns} setTurns={setTurns} minutes={minutes} setMinutes={setMinutes} repoId={ws.repoId} />}
         <textarea
           ref={ref}
           value={text}

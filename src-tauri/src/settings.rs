@@ -130,6 +130,7 @@ pub struct Settings {
     pub memory_suggest: String,
     pub model_memory_suggest: String,
     pub model_goal_judge: String,
+    pub test_globs: Vec<String>,
     pub goal_default_turns: u32,
     pub goal_default_minutes: u32,
     /// Experimental: offer "Local: <model>" in the New Workspace model picker.
@@ -242,6 +243,7 @@ impl Default for Settings {
             memory_suggest: "suggest".into(),
             model_memory_suggest: "default".into(),
             model_goal_judge: "default".into(),
+            test_globs: ["**/*test*", "**/*spec*", "**/tests/**", "**/__tests__/**", "**/test/**"].map(String::from).to_vec(),
             goal_default_turns: 20,
             goal_default_minutes: 120,
             local_agents: false,
@@ -394,6 +396,7 @@ impl Settings {
         check_task_model("modelHandoffBrief", &self.model_handoff_brief, false)?;
         if self.handoff_suggest_at > 100 { return Err("invalid handoffSuggestAt (expected 0-100)".into()); }
         check_task_model("modelGoalJudge", &self.model_goal_judge, true)?;
+        crate::setup::matcher(std::path::Path::new("."), &self.test_globs).map_err(|e| format!("Invalid test globs: {e}"))?;
         if self.goal_default_turns == 0 || self.goal_default_minutes == 0 { return Err("Goal defaults must be positive".into()); }
         check_task_model("modelMemorySuggest", &self.model_memory_suggest, true)?;
         check("memorySuggest", &self.memory_suggest, MEMORY_SUGGEST_MODES)?;
