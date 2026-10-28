@@ -465,6 +465,8 @@ const BlockView = memo(function BlockView({ block, active, wsId }: { block: Bloc
           <span className="dither-rule flex-1 bg-line-strong" />
         </div>
       );
+    case "orchestration":
+      return <div data-orchestration={block.event.status} className="text-[11px] text-mute">Orbit: {block.event.title ? `${block.event.title} - ` : ""}{block.event.status}{block.event.detail && `: ${block.event.detail}`}</div>;
     case "goal":
       return <div data-goal={block.event.status} className="flex items-center gap-2 text-[11px] text-mute"><span className="dither-rule flex-1 bg-line-strong" />Goal {block.event.status === "running" && block.event.turn === 0 ? "started" : block.event.status === "done" ? `met after ${block.event.turn} turns` : block.event.status}{block.event.reason && `: ${block.event.reason}`}<span className="dither-rule flex-1 bg-line-strong" /></div>;
     case "checks": {

@@ -283,7 +283,7 @@ fn save_plan(state: &AppState, plan: &Plan) {
     let _ = state.db().update_plan(plan);
 }
 
-fn repo_listing(path: &str) -> Vec<String> {
+pub(crate) fn repo_listing(path: &str) -> Vec<String> {
     let skip = [".git", "node_modules", "target", ".claude", ".codex", "dist", ".next"];
     let mut names: Vec<String> = std::fs::read_dir(path)
         .map(|rd| {

@@ -51,3 +51,8 @@ test("pausing a goal removes its pending checks indicator", () => {
   ]);
   expect(blocks.map(b => b.kind)).toEqual(["goal"]);
 });
+
+test("orchestration transitions stay in the lead transcript as quiet lines", () => {
+  const event = { type: "orchestration" as const, status: "merged", part: 1, title: "Checks", detail: "Merged into the lead" };
+  expect(fold([{ seq: 1, ts: 0, event }])).toEqual([{ kind: "orchestration", key: "1", event }]);
+});

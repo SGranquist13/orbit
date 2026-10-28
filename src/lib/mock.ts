@@ -1,3 +1,4 @@
+import { createOrchestratorMock, ORCHESTRATOR_COMMANDS } from "./orchestrator/mock";
 import { mockCodeCommand, simulateCodeTurn } from "./code/mock";
 import { mockReviewCommand } from "./review/mock";
 import { BUILTIN_MODELS } from "./settings";
@@ -432,6 +433,12 @@ let settings: Settings = {
   modelPrDescription: "default",
   modelTeammateReport: "default",
   modelChiefPlan: "default",
+  modelOrchestratePlan: "default",
+  orchestratorAgents: "both",
+  orchestratorLimitShare: 85,
+  orchestratorClaudeModel: "sonnet",
+  orchestratorCodexModel: "gpt-6.1-sol",
+  orchestratorPartTurns: 8,
   handoffBrief: true,
   handoffSuggestAt: 80,
   modelHandoffBrief: "default",
@@ -488,6 +495,7 @@ const ENUMS: Record<string, string[]> = {
   defaultAgent: ["claude", "codex"],
   checksMode: ["off", "warn", "block"],
   turnChecks: ["off", "report", "fix"],
+  orchestratorAgents: ["both", "claude", "codex"],
   commitMessages: ["prompt", "model"],
   syncMode: ["off", "suggest", "auto"],
   memorySuggest: ["off", "suggest", "auto"],
@@ -1163,12 +1171,15 @@ function mockGoalRun(g: Goal) {
   }, 1000));
 }
 
+const mockOrchestrator = createOrchestratorMock(workspaces, () => settings, (id, event) => emitAgentEvent(id, event), (name, payload) => { void emit(name, payload); }, archived);
+
 export function installMockBackend() {
   if (LAUNCH) launchTeammates(workspaces);
   mockIPC(
     async (cmd, args) => {
       const a = (args ?? {}) as { id?: string; slug?: string; workspaceId?: string; repoId?: string; path?: string; editable?: boolean; enabled?: boolean };
       const id = a.id ?? "";
+      if (ORCHESTRATOR_COMMANDS.has(cmd)) return mockOrchestrator.command(cmd, args);
       if (cmd === "goals_list") return structuredClone(mockGoals);
       if (cmd === "goal_get") return structuredClone(mockGoals.find(g => g.workspaceId === a.workspaceId) ?? null);
       if (cmd === "goal_start") {
@@ -1636,6 +1647,12 @@ export function installMockBackend() {
           if (patch.turnCheckRetries !== undefined && (!Number.isInteger(patch.turnCheckRetries) || patch.turnCheckRetries < 0 || patch.turnCheckRetries > 5)) throw "invalid turnCheckRetries";
           if (patch.handoffSuggestAt !== undefined && (!Number.isInteger(patch.handoffSuggestAt) || patch.handoffSuggestAt < 0 || patch.handoffSuggestAt > 100)) throw "invalid handoffSuggestAt";
           if (patch.modelHandoffBrief === "off" || patch.modelHandoffBrief === "local:") throw "invalid modelHandoffBrief";
+          for (const key of ["orchestratorLimitShare", "orchestratorPartTurns"] as const) {
+            const value = patch[key];
+            if (value !== undefined && (!Number.isInteger(value) || value < 1 || value > 100)) throw `invalid ${key}`;
+          }
+          for (const key of ["orchestratorClaudeModel", "orchestratorCodexModel"] as const) if (patch[key] !== undefined && !patch[key]?.trim()) throw `invalid ${key}`;
+          if (patch.modelOrchestratePlan !== undefined && patch.modelOrchestratePlan !== "default" && !/^local:.+/.test(patch.modelOrchestratePlan)) throw "invalid modelOrchestratePlan";
           settings = { ...settings, ...patch };
           if (patch.branchPrefix !== undefined) {
             const p = patch.branchPrefix.trim().replace(/[^A-Za-z0-9/_-]/g, "-").replace(/^[/-]+|[/-]+$/g, "");

@@ -2,6 +2,8 @@
 declare module "bun:test" {
   interface Matchers {
     toBe(expected: unknown): void;
+    toHaveLength(expected: number): void;
+    toThrow(expected?: unknown): void;
     toEqual(expected: unknown): void;
     toContain(expected: unknown): void;
     toContainEqual(expected: unknown): void;

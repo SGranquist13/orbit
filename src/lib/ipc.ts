@@ -234,6 +234,7 @@ export interface RateLimits {
 }
 
 export type AgentEvent =
+  | { type: "orchestration"; status: string; part: number | null; title: string | null; detail: string | null }
   | ({ type: "rateLimits" } & RateLimits)
   | { type: "sessionStarted"; sessionId: string; model: string | null }
   | { type: "goal"; status: Goal["status"]; reason: string | null; turn: number; maxTurns: number }
@@ -515,6 +516,12 @@ export interface Settings {
   modelPrDescription: string;
   modelTeammateReport: string;
   modelChiefPlan: string;
+  modelOrchestratePlan: string;
+  orchestratorAgents: "both" | "claude" | "codex";
+  orchestratorLimitShare: number;
+  orchestratorClaudeModel: string;
+  orchestratorCodexModel: string;
+  orchestratorPartTurns: number;
   handoffBrief: boolean;
   handoffSuggestAt: number;
   modelHandoffBrief: string;
@@ -1398,4 +1405,31 @@ export const goalApi = {
   stop: (id: string) => invoke<Goal>("goal_stop", { id }),
   get: (workspaceId: string) => invoke<Goal | null>("goal_get", { workspaceId }),
   list: () => invoke<Goal[]>("goals_list"),
+};
+
+
+export type OrchestrationStatus = "planning" | "proposed" | "running" | "merging" | "done" | "failed" | "cancelled";
+export type OrchestrationPartStatus = "waiting" | "running" | "review" | "merging" | "merged" | "failed" | "cancelled";
+export interface OrchestrationPart {
+  id: string; idx: number; title: string; brief: string; agent: AgentKind; model: string | null;
+  dependsOn: number[]; files: string[]; checks: string[]; workspaceId: string | null;
+  status: OrchestrationPartStatus; reason: string | null; mergedSha: string | null; attempts: number;
+  createdAt: number; updatedAt: number;
+}
+export interface OrchestrationView {
+  id: string; repoId: string; leadWorkspaceId: string; prompt: string; summary: string;
+  status: OrchestrationStatus; createdAt: number; updatedAt: number; error: string | null;
+  parts: OrchestrationPart[]; overlaps: [number, number, string][];
+}
+export type OrchestrationPartInput = Pick<OrchestrationPart, "title" | "brief" | "agent" | "dependsOn" | "files" | "checks"> & { model?: string | null; why?: string };
+export const orchestratorApi = {
+  plan: (repoId: string, prompt: string) => invoke<OrchestrationView>("orchestrate_plan", { repoId, prompt }),
+  edit: (id: string, parts: OrchestrationPartInput[]) => invoke<OrchestrationView>("orchestrate_edit", { id, parts }),
+  start: (id: string) => invoke<OrchestrationView>("orchestrate_start", { id }),
+  cancel: (id: string) => invoke<OrchestrationView>("orchestrate_cancel", { id }),
+  retryPart: (id: string, partIdx: number) => invoke<OrchestrationView>("orchestrate_retry_part", { id, partIdx }),
+  get: (id: string) => invoke<OrchestrationView>("orchestration_get", { id }),
+  list: (repoId?: string) => invoke<OrchestrationView[]>("orchestrations_list", { repoId }),
+  forWorkspace: (workspaceId: string) => invoke<OrchestrationView | null>("orchestration_for_workspace", { workspaceId }),
+  onChanged: (cb: (orchestration: OrchestrationView) => void): Promise<UnlistenFn> => listen<OrchestrationView>("orchestration-changed", e => cb(e.payload)),
 };

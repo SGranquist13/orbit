@@ -159,7 +159,7 @@ pub fn after_turn(
     simplify: bool,
     routine: bool,
 ) {
-    if crate::goals::active(state, id) { return; }
+    if crate::goals::active(state, id) || crate::orchestrator::active_workspace(state, id) { return; }
     let mut all = WORKSPACES.lock().unwrap();
     let entry = all.entry(id.into()).or_default();
     if entry.generation != generation {
@@ -224,7 +224,7 @@ pub fn run_check(state: &AppState, path: &Path, command: &str) -> checks::CheckR
 }
 
 fn run_job(app: &AppHandle, state: &AppState, id: &str, job: Job) {
-    if crate::goals::active(state, id) { return; }
+    if crate::goals::active(state, id) || crate::orchestrator::active_workspace(state, id) { return; }
     let Ok(ws) = state.db().workspace(id) else {
         return;
     };

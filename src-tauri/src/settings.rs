@@ -112,6 +112,12 @@ pub struct Settings {
     pub model_pr_description: String,
     pub model_teammate_report: String,
     pub model_chief_plan: String,
+    pub model_orchestrate_plan: String,
+    pub orchestrator_agents: String,
+    pub orchestrator_limit_share: u8,
+    pub orchestrator_claude_model: String,
+    pub orchestrator_codex_model: String,
+    pub orchestrator_part_turns: u32,
     pub handoff_brief: bool,
     pub handoff_suggest_at: u8,
     pub model_handoff_brief: String,
@@ -213,6 +219,12 @@ impl Default for Settings {
             model_pr_description: "default".into(),
             model_teammate_report: "default".into(),
             model_chief_plan: "default".into(),
+            model_orchestrate_plan: "default".into(),
+            orchestrator_agents: "both".into(),
+            orchestrator_limit_share: 85,
+            orchestrator_claude_model: "sonnet".into(),
+            orchestrator_codex_model: "gpt-6.1-sol".into(),
+            orchestrator_part_turns: 8,
             handoff_brief: true,
             handoff_suggest_at: 80,
             model_handoff_brief: "default".into(),
@@ -359,6 +371,14 @@ impl Settings {
         check_task_model("modelPrDescription", &self.model_pr_description, false)?;
         check_task_model("modelTeammateReport", &self.model_teammate_report, false)?;
         check_task_model("modelChiefPlan", &self.model_chief_plan, false)?;
+        check_task_model("modelOrchestratePlan", &self.model_orchestrate_plan, false)?;
+        check("orchestratorAgents", &self.orchestrator_agents, &["both", "claude", "codex"])?;
+        if !(1..=100).contains(&self.orchestrator_limit_share) || !(1..=100).contains(&self.orchestrator_part_turns) {
+            return Err("Invalid orchestrator limit share or part turns (expected 1-100)".into());
+        }
+        if self.orchestrator_claude_model.trim().is_empty() || self.orchestrator_codex_model.trim().is_empty() {
+            return Err("Orchestrator models must not be empty".into());
+        }
         check_task_model("modelHandoffBrief", &self.model_handoff_brief, false)?;
         if self.handoff_suggest_at > 100 { return Err("invalid handoffSuggestAt (expected 0-100)".into()); }
         check_task_model("modelGoalJudge", &self.model_goal_judge, true)?;

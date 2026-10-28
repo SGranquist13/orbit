@@ -1,7 +1,7 @@
 import { LoaderCircle, Lock, RefreshCw } from "lucide-react";
 import type { EnvironmentInfo } from "../../lib/ipc";
 import { Button } from "../ui";
-import { Cards, Dot, Row, Select, SubHeading, TagInput, save, useSettings } from "./controls";
+import { Cards, Dot, Row, Select, SubHeading, TagInput, TextInput, save, useSettings } from "./controls";
 import { useEnvironment } from "./env";
 import { useApp } from "../../stores/app";
 
@@ -67,6 +67,23 @@ export function Agents() {
       <p className="flex items-center gap-1.5 border-b border-line py-2.5 text-[11.5px] text-mute">
         <Lock className="size-3 shrink-0" /> Read-only profiles (Planner, Reviewer, Ticket writer) are always enforced, whatever is chosen above.
       </p>
+
+      <SubHeading>Orchestrator</SubHeading>
+      <Row field="orchestratorAgents" label="Agents" description="Agents available when splitting a request into parallel parts.">
+        <Select label="Orchestrator agents" value={s.orchestratorAgents} options={[{ value: "both", label: "Claude and Codex" }, { value: "claude", label: "Claude" }, { value: "codex", label: "Codex" }]} onChange={v => void save({ orchestratorAgents: v as typeof s.orchestratorAgents })} />
+      </Row>
+      <Row field="orchestratorLimitShare" label="Usage threshold" description="Route new parts to the other agent when either the five-hour or weekly usage reaches this percentage and the other has room.">
+        <Select label="Orchestrator usage threshold" value={String(s.orchestratorLimitShare)} options={[...new Set([50, 70, 80, 85, 90, 95, 100, s.orchestratorLimitShare])].sort((a, b) => a - b).map(n => ({ value: String(n), label: `${n}%` }))} onChange={v => void save({ orchestratorLimitShare: Number(v) })} />
+      </Row>
+      <Row field="orchestratorClaudeModel" label="Claude part model" description="Used when a plan does not specify a Claude model.">
+        <TextInput label="Orchestrator Claude model" value={s.orchestratorClaudeModel} onCommit={v => void save({ orchestratorClaudeModel: v })} />
+      </Row>
+      <Row field="orchestratorCodexModel" label="Codex part model" description="Used when a plan does not specify a Codex model.">
+        <TextInput label="Orchestrator Codex model" value={s.orchestratorCodexModel} onCommit={v => void save({ orchestratorCodexModel: v })} />
+      </Row>
+      <Row field="orchestratorPartTurns" label="Turns per part" description="Parts with acceptance checks keep working until they pass or reach this budget.">
+        <Select label="Orchestrator part turns" value={String(s.orchestratorPartTurns)} options={[...new Set([1, 4, 8, 12, 20, s.orchestratorPartTurns])].sort((a, b) => a - b).map(n => ({ value: String(n), label: String(n) }))} onChange={v => void save({ orchestratorPartTurns: Number(v) })} />
+      </Row>
 
       <SubHeading>Routines</SubHeading>
       <Row

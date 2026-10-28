@@ -27,6 +27,7 @@ mod review;
 mod pr_review;
 mod skills;
 mod chief;
+mod orchestrator;
 mod attempts;
 mod handoff;
 mod handoff_brief;
@@ -256,6 +257,7 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
             memory::suggest(app, state, ws_id, memory::turn_events(&events));
         }
         attempts::finish_turn(app, state, ws_id, &ev);
+        orchestrator::finish_turn(app, state, ws_id, &ev, goal_turn);
         teammates::finish_turn(app, state, ws_id, *is_error, error.as_deref(), *interrupted);
         if !*is_error && !*interrupted { review::after_ship(app, state, ws_id); }
         // A routine run defers its notification until it knows whether the run was worth reporting.
@@ -507,6 +509,7 @@ pub(crate) async fn create_workspace_inner(app: &AppHandle, state: &AppState, ar
 
     let (repo_path, base, wt_path, br) = (PathBuf::from(&repo.path), repo.base_branch.clone(), path.clone(), branch.clone());
     tauri::async_runtime::spawn_blocking(move || {
+        let _git = trunk::lock();
         if existing_branch {
             git::create_worktree_existing(&repo_path, &wt_path, &br)
         } else {
@@ -1833,6 +1836,14 @@ pub fn run() {
             teammates::teammate_mark_seen,
             teammates::teammate_memory,
             teammates::set_teammate_memory,
+            orchestrator::orchestrate_plan,
+            orchestrator::orchestrate_edit,
+            orchestrator::orchestrate_start,
+            orchestrator::orchestrate_cancel,
+            orchestrator::orchestrate_retry_part,
+            orchestrator::orchestration_get,
+            orchestrator::orchestrations_list,
+            orchestrator::orchestration_for_workspace,
             chief::teammate_plans,
             chief::chief_plan_start,
             chief::chief_plan_edit,

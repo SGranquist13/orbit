@@ -134,6 +134,21 @@ pub struct StoredEvent {
 }
 
 const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS orchestrations (
+ id TEXT PRIMARY KEY, repo_id TEXT NOT NULL, lead_workspace_id TEXT NOT NULL,
+ prompt TEXT NOT NULL, summary TEXT NOT NULL, status TEXT NOT NULL,
+ created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, error TEXT
+);
+CREATE TABLE IF NOT EXISTS orchestration_parts (
+ id TEXT PRIMARY KEY, orchestration_id TEXT NOT NULL REFERENCES orchestrations(id) ON DELETE CASCADE,
+ idx INTEGER NOT NULL, title TEXT NOT NULL, brief TEXT NOT NULL, agent TEXT NOT NULL,
+ model TEXT, depends_on TEXT NOT NULL, files TEXT NOT NULL, checks TEXT NOT NULL,
+ workspace_id TEXT, status TEXT NOT NULL, reason TEXT, merged_sha TEXT, attempts INTEGER NOT NULL,
+ created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+ UNIQUE(orchestration_id, idx)
+);
+CREATE INDEX IF NOT EXISTS orchestration_workspace ON orchestration_parts(workspace_id);
+
 CREATE TABLE IF NOT EXISTS goals (
     id TEXT PRIMARY KEY,
     workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
@@ -1680,4 +1695,42 @@ impl Db {
         self.conn.execute("UPDATE attempt_groups SET status = ?2, winner_workspace_id = ?3 WHERE id = ?1 AND status = 'running'", params![group, if winner.is_some() { "picked" } else { "cancelled" }, winner])?;
         Ok(())
     }
+}
+
+// Orchestration definitions and live state are saved atomically, including plan edits/removals.
+impl Db {
+    pub fn save_orchestration(&self, o: &crate::orchestrator::OrchestrationView) -> anyhow::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("INSERT INTO orchestrations (id,repo_id,lead_workspace_id,prompt,summary,status,created_at,updated_at,error) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(id) DO UPDATE SET summary=excluded.summary,status=excluded.status,updated_at=excluded.updated_at,error=excluded.error",
+            params![o.id,o.repo_id,o.lead_workspace_id,o.prompt,o.summary,o.status,o.created_at,o.updated_at,o.error])?;
+        tx.execute("DELETE FROM orchestration_parts WHERE orchestration_id=?1", [&o.id])?;
+        for p in &o.parts {
+            tx.execute("INSERT INTO orchestration_parts (id,orchestration_id,idx,title,brief,agent,model,depends_on,files,checks,workspace_id,status,reason,merged_sha,attempts,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)", params![p.id,o.id,p.idx as i64,p.title,p.brief,p.agent,p.model,serde_json::to_string(&p.depends_on)?,serde_json::to_string(&p.files)?,serde_json::to_string(&p.checks)?,p.workspace_id,p.status,p.reason,p.merged_sha,p.attempts,p.created_at,p.updated_at])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn orchestration(&self, id: &str) -> anyhow::Result<Option<crate::orchestrator::OrchestrationView>> {
+        use crate::orchestrator::{OrchestrationView, Part};
+        let o = self.conn.query_row("SELECT id,repo_id,lead_workspace_id,prompt,summary,status,created_at,updated_at,error FROM orchestrations WHERE id=?1", [id], |r| Ok(OrchestrationView { id:r.get(0)?,repo_id:r.get(1)?,lead_workspace_id:r.get(2)?,prompt:r.get(3)?,summary:r.get(4)?,status:r.get(5)?,created_at:r.get(6)?,updated_at:r.get(7)?,error:r.get(8)?,parts:vec![],overlaps:vec![] })).optional()?;
+        let Some(mut o) = o else { return Ok(None) };
+        let mut stmt = self.conn.prepare("SELECT id,idx,title,brief,agent,model,depends_on,files,checks,workspace_id,status,reason,merged_sha,attempts,created_at,updated_at FROM orchestration_parts WHERE orchestration_id=?1 ORDER BY idx")?;
+        let rows = stmt.query_map([id], |r| Ok(Part { id:r.get(0)?,idx:r.get::<_,u32>(1)? as usize,title:r.get(2)?,brief:r.get(3)?,agent:r.get(4)?,model:r.get(5)?,depends_on:json_column(r,6)?,files:json_column(r,7)?,checks:json_column(r,8)?,workspace_id:r.get(9)?,status:r.get(10)?,reason:r.get(11)?,merged_sha:r.get(12)?,attempts:r.get(13)?,created_at:r.get(14)?,updated_at:r.get(15)? }))?;
+        o.parts = rows.collect::<Result<_,_>>()?;
+        o.overlaps = crate::orchestrator::overlaps(&o.parts);
+        Ok(Some(o))
+    }
+    pub fn orchestrations(&self, repo: Option<&str>) -> anyhow::Result<Vec<crate::orchestrator::OrchestrationView>> {
+        let mut stmt = self.conn.prepare("SELECT id FROM orchestrations WHERE (?1 IS NULL OR repo_id=?1) ORDER BY created_at DESC,rowid DESC")?;
+        let ids = stmt.query_map([repo], |r| r.get::<_,String>(0))?.collect::<Result<Vec<_>,_>>()?;
+        ids.iter().filter_map(|id| self.orchestration(id).transpose()).collect()
+    }
+    pub fn orchestration_for_workspace(&self, workspace: &str) -> anyhow::Result<Option<crate::orchestrator::OrchestrationView>> {
+        let id = self.conn.query_row("SELECT id FROM orchestrations WHERE lead_workspace_id=?1 OR id IN (SELECT orchestration_id FROM orchestration_parts WHERE workspace_id=?1) ORDER BY created_at DESC LIMIT 1", [workspace], |r| r.get::<_,String>(0)).optional()?;
+        match id { Some(id) => self.orchestration(&id), None => Ok(None) }
+    }
+}
+fn json_column<T: serde::de::DeserializeOwned>(r: &Row<'_>, i: usize) -> rusqlite::Result<T> {
+    let text: String = r.get(i)?;
+    serde_json::from_str(&text).map_err(|e| rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, Box::new(e)))
 }

@@ -323,6 +323,7 @@ fn publish(app: &AppHandle, state: &AppState, g: &Goal) {
         },
     );
     let _ = app.emit("goal-changed", g);
+    crate::orchestrator::goal_changed(app, state, g);
 }
 fn transition(
     app: &AppHandle,
@@ -659,10 +660,15 @@ pub async fn goal_start(
     max_tokens: Option<u64>,
     max_minutes: Option<u32>,
 ) -> Result<Goal, String> {
+    start_inner(&app, &state, workspace_id, objective, checks, max_turns, max_tokens, max_minutes)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn start_inner(app: &AppHandle, state: &AppState, workspace_id: String, objective: String, checks: Vec<String>, max_turns: Option<u32>, max_tokens: Option<u64>, max_minutes: Option<u32>) -> Result<Goal, String> {
     let _operation = crate::rewind::operation_lock();
     let ws = state.db().workspace(&workspace_id).map_err(crate::err)?;
     if ws.status == "running"
-        || active(&state, &workspace_id)
+        || active(state, &workspace_id)
         || crate::simplify::active(&workspace_id)
     {
         return Err("Pause the current work before starting a goal".into());
@@ -681,7 +687,7 @@ pub async fn goal_start(
         return Err("Invalid goal objective, checks or budget".into());
     }
     let checks = if checks.is_empty() {
-        crate::trunk::resolve_command(&state, &ws)
+        crate::trunk::resolve_command(state, &ws)
             .into_iter()
             .collect()
     } else {
@@ -695,8 +701,8 @@ pub async fn goal_start(
         previous.filter(|g| matches!(g.status.as_str(), "paused" | "blocked" | "budget" | "stuck"))
     {
         transition(
-            &app,
-            &state,
+            app,
+            state,
             old,
             "stopped",
             Some("Replaced by a new goal".into()),
@@ -721,10 +727,10 @@ pub async fn goal_start(
         history: vec![],
     };
     state.db().save_goal(&g).map_err(crate::err)?;
-    publish(&app, &state, &g);
-    if let Err(e) = send_goal(&app, &state, &g, goal_prompt(&g.objective, &g.checks)) {
+    publish(app, state, &g);
+    if let Err(e) = send_goal(app, state, &g, goal_prompt(&g.objective, &g.checks)) {
         // Without a first turn nothing would ever advance the loop.
-        let _ = transition(&app, &state, g, "failed", Some(e.to_string()));
+        let _ = transition(app, state, g, "failed", Some(e.to_string()));
         return Err(e.to_string());
     }
     Ok(g)
