@@ -9,9 +9,10 @@ import { Dot, Row, Segmented, Select, SubHeading, TextInput, Toggle, save, useSe
 /** Small instruct model that returned valid JSON in our tests, ~2 GB. */
 const SUGGESTED_MODEL = "llama3.2:3b";
 
-type TaskField = "modelHandoffBrief" | "modelMemorySuggest" | "modelSuggestions" | "modelWorkspaceName" | "modelCommitMessage" | "modelRoutineSummary" | "modelPrDescription" | "modelTeammateReport" | "modelChiefPlan" | "modelVoiceTidy";
+type TaskField = "modelGoalJudge" | "modelHandoffBrief" | "modelMemorySuggest" | "modelSuggestions" | "modelWorkspaceName" | "modelCommitMessage" | "modelRoutineSummary" | "modelPrDescription" | "modelTeammateReport" | "modelChiefPlan" | "modelVoiceTidy";
 
 const TASKS: { field: TaskField; label: string; description: string; optional: boolean }[] = [
+  { field: "modelGoalJudge", label: "Goal completion", description: "Confirms completion when a goal has no acceptance checks. Off trusts the agent DONE marker.", optional: true },
   { field: "modelHandoffBrief", label: "Session hand-off brief", description: "Preserves goals, decisions and remaining work when starting a fresh session.", optional: false },
   { field: "modelMemorySuggest", label: "Memory suggestions", description: "Durable notes proposed after substantial agent turns.", optional: true },
   { field: "modelSuggestions", label: "Inbox suggestions", description: "Next-prompt ideas on each inbox item.", optional: true },

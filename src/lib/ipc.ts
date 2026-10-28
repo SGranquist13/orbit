@@ -236,6 +236,7 @@ export interface RateLimits {
 export type AgentEvent =
   | ({ type: "rateLimits" } & RateLimits)
   | { type: "sessionStarted"; sessionId: string; model: string | null }
+  | { type: "goal"; status: Goal["status"]; reason: string | null; turn: number; maxTurns: number }
   | { type: "checks"; status: "running" | "passed" | "failed" | "timedOut" | "installFailed"; command: string; tail: string | null; attempt: number; max: number; durationMs: number | null }
   | { type: "userMessage"; text: string; skill?: string; images?: ImageRef[]; files?: FileRef[] }
   | { type: "turnStarted" }
@@ -520,6 +521,9 @@ export interface Settings {
   memoryEnabled: boolean;
   memorySuggest: "off" | "suggest" | "auto";
   modelMemorySuggest: string;
+  modelGoalJudge: string;
+  goalDefaultTurns: number;
+  goalDefaultMinutes: number;
   /** Turns dictated speech into a clean prompt. "off" (default) sends the transcript as heard. */
   modelVoiceTidy: string;
   voiceModel: VoiceModelId;
@@ -1374,4 +1378,23 @@ export const memoryApi = {
   proposals: (repoId?: string) => invoke<MemoryProposal[]>("memory_proposals", { repoId }),
   accept: (id: string, text?: string) => invoke<void>("memory_accept", { id, text }),
   reject: (id: string) => invoke<void>("memory_reject", { id }),
+};
+
+/** Persistent objective driven by Orbit after each completed agent turn. */
+export interface GoalCheck { command: string; ok: boolean; tail: string }
+export interface TurnSig { failingHash: number | null; tools: string[]; toolSequence: string[]; changedFiles: boolean; error: boolean }
+export interface Goal {
+  id: string; workspaceId: string; objective: string; checks: string[];
+  maxTurns: number; maxTokens: number | null; maxMinutes: number | null;
+  status: "running" | "paused" | "done" | "stuck" | "budget" | "blocked" | "stopped" | "failed";
+  reason: string | null; turnsUsed: number; tokensUsed: number;
+  startedAt: number; updatedAt: number; lastCheck: GoalCheck[] | null; history: TurnSig[];
+}
+export const goalApi = {
+  start: (workspaceId: string, objective: string, checks: string[] = [], maxTurns?: number, maxTokens?: number, maxMinutes?: number) => invoke<Goal>("goal_start", { workspaceId, objective, checks, maxTurns, maxTokens, maxMinutes }),
+  pause: (id: string) => invoke<Goal>("goal_pause", { id }),
+  resume: (id: string, extraTurns?: number) => invoke<Goal>("goal_resume", { id, extraTurns }),
+  stop: (id: string) => invoke<Goal>("goal_stop", { id }),
+  get: (workspaceId: string) => invoke<Goal | null>("goal_get", { workspaceId }),
+  list: () => invoke<Goal[]>("goals_list"),
 };

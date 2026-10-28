@@ -418,7 +418,7 @@ const BlockView = memo(function BlockView({ block, active, wsId }: { block: Bloc
           <div data-user-message className="selectable max-w-[80%] whitespace-pre-wrap rounded-[16px] rounded-br-[5px] border border-line bg-hover px-4 py-2.5 text-[14px] leading-relaxed text-fg">
             {block.skill && (
               <span className="mr-1.5 inline-flex items-center gap-1 rounded-[6px] border border-line-strong/60 bg-raised px-1.5 py-px align-[1px] text-[11.5px] font-medium text-dim">
-                <Zap className="size-3" />{block.skill === "orbit:checks" ? "Sent by Orbit" : `/${block.skill}`}
+                <Zap className="size-3" />{(block.skill === "orbit:checks" || block.skill === "orbit:goal") ? "Sent by Orbit" : `/${block.skill}`}
               </span>
             )}
             {block.images && block.images.length > 0 && <ImageRow workspaceId={wsId} images={block.images} className={cn("justify-end", (block.text || block.files?.length) && "mb-2")} />}
@@ -462,6 +462,8 @@ const BlockView = memo(function BlockView({ block, active, wsId }: { block: Bloc
           <span className="dither-rule flex-1 bg-line-strong" />
         </div>
       );
+    case "goal":
+      return <div data-goal={block.event.status} className="text-[11px] text-mute">Goal {block.event.status} - turn {block.event.turn}/{block.event.maxTurns}{block.event.reason && `: ${block.event.reason}`}</div>;
     case "checks": {
       const ev = block.event;
       const label = {

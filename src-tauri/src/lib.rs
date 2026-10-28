@@ -5,6 +5,7 @@
 mod agent;
 mod checks;
 mod turn_checks;
+mod goals;
 mod code;
 mod db;
 mod gh;
@@ -192,11 +193,14 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
             on_agent_event(app, state, ws_id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: true, error: Some(error), interrupted: false });
         }
     }
+    let completion_guard = matches!(ev, AgentEvent::TurnCompleted { .. }).then(rewind::operation_lock);
+    goals::on_event(app, state, ws_id, &ev);
+    // Only read at turn end; checking the db here on every streamed delta would be wasteful.
+    let goal_turn = completion_guard.is_some() && (goals::owns_turn(ws_id) || goals::active(state, ws_id));
     turn_checks::on_event(state, ws_id, &ev);
     let check_turn = if let AgentEvent::TurnCompleted { is_error, interrupted, .. } = &ev {
         Some((turn_checks::generation(ws_id), *is_error, *interrupted, simplify::active(ws_id), state.db().running_run_for_workspace(ws_id).ok().flatten().is_some()))
     } else { None };
-    let completion_guard = matches!(ev, AgentEvent::TurnCompleted { .. }).then(rewind::operation_lock);
     let commit_sha = if completion_guard.is_some() {
         // The model message helper may block_on: run it outside the agent's Tokio task.
         std::thread::scope(|scope| scope.spawn(|| trunk::save_point(app, state, ws_id)).join().unwrap_or(None))
@@ -222,7 +226,7 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
                 let _ = db.set_agent_session(ws_id, session_id);
             }
             // A real user message supersedes the flag; Orbit feedback keeps it until checks pass.
-            AgentEvent::UserMessage { skill, .. } if skill.as_deref() != Some(turn_checks::ORBIT_SKILL) => {
+            AgentEvent::UserMessage { skill, .. } if skill.as_deref() != Some(turn_checks::ORBIT_SKILL) && skill.as_deref() != Some(goals::ORBIT_SKILL) => {
                 if db.clear_checks_failed(ws_id).unwrap_or(false) {
                     updated = db.workspace(ws_id).ok();
                 }
@@ -239,7 +243,6 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
             _ => {}
         }
     }
-    drop(completion_guard);
     let memory_simplify = matches!(ev, AgentEvent::TurnCompleted { .. }) && simplify::active(ws_id);
     simplify::on_event(ws_id, &ev);
     if let AgentEvent::UserMessage { text, .. } = &ev {
@@ -258,7 +261,7 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
         // A routine run defers its notification until it knows whether the run was worth reporting.
         let routine = routines::finish_turn(app, state, ws_id, updated.as_ref(), *is_error, error.as_deref(), *interrupted);
         // The user stopped it themselves, so no notification for interruptions.
-        if !routine && !*interrupted {
+        if !routine && !goal_turn && !*interrupted {
             notify_turn_done(app, &state.settings(), updated.as_ref(), *is_error, error.as_deref());
             remote::on_turn_completed(state, updated.as_ref(), *is_error, error.as_deref());
         }
@@ -273,8 +276,10 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
         emit_workspace(app, &ws);
     }
     if let Some((generation, error, interrupted, simplify, routine)) = check_turn {
-        turn_checks::after_turn(app, state, ws_id, generation, commit_sha.is_some(), error, interrupted, simplify, routine);
+        if goal_turn { goals::after_turn(app, state, ws_id); }
+        else { turn_checks::after_turn(app, state, ws_id, generation, commit_sha.is_some(), error, interrupted, simplify, routine); }
     }
+    drop(completion_guard);
 }
 
 pub(crate) fn notify_turn_done(app: &AppHandle, settings: &settings::Settings, ws: Option<&Workspace>, is_error: bool, error: Option<&str>) {
@@ -1107,7 +1112,9 @@ async fn mark_pr_ready(state: State<'_, AppState>, id: String, number: u64) -> C
 }
 
 #[tauri::command]
-fn interrupt(state: State<AppState>, id: String) {
+fn interrupt(app: AppHandle, state: State<AppState>, id: String) {
+    let _operation = rewind::operation_lock();
+    goals::pause_workspace(&app, &state, &id, "Interrupted");
     if let Some(h) = state.sessions_lock().get(&id) {
         h.send(Command::Interrupt);
     }
@@ -1662,6 +1669,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            goals::goal_start, goals::goal_pause, goals::goal_resume, goals::goal_stop, goals::goal_get, goals::goals_list,
             memory::memory_get,
             memory::memory_set,
             memory::memory_proposals,

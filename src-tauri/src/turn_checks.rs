@@ -159,6 +159,7 @@ pub fn after_turn(
     simplify: bool,
     routine: bool,
 ) {
+    if crate::goals::active(state, id) { return; }
     let mut all = WORKSPACES.lock().unwrap();
     let entry = all.entry(id.into()).or_default();
     if entry.generation != generation {
@@ -218,7 +219,12 @@ fn readonly(state: &AppState, ws: &crate::Workspace) -> bool {
         .unwrap_or(profile)
 }
 
+pub fn run_check(state: &AppState, path: &Path, command: &str) -> checks::CheckResult {
+    checks::run(path, command, crate::trunk::run_options(state))
+}
+
 fn run_job(app: &AppHandle, state: &AppState, id: &str, job: Job) {
+    if crate::goals::active(state, id) { return; }
     let Ok(ws) = state.db().workspace(id) else {
         return;
     };
@@ -261,14 +267,14 @@ fn run_job(app: &AppHandle, state: &AppState, id: &str, job: Job) {
             },
         );
     }
-    let result = checks::run(wt, &command, crate::trunk::run_options(state));
+    let result = run_check(state, wt, &command);
     // Serialize the stale check and send against composer sends and rewind operations.
     let _operation = crate::rewind::operation_lock();
     if !current(id, job.generation) {
         return;
     }
     let settings = state.settings();
-    if settings.turn_checks == "off" || crate::simplify::active(id) {
+    if settings.turn_checks == "off" || crate::simplify::active(id) || crate::goals::active(state, id) {
         return;
     }
     let routine = state

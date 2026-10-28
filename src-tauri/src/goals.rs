@@ -1,0 +1,1297 @@
+//! Persistent, Orbit-driven objectives. Checks and model calls run outside the event thread.
+use crate::{
+    agent::{AgentEvent, Command},
+    db,
+    turn_checks::failure_tail,
+    AppState,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeSet, HashMap},
+    hash::{Hash, Hasher},
+    path::Path,
+    sync::{LazyLock, Mutex},
+};
+use tauri::{AppHandle, Emitter, State};
+
+pub const ORBIT_SKILL: &str = "orbit:goal";
+pub const REPEAT_TURNS: usize = 3;
+pub const MAX_HISTORY: usize = 50;
+pub const ERROR_RETRIES: usize = 2;
+pub const TAIL_BYTES: usize = 6000;
+pub const PROMPT_BYTES: usize = 24000;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Goal {
+    pub id: String,
+    pub workspace_id: String,
+    pub objective: String,
+    pub checks: Vec<String>,
+    pub max_turns: u32,
+    pub max_tokens: Option<u64>,
+    pub max_minutes: Option<u32>,
+    pub status: String,
+    pub reason: Option<String>,
+    pub turns_used: u32,
+    pub tokens_used: u64,
+    pub started_at: i64,
+    pub updated_at: i64,
+    pub last_check: Option<Vec<Check>>,
+    pub history: Vec<TurnSig>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Check {
+    pub command: String,
+    pub ok: bool,
+    pub tail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnSig {
+    pub failing_hash: Option<u64>,
+    pub tools: BTreeSet<String>,
+    pub tool_sequence: Vec<String>,
+    pub changed_files: bool,
+    #[serde(default)]
+    pub error: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Marker {
+    None,
+    Done,
+    Blocked(String),
+}
+#[derive(Debug, Clone, PartialEq)]
+pub enum StuckReason {
+    RepeatedChecks,
+    NoChanges,
+    RepeatedTools,
+}
+impl std::fmt::Display for StuckReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::RepeatedChecks => "The same checks failed three turns in a row",
+            Self::NoChanges => "No files changed in three turns while checks failed",
+            Self::RepeatedTools => "The same tool calls repeated three turns in a row",
+        })
+    }
+}
+#[derive(Debug, PartialEq)]
+pub enum Decision {
+    Done,
+    Continue,
+    Budget(&'static str),
+    Stuck(StuckReason),
+    Blocked(String),
+    Failed(String),
+}
+
+fn clip(s: &str, max: usize) -> &str {
+    let mut end = s.len().min(max);
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+pub fn goal_prompt(objective: &str, checks: &[String]) -> String {
+    let checks = if checks.is_empty() {
+        "No acceptance command is available. Orbit will use your DONE marker and an optional model judgement.".into()
+    } else {
+        format!(
+            "Acceptance checks Orbit will run after every turn:\n{}",
+            clip(&checks.join("\n"), 10000)
+        )
+    };
+    format!("Objective:\n{}\n\n{checks}\n\nOrbit will keep sending follow-ups until the acceptance checks pass or the budget ends. Work in small verifiable steps. Commit nothing; Orbit's save points handle commits. End your turn with a line `GOAL: DONE` when you believe the objective is met, or `GOAL: BLOCKED <one question>` when you need the user. Otherwise just stop when the step is done.", clip(objective, PROMPT_BYTES / 2))
+}
+pub fn continue_prompt(objective: &str, results: &[Check], turn: u32, max_turns: u32) -> String {
+    let mut failures = String::new();
+    for c in results.iter().filter(|c| !c.ok) {
+        if failures.len() >= PROMPT_BYTES / 2 {
+            break;
+        }
+        failures.push_str(&format!(
+            "\n`{}` failed:\n{}\n",
+            clip(&c.command, 1000),
+            failure_tail(&c.tail, 60, TAIL_BYTES)
+        ));
+    }
+    format!("Objective:\n{}\nTurn {turn} of {max_turns}; {} turns remain.\n{}\nContinue toward the objective; take the next concrete step. Commit nothing. Use GOAL: DONE or GOAL: BLOCKED <one question> on the last line when appropriate.", clip(objective, 8000), max_turns.saturating_sub(turn), clip(&failures, PROMPT_BYTES / 2))
+}
+pub fn parse_marker(text: &str) -> Marker {
+    let line = text.trim().lines().last().unwrap_or("").trim();
+    let Some((prefix, rest)) = line.split_once(':') else {
+        return Marker::None;
+    };
+    if !prefix.trim().eq_ignore_ascii_case("GOAL") {
+        return Marker::None;
+    }
+    let rest = rest.trim();
+    if rest.eq_ignore_ascii_case("DONE") {
+        return Marker::Done;
+    }
+    let mut words = rest.splitn(2, char::is_whitespace);
+    if words
+        .next()
+        .is_some_and(|w| w.eq_ignore_ascii_case("BLOCKED"))
+    {
+        if let Some(question) = words.next().map(str::trim).filter(|q| !q.is_empty()) {
+            return Marker::Blocked(clip(question, 2000).into());
+        }
+    }
+    Marker::None
+}
+fn hash(value: impl Hash) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    value.hash(&mut h);
+    h.finish()
+}
+pub fn signature(events: &[AgentEvent], results: &[Check], changed_files: bool) -> TurnSig {
+    let failures: BTreeSet<_> = results
+        .iter()
+        .filter(|c| !c.ok)
+        .map(|c| format!("{}:{}", c.command, failure_tail(&c.tail, 60, TAIL_BYTES)))
+        .collect();
+    let tool_sequence: Vec<String> = events
+        .iter()
+        .filter_map(|e| {
+            if let AgentEvent::ToolCall { name, input, .. } = e {
+                let target = [
+                    "file_path",
+                    "path",
+                    "command",
+                    "pattern",
+                    "query",
+                    "files",
+                    "notebook_path",
+                ]
+                .iter()
+                .filter_map(|k| input.get(k).map(|v| format!("{k}={v}")))
+                .collect::<Vec<_>>()
+                .join(";");
+                Some(format!("{name}:{target}"))
+            } else {
+                None
+            }
+        })
+        .collect();
+    TurnSig {
+        failing_hash: (!failures.is_empty()).then(|| hash(failures)),
+        tools: tool_sequence.iter().cloned().collect(),
+        tool_sequence,
+        changed_files,
+        error: events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::TurnCompleted { is_error: true, .. })),
+    }
+}
+pub fn stuck(history: &[TurnSig]) -> Option<StuckReason> {
+    if history.len() < REPEAT_TURNS {
+        return None;
+    }
+    let last = &history[history.len() - REPEAT_TURNS..];
+    if last[0].failing_hash.is_some() && last.iter().all(|s| s.failing_hash == last[0].failing_hash)
+    {
+        return Some(StuckReason::RepeatedChecks);
+    }
+    if last
+        .iter()
+        .all(|s| !s.changed_files && s.failing_hash.is_some())
+    {
+        return Some(StuckReason::NoChanges);
+    }
+    if !last[0].tool_sequence.is_empty()
+        && last
+            .iter()
+            .all(|s| s.tool_sequence == last[0].tool_sequence)
+    {
+        return Some(StuckReason::RepeatedTools);
+    }
+    None
+}
+pub fn decide(
+    goal: &Goal,
+    checks_all_pass: Option<bool>,
+    marker: Marker,
+    usage: u64,
+    elapsed_ms: u64,
+    stuck_reason: Option<StuckReason>,
+) -> Decision {
+    let errors = goal.history.iter().rev().take_while(|s| s.error).count();
+    if errors > ERROR_RETRIES {
+        return Decision::Failed("The agent failed three consecutive turns".into());
+    }
+    if errors == 0
+        && (checks_all_pass == Some(true) || (checks_all_pass.is_none() && marker == Marker::Done))
+    {
+        return Decision::Done;
+    }
+    if let Marker::Blocked(q) = marker {
+        return Decision::Blocked(q);
+    }
+    if goal.turns_used >= goal.max_turns {
+        return Decision::Budget("turns");
+    }
+    if goal.max_tokens.is_some_and(|max| usage >= max) {
+        return Decision::Budget("tokens");
+    }
+    if goal
+        .max_minutes
+        .is_some_and(|max| elapsed_ms >= u64::from(max) * 60000)
+    {
+        return Decision::Budget("minutes");
+    }
+    if errors == 0 {
+        if let Some(reason) = stuck_reason {
+            return Decision::Stuck(reason);
+        }
+    }
+    Decision::Continue
+}
+
+// Generation invalidates in-flight checks/judgements on takeover, pause, stop and resume.
+#[derive(Default)]
+struct Stage {
+    generation: u64,
+    baseline: u64,
+    goal_id: Option<String>,
+    waiting: bool,
+}
+static STAGES: LazyLock<Mutex<HashMap<String, Stage>>> = LazyLock::new(Default::default);
+fn generation(id: &str) -> u64 {
+    STAGES
+        .lock()
+        .unwrap()
+        .get(id)
+        .map(|s| s.generation)
+        .unwrap_or(0)
+}
+fn invalidate(id: &str) {
+    STAGES
+        .lock()
+        .unwrap()
+        .entry(id.into())
+        .or_default()
+        .generation += 1;
+}
+pub fn owns_turn(id: &str) -> bool {
+    STAGES
+        .lock()
+        .unwrap()
+        .get(id)
+        .is_some_and(|s| s.waiting && s.goal_id.is_some())
+}
+pub fn active(state: &AppState, id: &str) -> bool {
+    state
+        .db()
+        .goal_for_workspace(id)
+        .ok()
+        .flatten()
+        .is_some_and(|g| g.status == "running")
+}
+fn snapshot(path: &str) -> u64 {
+    let path = Path::new(path);
+    let mut parts = vec![
+        crate::git::run(path, &["rev-parse", "HEAD"]).unwrap_or_default(),
+        crate::git::run(path, &["diff", "HEAD"]).unwrap_or_default(),
+    ];
+    if let Ok(files) = crate::git::run(path, &["ls-files", "--others", "--exclude-standard"]) {
+        for file in files.lines() {
+            parts.push(format!(
+                "{file}:{}",
+                hash(std::fs::read(path.join(file)).unwrap_or_default())
+            ));
+        }
+    }
+    hash(parts)
+}
+fn publish(app: &AppHandle, state: &AppState, g: &Goal) {
+    crate::on_agent_event(
+        app,
+        state,
+        &g.workspace_id,
+        AgentEvent::Goal {
+            status: g.status.clone(),
+            reason: g.reason.clone(),
+            turn: g.turns_used,
+            max_turns: g.max_turns,
+        },
+    );
+    let _ = app.emit("goal-changed", g);
+}
+fn transition(
+    app: &AppHandle,
+    state: &AppState,
+    mut g: Goal,
+    status: &str,
+    reason: Option<String>,
+) -> anyhow::Result<Goal> {
+    invalidate(&g.workspace_id);
+    g.status = status.into();
+    g.reason = reason;
+    g.updated_at = db::now();
+    state.db().save_goal(&g)?;
+    publish(app, state, &g);
+    Ok(g)
+}
+pub fn pause_workspace(app: &AppHandle, state: &AppState, id: &str, reason: &str) {
+    let goal = state.db().goal_for_workspace(id).ok().flatten();
+    if let Some(g) = goal.filter(|g| g.status == "running") {
+        let _ = transition(app, state, g, "paused", Some(reason.into()));
+    }
+}
+pub fn on_event(app: &AppHandle, state: &AppState, id: &str, event: &AgentEvent) {
+    match event {
+        AgentEvent::UserMessage { skill, .. } => {
+            if skill.as_deref() != Some(ORBIT_SKILL) {
+                pause_workspace(app, state, id, "You took over");
+            }
+            invalidate(id);
+            let goal = state
+                .db()
+                .goal_for_workspace(id)
+                .ok()
+                .flatten()
+                .filter(|g| g.status == "running");
+            let workspace = if goal.is_some() {
+                state.db().workspace(id).ok()
+            } else {
+                None
+            };
+            let baseline = workspace.map(|ws| snapshot(&ws.path)).unwrap_or(0);
+            let mut all = STAGES.lock().unwrap();
+            let stage = all.entry(id.into()).or_default();
+            // A steer takes over the in-flight turn; its final Usage still belongs to this goal.
+            if goal.is_some() || !stage.waiting {
+                stage.goal_id = goal.map(|g| g.id);
+                stage.waiting = stage.goal_id.is_some();
+                stage.baseline = baseline;
+            }
+        }
+        AgentEvent::TurnCompleted {
+            interrupted: true, ..
+        } => pause_workspace(app, state, id, "Interrupted"),
+        _ => {}
+    }
+}
+fn record_usage(g: &mut Goal, events: &[AgentEvent]) {
+    g.turns_used = g.turns_used.saturating_add(1);
+    let tokens = events
+        .iter()
+        .rev()
+        .find_map(|e| {
+            if let AgentEvent::Usage {
+                input_tokens,
+                output_tokens,
+                cache_write_tokens,
+                ..
+            } = e
+            {
+                Some(
+                    input_tokens
+                        .saturating_add(*output_tokens)
+                        .saturating_add(*cache_write_tokens),
+                )
+            } else {
+                None
+            }
+        })
+        .unwrap_or(0);
+    g.tokens_used = g.tokens_used.saturating_add(tokens);
+}
+
+fn record_signature(history: &mut Vec<TurnSig>, sig: TurnSig) {
+    history.push(sig);
+    if history.len() > MAX_HISTORY {
+        history.drain(..history.len() - MAX_HISTORY);
+    }
+}
+
+pub fn after_turn(app: &AppHandle, state: &AppState, id: &str) {
+    let _operation = crate::rewind::operation_lock();
+    let owned = {
+        let mut all = STAGES.lock().unwrap();
+        let Some(stage) = all.get_mut(id).filter(|s| s.waiting) else {
+            return;
+        };
+        stage.waiting = false;
+        stage.goal_id.clone()
+    };
+    let Some(goal_id) = owned else {
+        return;
+    };
+    let goal = state.db().goal(&goal_id).ok().flatten();
+    let Some(mut g) = goal else {
+        return;
+    };
+    let events = state.db().events(id).unwrap_or_default();
+    let events = crate::memory::turn_events(&events)
+        .into_iter()
+        .map(|e| e.event)
+        .collect::<Vec<_>>();
+    record_usage(&mut g, &events);
+    g.updated_at = db::now();
+    if state.db().save_goal(&g).is_err() {
+        return;
+    }
+    if g.status != "running" {
+        publish(app, state, &g);
+        return;
+    }
+    let epoch = generation(id);
+    let (app, state) = (app.clone(), state.clone());
+    tauri::async_runtime::spawn_blocking(move || run_turn(&app, &state, g, events, epoch));
+}
+
+fn current(state: &AppState, g: &Goal, epoch: u64) -> bool {
+    generation(&g.workspace_id) == epoch
+        && state
+            .db()
+            .goal(&g.id)
+            .ok()
+            .flatten()
+            .is_some_and(|now| now.status == "running" && now.turns_used == g.turns_used)
+}
+fn followup(g: &Goal) -> String {
+    format!(
+        "{}\nTokens used: {} (limit: {}). Elapsed minutes: {} (limit: {}).",
+        continue_prompt(
+            &g.objective,
+            g.last_check.as_deref().unwrap_or(&[]),
+            g.turns_used,
+            g.max_turns
+        ),
+        g.tokens_used,
+        g.max_tokens
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| "none".into()),
+        (db::now() - g.started_at).max(0) / 60000,
+        g.max_minutes
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| "none".into())
+    )
+}
+fn send_goal(app: &AppHandle, state: &AppState, g: &Goal, prompt: String) -> anyhow::Result<()> {
+    crate::send(
+        app,
+        state,
+        &g.workspace_id,
+        prompt.clone(),
+        Some(ORBIT_SKILL.into()),
+        prompt,
+    )
+}
+fn run_turn(app: &AppHandle, state: &AppState, mut g: Goal, events: Vec<AgentEvent>, epoch: u64) {
+    let result = (|| -> anyhow::Result<()> {
+        let ws = state.db().workspace(&g.workspace_id)?;
+        if !current(state, &g, epoch) {
+            return Ok(());
+        }
+        let changed = snapshot(&ws.path)
+            != STAGES
+                .lock()
+                .unwrap()
+                .get(&g.workspace_id)
+                .map(|s| s.baseline)
+                .unwrap_or(0);
+        let mut results = vec![];
+        for command in &g.checks {
+            if !current(state, &g, epoch) {
+                return Ok(());
+            }
+            crate::on_agent_event(
+                app,
+                state,
+                &g.workspace_id,
+                AgentEvent::Checks {
+                    status: "running".into(),
+                    command: command.clone(),
+                    tail: None,
+                    attempt: g.turns_used,
+                    max: g.max_turns,
+                    duration_ms: None,
+                },
+            );
+            let result = crate::turn_checks::run_check(state, Path::new(&ws.path), command);
+            let tail = failure_tail(&result.output_tail, 60, TAIL_BYTES);
+            results.push(Check {
+                command: command.clone(),
+                ok: result.ok,
+                tail: tail.clone(),
+            });
+            if !current(state, &g, epoch) {
+                return Ok(());
+            }
+            crate::on_agent_event(
+                app,
+                state,
+                &g.workspace_id,
+                AgentEvent::Checks {
+                    status: if result.ok { "passed" } else { "failed" }.into(),
+                    command: command.clone(),
+                    tail: (!result.ok).then_some(tail),
+                    attempt: g.turns_used,
+                    max: g.max_turns,
+                    duration_ms: Some(result.duration_ms),
+                },
+            );
+        }
+        let text = events
+            .iter()
+            .rev()
+            .find_map(|e| {
+                if let AgentEvent::Message { text } = e {
+                    Some(text.as_str())
+                } else {
+                    None
+                }
+            })
+            .unwrap_or("");
+        let mut marker = parse_marker(text);
+        if results.is_empty()
+            && marker == Marker::Done
+            && state.settings().model_goal_judge != "off"
+        {
+            let prompt = format!(
+                "Objective:\n{}\nAgent's final response:\n{}\nIs the objective met?",
+                clip(&g.objective, 12000),
+                clip(text, 12000)
+            );
+            let schema = serde_json::json!({"type":"object","properties":{"done":{"type":"boolean"}},"required":["done"]});
+            let judgement = tauri::async_runtime::block_on(crate::llm::complete_json(
+                state,
+                crate::llm::Task::GoalJudge,
+                "Judge whether the objective is met based on the evidence. Return JSON.",
+                &prompt,
+                &schema,
+            ));
+            if let Ok(Some(v)) = judgement {
+                if v["done"].as_bool() == Some(false) {
+                    marker = Marker::None;
+                }
+            }
+        }
+        let _operation = crate::rewind::operation_lock();
+        if !current(state, &g, epoch) {
+            return Ok(());
+        }
+        let latest = state.db().goal(&g.id)?;
+        if let Some(latest) = latest {
+            g.max_turns = latest.max_turns;
+        }
+        record_signature(&mut g.history, signature(&events, &results, changed));
+        g.last_check = Some(results.clone());
+        g.updated_at = db::now();
+        let decision = decide(
+            &g,
+            (!results.is_empty()).then(|| results.iter().all(|c| c.ok)),
+            marker,
+            g.tokens_used,
+            (db::now() - g.started_at).max(0) as u64,
+            stuck(&g.history),
+        );
+        let (status, reason) = match decision {
+            Decision::Done => ("done", Some("Acceptance criteria met".into())),
+            Decision::Continue => ("running", None),
+            Decision::Budget(which) => ("budget", Some(format!("Goal {which} budget exhausted"))),
+            Decision::Stuck(reason) => ("stuck", Some(reason.to_string())),
+            Decision::Blocked(question) => ("blocked", Some(question)),
+            Decision::Failed(message) => ("failed", Some(message)),
+        };
+        let g = transition(app, state, g.clone(), status, reason)?;
+        let failed = results.iter().find(|c| !c.ok);
+        let updated = state
+            .db()
+            .set_checks(
+                &g.workspace_id,
+                failed.is_some(),
+                failed.map(|c| c.command.as_str()).unwrap_or(""),
+                failed.map(|c| c.tail.as_str()).unwrap_or(""),
+            )
+            .ok();
+        if let Some(ws) = updated {
+            crate::emit_workspace(app, &ws);
+        }
+        if status == "running" {
+            let _ = send_goal(app, state, &g, followup(&g));
+        } else {
+            crate::notify_turn_done(
+                app,
+                &state.settings(),
+                Some(&ws),
+                status != "done",
+                g.reason.as_deref(),
+            );
+        }
+        Ok(())
+    })();
+    if let Err(error) = result {
+        let _operation = crate::rewind::operation_lock();
+        if current(state, &g, epoch) {
+            let workspace = state.db().workspace(&g.workspace_id).ok();
+            let message = error.to_string();
+            let _ = transition(app, state, g, "failed", Some(message.clone()));
+            crate::notify_turn_done(
+                app,
+                &state.settings(),
+                workspace.as_ref(),
+                true,
+                Some(&message),
+            );
+        }
+    }
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn goal_start(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    workspace_id: String,
+    objective: String,
+    checks: Vec<String>,
+    max_turns: Option<u32>,
+    max_tokens: Option<u64>,
+    max_minutes: Option<u32>,
+) -> Result<Goal, String> {
+    let _operation = crate::rewind::operation_lock();
+    let ws = state.db().workspace(&workspace_id).map_err(crate::err)?;
+    if ws.status == "running"
+        || active(&state, &workspace_id)
+        || crate::simplify::active(&workspace_id)
+    {
+        return Err("Pause the current work before starting a goal".into());
+    }
+    let settings = state.settings();
+    let turns = max_turns.unwrap_or(settings.goal_default_turns);
+    let minutes = max_minutes.unwrap_or(settings.goal_default_minutes);
+    if objective.trim().is_empty()
+        || objective.len() > 12000
+        || checks.len() > 20
+        || checks.iter().any(|c| c.trim().is_empty() || c.len() > 4000)
+        || turns == 0
+        || minutes == 0
+        || max_tokens.is_some_and(|n| n == 0 || n > i64::MAX as u64)
+    {
+        return Err("Invalid goal objective, checks or budget".into());
+    }
+    let checks = if checks.is_empty() {
+        crate::trunk::resolve_command(&state, &ws)
+            .into_iter()
+            .collect()
+    } else {
+        checks
+    };
+    let previous = state
+        .db()
+        .goal_for_workspace(&workspace_id)
+        .map_err(crate::err)?;
+    if let Some(old) =
+        previous.filter(|g| matches!(g.status.as_str(), "paused" | "blocked" | "budget" | "stuck"))
+    {
+        transition(
+            &app,
+            &state,
+            old,
+            "stopped",
+            Some("Replaced by a new goal".into()),
+        )
+        .map_err(crate::err)?;
+    }
+    let g = Goal {
+        id: uuid::Uuid::new_v4().to_string(),
+        workspace_id,
+        objective: objective.trim().into(),
+        checks,
+        max_turns: turns,
+        max_tokens,
+        max_minutes: Some(minutes),
+        status: "running".into(),
+        reason: None,
+        turns_used: 0,
+        tokens_used: 0,
+        started_at: db::now(),
+        updated_at: db::now(),
+        last_check: None,
+        history: vec![],
+    };
+    state.db().save_goal(&g).map_err(crate::err)?;
+    publish(&app, &state, &g);
+    if let Err(e) = send_goal(&app, &state, &g, goal_prompt(&g.objective, &g.checks)) {
+        // Without a first turn nothing would ever advance the loop.
+        let _ = transition(&app, &state, g, "failed", Some(e.to_string()));
+        return Err(e.to_string());
+    }
+    Ok(g)
+}
+#[tauri::command]
+pub fn goal_pause(app: AppHandle, state: State<AppState>, id: String) -> Result<Goal, String> {
+    let _operation = crate::rewind::operation_lock();
+    let g = state
+        .db()
+        .goal(&id)
+        .map_err(crate::err)?
+        .ok_or("Goal not found")?;
+    if g.status != "running" {
+        return Ok(g);
+    }
+    transition(&app, &state, g, "paused", Some("Paused by you".into())).map_err(crate::err)
+}
+#[tauri::command]
+pub async fn goal_resume(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    extra_turns: Option<u32>,
+) -> Result<Goal, String> {
+    let _operation = crate::rewind::operation_lock();
+    let mut g = state
+        .db()
+        .goal(&id)
+        .map_err(crate::err)?
+        .ok_or("Goal not found")?;
+    if matches!(g.status.as_str(), "done" | "stopped" | "failed") {
+        return Err("This goal has ended; start a new goal".into());
+    }
+    g.max_turns = g.max_turns.saturating_add(extra_turns.unwrap_or(0));
+    let already_running = g.status == "running";
+    if already_running {
+        g.updated_at = db::now();
+        state.db().save_goal(&g).map_err(crate::err)?;
+        publish(&app, &state, &g);
+        return Ok(g);
+    }
+    if g.turns_used >= g.max_turns
+        || g.max_tokens.is_some_and(|max| g.tokens_used >= max)
+        || g.max_minutes
+            .is_some_and(|max| (db::now() - g.started_at).max(0) as u64 >= u64::from(max) * 60000)
+    {
+        return Err("Goal budget exhausted; add turns or start a new goal".into());
+    }
+    let g = transition(&app, &state, g, "running", None).map_err(crate::err)?;
+    let ws = state.db().workspace(&g.workspace_id).map_err(crate::err)?;
+    if ws.status != "running" {
+        let _ = send_goal(&app, &state, &g, followup(&g));
+    } else if !owns_turn(&g.workspace_id) {
+        // Resume may be requested during a user-owned turn. Its completion advances the loop.
+        let baseline = snapshot(&ws.path);
+        let mut all = STAGES.lock().unwrap();
+        let stage = all.entry(g.workspace_id.clone()).or_default();
+        stage.goal_id = Some(g.id.clone());
+        stage.waiting = true;
+        stage.baseline = baseline;
+    }
+    Ok(g)
+}
+#[tauri::command]
+pub fn goal_stop(app: AppHandle, state: State<AppState>, id: String) -> Result<Goal, String> {
+    let _operation = crate::rewind::operation_lock();
+    let g = state
+        .db()
+        .goal(&id)
+        .map_err(crate::err)?
+        .ok_or("Goal not found")?;
+    let g = transition(&app, &state, g, "stopped", Some("Stopped by you".into()))
+        .map_err(crate::err)?;
+    if let Some(h) = state.sessions_lock().get(&g.workspace_id) {
+        h.send(Command::Interrupt);
+    }
+    Ok(g)
+}
+#[tauri::command]
+pub fn goal_get(state: State<AppState>, workspace_id: String) -> Result<Option<Goal>, String> {
+    state
+        .db()
+        .goal_for_workspace(&workspace_id)
+        .map_err(crate::err)
+}
+#[tauri::command]
+pub fn goals_list(state: State<AppState>) -> Result<Vec<Goal>, String> {
+    state.db().goals().map_err(crate::err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn goal() -> Goal {
+        Goal {
+            id: "g1".into(),
+            workspace_id: "w1".into(),
+            objective: "Create answer.txt containing 42".into(),
+            checks: vec!["test answer".into()],
+            max_turns: 20,
+            max_tokens: Some(10000),
+            max_minutes: Some(120),
+            status: "running".into(),
+            reason: None,
+            turns_used: 1,
+            tokens_used: 123,
+            started_at: db::now(),
+            updated_at: db::now(),
+            last_check: None,
+            history: vec![],
+        }
+    }
+    fn seed_workspaces(db: &db::Db) {
+        db.insert_repo(&crate::Repo {
+            id: "r1".into(),
+            name: "repo".into(),
+            path: "/repo".into(),
+            base_branch: "main".into(),
+        })
+        .unwrap();
+        for id in ["w1", "w2"] {
+            db.insert_workspace(&crate::Workspace {
+                id: id.into(),
+                repo_id: "r1".into(),
+                name: id.into(),
+                branch: id.into(),
+                path: format!("/{id}"),
+                agent: "claude".into(),
+                status: "idle".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        }
+    }
+    fn check(tail: &str) -> Check {
+        Check {
+            command: "test answer".into(),
+            ok: false,
+            tail: tail.into(),
+        }
+    }
+    #[test]
+    fn markers_only_on_the_last_nonempty_line() {
+        for text in ["GOAL: DONE", " \n work\n goal : done \n\n", "Goal:\tDoNe"] {
+            assert_eq!(parse_marker(text), Marker::Done);
+        }
+        for text in [
+            "GOAL: BLOCKED Which API?",
+            " \nGoal : blocked\t Which API? \n",
+        ] {
+            assert_eq!(parse_marker(text), Marker::Blocked("Which API?".into()));
+        }
+        for text in [
+            "",
+            "Done",
+            "GOAL: DONE\nmore work",
+            "GOAL: BLOCKED Which API?\ncontinued",
+            "GOAL: BLOCKED",
+            "GOAL: DONE please",
+            "GOAL: BLOCKEDNESS question",
+            "`GOAL: DONE`",
+            "example GOAL: DONE",
+            "GOAL: DONE\n```",
+        ] {
+            assert_eq!(parse_marker(text), Marker::None, "{text}");
+        }
+        assert!(
+            matches!(parse_marker(&format!("GOAL: BLOCKED {}", "x".repeat(3000))), Marker::Blocked(q) if q.len() == 2000)
+        );
+    }
+    #[test]
+    fn prompts_include_protocol_and_bound_untrusted_output() {
+        let first = goal_prompt("Make 42", &["npm test".into()]);
+        for needle in [
+            "Make 42",
+            "npm test",
+            "after every turn",
+            "follow-ups",
+            "small verifiable steps",
+            "Commit nothing",
+            "GOAL: DONE",
+            "GOAL: BLOCKED",
+        ] {
+            assert!(first.contains(needle), "{needle}");
+        }
+        assert!(goal_prompt("Make 42", &[]).contains("optional model judgement"));
+        let next = continue_prompt(
+            "Make 42",
+            &[
+                check("old\n\x1b[31mfailed\x1b[0m"),
+                Check {
+                    command: "pass".into(),
+                    ok: true,
+                    tail: "do not show me".into(),
+                },
+            ],
+            3,
+            4,
+        );
+        for needle in [
+            "Make 42",
+            "test answer",
+            "failed",
+            "1 turns remain",
+            "next concrete step",
+        ] {
+            assert!(next.contains(needle));
+        }
+        assert!(!next.contains("do not show me"));
+        assert!(!next.contains('\x1b'));
+        assert!(continue_prompt("x", &[], 10, 4).contains("0 turns remain"));
+        let huge = "\u{1f600}".repeat(20000);
+        assert!(goal_prompt(&huge, &[huge.clone()]).len() <= PROMPT_BYTES);
+        assert!(continue_prompt(&huge, &vec![check(&huge); 50], 3, 4).len() <= PROMPT_BYTES);
+    }
+    #[test]
+    fn signatures_ignore_tool_ids_and_check_order_but_keep_targets_and_sequence() {
+        let call = |id: &str, path: &str| AgentEvent::ToolCall {
+            id: id.into(),
+            name: "Read".into(),
+            input: json!({"file_path":path}),
+        };
+        let a = signature(&[call("a", "src/a")], &[check("\x1b[31moops\x1b[0m")], true);
+        assert_eq!(a, signature(&[call("b", "src/a")], &[check("oops")], true));
+        assert_ne!(
+            a.tools,
+            signature(&[call("a", "src/b")], &[check("oops")], true).tools
+        );
+        assert_ne!(
+            a.failing_hash,
+            signature(&[], &[check("different")], true).failing_hash
+        );
+        assert_ne!(a.changed_files, signature(&[], &[], false).changed_files);
+        let mut results = vec![check("one"), check("two")];
+        let before = signature(&[], &results, false);
+        results.reverse();
+        assert_eq!(
+            before.failing_hash,
+            signature(&[], &results, false).failing_hash
+        );
+        assert_eq!(signature(&[], &[], false).failing_hash, None);
+        assert!(
+            signature(
+                &[AgentEvent::TurnCompleted {
+                    duration_ms: None,
+                    cost_usd: None,
+                    is_error: true,
+                    error: Some("oops".into()),
+                    interrupted: false
+                }],
+                &[],
+                false
+            )
+            .error
+        );
+        assert_ne!(
+            signature(&[call("a", "a"), call("b", "b")], &[], true).tool_sequence,
+            signature(&[call("b", "b"), call("a", "a")], &[], true).tool_sequence
+        );
+    }
+    #[test]
+    fn all_stuck_rules_and_short_or_changing_histories() {
+        let sig = signature(&[], &[check("oops")], true);
+        assert_eq!(
+            stuck(&vec![sig.clone(); 3]),
+            Some(StuckReason::RepeatedChecks)
+        );
+        assert_eq!(stuck(&vec![sig.clone(); 2]), None);
+        assert_eq!(stuck(&[]), None);
+        let different: Vec<_> = (0..3)
+            .map(|i| signature(&[], &[check(&i.to_string())], false))
+            .collect();
+        assert_eq!(stuck(&different), Some(StuckReason::NoChanges));
+        let calls = vec![AgentEvent::ToolCall {
+            id: "x".into(),
+            name: "Read".into(),
+            input: json!({"path":"a"}),
+        }];
+        assert_eq!(
+            stuck(&vec![signature(&calls, &[], true); 3]),
+            Some(StuckReason::RepeatedTools)
+        );
+        assert_eq!(stuck(&vec![signature(&[], &[], false); 3]), None);
+        let mut changes = different;
+        changes[2].changed_files = true;
+        assert_eq!(stuck(&changes), None);
+        let mut history = vec![sig; 3];
+        history.push(signature(&[], &[], true));
+        assert_eq!(stuck(&history), None);
+    }
+    #[test]
+    fn decisions_require_checks_or_done_and_apply_priority() {
+        let mut g = goal();
+        assert_eq!(
+            decide(&g, Some(false), Marker::Done, 123, 0, None),
+            Decision::Continue
+        );
+        assert_eq!(
+            decide(&g, None, Marker::None, 123, 0, None),
+            Decision::Continue
+        );
+        assert_eq!(decide(&g, None, Marker::Done, 123, 0, None), Decision::Done);
+        g.turns_used = g.max_turns;
+        assert_eq!(
+            decide(
+                &g,
+                Some(true),
+                Marker::Blocked("q".into()),
+                20000,
+                u64::MAX,
+                Some(StuckReason::NoChanges)
+            ),
+            Decision::Done
+        );
+        assert_eq!(
+            decide(
+                &g,
+                Some(false),
+                Marker::Blocked("q".into()),
+                20000,
+                u64::MAX,
+                None
+            ),
+            Decision::Blocked("q".into())
+        );
+        assert_eq!(
+            decide(
+                &g,
+                Some(false),
+                Marker::None,
+                20000,
+                u64::MAX,
+                Some(StuckReason::NoChanges)
+            ),
+            Decision::Budget("turns")
+        );
+        g.turns_used = 1;
+        assert_eq!(
+            decide(&g, Some(false), Marker::None, 10000, u64::MAX, None),
+            Decision::Budget("tokens")
+        );
+        assert_eq!(
+            decide(&g, Some(false), Marker::None, 0, 120 * 60000, None),
+            Decision::Budget("minutes")
+        );
+        assert_eq!(
+            decide(
+                &g,
+                Some(false),
+                Marker::None,
+                0,
+                0,
+                Some(StuckReason::NoChanges)
+            ),
+            Decision::Stuck(StuckReason::NoChanges)
+        );
+        g.max_tokens = None;
+        g.max_minutes = None;
+        assert_eq!(
+            decide(&g, Some(false), Marker::None, u64::MAX, u64::MAX, None),
+            Decision::Continue
+        );
+    }
+    #[test]
+    fn agent_errors_retry_twice_then_fail_even_if_checks_pass() {
+        let mut g = goal();
+        for count in 1..=ERROR_RETRIES {
+            g.history = vec![
+                TurnSig {
+                    error: true,
+                    ..TurnSig::default()
+                };
+                count
+            ];
+            assert_eq!(
+                decide(
+                    &g,
+                    Some(true),
+                    Marker::Done,
+                    0,
+                    0,
+                    Some(StuckReason::NoChanges)
+                ),
+                Decision::Continue
+            );
+        }
+        g.history.push(TurnSig {
+            error: true,
+            ..TurnSig::default()
+        });
+        assert!(matches!(
+            decide(&g, Some(true), Marker::Done, 0, 0, None),
+            Decision::Failed(_)
+        ));
+        g.history.push(TurnSig::default());
+        assert_eq!(
+            decide(&g, Some(true), Marker::Done, 0, 0, None),
+            Decision::Done
+        );
+    }
+    #[test]
+    fn goal_storage_round_trip_unique_active_and_event_persistence() {
+        let db = db::Db::memory();
+        seed_workspaces(&db);
+        let mut g = goal();
+        g.last_check = Some(vec![check("oops")]);
+        g.history = vec![signature(&[], g.last_check.as_ref().unwrap(), true)];
+        db.save_goal(&g).unwrap();
+        assert_eq!(db.goal(&g.id).unwrap(), Some(g.clone()));
+        assert_eq!(db.goal_for_workspace("w1").unwrap(), Some(g.clone()));
+        assert_eq!(db.goals().unwrap(), vec![g.clone()]);
+        let mut another = g.clone();
+        another.id = "g2".into();
+        assert!(db.save_goal(&another).is_err());
+        g.status = "stopped".into();
+        db.save_goal(&g).unwrap();
+        db.save_goal(&another).unwrap();
+        assert_eq!(db.goal_for_workspace("w1").unwrap(), Some(another));
+        let ev = AgentEvent::Goal {
+            status: "paused".into(),
+            reason: Some("You took over".into()),
+            turn: 3,
+            max_turns: 20,
+        };
+        assert!(ev.is_persistent());
+        assert_eq!(
+            serde_json::from_str::<AgentEvent>(&serde_json::to_string(&ev).unwrap()).unwrap(),
+            ev
+        );
+        assert!(serde_json::to_string(&ev).unwrap().contains("maxTurns"));
+    }
+    #[test]
+    fn startup_pauses_only_running_goals_and_preserves_budget_and_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("goals.db");
+        let db = db::Db::open(&path).unwrap();
+        seed_workspaces(&db);
+        let mut g = goal();
+        g.turns_used = 3;
+        g.history = vec![TurnSig::default()];
+        db.save_goal(&g).unwrap();
+        let mut done = goal();
+        done.id = "done".into();
+        done.workspace_id = "w2".into();
+        done.status = "done".into();
+        db.save_goal(&done).unwrap();
+        drop(db);
+        let db = db::Db::open(&path).unwrap();
+        let resumed = db.goal(&g.id).unwrap().unwrap();
+        assert_eq!(resumed.status, "paused");
+        assert_eq!(resumed.reason.as_deref(), Some("Orbit restarted"));
+        assert_eq!(resumed.turns_used, 3);
+        assert_eq!(resumed.tokens_used, g.tokens_used);
+        assert_eq!(resumed.history, g.history);
+        assert_eq!(db.goal("done").unwrap(), Some(done));
+        let events = db.events("w1").unwrap();
+        assert!(
+            matches!(&events.last().unwrap().event, AgentEvent::Goal { status, reason, .. } if status == "paused" && reason.as_deref() == Some("Orbit restarted"))
+        );
+        drop(db);
+        assert_eq!(
+            db::Db::open(&path)
+                .unwrap()
+                .goal(&g.id)
+                .unwrap()
+                .unwrap()
+                .status,
+            "paused"
+        );
+    }
+    #[test]
+    fn judge_is_optional_and_settings_validate() {
+        let s = crate::settings::Settings::default();
+        assert_eq!(s.goal_default_turns, 20);
+        assert_eq!(s.goal_default_minutes, 120);
+        assert_eq!(s.model_goal_judge, "default");
+        assert!(crate::llm::Task::GoalJudge.optional());
+        let off = s.patched(&json!({"modelGoalJudge":"off"})).unwrap();
+        assert_eq!(crate::llm::plan(&off, crate::llm::Task::GoalJudge), None);
+        assert!(s.patched(&json!({"goalDefaultTurns":0})).is_err());
+        assert!(s.patched(&json!({"goalDefaultMinutes":0})).is_err());
+        assert!(s.patched(&json!({"modelGoalJudge":"local:"})).is_err());
+    }
+
+    #[test]
+    fn usage_counts_completed_turns_and_excludes_cache_reads_even_while_paused() {
+        let mut g = goal();
+        g.status = "paused".into();
+        let usage = AgentEvent::Usage {
+            input_tokens: 100,
+            output_tokens: 20,
+            cache_write_tokens: 30,
+            cache_read_tokens: 9999,
+            context_tokens: None,
+            context_window: None,
+            cost_usd: None,
+            model: None,
+        };
+        record_usage(&mut g, &[usage.clone(), usage]);
+        assert_eq!(g.turns_used, 2);
+        assert_eq!(g.tokens_used, 273); // The last Usage is the aggregate for the turn.
+        assert_eq!(g.status, "paused");
+        record_usage(&mut g, &[]);
+        assert_eq!(g.turns_used, 3);
+        assert_eq!(g.tokens_used, 273);
+    }
+
+    #[test]
+    fn history_keeps_only_the_latest_fifty_signatures() {
+        let mut history = vec![];
+        for n in 0..100 {
+            record_signature(
+                &mut history,
+                TurnSig {
+                    failing_hash: Some(n),
+                    ..TurnSig::default()
+                },
+            );
+        }
+        assert_eq!(history.len(), MAX_HISTORY);
+        assert_eq!(history.first().unwrap().failing_hash, Some(50));
+        assert_eq!(history.last().unwrap().failing_hash, Some(99));
+    }
+
+    #[test]
+    fn generation_invalidates_pending_work_and_turn_ownership_is_explicit() {
+        let id = "goal-stage-test";
+        assert!(!owns_turn(id));
+        let epoch = generation(id);
+        invalidate(id);
+        assert_ne!(epoch, generation(id));
+        STAGES.lock().unwrap().get_mut(id).unwrap().goal_id = Some("g".into());
+        assert!(!owns_turn(id));
+        STAGES.lock().unwrap().get_mut(id).unwrap().waiting = true;
+        assert!(owns_turn(id));
+        STAGES.lock().unwrap().remove(id);
+    }
+
+    #[test]
+    fn snapshots_detect_actual_tracked_and_untracked_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        crate::git::run(path, &["init", "-q"]).unwrap();
+        std::fs::write(path.join("a.txt"), "one").unwrap();
+        let first = snapshot(path.to_str().unwrap());
+        std::fs::write(path.join("a.txt"), "two").unwrap();
+        let second = snapshot(path.to_str().unwrap());
+        assert_ne!(first, second);
+        crate::git::run(path, &["add", "a.txt"]).unwrap();
+        crate::git::run(
+            path,
+            &[
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "-qm",
+                "initial",
+            ],
+        )
+        .unwrap();
+        let committed = snapshot(path.to_str().unwrap());
+        assert_eq!(committed, snapshot(path.to_str().unwrap()));
+        std::fs::write(path.join("a.txt"), "three").unwrap();
+        assert_ne!(committed, snapshot(path.to_str().unwrap()));
+    }
+}

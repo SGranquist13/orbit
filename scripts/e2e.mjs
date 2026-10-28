@@ -1529,6 +1529,36 @@ await step("turn-checks", async () => {
   }
 });
 
+await step("goal-mode", async () => {
+  const repoId = (await invoke("list_repos"))[0].id;
+  const previous = await invoke("get_check_command", { repoId });
+  try {
+    await invoke("set_check_command", { repoId, cmd: `node -e "const fs=require('fs');process.exit(fs.existsSync('answer.txt')&&fs.readFileSync('answer.txt','utf8').trim()==='42'?0:1)"` });
+    await withSettings({ suggestionModel: "haiku", modelGoalJudge: "off", turnChecks: "fix", installBeforeChecks: false }, async () => {
+      const ws = await mkWs("goal answer");
+      const g = await invoke("goal_start", { workspaceId: ws.id, objective: "Create answer.txt containing the number 42", checks: [], maxTurns: 4, maxTokens: null, maxMinutes: 5 });
+      let done;
+      await until("goal acceptance checks pass", async () => {
+        done = await invoke("goal_get", { workspaceId: ws.id });
+        if (["failed", "stuck", "budget", "blocked"].includes(done?.status)) throw new Error(`goal ended early: ${JSON.stringify(done)}`);
+        return done?.status === "done";
+      }, 180_000, 500);
+      if (done.id !== g.id || done.turnsUsed < 1 || done.turnsUsed > 4) throw new Error(`bad goal turn usage: ${JSON.stringify(done)}`);
+      if (fs.readFileSync(path.join(ws.path, "answer.txt"), "utf8").trim() !== "42") throw new Error("goal did not create the answer");
+      const events = (await invoke("load_events", { id: ws.id })).map(e => e.event);
+      if (!events.some(e => e.type === "goal" && e.status === "done")) throw new Error("persistent goal transition missing");
+      if (events.some(e => e.type === "userMessage" && e.skill === "orbit:checks")) throw new Error("turn checks sent competing feedback");
+      const limited = await mkWs("goal budget");
+      await invoke("goal_start", { workspaceId: limited.id, objective: "Say ready in one word", checks: [`node -e "process.exit(1)"`], maxTurns: 1, maxTokens: null, maxMinutes: 5 });
+      await until("goal turn budget exhausted", async () => (await invoke("goal_get", { workspaceId: limited.id }))?.status === "budget", 120_000, 500);
+      const budget = await invoke("goal_get", { workspaceId: limited.id });
+      if (budget.turnsUsed !== 1 || budget.lastCheck?.[0]?.ok !== false) throw new Error(`bad budget result: ${JSON.stringify(budget)}`);
+    });
+  } finally {
+    await invoke("set_check_command", { repoId, cmd: previous.override });
+  }
+});
+
 await step("checks-autodetect", async () => {
   const repoId = (await invoke("list_repos"))[0].id;
   const ws = await mkWs("autodetect checks");

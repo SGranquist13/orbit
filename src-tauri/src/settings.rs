@@ -118,6 +118,9 @@ pub struct Settings {
     pub memory_enabled: bool,
     pub memory_suggest: String,
     pub model_memory_suggest: String,
+    pub model_goal_judge: String,
+    pub goal_default_turns: u32,
+    pub goal_default_minutes: u32,
     /// Experimental: offer "Local: <model>" in the New Workspace model picker.
     pub local_agents: bool,
     // simplify (simplify.rs)
@@ -216,6 +219,9 @@ impl Default for Settings {
             memory_enabled: true,
             memory_suggest: "suggest".into(),
             model_memory_suggest: "default".into(),
+            model_goal_judge: "default".into(),
+            goal_default_turns: 20,
+            goal_default_minutes: 120,
             local_agents: false,
             simplify_model: "sonnet".into(),
             simplify_max_candidates: 12,
@@ -355,6 +361,8 @@ impl Settings {
         check_task_model("modelChiefPlan", &self.model_chief_plan, false)?;
         check_task_model("modelHandoffBrief", &self.model_handoff_brief, false)?;
         if self.handoff_suggest_at > 100 { return Err("invalid handoffSuggestAt (expected 0-100)".into()); }
+        check_task_model("modelGoalJudge", &self.model_goal_judge, true)?;
+        if self.goal_default_turns == 0 || self.goal_default_minutes == 0 { return Err("Goal defaults must be positive".into()); }
         check_task_model("modelMemorySuggest", &self.model_memory_suggest, true)?;
         check("memorySuggest", &self.memory_suggest, MEMORY_SUGGEST_MODES)?;
         if !(1..=600).contains(&self.local_timeout_secs) {

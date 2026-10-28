@@ -7,7 +7,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { previewTimes } from "./routines";
 import { LAUNCH, applyLaunchSeed, launchIssueName, launchMerge, launchSetHero, launchTeammates, launchChanges, launchEvents, launchPr, launchSend, launchSuggestions } from "./mock-launch";
-import type { MemoryProposal, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, HandoffChip, PartState, PlanPart, PlanView, Teammate, TeammateInput, TeammateMessage, TeammateTask, TeammateView, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs } from "./ipc";
+import type { Goal, MemoryProposal, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, HandoffChip, PartState, PlanPart, PlanView, Teammate, TeammateInput, TeammateMessage, TeammateTask, TeammateView, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs } from "./ipc";
 
 const mockReviews = new Map<string, Review>();
 function fakeReview(workspaceId: string): Review {
@@ -321,7 +321,7 @@ function emitAgentEvent(workspaceId: string, event: AgentEvent) {
   if (event.type === "plan") latestPlans.set(workspaceId, event);
   if (event.type === "turnCompleted" && !event.isError && !event.interrupted && latestPlans.get(workspaceId)) emitAgentEvent(workspaceId, mockPlan(4));
   void emit("agent-event", { workspaceId, seq: ++seq, ts: Date.now(), event });
-  if (event.type === "turnCompleted" && mockCheckPending.delete(workspaceId) && !event.isError && !event.interrupted && settings.turnChecks !== "off") {
+  if (event.type === "turnCompleted" && mockCheckPending.delete(workspaceId) && !event.isError && !event.interrupted && !mockGoals.some(g => g.workspaceId === workspaceId && g.status === "running") && settings.turnChecks !== "off") {
     const failed = !mockCheckTurns.get(workspaceId);
     mockCheckTurns.set(workspaceId, failed);
     setTimeout(() => emitAgentEvent(workspaceId, { type: "checks", status: failed ? "failed" : "passed", command: "npm test", tail: failed ? "Example test failed: expected true, received false" : null, attempt: 0, max: settings.turnCheckRetries, durationMs: 12000 }), 0);
@@ -438,6 +438,9 @@ let settings: Settings = {
   memoryEnabled: true,
   memorySuggest: "suggest",
   modelMemorySuggest: "default",
+  modelGoalJudge: "default",
+  goalDefaultTurns: 20,
+  goalDefaultMinutes: 120,
   modelVoiceTidy: "off",
   voiceModel: "base.en",
   voiceDevice: "",
@@ -1125,12 +1128,77 @@ async function mockVoiceDownload(id: VoiceModelId) {
   }
 }
 
+const mockGoals: Goal[] = [{ id: "goal-demo", workspaceId: "w1", objective: "Fix the billing webhook checks", checks: ["bun run typecheck"], maxTurns: 20, maxTokens: null, maxMinutes: 120, status: "running", reason: null, turnsUsed: 3, tokensUsed: 12000, startedAt: Date.now() - 180000, updatedAt: Date.now(), lastCheck: [{ command: "bun run typecheck", ok: false, tail: "Expected a valid webhook signature" }], history: [] }];
+function mockGoalChanged(g: Goal) {
+  g.updatedAt = Date.now();
+  emitAgentEvent(g.workspaceId, { type: "goal", status: g.status, reason: g.reason, turn: g.turnsUsed, maxTurns: g.maxTurns });
+  void emit("goal-changed", { ...g });
+}
+const mockGoalTimers = new Map<string, ReturnType<typeof setTimeout>>();
+function mockGoalCancel(g: Goal) {
+  clearTimeout(mockGoalTimers.get(g.id));
+  mockGoalTimers.delete(g.id);
+}
+function mockGoalRun(g: Goal) {
+  mockGoalCancel(g);
+  setLaunchStatus(g.workspaceId, "running");
+  emitAgentEvent(g.workspaceId, { type: "userMessage", text: `Objective: ${g.objective}`, skill: "orbit:goal" });
+  emitAgentEvent(g.workspaceId, { type: "turnStarted" });
+  mockGoalTimers.set(g.id, setTimeout(() => {
+    mockGoalTimers.delete(g.id);
+    if (g.status !== "running") return;
+    g.turnsUsed++; g.tokensUsed += 1000;
+    const ok = !g.checks.some(c => /impossible|exit\(1\)/.test(c));
+    g.lastCheck = g.checks.map(command => ({ command, ok, tail: ok ? "" : "Acceptance check failed" }));
+    g.history.push({ failingHash: ok ? null : 1, tools: [], toolSequence: [], changedFiles: ok, error: false });
+    g.history = g.history.slice(-50);
+    const budget = g.turnsUsed >= g.maxTurns ? "turns" : g.maxTokens !== null && g.tokensUsed >= g.maxTokens ? "tokens" : g.maxMinutes !== null && Date.now() - g.startedAt >= g.maxMinutes * 60000 ? "minutes" : null;
+    g.status = ok ? "done" : budget ? "budget" : g.history.slice(-3).length === 3 && g.history.slice(-3).every(s => s.failingHash !== null) ? "stuck" : "running";
+    g.reason = ok ? "Acceptance criteria met" : budget ? `Goal ${budget} budget exhausted` : g.status === "stuck" ? "The same check failed three turns in a row" : null;
+    setLaunchStatus(g.workspaceId, "done");
+    emitAgentEvent(g.workspaceId, { type: "message", text: ok ? "GOAL: DONE" : "Check failed" });
+    emitAgentEvent(g.workspaceId, { type: "turnCompleted", durationMs: 1000, costUsd: 0.001, isError: false, error: null });
+    mockGoalChanged(g);
+    if (g.status === "running") mockGoalRun(g);
+  }, 1000));
+}
+
 export function installMockBackend() {
   if (LAUNCH) launchTeammates(workspaces);
   mockIPC(
     async (cmd, args) => {
       const a = (args ?? {}) as { id?: string; slug?: string; workspaceId?: string; repoId?: string; path?: string; editable?: boolean; enabled?: boolean };
       const id = a.id ?? "";
+      if (cmd === "goals_list") return structuredClone(mockGoals);
+      if (cmd === "goal_get") return structuredClone(mockGoals.find(g => g.workspaceId === a.workspaceId) ?? null);
+      if (cmd === "goal_start") {
+        const input = args as { workspaceId: string; objective: string; checks: string[]; maxTurns?: number; maxTokens?: number; maxMinutes?: number };
+        if (mockGoals.some(g => g.workspaceId === input.workspaceId && g.status === "running")) throw "A goal is already running";
+        if (!input.objective.trim() || (input.maxTurns ?? 1) < 1) throw "Invalid goal";
+        for (const old of mockGoals.filter(g => g.workspaceId === input.workspaceId && ["paused", "blocked", "budget", "stuck"].includes(g.status))) { old.status = "stopped"; mockGoalChanged(old); }
+        const g: Goal = { id: `goal-${Date.now()}`, workspaceId: input.workspaceId, objective: input.objective, checks: input.checks ?? [], maxTurns: input.maxTurns ?? settings.goalDefaultTurns, maxTokens: input.maxTokens ?? null, maxMinutes: input.maxMinutes ?? settings.goalDefaultMinutes, status: "running", reason: null, turnsUsed: 0, tokensUsed: 0, startedAt: Date.now(), updatedAt: Date.now(), lastCheck: null, history: [] };
+        mockGoals.unshift(g); mockGoalChanged(g); mockGoalRun(g); return structuredClone(g);
+      }
+      if (["goal_pause", "goal_resume", "goal_stop"].includes(cmd)) {
+        const g = mockGoals.find(g => g.id === id);
+        if (!g) throw "Goal not found";
+        if (cmd === "goal_resume" && ["done", "stopped", "failed"].includes(g.status)) throw "This goal has ended; start a new goal";
+        if (cmd === "goal_resume" && g.status === "running") { g.maxTurns += (args as { extraTurns?: number }).extraTurns ?? 0; mockGoalChanged(g); return structuredClone(g); }
+        if (cmd === "goal_resume") {
+          const turns = g.maxTurns + ((args as { extraTurns?: number }).extraTurns ?? 0);
+          if (g.turnsUsed >= turns || (g.maxTokens !== null && g.tokensUsed >= g.maxTokens) || (g.maxMinutes !== null && Date.now() - g.startedAt >= g.maxMinutes * 60000)) throw "Goal budget exhausted; add turns or start a new goal";
+        }
+        mockGoalCancel(g);
+        if (cmd !== "goal_resume") setLaunchStatus(g.workspaceId, "idle");
+        g.status = cmd === "goal_pause" ? "paused" : cmd === "goal_stop" ? "stopped" : "running";
+        g.reason = cmd === "goal_pause" ? "Paused by you" : cmd === "goal_stop" ? "Stopped by you" : null;
+        if (cmd === "goal_resume") { g.maxTurns += (args as { extraTurns?: number }).extraTurns ?? 0; mockGoalRun(g); }
+        mockGoalChanged(g); return structuredClone(g);
+      }
+      if (cmd === "send_message" || cmd === "interrupt") {
+        const g = mockGoals.find(g => g.workspaceId === id && g.status === "running");
+        if (g) { mockGoalCancel(g); g.status = "paused"; g.reason = cmd === "send_message" ? "You took over" : "Interrupted"; mockGoalChanged(g); }
+      }
       // Code filesystem and the tiny PTY shell share the same per-root mock trees.
       if (cmd.startsWith("code_") || cmd.startsWith("pty_")) return mockCodeCommand(cmd, args);
       if (cmd.startsWith("pr_review_") || cmd.startsWith("local_review")) return mockReviewCommand(cmd, args, {
@@ -1559,6 +1627,9 @@ export function installMockBackend() {
           for (const [k, v] of Object.entries(patch)) {
             if (ENUMS[k] && !ENUMS[k].includes(v as string)) throw `invalid ${k} "${v}"`;
           }
+          if (patch.goalDefaultTurns !== undefined && (!Number.isInteger(patch.goalDefaultTurns) || patch.goalDefaultTurns < 1)) throw "invalid goalDefaultTurns";
+          if (patch.goalDefaultMinutes !== undefined && (!Number.isInteger(patch.goalDefaultMinutes) || patch.goalDefaultMinutes < 1)) throw "invalid goalDefaultMinutes";
+          if (patch.modelGoalJudge === "local:") throw "invalid modelGoalJudge";
           if (patch.turnCheckRetries !== undefined && (!Number.isInteger(patch.turnCheckRetries) || patch.turnCheckRetries < 0 || patch.turnCheckRetries > 5)) throw "invalid turnCheckRetries";
           if (patch.handoffSuggestAt !== undefined && (!Number.isInteger(patch.handoffSuggestAt) || patch.handoffSuggestAt < 0 || patch.handoffSuggestAt > 100)) throw "invalid handoffSuggestAt";
           if (patch.modelHandoffBrief === "off" || patch.modelHandoffBrief === "local:") throw "invalid modelHandoffBrief";

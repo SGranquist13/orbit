@@ -134,6 +134,24 @@ pub struct StoredEvent {
 }
 
 const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS goals (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    objective TEXT NOT NULL,
+    checks TEXT NOT NULL DEFAULT '[]',
+    max_turns INTEGER NOT NULL DEFAULT 20,
+    max_tokens INTEGER,
+    max_minutes INTEGER DEFAULT 120,
+    status TEXT NOT NULL CHECK(status IN ('running','paused','done','stuck','budget','blocked','stopped','failed')),
+    reason TEXT,
+    turns_used INTEGER NOT NULL DEFAULT 0,
+    tokens_used INTEGER NOT NULL DEFAULT 0,
+    started_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    last_check TEXT,
+    history TEXT NOT NULL DEFAULT '[]'
+);
+CREATE UNIQUE INDEX IF NOT EXISTS goals_active_workspace ON goals(workspace_id) WHERE status IN ('running','paused','blocked','budget','stuck');
 CREATE TABLE IF NOT EXISTS memory_proposals (
     id TEXT PRIMARY KEY,
     scope TEXT NOT NULL CHECK(scope IN ('user', 'repo')),
@@ -490,6 +508,90 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
 }
 
 impl Db {
+    fn pause_running_goals_on(conn: &Connection) -> anyhow::Result<()> {
+        let tx = conn.unchecked_transaction()?;
+        let running = tx
+            .prepare("SELECT * FROM goals WHERE status='running'")?
+            .query_map([], Self::goal_row)?
+            .collect::<Result<Vec<_>, _>>()?;
+        for g in running {
+            let event = AgentEvent::Goal {
+                status: "paused".into(),
+                reason: Some("Orbit restarted".into()),
+                turn: g.turns_used,
+                max_turns: g.max_turns,
+            };
+            tx.execute(
+                "INSERT INTO events (workspace_id,ts,payload) VALUES (?1,?2,?3)",
+                params![g.workspace_id, now(), serde_json::to_string(&event)?],
+            )?;
+        }
+        tx.execute("UPDATE goals SET status='paused', reason='Orbit restarted', updated_at=?1 WHERE status='running'", [now()])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn save_goal(&self, g: &crate::goals::Goal) -> anyhow::Result<()> {
+        self.conn.execute("INSERT INTO goals (id,workspace_id,objective,checks,max_turns,max_tokens,max_minutes,status,reason,turns_used,tokens_used,started_at,updated_at,last_check,history) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15) ON CONFLICT(id) DO UPDATE SET max_turns=excluded.max_turns,max_tokens=excluded.max_tokens,max_minutes=excluded.max_minutes,status=excluded.status,reason=excluded.reason,turns_used=excluded.turns_used,tokens_used=excluded.tokens_used,updated_at=excluded.updated_at,last_check=excluded.last_check,history=excluded.history",
+            params![g.id,g.workspace_id,g.objective,serde_json::to_string(&g.checks)?,g.max_turns,g.max_tokens.map(|n| n.min(i64::MAX as u64) as i64),g.max_minutes,g.status,g.reason,g.turns_used,g.tokens_used.min(i64::MAX as u64) as i64,g.started_at,g.updated_at,g.last_check.as_ref().map(serde_json::to_string).transpose()?,serde_json::to_string(&g.history)?])?;
+        Ok(())
+    }
+    fn goal_row(r: &Row<'_>) -> rusqlite::Result<crate::goals::Goal> {
+        fn json<T: serde::de::DeserializeOwned>(r: &Row<'_>, key: &str) -> rusqlite::Result<T> {
+            let s: String = r.get(key)?;
+            serde_json::from_str(&s).map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    0,
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
+            })
+        }
+        let last: Option<String> = r.get("last_check")?;
+        Ok(crate::goals::Goal {
+            id: r.get("id")?,
+            workspace_id: r.get("workspace_id")?,
+            objective: r.get("objective")?,
+            checks: json(r, "checks")?,
+            max_turns: r.get("max_turns")?,
+            max_tokens: r.get::<_, Option<i64>>("max_tokens")?.map(|n| n as u64),
+            max_minutes: r.get("max_minutes")?,
+            status: r.get("status")?,
+            reason: r.get("reason")?,
+            turns_used: r.get("turns_used")?,
+            tokens_used: r.get::<_, i64>("tokens_used")? as u64,
+            started_at: r.get("started_at")?,
+            updated_at: r.get("updated_at")?,
+            last_check: last
+                .map(|s| serde_json::from_str(&s))
+                .transpose()
+                .map_err(|e| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        0,
+                        rusqlite::types::Type::Text,
+                        Box::new(e),
+                    )
+                })?,
+            history: json(r, "history")?,
+        })
+    }
+    pub fn goal(&self, id: &str) -> anyhow::Result<Option<crate::goals::Goal>> {
+        Ok(self
+            .conn
+            .query_row("SELECT * FROM goals WHERE id=?1", [id], Self::goal_row)
+            .optional()?)
+    }
+    pub fn goal_for_workspace(&self, id: &str) -> anyhow::Result<Option<crate::goals::Goal>> {
+        Ok(self.conn.query_row("SELECT * FROM goals WHERE workspace_id=?1 ORDER BY CASE WHEN status IN ('running','paused','blocked','budget','stuck') THEN 0 ELSE 1 END, started_at DESC, rowid DESC LIMIT 1", [id], Self::goal_row).optional()?)
+    }
+    pub fn goals(&self) -> anyhow::Result<Vec<crate::goals::Goal>> {
+        let mut stmt = self.conn.prepare("SELECT * FROM goals WHERE status IN ('running','paused','blocked','budget','stuck') OR id IN (SELECT id FROM goals ORDER BY updated_at DESC LIMIT 50) ORDER BY updated_at DESC")?;
+        let rows = stmt
+            .query_map([], Self::goal_row)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
     pub fn save_review(&self, review: &crate::review::Review) -> anyhow::Result<()> {
         self.conn.execute("INSERT OR REPLACE INTO reviews (workspace_id, pr_number, head_sha, created_at, json) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![review.workspace_id, review.pr_number as i64, review.head_sha, review.created_at, serde_json::to_string(review)?])?;
@@ -508,6 +610,7 @@ impl Db {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.execute_batch(SCHEMA)?;
         migrate(&conn)?;
+        Self::pause_running_goals_on(&conn)?;
         // Agents can't survive an app restart; anything mid-run is now idle.
         conn.execute("UPDATE workspaces SET status = 'idle' WHERE status = 'running'", [])?;
         // Same for teammate tasks: the workspace can be resumed, so the task waits for the next message.

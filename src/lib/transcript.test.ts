@@ -36,3 +36,18 @@ test("a new user turn removes a stale running check without hiding failures", ()
   expect(fold(events).map((b) => b.kind)).toEqual(["user"]);
   expect(fold([{ seq: 1, ts: 0, event: { ...running, status: "failed" } }, ...events.slice(1)]).map((b) => b.kind)).toEqual(["checks", "user"]);
 });
+
+
+test("goal transitions remain quiet persistent transcript blocks", () => {
+  const blocks = fold([{ seq: 1, ts: 0, event: { type: "goal", status: "paused", reason: "You took over", turn: 3, maxTurns: 20 } }]);
+  expect(blocks).toEqual([{ kind: "goal", key: "1", event: { type: "goal", status: "paused", reason: "You took over", turn: 3, maxTurns: 20 } }]);
+});
+
+
+test("pausing a goal removes its pending checks indicator", () => {
+  const blocks = fold([
+    { seq: 1, ts: 0, event: { type: "checks", status: "running", command: "npm test", tail: null, attempt: 1, max: 20, durationMs: null } },
+    { seq: 2, ts: 0, event: { type: "goal", status: "paused", reason: "Paused by you", turn: 1, maxTurns: 20 } },
+  ]);
+  expect(blocks.map(b => b.kind)).toEqual(["goal"]);
+});

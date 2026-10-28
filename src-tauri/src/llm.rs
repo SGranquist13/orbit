@@ -26,13 +26,14 @@ pub enum Task {
     ChiefPlan,
     VoiceTidy,
     MemorySuggest,
+    GoalJudge,
     HandoffBrief,
 }
 
 impl Task {
     /// Optional tasks are simply skipped when their backend fails; required ones fall back to Claude.
     pub fn optional(self) -> bool {
-        matches!(self, Task::Suggestions | Task::WorkspaceName | Task::VoiceTidy | Task::MemorySuggest)
+        matches!(self, Task::Suggestions | Task::WorkspaceName | Task::VoiceTidy | Task::MemorySuggest | Task::GoalJudge)
     }
 
     /// The task's setting: "default" | "off" | "local:<model>".
@@ -47,6 +48,7 @@ impl Task {
             Task::ChiefPlan => &s.model_chief_plan,
             Task::VoiceTidy => &s.model_voice_tidy,
             Task::HandoffBrief => &s.model_handoff_brief,
+            Task::GoalJudge => &s.model_goal_judge,
             Task::MemorySuggest => &s.model_memory_suggest,
         }
     }
