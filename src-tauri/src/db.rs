@@ -333,6 +333,34 @@ CREATE TABLE IF NOT EXISTS repo_related (
   path TEXT NOT NULL,
   PRIMARY KEY(repo_id, path)
 );
+CREATE TABLE IF NOT EXISTS templates (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  body TEXT NOT NULL,
+  agent TEXT,
+  model TEXT,
+  profile TEXT,
+  run_as_goal INTEGER NOT NULL DEFAULT 0,
+  goal_checks TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS backlog (
+  id TEXT PRIMARY KEY,
+  repo_id TEXT NOT NULL REFERENCES repos(id),
+  text TEXT NOT NULL,
+  template_id TEXT,
+  vals TEXT NOT NULL DEFAULT '{}',
+  agent TEXT,
+  model TEXT,
+  run_as_goal INTEGER NOT NULL DEFAULT 0,
+  priority INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'queued',
+  workspace_id TEXT,
+  created_at INTEGER NOT NULL,
+  started_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS backlog_repo ON backlog(repo_id, status, priority);
 ";
 
 pub fn now() -> i64 {
@@ -1882,6 +1910,165 @@ impl Db {
         match id { Some(id) => self.orchestration(&id), None => Ok(None) }
     }
 }
+const TEMPLATE_COLS: &str = "id, name, body, agent, model, profile, run_as_goal, goal_checks, created_at, updated_at";
+const BACKLOG_COLS: &str = "id, repo_id, text, template_id, vals, agent, model, run_as_goal, priority, status, workspace_id, created_at, started_at";
+
+fn template_from_row(r: &Row<'_>) -> rusqlite::Result<crate::backlog::Template> {
+    Ok(crate::backlog::Template {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        body: r.get(2)?,
+        agent: r.get(3)?,
+        model: r.get(4)?,
+        profile: r.get(5)?,
+        run_as_goal: r.get::<_, i64>(6)? != 0,
+        goal_checks: json_column(r, 7)?,
+        created_at: r.get(8)?,
+        updated_at: r.get(9)?,
+    })
+}
+
+fn backlog_from_row(r: &Row<'_>) -> rusqlite::Result<crate::backlog::BacklogItem> {
+    Ok(crate::backlog::BacklogItem {
+        id: r.get(0)?,
+        repo_id: r.get(1)?,
+        text: r.get(2)?,
+        template_id: r.get(3)?,
+        values: json_column(r, 4)?,
+        agent: r.get(5)?,
+        model: r.get(6)?,
+        run_as_goal: r.get::<_, i64>(7)? != 0,
+        priority: r.get(8)?,
+        status: r.get(9)?,
+        workspace_id: r.get(10)?,
+        created_at: r.get(11)?,
+        started_at: r.get(12)?,
+    })
+}
+
+/// Task templates and the backlog (backlog.rs).
+impl Db {
+    pub fn templates(&self) -> anyhow::Result<Vec<crate::backlog::Template>> {
+        let mut stmt = self.conn.prepare(&format!("SELECT {TEMPLATE_COLS} FROM templates ORDER BY created_at, id"))?;
+        let rows = stmt.query_map([], template_from_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn template(&self, id: &str) -> anyhow::Result<crate::backlog::Template> {
+        self.conn
+            .query_row(&format!("SELECT {TEMPLATE_COLS} FROM templates WHERE id = ?1"), [id], template_from_row)
+            .with_context(|| format!("template {id} not found"))
+    }
+
+    pub fn save_template(&self, t: &crate::backlog::Template) -> anyhow::Result<()> {
+        self.conn.execute(
+            "INSERT INTO templates (id, name, body, agent, model, profile, run_as_goal, goal_checks, created_at, updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+             ON CONFLICT(id) DO UPDATE SET name=excluded.name, body=excluded.body, agent=excluded.agent, model=excluded.model,
+               profile=excluded.profile, run_as_goal=excluded.run_as_goal, goal_checks=excluded.goal_checks, updated_at=excluded.updated_at",
+            params![t.id, t.name, t.body, t.agent, t.model, t.profile, t.run_as_goal as i64, serde_json::to_string(&t.goal_checks)?, t.created_at, t.updated_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_template(&self, id: &str) -> anyhow::Result<()> {
+        self.conn.execute("DELETE FROM templates WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// All items, or one repo's, in queue order (priority, then oldest).
+    pub fn backlog(&self, repo: Option<&str>) -> anyhow::Result<Vec<crate::backlog::BacklogItem>> {
+        let mut stmt = self.conn.prepare(&format!("SELECT {BACKLOG_COLS} FROM backlog WHERE (?1 IS NULL OR repo_id = ?1) ORDER BY priority, created_at, id"))?;
+        let rows = stmt.query_map([repo], backlog_from_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn backlog_item(&self, id: &str) -> anyhow::Result<crate::backlog::BacklogItem> {
+        self.conn
+            .query_row(&format!("SELECT {BACKLOG_COLS} FROM backlog WHERE id = ?1"), [id], backlog_from_row)
+            .with_context(|| format!("backlog item {id} not found"))
+    }
+
+    pub fn backlog_queued(&self) -> anyhow::Result<Vec<crate::backlog::BacklogItem>> {
+        let mut stmt = self.conn.prepare(&format!("SELECT {BACKLOG_COLS} FROM backlog WHERE status = 'queued' ORDER BY priority, created_at, id"))?;
+        let rows = stmt.query_map([], backlog_from_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn backlog_started(&self) -> anyhow::Result<Vec<crate::backlog::BacklogItem>> {
+        let mut stmt = self.conn.prepare(&format!("SELECT {BACKLOG_COLS} FROM backlog WHERE status = 'started' ORDER BY started_at"))?;
+        let rows = stmt.query_map([], backlog_from_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn insert_backlog(&self, i: &crate::backlog::BacklogItem) -> anyhow::Result<()> {
+        self.conn.execute(
+            "INSERT INTO backlog (id, repo_id, text, template_id, vals, agent, model, run_as_goal, priority, status, workspace_id, created_at, started_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+            params![i.id, i.repo_id, i.text, i.template_id, serde_json::to_string(&i.values)?, i.agent, i.model, i.run_as_goal as i64, i.priority, i.status, i.workspace_id, i.created_at, i.started_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn edit_backlog(&self, id: &str, text: &str, agent: Option<&str>, model: Option<&str>, run_as_goal: bool) -> anyhow::Result<()> {
+        self.conn.execute(
+            "UPDATE backlog SET text = ?2, agent = ?3, model = ?4, run_as_goal = ?5 WHERE id = ?1 AND status = 'queued'",
+            params![id, text, agent, model, run_as_goal as i64],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_backlog_priority(&self, id: &str, priority: i64) -> anyhow::Result<()> {
+        self.conn.execute("UPDATE backlog SET priority = ?2 WHERE id = ?1", params![id, priority])?;
+        Ok(())
+    }
+
+    pub fn set_backlog_status(&self, id: &str, status: &str) -> anyhow::Result<()> {
+        self.conn.execute("UPDATE backlog SET status = ?2 WHERE id = ?1", params![id, status])?;
+        Ok(())
+    }
+
+    /// queued -> started in one statement, so a click and a tick can never both start the same item.
+    pub fn claim_backlog(&self, id: &str, ts: i64) -> anyhow::Result<bool> {
+        Ok(self.conn.execute("UPDATE backlog SET status = 'started', started_at = ?2 WHERE id = ?1 AND status = 'queued'", params![id, ts])? == 1)
+    }
+
+    pub fn unclaim_backlog(&self, id: &str) -> anyhow::Result<()> {
+        self.conn.execute("UPDATE backlog SET status = 'queued', started_at = NULL, workspace_id = NULL WHERE id = ?1 AND status = 'started'", [id])?;
+        Ok(())
+    }
+
+    pub fn link_backlog_workspace(&self, id: &str, workspace: &str) -> anyhow::Result<()> {
+        self.conn.execute("UPDATE backlog SET workspace_id = ?2 WHERE id = ?1", params![id, workspace])?;
+        Ok(())
+    }
+
+    /// How busy the fleet is, not counting the workspaces of started backlog items (those are counted apart).
+    pub fn fleet_busy(&self) -> anyhow::Result<crate::backlog::Busy> {
+        const OWN: &str = "SELECT workspace_id FROM backlog WHERE status = 'started' AND workspace_id IS NOT NULL";
+        let count = |sql: &str| -> anyhow::Result<usize> { Ok(self.conn.query_row(sql, [], |r| r.get::<_, i64>(0))? as usize) };
+        Ok(crate::backlog::Busy {
+            running_other: count(&format!("SELECT COUNT(*) FROM workspaces WHERE status = 'running' AND archived = 0 AND id NOT IN ({OWN})"))?,
+            goals: count(&format!("SELECT COUNT(*) FROM goals WHERE status = 'running' AND workspace_id NOT IN ({OWN})"))?,
+            orchestrations: count("SELECT COUNT(*) FROM orchestrations WHERE status IN ('planning', 'running', 'merging')")?,
+            backlog: count(&format!(
+                "SELECT COUNT(*) FROM workspaces WHERE archived = 0 AND id IN ({OWN}) AND (status = 'running' OR id IN (SELECT workspace_id FROM goals WHERE status = 'running'))"
+            ))?,
+        })
+    }
+
+    /// When you last wrote to an agent, ignoring backlog and routine workspaces (their messages are Orbit's, not yours).
+    pub fn last_user_message(&self) -> anyhow::Result<Option<i64>> {
+        Ok(self.conn.query_row(
+            "SELECT MAX(e.ts) FROM events e JOIN workspaces w ON w.id = e.workspace_id
+             WHERE e.payload LIKE '{\"type\":\"userMessage\"%' AND e.rewound = 0 AND w.routine_id IS NULL
+               AND e.workspace_id NOT IN (SELECT workspace_id FROM backlog WHERE workspace_id IS NOT NULL)",
+            [],
+            |r| r.get::<_, Option<i64>>(0),
+        )?)
+    }
+}
+
 fn json_column<T: serde::de::DeserializeOwned>(r: &Row<'_>, i: usize) -> rusqlite::Result<T> {
     let text: String = r.get(i)?;
     serde_json::from_str(&text).map_err(|e| rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, Box::new(e)))

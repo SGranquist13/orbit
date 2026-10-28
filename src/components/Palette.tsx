@@ -114,6 +114,11 @@ export function Palette() {
               ))}
             </Command.Group>
           )}
+          <Command.Group heading="Templates and backlog" className={heading}>
+            <Command.Item className={item} value="New from template..." onSelect={run(() => useApp.setState({ newWorkspaceOpen: true, newWorkspacePrefill: { prompt: "", pickTemplate: true } }))}>New from template...</Command.Item>
+            <Command.Item className={item} value="Manage templates" onSelect={run(() => useApp.getState().openSettingsAt("templates"))}>Manage templates</Command.Item>
+            <Command.Item className={item} value="Open backlog" onSelect={run(() => useApp.getState().openBacklog(selected?.repoId))}>Open backlog</Command.Item>
+          </Command.Group>
           <Command.Group heading="Orchestration" className={heading}>
             <Command.Item className={item} onSelect={run(() => useApp.getState().openNewOrchestration())}>Orchestrate a task...</Command.Item>
             {orchestration?.status === "proposed" && <Command.Item className={item} onSelect={run(() => prAct(() => orchestratorApi.start(orchestration.id)))}>Start orchestration</Command.Item>}

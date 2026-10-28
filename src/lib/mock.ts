@@ -9,7 +9,8 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { previewTimes } from "./routines";
 import { LAUNCH, applyLaunchSeed, launchIssueName, launchMerge, launchSetHero, launchTeammates, launchChanges, launchEvents, launchPr, launchSend, launchSuggestions } from "./mock-launch";
-import type { Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, HandoffChip, PartState, PlanPart, PlanView, Teammate, TeammateInput, TeammateMessage, TeammateTask, TeammateView, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs } from "./ipc";
+import { fill as fillTemplate } from "./templates";
+import type { BacklogInput, BacklogItem, Template, TemplateInput, Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, HandoffChip, PartState, PlanPart, PlanView, Teammate, TeammateInput, TeammateMessage, TeammateTask, TeammateView, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs } from "./ipc";
 
 const mockReviews = new Map<string, Review>();
 function fakeReview(workspaceId: string): Review {
@@ -552,6 +553,9 @@ let settings: Settings = {
   remotePort: 47821,
   remotePush: true,
   routineConcurrency: 2,
+  backlogAutoStart: false,
+  backlogIdleMinutes: 20,
+  backlogConcurrency: 1,
 };
 const MOCK_LOCAL_MODELS = [
   { name: "llama3.2:3b", sizeBytes: 2_019_393_189, family: "llama", parameterSize: "3.2B", quantization: "Q4_K_M" },
@@ -696,6 +700,37 @@ function mockRunNow(id: string): RoutineRun {
     void emit("routines-changed");
   }, 2000);
   return { ...started };
+}
+
+// ---- Templates and backlog (mirrors src-tauri/src/backlog.rs) ----
+
+let mockTemplates: Template[] = [
+  { id: "tp1", name: "Fix a bug ({{what}})", body: "Fix this bug: {{what}}\n\nFind the root cause first, add a test that fails without the fix, then make the smallest change that fixes it.", agent: null, model: null, profile: null, runAsGoal: false, goalChecks: [], createdAt: now - 3000, updatedAt: now - 3000 },
+  { id: "tp2", name: "Upgrade {{dependency}} to {{version:latest}}", body: "Upgrade {{dependency}} to {{version:latest}}. Read its changelog for breaking changes, update the code that needs it, and run the checks.", agent: "codex", model: null, profile: null, runAsGoal: true, goalChecks: ["bun run check"], createdAt: now - 2000, updatedAt: now - 2000 },
+];
+const bl = (id: string, text: string, priority: number, status: BacklogItem["status"] = "queued", extra: Partial<BacklogItem> = {}): BacklogItem => ({
+  id, repoId: "r1", text, templateId: null, values: {}, agent: null, model: null, runAsGoal: false, priority, status, workspaceId: null, createdAt: now - 100_000 + priority, startedAt: null, ...extra,
+});
+let mockBacklog: BacklogItem[] = [
+  bl("bl1", "Add tests for src/lib/slug.ts", 0),
+  bl("bl2", "Upgrade vite to latest", 1, "queued", { templateId: "tp2", values: { dependency: "vite" }, agent: "codex", runAsGoal: true }),
+  bl("bl3", "Refactor the session store without behaviour change", 2),
+];
+
+function mockBacklogAdd(input: BacklogInput): BacklogItem {
+  const tpl = input.templateId ? mockTemplates.find((t) => t.id === input.templateId) : undefined;
+  if (input.templateId && !tpl) throw "template not found";
+  const text = (tpl ? fillTemplate(tpl.body, input.values ?? {}) : input.text ?? "").trim();
+  if (!text) throw "A backlog item needs some text (up to 12000 characters)";
+  const priority = Math.max(-1, ...mockBacklog.filter((i) => i.status === "queued").map((i) => i.priority)) + 1;
+  const item = bl(`bl-${Date.now()}`, text, priority, "queued", {
+    repoId: input.repoId, templateId: tpl?.id ?? null, values: input.values ?? {},
+    agent: input.agent || tpl?.agent || null, model: input.model || tpl?.model || null,
+    runAsGoal: input.runAsGoal ?? tpl?.runAsGoal ?? false, createdAt: Date.now(),
+  });
+  mockBacklog.push(item);
+  void emit("backlog-changed");
+  return { ...item };
 }
 
 // ---- Teammates (mirrors src-tauri/src/teammates.rs: definitions, threads, tasks, delegation) ----
@@ -2002,6 +2037,72 @@ Thanks to everyone who contributed.`;
           const list = (relatedDefaults[a.repoId!] ??= []).filter((p) => p !== a.path);
           relatedDefaults[a.repoId!] = a.enabled ? [...list, a.path!] : list;
           return null;
+        }
+        case "template_list":
+          return structuredClone(mockTemplates);
+        case "template_save": {
+          const input = (args as { input: TemplateInput }).input;
+          if (!input.name.trim() || !input.body.trim()) throw "A template needs a name and a body";
+          const existing = mockTemplates.find((t) => t.id === input.id);
+          const t: Template = {
+            id: existing?.id ?? `tp-${Date.now()}`, name: input.name.trim(), body: input.body.trim(), agent: input.agent || null, model: input.model || null,
+            profile: input.profile || null, runAsGoal: !!input.runAsGoal, goalChecks: (input.goalChecks ?? []).map((c) => c.trim()).filter(Boolean),
+            createdAt: existing?.createdAt ?? Date.now(), updatedAt: Date.now(),
+          };
+          mockTemplates = existing ? mockTemplates.map((x) => (x.id === t.id ? t : x)) : [...mockTemplates, t];
+          return { ...t };
+        }
+        case "template_delete":
+          mockTemplates = mockTemplates.filter((t) => t.id !== id);
+          return null;
+        case "backlog_list":
+          return structuredClone(mockBacklog.filter((i) => !a.repoId || i.repoId === a.repoId).sort((x, y) => x.priority - y.priority || x.createdAt - y.createdAt));
+        case "backlog_add":
+          return mockBacklogAdd((args as { input: BacklogInput }).input);
+        case "backlog_edit": {
+          const e = args as { text: string; agent: "claude" | "codex" | null; model: string | null; runAsGoal: boolean };
+          const item = mockBacklog.find((i) => i.id === id)!;
+          if (item.status !== "queued") throw "Only a queued item can be edited";
+          if (!e.text.trim()) throw "A backlog item needs some text (up to 12000 characters)";
+          Object.assign(item, { text: e.text.trim(), agent: e.agent || null, model: e.model || null, runAsGoal: e.runAsGoal });
+          void emit("backlog-changed");
+          return { ...item };
+        }
+        case "backlog_reorder": {
+          const r = args as { repoId: string; ids: string[] };
+          const queued = mockBacklog.filter((i) => i.repoId === r.repoId && i.status === "queued").sort((x, y) => x.priority - y.priority);
+          const order = [...r.ids.filter((x) => queued.some((i) => i.id === x)), ...queued.filter((i) => !r.ids.includes(i.id)).map((i) => i.id)];
+          order.forEach((x, p) => (mockBacklog.find((i) => i.id === x)!.priority = p));
+          void emit("backlog-changed");
+          return structuredClone(mockBacklog.filter((i) => i.repoId === r.repoId));
+        }
+        case "backlog_drop": {
+          const item = mockBacklog.find((i) => i.id === id)!;
+          if (item.status !== "queued") throw "Only a queued item can be dropped";
+          item.status = "dropped";
+          void emit("backlog-changed");
+          return null;
+        }
+        case "backlog_start_now": {
+          const item = mockBacklog.find((i) => i.id === id)!;
+          if (item.status !== "queued") throw "Only a queued item can be started";
+          const w = ws(`w${workspaces.length + 1}`, item.repoId, item.text.split("\n")[0].slice(0, 48), item.agent ?? "claude", "running");
+          w.branch = `backlog/${w.name.toLowerCase().replace(/\W+/g, "-")}`;
+          workspaces.unshift(w);
+          mockSetup(w.id);
+          Object.assign(item, { status: "started", workspaceId: w.id, startedAt: Date.now() });
+          void emit("backlog-changed");
+          void emit("workspace", w);
+          emitAgentEvent(w.id, { type: "userMessage", text: item.text });
+          emitAgentEvent(w.id, { type: "turnStarted" });
+          setTimeout(() => {
+            emitAgentEvent(w.id, { type: "message", text: "Started from the backlog. This is a mock reply." });
+            emitAgentEvent(w.id, { type: "turnCompleted", durationMs: 800, costUsd: null, isError: false, error: null });
+            setLaunchStatus(w.id, "idle");
+            item.status = "done";
+            void emit("backlog-changed");
+          }, 2500);
+          return { ...w };
         }
         case "list_routines":
           return routines.map((r) => ({ ...r }));

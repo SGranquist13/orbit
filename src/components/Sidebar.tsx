@@ -387,6 +387,7 @@ type MenuItem = { label: string; run: () => void; danger?: boolean; disabled?: b
 /** Right-click menu for a repository header. */
 function RepoMenu({ repo, x, y, onClose }: { repo: Repo; x: number; y: number; onClose: () => void }) {
   const items: MenuItem[] = [
+    { label: "Backlog...", run: () => useApp.getState().openBacklog(repo.id) },
     { label: "Release...", run: () => void useRelease.getState().open(repo.id) },
     { label: "Open repository folder", run: () => void revealItemInDir(repo.path).catch((e) => useApp.getState().setError(String(e))) },
   ];

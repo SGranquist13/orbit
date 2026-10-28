@@ -487,8 +487,10 @@ pub fn start(app: AppHandle, state: AppState) {
     tauri::async_runtime::spawn(async move {
         // Runs that were in flight when Orbit last closed can never complete.
         let _ = state.db().fail_stale_runs(db::now(), "Orbit closed during the run");
+        crate::backlog::init(&state);
         loop {
             tick(&app, &state).await;
+            crate::backlog::pickup(&app, &state).await;
             tokio::time::sleep(std::time::Duration::from_secs(TICK_SECS)).await;
         }
     });

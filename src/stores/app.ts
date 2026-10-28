@@ -2,7 +2,8 @@ import { startScriptEvents } from "./scripts";
 import { archiveWithWorktree } from "../lib/archive";
 import { create } from "zustand";
 import {
-  api, goalApi, orchestratorApi,
+  api, goalApi, orchestratorApi, templateApi,
+  type Template,
   type OrchestrationView,
   type Goal,
   type AttemptGroup,
@@ -36,6 +37,7 @@ import { confirmAction } from "../lib/confirm";
 import { rememberTeammate, rememberedTeammate } from "../lib/lastTeammate";
 import { applyUsage } from "../lib/usage";
 
+export type RoutinesTab = "routines" | "backlog";
 export type View = "memory" | "code" | "workspace" | "inbox" | "issues" | "settings" | "routines" | "teammate" | "attempts" | "review";
 
 interface AppState {
@@ -68,6 +70,12 @@ interface AppState {
   routinesTick: number;
   /** Routine open in the editor: its id, "new" for a blank draft, or null. */
   selectedRoutine: string | null;
+  /** Which tab of the Routines view is showing. */
+  routinesTab: RoutinesTab;
+  /** Repo whose backlog the Backlog tab shows. */
+  backlogRepo: string | null;
+  /** Saved prompts with blanks (Settings > Templates, the new-workspace dialog, the composer's #). */
+  templates: Template[];
   teammates: TeammateView[];
   /** Thread open in the Teammate view. */
   selectedTeammate: string | null;
@@ -111,7 +119,7 @@ interface AppState {
   openAttempts: (id: string) => void;
   upsertAttemptGroup: (g: AttemptGroup) => void;
   newWorkspaceWithAttempts: () => void;
-  newWorkspacePrefill: { prompt: string; repoId?: string } | null;
+  newWorkspacePrefill: { prompt: string; repoId?: string; pickTemplate?: boolean } | null;
   /** "New ticket" dialog (Issues view). */
   ticketOpen: boolean;
   packsOpen: boolean;
@@ -152,6 +160,10 @@ interface AppState {
   setTeammateEditor: (slug: string | null) => void;
   openPalette: (scope?: "teammates") => void;
   refreshRoutines: () => Promise<void>;
+  refreshTemplates: () => Promise<void>;
+  setRoutinesTab: (tab: RoutinesTab) => void;
+  /** Opens the Backlog tab, on the given repo's list when one is named. */
+  openBacklog: (repoId?: string) => void;
   setSelectedRoutine: (id: string | null) => void;
   setScheduleOpen: (open: boolean) => void;
   /** Opens the Routines view on a blank draft. */
@@ -274,6 +286,9 @@ export const useApp = create<AppState>((set, get) => ({
   view: "workspace",
   routines: [],
   routinesTick: 0,
+  routinesTab: "routines",
+  backlogRepo: null,
+  templates: [],
   teammates: [],
   selectedTeammate: rememberedTeammate(),
   teammatesTick: 0,
@@ -397,6 +412,7 @@ export const useApp = create<AppState>((set, get) => ({
       await events.onWorkspaceArchived((id) => get().removeWorkspace(id));
       await events.onRoutinesChanged(() => void get().refreshRoutines());
       void get().refreshRoutines();
+      void get().refreshTemplates();
       await events.onTeammateChanged(() => void get().refreshTeammates());
       void get().refreshTeammates();
       await events.onSimplify(onSimplify);
@@ -469,6 +485,22 @@ export const useApp = create<AppState>((set, get) => ({
       // Keep the last known list; the next change event refetches.
     }
   },
+  refreshTemplates: async () => {
+    try {
+      set({ templates: await templateApi.list() });
+    } catch {
+      // Keep the last known list.
+    }
+  },
+  setRoutinesTab: (tab) => set({ routinesTab: tab }),
+  openBacklog: (repoId) =>
+    set((s) => ({
+      view: "routines",
+      routinesTab: "backlog",
+      backlogRepo: repoId ?? s.backlogRepo ?? s.repos[0]?.id ?? null,
+      paletteOpen: false,
+      previousView: s.view === "settings" ? s.previousView : "routines",
+    })),
   setSelectedRoutine: (id) => set({ selectedRoutine: id }),
   setScheduleOpen: (open) => set({ scheduleOpen: open }),
   newRoutine: () => set((s) => ({ view: "routines", selectedRoutine: "new", previousView: s.view === "settings" ? s.previousView : "routines" })),

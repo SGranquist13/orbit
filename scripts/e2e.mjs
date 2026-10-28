@@ -2418,4 +2418,58 @@ await step("release-helper", async () => {
   }
 });
 
+await step("backlog-templates", async () => {
+  const setField = (selector, value, proto) => js(`
+    const el = document.querySelector(${JSON.stringify(selector)});
+    Object.getOwnPropertyDescriptor(${proto}.prototype, 'value').set.call(el, ${JSON.stringify(value)});
+    el.dispatchEvent(new Event(${JSON.stringify(proto === "HTMLSelectElement" ? "change" : "input")}, { bubbles: true }));
+    return true`);
+  // The four starter templates are seeded once and stay ordinary templates.
+  const starters = await until("starter templates seeded", async () => {
+    const list = await invoke("template_list");
+    return list.some((t) => t.name.startsWith("Fix a bug")) ? list : null;
+  }, 20_000, 500);
+  if (!starters.some((t) => t.name.startsWith("Upgrade {{dependency}}"))) throw new Error("starter templates are incomplete");
+  const tpl = await invoke("template_save", { input: { name: "Write {{word}} to note.txt", body: "Use the Write tool to create note.txt containing exactly {{word}} and nothing else. Reply with the one word: done.", agent: "claude", model: "haiku" } });
+
+  // New workspace dialog: pick the template, fill the blank, and the prompt is filled in.
+  const known = new Set((await invoke("list_workspaces")).map((w) => w.id));
+  if (await js(`return !!document.querySelector('[data-code-view]')`)) await key("1", { alt: true });
+  await key("n", { ctrl: true });
+  await waitFor("template picker", `return !!document.querySelector('[data-testid=template-select]')`, 8000);
+  await setField("[data-testid=template-select]", tpl.id, "HTMLSelectElement");
+  await waitFor("template blank field", `return !!document.querySelector('[data-template-field=word]')`, 5000);
+  await setField("[data-template-field=word]", "hello", "HTMLInputElement");
+  await waitFor("prompt filled from template", `return document.querySelector('textarea[placeholder^="Describe the task"]').value.includes('containing exactly hello and nothing else')`, 5000);
+  await shot("template-dialog");
+  await key("Enter", { ctrl: true });
+  const ws = await until("template workspace created", async () => (await invoke("list_workspaces")).find((w) => !known.has(w.id)), 60_000, 500);
+  const sent = await until("template message sent", async () => (await wsEvents(ws.id)).find((e) => e.type === "userMessage"), 60_000, 500);
+  if (!sent.text.includes("note.txt containing exactly hello and nothing else") || sent.text.includes("{{")) throw new Error(`unexpected template message: ${sent.text}`);
+  if (ws.model !== "haiku") throw new Error(`template model not applied: ${ws.model}`);
+
+  // Backlog: queue an item, open the Backlog tab, press Start now.
+  const repoId = ws.repoId;
+  const item = await invoke("backlog_add", { input: { repoId, text: "Reply with exactly one word: pong", agent: "claude", model: "haiku" } });
+  if (item.status !== "queued") throw new Error(`new backlog item is ${item.status}`);
+  const bad = await invoke("backlog_add", { input: { repoId, templateId: tpl.id, values: {} } }).then(() => null, (e) => String(e));
+  if (!bad || !bad.includes("word")) throw new Error(`a template item with a missing blank should be refused by name, got ${bad}`);
+  await key("p", { ctrl: true, shift: true });
+  await waitFor("palette", `return !!document.querySelector('[cmdk-input]')`, 5000);
+  await type("Open backlog");
+  await waitFor("palette item", `return [...document.querySelectorAll('[cmdk-item]')].some((i) => i.innerText.includes('Open backlog'))`, 5000);
+  await key("Enter");
+  await waitFor("backlog lists the item", `return !!document.querySelector('[data-backlog-item=${JSON.stringify(item.id)}] [data-action=start-now]')`, 10_000);
+  await shot("backlog");
+  const before = new Set((await invoke("list_workspaces")).map((w) => w.id));
+  await js(`document.querySelector('[data-backlog-item=${JSON.stringify(item.id)}] [data-action=start-now]').click()`);
+  const started = await until("backlog workspace started", async () => (await invoke("list_workspaces")).find((w) => !before.has(w.id)), 60_000, 500);
+  if (!started.branch.startsWith("backlog/")) throw new Error(`backlog branch should start with backlog/, got ${started.branch}`);
+  const row = await until("backlog item marked started", async () => (await invoke("backlog_list", { repoId })).find((i) => i.id === item.id && i.status !== "queued"), 20_000, 500);
+  if (row.workspaceId !== started.id) throw new Error("the backlog item is not linked to its workspace");
+  const msg = await until("backlog message sent", async () => (await wsEvents(started.id)).find((e) => e.type === "userMessage"), 60_000, 500);
+  if (msg.text !== "Reply with exactly one word: pong") throw new Error(`unexpected backlog message: ${msg.text}`);
+  await invoke("template_delete", { id: tpl.id });
+});
+
 await h.finish();

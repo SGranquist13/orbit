@@ -8,6 +8,7 @@ import { timeAgo } from "../lib/attention";
 import { useApp } from "../stores/app";
 import { Segmented, Select, Toggle } from "./settings/controls";
 import { WhenControl, SchedulePreview, field } from "./ScheduleControls";
+import { Backlog } from "./Backlog";
 import { Button, agentLabel, cn } from "./ui";
 
 const runTone: Record<RunStatus, string> = {
@@ -30,6 +31,7 @@ export function Routines() {
   const routines = useApp((s) => s.routines);
   const selected = useApp((s) => s.selectedRoutine);
   const repos = useApp((s) => s.repos);
+  const tab = useApp((s) => s.routinesTab);
   const current = selected && selected !== "new" ? routines.find((r) => r.id === selected) : undefined;
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -40,13 +42,33 @@ export function Routines() {
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-bg">
       <header className="relative flex h-12 shrink-0 items-center gap-4 px-6" data-tauri-drag-region>
-        <h1 className="text-[15px] font-semibold tracking-[-0.02em]">Routines</h1>
-        <span className="text-[12px] text-mute">Messages that run on a schedule, while Orbit is open</span>
-        <Button variant="outline" className="ml-auto" onClick={() => useApp.getState().newRoutine()}>
-          <Plus className="size-3.5" /> New routine
-        </Button>
+        <div className="flex items-center gap-4" role="tablist">
+          {(["routines", "backlog"] as const).map((t) => (
+            <button
+              key={t}
+              role="tab"
+              aria-selected={tab === t}
+              data-tab={t}
+              onClick={() => useApp.getState().setRoutinesTab(t)}
+              className={cn("text-[15px] font-semibold tracking-[-0.02em] transition-colors", tab === t ? "text-fg" : "text-mute hover:text-dim")}
+            >
+              {t === "routines" ? "Routines" : "Backlog"}
+            </button>
+          ))}
+        </div>
+        <span className="text-[12px] text-mute">
+          {tab === "routines" ? "Messages that run on a schedule, while Orbit is open" : "Someday tasks Orbit starts when everything is quiet"}
+        </span>
+        {tab === "routines" && (
+          <Button variant="outline" className="ml-auto" onClick={() => useApp.getState().newRoutine()}>
+            <Plus className="size-3.5" /> New routine
+          </Button>
+        )}
       </header>
       <div className="border-t-[1.5px] border-line" />
+      {tab === "backlog" ? (
+        <Backlog />
+      ) : (
       <div className="flex min-h-0 flex-1">
         <div className="w-[360px] shrink-0 overflow-y-auto border-r-[1.5px] border-line">
           {routines.length === 0 ? (
@@ -76,6 +98,7 @@ export function Routines() {
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }

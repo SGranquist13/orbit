@@ -1,6 +1,7 @@
 import { OrchestrationCard } from "./OrchestrationCard";
 import { GoalCard, GoalFields, goalChecks } from "./Goal";
 import { goalApi } from "../lib/ipc";
+import { fill as fillTemplate, rankTemplates } from "../lib/templates";
 import { useMemory } from "../stores/memory";
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -1121,8 +1122,16 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
 
   // Autocomplete only while typing the first token of a slash command.
   const slashQuery = /^\/(\S*)$/.exec(text)?.[1];
-  const matches = slashQuery === undefined ? [] : rankSkills(workspacePackItems(skills, ws), slashQuery).slice(0, 8);
-  useEffect(() => setHighlight(0), [slashQuery]);
+  const skillMatches = slashQuery === undefined ? [] : rankSkills(workspacePackItems(skills, ws), slashQuery).slice(0, 8);
+  // `#` at the start does the same for task templates: Enter inserts the text with its defaults filled, blanks left to type over.
+  const templates = useApp((s) => s.templates);
+  const hashQuery = /^#([^\n]*)$/.exec(text)?.[1];
+  const templateMatches = hashQuery === undefined ? [] : rankTemplates(templates, hashQuery).slice(0, 8);
+  const matches = [
+    ...skillMatches.map((s) => ({ key: s.id, label: `/${s.id}`, hint: s.argumentHint, desc: s.description, tag: s.kind, insert: `/${s.id} ` })),
+    ...templateMatches.map((t) => ({ key: t.id, label: t.name, hint: undefined, desc: t.body.replace(/\s+/g, " "), tag: "template", insert: fillTemplate(t.body, {}, true) })),
+  ];
+  useEffect(() => setHighlight(0), [slashQuery, hashQuery]);
 
   // Draft is per workspace and survives switching away.
   useEffect(() => {
@@ -1178,6 +1187,12 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
     addFiles(files);
   };
 
+  // Puts the chosen text in the box; the first blank left over is selected so typing replaces it.
+  const insertMenuItem = (value: string) => {
+    setText(value);
+    const blank = /\{\{[A-Za-z_][A-Za-z0-9_-]*\}\}/.exec(value);
+    if (blank) requestAnimationFrame(() => ref.current?.setSelectionRange(blank.index, blank.index + blank[0].length));
+  };
   const onKeyDown = (e: React.KeyboardEvent) => {
     const voice = useVoice.getState();
     if (e.key === "Escape" && goalMode) { e.preventDefault(); e.stopPropagation(); setGoalMode(false); return; }
@@ -1196,7 +1211,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
       }
       if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
         e.preventDefault();
-        setText(`/${matches[highlight].id} `);
+        insertMenuItem(matches[highlight].insert);
         return;
       }
       if (e.key === "Escape") {
@@ -1233,11 +1248,11 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
         {matches.length > 0 && (
           <ul className="absolute inset-x-0 bottom-full mb-3 overflow-hidden rounded-[6px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard">
             {matches.map((s, i) => (
-              <li key={s.id}>
+              <li key={s.key}>
                 <button
                   onMouseDown={(e) => {
                     e.preventDefault();
-                    setText(`/${s.id} `);
+                    insertMenuItem(s.insert);
                   }}
                   onMouseEnter={() => setHighlight(i)}
                   className={cn(
@@ -1245,10 +1260,10 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
                     i === highlight && "bg-accent [&_span]:text-accent-fg",
                   )}
                 >
-                  <span className="shrink-0 text-[12px] font-semibold text-fg">/{s.id}</span>
-                  {s.argumentHint && <span className="shrink-0 text-[11px] text-mute">{s.argumentHint}</span>}
-                  <span className="min-w-0 flex-1 truncate text-[11.5px] text-mute">{s.description}</span>
-                  <span className="shrink-0 text-[10px] uppercase text-mute/70">{s.kind}</span>
+                  <span className="shrink-0 text-[12px] font-semibold text-fg">{s.label}</span>
+                  {s.hint && <span className="shrink-0 text-[11px] text-mute">{s.hint}</span>}
+                  <span className="min-w-0 flex-1 truncate text-[11.5px] text-mute">{s.desc}</span>
+                  <span className="shrink-0 text-[10px] uppercase text-mute/70">{s.tag}</span>
                 </button>
               </li>
             ))}

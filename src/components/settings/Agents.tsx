@@ -116,6 +116,29 @@ export function Agents() {
         />
       </Row>
 
+      <SubHeading>Backlog</SubHeading>
+      <Row field="backlogAutoStart" label="Start backlog tasks by itself" description="When nothing is running and you have been away, start the top task of a repo's backlog in its own workspace. Waits while either agent is over 85% of its 5-hour limit.">
+        <Toggle label="Start backlog tasks by itself" checked={s.backlogAutoStart} onChange={(v) => void save({ backlogAutoStart: v })} />
+      </Row>
+      <Row field="backlogIdleMinutes" label="Idle time before starting" description="Minutes since you last wrote to an agent (or opened Orbit).">
+        <Select
+          label="Backlog idle minutes"
+          className="min-w-[80px]"
+          value={String(s.backlogIdleMinutes)}
+          options={[...new Set([5, 10, 20, 30, 60, 120, s.backlogIdleMinutes])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: `${n} min` }))}
+          onChange={(v) => void save({ backlogIdleMinutes: Number(v) })}
+        />
+      </Row>
+      <Row field="backlogConcurrency" label="Backlog tasks at once" description="Backlog workspaces allowed to run together.">
+        <Select
+          label="Backlog tasks at once"
+          className="min-w-[80px]"
+          value={String(s.backlogConcurrency)}
+          options={[1, 2, 3, 4].map((n) => ({ value: String(n), label: String(n) }))}
+          onChange={(v) => void save({ backlogConcurrency: Number(v) })}
+        />
+      </Row>
+
       <div className="flex flex-wrap items-center justify-between gap-2 pb-1 pt-5">
         <h3 className="label text-mute">Extra models</h3>
         <Button variant="outline" disabled={modelsLoading} onClick={() => void useApp.getState().loadModels(true)}>

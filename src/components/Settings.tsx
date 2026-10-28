@@ -13,6 +13,7 @@ import { Mobile } from "./settings/Mobile";
 import { ReviewSettings } from "./settings/Review";
 import { About, Git, GitHub, InboxSettings, Shortcuts } from "./settings/sections";
 import { Skills } from "./settings/Skills";
+import { Templates } from "./settings/Templates";
 import { UsageSection } from "./settings/UsageSection";
 import { Voice } from "./settings/Voice";
 
@@ -25,6 +26,7 @@ const SECTIONS = [
   { id: "github", title: "GitHub", body: <GitHub /> },
   { id: "review", title: "Review", body: <ReviewSettings />, description: "The Review view: how diffs look and which pull requests fill the queue." },
   { id: "skills", title: "Skills & profiles", body: <Skills /> },
+  { id: "templates", title: "Templates", body: <Templates />, description: "Saved prompts with blanks for tasks you repeat." },
   { id: "mcp", title: "MCP servers", body: <Mcp />, description: "Tools and data sources your agents can call, added once for Claude and Codex." },
   { id: "inbox", title: "Inbox", body: <InboxSettings /> },
   { id: "models", title: "Models", body: <Models />, description: "Which model runs Orbit's small background tasks, and the optional local server." },

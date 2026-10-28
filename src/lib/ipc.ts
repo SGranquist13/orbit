@@ -661,6 +661,12 @@ export interface Settings {
   remotePush: boolean;
   /** Max routine runs going at once (1-8). */
   routineConcurrency: number;
+  /** Start the top backlog item by itself when the fleet is idle. */
+  backlogAutoStart: boolean;
+  /** Minutes without a message from you before the backlog may start something (5-240). */
+  backlogIdleMinutes: number;
+  /** Backlog workspaces running at once (1-4). */
+  backlogConcurrency: number;
   // Code view (editor + terminal)
   editorFontSize: number;
   editorTabSize: number;
@@ -1555,4 +1561,45 @@ export const orchestratorApi = {
   list: (repoId?: string) => invoke<OrchestrationView[]>("orchestrations_list", { repoId }),
   forWorkspace: (workspaceId: string) => invoke<OrchestrationView | null>("orchestration_for_workspace", { workspaceId }),
   onChanged: (cb: (orchestration: OrchestrationView) => void): Promise<UnlistenFn> => listen<OrchestrationView>("orchestration-changed", e => cb(e.payload)),
+};
+
+/** A saved prompt with blanks: `{{name}}` or `{{name:default}}`. */
+export interface Template {
+  id: string; name: string; body: string;
+  agent: AgentKind | null; model: string | null; profile: string | null;
+  runAsGoal: boolean; goalChecks: string[];
+  createdAt: number; updatedAt: number;
+}
+export interface TemplateInput {
+  id?: string | null; name: string; body: string;
+  agent?: AgentKind | null; model?: string | null; profile?: string | null;
+  runAsGoal?: boolean; goalChecks?: string[];
+}
+export type BacklogStatus = "queued" | "started" | "done" | "dropped";
+export interface BacklogItem {
+  id: string; repoId: string;
+  /** What gets sent: the filled-in text when the item came from a template. */
+  text: string;
+  templateId: string | null; values: Record<string, string>;
+  agent: AgentKind | null; model: string | null; runAsGoal: boolean;
+  priority: number; status: BacklogStatus; workspaceId: string | null;
+  createdAt: number; startedAt: number | null;
+}
+export interface BacklogInput {
+  repoId: string; text?: string | null; templateId?: string | null; values?: Record<string, string>;
+  agent?: AgentKind | null; model?: string | null; runAsGoal?: boolean | null;
+}
+export const templateApi = {
+  list: () => invoke<Template[]>("template_list"),
+  save: (input: TemplateInput) => invoke<Template>("template_save", { input }),
+  remove: (id: string) => invoke<void>("template_delete", { id }),
+};
+export const backlogApi = {
+  list: (repoId?: string) => invoke<BacklogItem[]>("backlog_list", { repoId }),
+  add: (input: BacklogInput) => invoke<BacklogItem>("backlog_add", { input }),
+  edit: (id: string, text: string, agent: AgentKind | null, model: string | null, runAsGoal: boolean) => invoke<BacklogItem>("backlog_edit", { id, text, agent, model, runAsGoal }),
+  reorder: (repoId: string, ids: string[]) => invoke<BacklogItem[]>("backlog_reorder", { repoId, ids }),
+  drop: (id: string) => invoke<void>("backlog_drop", { id }),
+  startNow: (id: string) => invoke<Workspace>("backlog_start_now", { id }),
+  onChanged: (cb: () => void): Promise<UnlistenFn> => listen("backlog-changed", () => cb()),
 };

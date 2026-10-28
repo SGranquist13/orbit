@@ -20,6 +20,7 @@ mod related;
 mod rewind;
 mod remote;
 mod routines;
+mod backlog;
 mod settings;
 mod editor;
 mod setup;
@@ -1879,6 +1880,15 @@ pub fn run() {
             chief::chief_plan_edit,
             chief::chief_plan_cancel,
             handoff::teammate_handoff,
+            backlog::template_list,
+            backlog::template_save,
+            backlog::template_delete,
+            backlog::backlog_list,
+            backlog::backlog_add,
+            backlog::backlog_edit,
+            backlog::backlog_reorder,
+            backlog::backlog_drop,
+            backlog::backlog_start_now,
             routines::list_routines,
             routines::save_routine,
             routines::delete_routine,

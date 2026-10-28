@@ -2,7 +2,8 @@ import { GoalFields, goalChecks } from "./Goal";
 import { goalApi, orchestratorApi } from "../lib/ipc";
 import { FolderPlus, Lock, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, type AgentKind, type Profile } from "../lib/ipc";
+import { api, type AgentKind, type Profile, type Template } from "../lib/ipc";
+import { fill, placeholders } from "../lib/templates";
 import { defaultModelFor, modelLabelFor, modelsFor } from "../lib/settings";
 import { useApp } from "../stores/app";
 import { pickRepo } from "./Sidebar";
@@ -52,6 +53,14 @@ export function NewWorkspace() {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
+  // A template fills the prompt from a small form and pre-sets agent, model, role and goal.
+  const templates = useApp((s) => s.templates);
+  const templateRef = useRef<HTMLSelectElement>(null);
+  const [templateId, setTemplateId] = useState("");
+  const [tvals, setTvals] = useState<Record<string, string>>({});
+  const template = templates.find((t) => t.id === templateId);
+  const slots = template ? placeholders(template.body) : [];
+  const missing = slots.filter((p) => p.def === null && !tvals[p.name]?.trim());
   // Best of N: attempt A is the agent/model chosen below; each extra attempt picks its own.
   const [count, setCount] = useState(() => useApp.getState().newWorkspaceAttempts);
   const [extras, setExtras] = useState<{ agent: AgentKind; model: string }[]>(() => {
@@ -66,7 +75,10 @@ export function NewWorkspace() {
   useEffect(() => {
     if (!repos.some((r) => r.id === repoId)) setRepoId(selectedRepo ?? repos[0]?.id ?? "");
   }, [repos, repoId, selectedRepo]);
-  useEffect(() => ref.current?.focus(), []);
+  useEffect(() => {
+    if (useApp.getState().newWorkspacePrefill?.pickTemplate && templateRef.current) templateRef.current.focus();
+    else ref.current?.focus();
+  }, []);
 
   // A profile's preferred agent/model pre-selects them; the user can still change both.
   const pickProfile = (p: Profile) => {
@@ -77,10 +89,34 @@ export function NewWorkspace() {
     if (p.model && modelsFor(nextAgent, settings, modelLists).includes(p.model)) setModel(p.model);
   };
 
+  const pickTemplate = (id: string) => {
+    const t: Template | undefined = templates.find((x) => x.id === id);
+    setTemplateId(id);
+    setTvals({});
+    if (!t) return;
+    setPrompt(fill(t.body, {}, true));
+    if (t.agent) {
+      setAgent(t.agent);
+      setModel(t.model ?? defaultModelFor(t.agent, settings));
+    } else if (t.model) setModel(t.model);
+    if (t.profile && profiles.some((p) => p.id === t.profile)) {
+      setProfileId(t.profile);
+      setPickerOpen(true);
+    }
+    setGoalMode(t.runAsGoal);
+    if (t.runAsGoal) setOrchestrate(false);
+    setChecks(t.goalChecks.join("\n"));
+  };
+  const setSlot = (slot: string, value: string) => {
+    const next = { ...tvals, [slot]: value };
+    setTvals(next);
+    if (template) setPrompt(fill(template.body, next, true));
+  };
+
   const close = () => useApp.getState().setNewWorkspaceOpen(false);
 
   const create = async () => {
-    if (!repoId || busy || (orchestrate && !prompt.trim()) || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1))) return;
+    if (!repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1))) return;
     setBusy(true);
     localStorage.setItem("lastRepo", repoId);
     try {
@@ -146,6 +182,44 @@ export function NewWorkspace() {
           placeholder="Name (optional)"
           className="block w-full border-b border-line bg-transparent px-4 py-2 text-[13px] font-medium placeholder:text-mute focus:outline-none"
         />
+
+        {templates.length > 0 && (
+          <div data-testid="template-picker" className="border-b border-line px-4 py-2">
+            <div className="flex items-center gap-2">
+              <span className="label text-mute">Template</span>
+              <select
+                ref={templateRef}
+                data-testid="template-select"
+                value={templateId}
+                onChange={(e) => pickTemplate(e.target.value)}
+                className="h-7 min-w-0 flex-1 rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
+              >
+                <option value="">None</option>
+                {templates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {slots.length > 0 && (
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                {slots.map((p) => (
+                  <label key={p.name} className="min-w-0 text-[11.5px] font-medium text-mute">
+                    {p.name}
+                    <input
+                      data-template-field={p.name}
+                      value={tvals[p.name] ?? ""}
+                      onChange={(e) => setSlot(p.name, e.target.value)}
+                      placeholder={p.def ?? "required"}
+                      className="mt-0.5 block w-full rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 py-1 text-[12px] font-medium text-fg placeholder:text-mute focus:outline-none"
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         <textarea
           ref={ref}
@@ -303,7 +377,7 @@ export function NewWorkspace() {
             <Kbd>Ctrl</Kbd>
             <Kbd>Enter</Kbd>
           </span>
-          <Button variant="primary" onClick={() => void create()} disabled={!repoId || busy || (orchestrate && !prompt.trim())}>
+          <Button variant="primary" onClick={() => void create()} disabled={!repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim())}>
             {busy && <LoaderCircle className="size-3.5 animate-spin" />}
             {orchestrate ? "Plan orchestration" : attempts ? `Start ${count} attempts` : prompt.trim() ? "Start" : "Create"}
           </Button>

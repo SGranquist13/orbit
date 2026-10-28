@@ -160,6 +160,13 @@ pub struct Settings {
     pub remote_push: bool,
     // routines
     pub routine_concurrency: u32,
+    // backlog (backlog.rs)
+    /// Start the top backlog item by itself when the fleet is idle.
+    pub backlog_auto_start: bool,
+    /// Minutes without a message from you before the backlog may start something (5-240).
+    pub backlog_idle_minutes: u32,
+    /// Backlog workspaces running at once (1-4).
+    pub backlog_concurrency: u32,
     pub review_diff_layout: String,
     pub review_context_lines: u32,
     pub review_wrap_lines: bool,
@@ -278,6 +285,9 @@ impl Default for Settings {
             remote_port: crate::remote::server::DEFAULT_PORT,
             remote_push: true,
             routine_concurrency: 2,
+            backlog_auto_start: false,
+            backlog_idle_minutes: 20,
+            backlog_concurrency: 1,
             review_diff_layout: "unified".into(),
             review_context_lines: 3,
             review_wrap_lines: false,
@@ -467,6 +477,12 @@ impl Settings {
         }
         if !(1..=8).contains(&self.routine_concurrency) {
             return Err(format!("invalid routineConcurrency {} (expected 1-8)", self.routine_concurrency));
+        }
+        if !(5..=240).contains(&self.backlog_idle_minutes) {
+            return Err(format!("invalid backlogIdleMinutes {} (expected 5-240)", self.backlog_idle_minutes));
+        }
+        if !(1..=4).contains(&self.backlog_concurrency) {
+            return Err(format!("invalid backlogConcurrency {} (expected 1-4)", self.backlog_concurrency));
         }
         check("editorAutosave", &self.editor_autosave, &["off", "delay", "focus"])?;
         check("editorLiveTyping", &self.editor_live_typing, &["stream", "instant"])?;
@@ -749,6 +765,17 @@ mod tests {
         assert!(d.patched(&json!({"editorAutosave": "always"})).is_err());
         let s = d.patched(&json!({"editorFontSize": 0, "editorTabSize": 100})).unwrap();
         assert_eq!((s.editor_font_size, s.editor_tab_size), (9, 8));
+    }
+
+    #[test]
+    fn backlog_settings_defaults_and_validation() {
+        let d = Settings::default();
+        assert_eq!((d.backlog_auto_start, d.backlog_idle_minutes, d.backlog_concurrency), (false, 20, 1));
+        let s = d.patched(&json!({"backlogAutoStart": true, "backlogIdleMinutes": 45, "backlogConcurrency": 2})).unwrap();
+        assert_eq!((s.backlog_auto_start, s.backlog_idle_minutes, s.backlog_concurrency), (true, 45, 2));
+        for bad in [json!({"backlogIdleMinutes": 4}), json!({"backlogIdleMinutes": 241}), json!({"backlogConcurrency": 0}), json!({"backlogConcurrency": 5})] {
+            assert!(d.patched(&bad).is_err());
+        }
     }
 
     #[test]
