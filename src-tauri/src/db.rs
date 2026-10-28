@@ -101,6 +101,9 @@ pub struct Workspace {
     pub after_mode: Option<String>,
     /// The prompt held back while the workspace waits; sent when the dependency is met.
     pub queued_prompt: Option<String>,
+    /// Linear issue identifier (ENG-123) this workspace works on, and its url.
+    pub linear_issue: Option<String>,
+    pub linear_url: Option<String>,
 }
 
 /// What the inbox needs to know about a workspace's recent activity.
@@ -325,6 +328,15 @@ CREATE TABLE IF NOT EXISTS teammate_plans (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS teammate_plans_slug ON teammate_plans(slug, created_at);
+CREATE TABLE IF NOT EXISTS slack_threads (
+  channel TEXT NOT NULL,
+  thread_ts TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (channel, thread_ts)
+);
+CREATE INDEX IF NOT EXISTS slack_threads_ws ON slack_threads(workspace_id);
 CREATE TABLE IF NOT EXISTS stacks (
   workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
   base TEXT NOT NULL,
@@ -410,6 +422,8 @@ fn workspace_from_row(r: &Row) -> rusqlite::Result<Workspace> {
         after_workspace_id: r.get("after_workspace_id")?,
         after_mode: r.get("after_mode")?,
         queued_prompt: r.get("queued_prompt")?,
+        linear_issue: r.get("linear_issue")?,
+        linear_url: r.get("linear_url")?,
     })
 }
 
@@ -548,6 +562,8 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
         ("after_workspace_id", "ALTER TABLE workspaces ADD COLUMN after_workspace_id TEXT"),
         ("after_mode", "ALTER TABLE workspaces ADD COLUMN after_mode TEXT"),
         ("queued_prompt", "ALTER TABLE workspaces ADD COLUMN queued_prompt TEXT"),
+        ("linear_issue", "ALTER TABLE workspaces ADD COLUMN linear_issue TEXT"),
+        ("linear_url", "ALTER TABLE workspaces ADD COLUMN linear_url TEXT"),
     ] {
         if !cols.iter().any(|c| c == col) {
             conn.execute(ddl, [])?;
@@ -802,6 +818,33 @@ impl Db {
             ],
         )?;
         Ok(())
+    }
+
+    pub fn set_linear(&self, id: &str, identifier: &str, url: &str) -> anyhow::Result<Workspace> {
+        self.conn.execute("UPDATE workspaces SET linear_issue = ?2, linear_url = ?3, updated_at = ?4 WHERE id = ?1", params![id, identifier, url, now()])?;
+        self.workspace(id)
+    }
+
+    pub fn slack_thread_add(&self, channel: &str, thread_ts: &str, workspace_id: &str, user: &str) -> anyhow::Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO slack_threads (channel, thread_ts, workspace_id, user_id, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![channel, thread_ts, workspace_id, user, now()],
+        )?;
+        Ok(())
+    }
+
+    /// (workspace id, user id) of the Slack thread, if Orbit started or adopted it.
+    pub fn slack_thread(&self, channel: &str, thread_ts: &str) -> anyhow::Result<Option<(String, String)>> {
+        let mut stmt = self.conn.prepare("SELECT workspace_id, user_id FROM slack_threads WHERE channel = ?1 AND thread_ts = ?2")?;
+        let mut rows = stmt.query_map(params![channel, thread_ts], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.next().transpose()?)
+    }
+
+    /// (channel, thread_ts) to report back to for a workspace started from Slack.
+    pub fn slack_thread_for_workspace(&self, workspace_id: &str) -> anyhow::Result<Option<(String, String)>> {
+        let mut stmt = self.conn.prepare("SELECT channel, thread_ts FROM slack_threads WHERE workspace_id = ?1 ORDER BY created_at LIMIT 1")?;
+        let mut rows = stmt.query_map(params![workspace_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.next().transpose()?)
     }
 
     pub fn workspaces(&self) -> anyhow::Result<Vec<Workspace>> {
@@ -1657,6 +1700,21 @@ mod tests {
         assert!(db.archived_workspaces().unwrap().is_empty());
         db.set_setting("app_settings", "{}").unwrap();
         assert_eq!(db.setting("app_settings").unwrap().as_deref(), Some("{}"));
+    }
+
+    #[test]
+    fn linear_columns_and_slack_threads_round_trip() {
+        let db = Db::memory();
+        db.insert_repo(&Repo { id: "r".into(), name: "r".into(), path: "/r".into(), base_branch: "main".into() }).unwrap();
+        db.insert_workspace(&Workspace { id: "w".into(), repo_id: "r".into(), name: "w".into(), branch: "b".into(), path: "/w".into(), agent: "claude".into(), status: "idle".into(), ..Default::default() }).unwrap();
+        assert_eq!(db.workspace("w").unwrap().linear_issue, None);
+        let ws = db.set_linear("w", "ENG-123", "https://linear.app/a/issue/ENG-123").unwrap();
+        assert_eq!((ws.linear_issue.as_deref(), ws.linear_url.as_deref()), (Some("ENG-123"), Some("https://linear.app/a/issue/ENG-123")));
+        assert_eq!(db.slack_thread("C1", "1.1").unwrap(), None);
+        db.slack_thread_add("C1", "1.1", "w", "U1").unwrap();
+        assert_eq!(db.slack_thread("C1", "1.1").unwrap(), Some(("w".to_string(), "U1".to_string())));
+        assert_eq!(db.slack_thread_for_workspace("w").unwrap(), Some(("C1".to_string(), "1.1".to_string())));
+        assert_eq!(db.slack_thread_for_workspace("nope").unwrap(), None);
     }
 
     #[test]

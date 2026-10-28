@@ -8,6 +8,10 @@ mod turn_checks;
 mod goals;
 mod code;
 mod db;
+mod debug_paste;
+mod integrations;
+mod linear;
+mod slack;
 mod gh;
 mod git;
 mod images;
@@ -272,6 +276,7 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
         pr_comments::finish_turn(app, state, ws_id, *is_error, *interrupted);
         orchestrator::finish_turn(app, state, ws_id, &ev, goal_turn);
         teammates::finish_turn(app, state, ws_id, *is_error, error.as_deref(), *interrupted);
+        slack::on_turn_finished(state, ws_id, *is_error, error.as_deref(), *interrupted);
         if !*is_error && !*interrupted { review::after_ship(app, state, ws_id); }
         // A routine run defers its notification until it knows whether the run was worth reporting.
         let routine = routines::finish_turn(app, state, ws_id, updated.as_ref(), *is_error, error.as_deref(), *interrupted);
@@ -318,6 +323,9 @@ fn workspace_context(ws: &Workspace, repo: &Repo, attachments: &[Attachment], pr
     );
     if let Some(n) = ws.issue_number {
         s.push_str(&format!("- Linked GitHub issue: #{n}. PR descriptions must include \"Closes #{n}\".\n"));
+    }
+    if let Some(id) = ws.linear_issue.as_deref().filter(|i| !i.is_empty()) {
+        s.push_str(&linear::context_line(id, ws.linear_url.as_deref().unwrap_or_default()));
     }
     if !attachments.is_empty() {
         s.push_str(
@@ -1128,7 +1136,7 @@ async fn pr_status(app: AppHandle, state: State<'_, AppState>, id: String) -> Cm
         .await.map_err(err)?.map_err(err)?;
     if pr.as_ref().is_some_and(|p| p.state == "OPEN") { review::after_ship(&app, &state, &id); }
     if pr.as_ref().is_some_and(|p| p.state == "MERGED") { deps::on_merged(&app, &state, &id); }
-    if let Some(p) = &pr { pr_comments::observe(&app, &state, &id, p); }
+    if let Some(p) = &pr { pr_comments::observe(&app, &state, &id, p); linear::observe(&state, &id, &p.state, &p.url); }
     stacks::observe(&app, &state, &id);
     Ok(pr)
 }
@@ -1512,6 +1520,9 @@ async fn update_settings(app: AppHandle, state: State<'_, AppState>, patch: serd
     if before.remote_enabled != after.remote_enabled || before.remote_port != after.remote_port {
         remote::apply(&app, &state).await;
     }
+    if before.slack_enabled != after.slack_enabled {
+        slack::apply(&app, &state).await;
+    }
     Ok(after)
 }
 
@@ -1709,6 +1720,9 @@ pub fn run() {
             let handle = app.handle().clone();
             let remote_state = state.clone();
             tauri::async_runtime::spawn(async move { remote::apply(&handle, &remote_state).await });
+            // Slack Socket Mode: connects only when Settings > Integrations enables it and both tokens are set.
+            let (slack_handle, slack_state) = (app.handle().clone(), state.clone());
+            tauri::async_runtime::spawn(async move { slack::apply(&slack_handle, &slack_state).await });
             // Keeps idle workspaces close to base (Settings > Git).
             trunk::start(app.handle().clone(), state.clone());
             routines::start(app.handle().clone(), state);
@@ -1825,6 +1839,14 @@ pub fn run() {
             start_issue,
             list_issues,
             issue_url,
+            integrations::integrations_status,
+            integrations::integrations_set_secret,
+            integrations::integrations_test,
+            linear::linear_teams,
+            linear::linear_list_issues,
+            linear::start_linear_issue,
+            linear::linear_issue_url,
+            debug_paste::debug_text_guess,
             suggest_prompts,
             local_models_status,
             test_local_model,

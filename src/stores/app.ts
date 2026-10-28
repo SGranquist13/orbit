@@ -120,7 +120,7 @@ interface AppState {
   openAttempts: (id: string) => void;
   upsertAttemptGroup: (g: AttemptGroup) => void;
   newWorkspaceWithAttempts: () => void;
-  newWorkspacePrefill: { prompt: string; repoId?: string; pickTemplate?: boolean; afterWorkspaceId?: string } | null;
+  newWorkspacePrefill: { prompt: string; repoId?: string; pickTemplate?: boolean; afterWorkspaceId?: string; profile?: string; image?: { data: string; mediaType: string } } | null;
   /** "New ticket" dialog (Issues view). */
   ticketOpen: boolean;
   packsOpen: boolean;

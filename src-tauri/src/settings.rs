@@ -158,6 +158,20 @@ pub struct Settings {
     pub remote_enabled: bool,
     pub remote_port: u16,
     pub remote_push: bool,
+    // integrations (linear.rs, slack.rs); the tokens themselves never live in this blob
+    /// Team key (ENG) the Linear issue list is filtered to; empty = every team.
+    pub linear_default_team: String,
+    /// Linear team key or project name (lowercase) -> Orbit repo id or name.
+    pub linear_repo_map: std::collections::BTreeMap<String, String>,
+    /// Comment on the Linear issue when the workspace's PR opens.
+    pub linear_report_back: bool,
+    /// Move the Linear issue to the team's completed state when the PR merges.
+    pub linear_auto_complete: bool,
+    pub slack_enabled: bool,
+    /// Channel ids Slack may start work from; `dm` allows direct messages.
+    pub slack_channels: Vec<String>,
+    /// Slack user ids allowed to give orders; empty = anyone in an allowed channel.
+    pub slack_users: Vec<String>,
     // routines
     pub routine_concurrency: u32,
     // backlog (backlog.rs)
@@ -284,6 +298,13 @@ impl Default for Settings {
             remote_enabled: false,
             remote_port: crate::remote::server::DEFAULT_PORT,
             remote_push: true,
+            linear_default_team: String::new(),
+            linear_repo_map: Default::default(),
+            linear_report_back: true,
+            linear_auto_complete: false,
+            slack_enabled: false,
+            slack_channels: vec![],
+            slack_users: vec![],
             routine_concurrency: 2,
             backlog_auto_start: false,
             backlog_idle_minutes: 20,
@@ -483,6 +504,16 @@ impl Settings {
         }
         if !(1..=4).contains(&self.backlog_concurrency) {
             return Err(format!("invalid backlogConcurrency {} (expected 1-4)", self.backlog_concurrency));
+        }
+        self.linear_default_team = self.linear_default_team.trim().to_ascii_uppercase();
+        self.linear_repo_map = std::mem::take(&mut self.linear_repo_map)
+            .into_iter()
+            .map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_string()))
+            .filter(|(k, v)| !k.is_empty() && !v.is_empty())
+            .collect();
+        for list in [&mut self.slack_channels, &mut self.slack_users] {
+            let mut seen = std::collections::BTreeSet::new();
+            *list = list.iter().map(|x| x.trim().to_string()).filter(|x| !x.is_empty() && seen.insert(x.clone())).collect();
         }
         check("editorAutosave", &self.editor_autosave, &["off", "delay", "focus"])?;
         check("editorLiveTyping", &self.editor_live_typing, &["stream", "instant"])?;
@@ -776,6 +807,19 @@ mod tests {
         for bad in [json!({"backlogIdleMinutes": 4}), json!({"backlogIdleMinutes": 241}), json!({"backlogConcurrency": 0}), json!({"backlogConcurrency": 5})] {
             assert!(d.patched(&bad).is_err());
         }
+    }
+
+    #[test]
+    fn integration_settings_defaults_and_normalizing() {
+        let d = Settings::default();
+        assert!(d.linear_report_back && !d.linear_auto_complete && !d.slack_enabled);
+        let s = d
+            .patched(&json!({ "linearDefaultTeam": " eng ", "linearRepoMap": { " Web ": "orbit", "": "x", "api": " " }, "slackChannels": [" C1 ", "C1", "", "dm"] }))
+            .unwrap();
+        assert_eq!(s.linear_default_team, "ENG");
+        assert_eq!(s.linear_repo_map.get("web").map(String::as_str), Some("orbit"));
+        assert_eq!(s.linear_repo_map.len(), 1);
+        assert_eq!(s.slack_channels, vec!["C1".to_string(), "dm".to_string()]);
     }
 
     #[test]

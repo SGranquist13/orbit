@@ -86,6 +86,9 @@ export interface Workspace {
   /** "merged": its PR merges; "done": its turn finishes cleanly. */
   afterMode: "merged" | "done" | null;
   queuedPrompt: string | null;
+  /** Linear issue identifier (ENG-123) and url when the workspace was started from one. */
+  linearIssue: string | null;
+  linearUrl: string | null;
 }
 
 /** One changed file in a stack plan. */
@@ -478,6 +481,59 @@ export interface Issue {
   comments: number;
 }
 
+export interface LinearIssue {
+  id: string;
+  identifier: string;
+  title: string;
+  description: string;
+  state: string;
+  /** triage | backlog | unstarted | started | completed | canceled */
+  stateType: string;
+  /** 0 none, 1 urgent .. 4 low */
+  priority: number;
+  priorityLabel: string;
+  labels: string[];
+  url: string;
+  updatedAt: string;
+  teamKey: string;
+  project: string | null;
+  /** The Orbit repo Settings > Integrations maps this issue's team or project to. */
+  repoId: string | null;
+}
+
+export interface LinearTeam {
+  id: string;
+  key: string;
+  name: string;
+}
+
+export interface LinearFilter {
+  mine: boolean;
+  /** Undefined = the Settings default team; "" = every team. */
+  team?: string;
+  query?: string;
+}
+
+export interface SecretStatus {
+  set: boolean;
+  last4: string;
+}
+
+export type SecretKind = "linear" | "slackBot" | "slackApp";
+
+export interface IntegrationsStatus {
+  linear: SecretStatus;
+  slackBot: SecretStatus;
+  slackApp: SecretStatus;
+  /** off | connecting | connected | error: <message> */
+  slack: string;
+}
+
+export interface DebugGuess {
+  isTrace: boolean;
+  repoId: string | null;
+}
+
 export interface StartIssueArgs {
   repoId: string;
   number: number;
@@ -678,6 +734,17 @@ export interface Settings {
   remoteEnabled: boolean;
   remotePort: number;
   remotePush: boolean;
+  /** Team key the Linear list is filtered to; empty = every team. */
+  linearDefaultTeam: string;
+  /** Linear team key or project name (lowercase) -> Orbit repo id or name. */
+  linearRepoMap: Record<string, string>;
+  linearReportBack: boolean;
+  linearAutoComplete: boolean;
+  slackEnabled: boolean;
+  /** Channel ids Slack may start work from; "dm" allows direct messages. */
+  slackChannels: string[];
+  /** Slack user ids allowed to give orders; empty = anyone in an allowed channel. */
+  slackUsers: string[];
   /** Max routine runs going at once (1-8). */
   routineConcurrency: number;
   /** Start the top backlog item by itself when the fleet is idle. */
@@ -1124,6 +1191,16 @@ export const api = {
   listIssues: (repoId: string) => invoke<Issue[]>("list_issues", { repoId }),
   startIssue: (args: StartIssueArgs) => invoke<Workspace>("start_issue", { ...args }),
   issueUrl: (workspaceId: string) => invoke<string>("issue_url", { workspaceId }),
+  integrationsStatus: () => invoke<IntegrationsStatus>("integrations_status"),
+  /** Empty value clears the token. The UI never receives a token back, only set / last four. */
+  integrationsSetSecret: (kind: SecretKind, value: string) => invoke<IntegrationsStatus>("integrations_set_secret", { kind, value }),
+  integrationsTest: (kind: "linear" | "slack") => invoke<string>("integrations_test", { kind }),
+  linearTeams: () => invoke<LinearTeam[]>("linear_teams"),
+  linearListIssues: (filter: LinearFilter) => invoke<LinearIssue[]>("linear_list_issues", { filter }),
+  startLinearIssue: (args: { repoId: string; identifier: string; profile: string; agent: AgentKind; model: string | null }) =>
+    invoke<Workspace>("start_linear_issue", { ...args }),
+  linearIssueUrl: (workspaceId: string) => invoke<string>("linear_issue_url", { workspaceId }),
+  debugTextGuess: (text: string) => invoke<DebugGuess>("debug_text_guess", { text }),
   /** AI-generated follow-ups; slow (3-5s) and may reject. */
   suggestPrompts: (id: string, reason: string, offered: string[] = []) =>
     invoke<string[]>("suggest_prompts", { id, reason, offered }),

@@ -16,6 +16,7 @@ import { KeybindingHint } from "./components/KeybindingHint";
 import { useApp } from "./stores/app";
 import { initMemory } from "./stores/memory";
 import { useCode } from "./stores/code";
+import { installDebugPaste } from "./lib/debugPaste";
 
 const CodeView = lazy(() => import("./components/code/CodeView").then((m) => ({ default: m.CodeView })));
 
@@ -62,6 +63,7 @@ export default function App() {
   const [chordHint, setChordHint] = useState("");
   useEffect(() => installKeybindings(setChordHint), []);
   useEffect(() => initVoice(), []);
+  useEffect(() => installDebugPaste(), []);
 
   return (
     <div className="flex h-full">

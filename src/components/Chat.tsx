@@ -114,6 +114,22 @@ export function Chat({ ws }: { ws: Workspace }) {
             <CircleDot className="size-3" strokeWidth={2.5} />#{ws.issueNumber}
           </button>
         )}
+        {ws.linearIssue && (
+          <button
+            data-linear-chip={ws.linearIssue}
+            onClick={() =>
+              api
+                .linearIssueUrl(ws.id)
+                .then((url) => openUrl(url))
+                .catch((e) => useApp.getState().setError(String(e)))
+            }
+            title="Open the linked issue in Linear"
+            className="relative flex shrink-0 items-center gap-1 rounded-[3px] border border-line px-1.5 py-px text-[10.5px] font-medium tabular-nums text-mute hover:text-fg"
+          >
+            <CircleDot className="size-3" strokeWidth={2.5} />
+            {ws.linearIssue}
+          </button>
+        )}
         {running && <span className="dither-sweep bg-run opacity-[0.14]" />}
         <AttachmentBar ws={ws} />
         <span className="flex-1" />

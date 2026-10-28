@@ -23,6 +23,7 @@ import { pickAttachFolder, requestAttachImage } from "./Chat";
 import { pickRepo } from "./Sidebar";
 import { TeammateAvatar } from "./TeammateAvatar";
 import { cancelWaiting } from "../lib/waiting";
+import { debugFromClipboard } from "../lib/debugPaste";
 import { AgentIcon, StatusDot, TeammateDot } from "./ui";
 export function Palette() {
   const keyLabel = useKeybindingLabels();
@@ -129,6 +130,7 @@ export function Palette() {
           </Command.Group>
           <Command.Group heading="Templates and backlog" className={heading}>
             <Command.Item className={item} value="New from template..." onSelect={run(() => useApp.setState({ newWorkspaceOpen: true, newWorkspacePrefill: { prompt: "", pickTemplate: true } }))}>New from template...</Command.Item>
+            <Command.Item className={item} value="Debug from clipboard (stack trace or screenshot, opens the Debugger)" onSelect={run(() => void debugFromClipboard())}>Debug from clipboard</Command.Item>
             <Command.Item className={item} value="Manage templates" onSelect={run(() => useApp.getState().openSettingsAt("templates"))}>Manage templates</Command.Item>
             <Command.Item className={item} value="Open backlog" onSelect={run(() => useApp.getState().openBacklog(selected?.repoId))}>Open backlog</Command.Item>
           </Command.Group>

@@ -7,6 +7,7 @@ import { Section } from "./settings/controls";
 import { Data } from "./settings/Data";
 import { WorktreeSetup } from "./settings/WorktreeSetup";
 import { General } from "./settings/General";
+import { Integrations } from "./settings/Integrations";
 import { Models } from "./settings/Models";
 import { Mcp } from "./settings/Mcp";
 import { Mobile } from "./settings/Mobile";
@@ -24,6 +25,7 @@ const SECTIONS = [
   { id: "repos", title: "Repos", body: <WorktreeSetup />, description: "Setup and run scripts for each repository." },
   { id: "git", title: "Git", body: <Git />, description: "How Orbit handles commits, checks, syncing and merging. Defaults follow trunk-based practice; every piece can be changed or switched off." },
   { id: "github", title: "GitHub", body: <GitHub /> },
+  { id: "integrations", title: "Integrations", body: <Integrations />, description: "Linear issues and Slack requests as ways to start work, with the result reported back where it began." },
   { id: "review", title: "Review", body: <ReviewSettings />, description: "The Review view: how diffs look and which pull requests fill the queue." },
   { id: "skills", title: "Skills & profiles", body: <Skills /> },
   { id: "templates", title: "Templates", body: <Templates />, description: "Saved prompts with blanks for tasks you repeat." },

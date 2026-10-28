@@ -5,6 +5,7 @@ import { api, type AgentKind, type Issue } from "../lib/ipc";
 import { defaultAgentModel } from "../lib/settings";
 import { useApp } from "../stores/app";
 import { Button, Kbd, agentLabel, AgentIcon, cn } from "./ui";
+import { LinearIssues, SourceSwitch, type IssueSource } from "./LinearIssues";
 
 const PLANNER = "shipkit:planner";
 const TICKET_WRITER = "shipkit:ticket-writer";
@@ -26,7 +27,26 @@ interface Loaded {
 /** Last result per repo so reopening the view is instant; every open still refetches. */
 const cache = new Map<string, Loaded>();
 
+/** GitHub issues by default; a Linear key in Settings > Integrations adds the Linear list behind a switch. */
 export function Issues() {
+  const [linearOn, setLinearOn] = useState(false);
+  const [source, setSource] = useState<IssueSource>(() => (localStorage.getItem("issuesSource") === "linear" ? "linear" : "github"));
+  useEffect(() => {
+    api.integrationsStatus().then((s) => setLinearOn(s.linear.set), () => setLinearOn(false));
+  }, []);
+  const choose = (next: IssueSource) => {
+    setSource(next);
+    try {
+      localStorage.setItem("issuesSource", next);
+    } catch {
+      /* storage unavailable */
+    }
+  };
+  const switcher = linearOn ? <SourceSwitch source={source} onChange={choose} /> : null;
+  return linearOn && source === "linear" ? <LinearIssues switcher={switcher} /> : <GitHubIssues switcher={switcher} />;
+}
+
+function GitHubIssues({ switcher }: { switcher: React.ReactNode }) {
   const repos = useApp((s) => s.repos);
   const workspaces = useApp((s) => s.workspaces);
   const [repoId, setRepoId] = useState(() => {
@@ -134,6 +154,7 @@ export function Issues() {
     <div className="flex min-w-0 flex-1 flex-col bg-bg">
       <header className="relative flex h-12 shrink-0 items-center gap-4 px-6" data-tauri-drag-region>
         <h1 className="text-[15px] font-semibold tracking-[-0.02em]">Issues</h1>
+        {switcher}
         {repos.length > 1 && (
           <select
             value={repoId}

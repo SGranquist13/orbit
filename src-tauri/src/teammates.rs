@@ -521,13 +521,13 @@ pub fn report_text(r: &Report) -> String {
     }
 }
 
-const REPORT_SYSTEM: &str = "You write the one report a coworker sends back after finishing a turn of work. Reply with JSON only. \
+pub(crate) const REPORT_SYSTEM: &str = "You write the one report a coworker sends back after finishing a turn of work. Reply with JSON only. \
 `summary`: 1 to 3 plain sentences saying what was done and where the result is (branch, PR link, files), no markdown headings. \
 `needsYou`: true only if the coworker explicitly asks the person a question or says it cannot continue without a decision. \
 A short or terse reply (even a single word), or a reply that merely completes the request, is finished work: needsYou false. \
 `question`: when needsYou, the exact question to put to them, otherwise omit.";
 
-fn report_schema() -> Value {
+pub(crate) fn report_schema() -> Value {
     serde_json::json!({
         "type": "object",
         "properties": { "summary": { "type": "string" }, "needsYou": { "type": "boolean" }, "question": { "type": "string" } },
@@ -535,7 +535,7 @@ fn report_schema() -> Value {
     })
 }
 
-fn report_prompt(name: &str, digest: &[String], files: &[String]) -> String {
+pub(crate) fn report_prompt(name: &str, digest: &[String], files: &[String]) -> String {
     let files_line = if files.is_empty() {
         "No files were changed.".to_string()
     } else {

@@ -10,7 +10,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { previewTimes } from "./routines";
 import { LAUNCH, applyLaunchSeed, launchIssueName, launchMerge, launchSetHero, launchTeammates, launchChanges, launchEvents, launchPr, launchSend, launchSuggestions } from "./mock-launch";
 import { fill as fillTemplate } from "./templates";
-import type { BacklogInput, BacklogItem, Template, TemplateInput, Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, HandoffChip, PartState, PlanPart, PlanView, Teammate, TeammateInput, TeammateMessage, TeammateTask, TeammateView, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs } from "./ipc";
+import type { BacklogInput, BacklogItem, Template, TemplateInput, Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, HandoffChip, PartState, PlanPart, PlanView, Teammate, TeammateInput, TeammateMessage, TeammateTask, TeammateView, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs, LinearIssue, LinearTeam, LinearFilter, SecretKind, IntegrationsStatus } from "./ipc";
 
 const mockReviews = new Map<string, Review>();
 function fakeReview(workspaceId: string): Review {
@@ -68,6 +68,8 @@ const ws = (id: string, repoId: string, name: string, agent: "claude" | "codex",
   afterWorkspaceId: null,
   afterMode: null,
   queuedPrompt: null,
+  linearIssue: null,
+  linearUrl: null,
 });
 
 const workspaces: Workspace[] = [
@@ -303,6 +305,22 @@ const issues: Issue[] = [
   issue(352, "Docs: document the self-hosting env vars", ["documentation", "good first issue"], "dennis", 600, 1),
 ];
 
+
+const linearIssues: LinearIssue[] = [
+  { id: "li1", identifier: "ENG-123", title: "Flaky login test on CI", description: "The `login.spec` test fails about 1 in 10 runs. Repro: run it in a loop.", state: "In Progress", stateType: "started", priority: 2, priorityLabel: "High", labels: ["bug", "ci"], url: "https://linear.app/acme/issue/ENG-123/flaky-login-test-on-ci", updatedAt: new Date(Date.now() - 2 * 3_600_000).toISOString(), teamKey: "ENG", project: "Web app", repoId: "r1" },
+  { id: "li2", identifier: "ENG-87", title: "Add dark mode to the settings page", description: "", state: "Todo", stateType: "unstarted", priority: 0, priorityLabel: "No priority", labels: [], url: "https://linear.app/acme/issue/ENG-87/add-dark-mode-to-the-settings-page", updatedAt: new Date(Date.now() - 30 * 3_600_000).toISOString(), teamKey: "ENG", project: null, repoId: "r1" },
+  { id: "li3", identifier: "MKT-9", title: "Refresh the pricing page hero", description: "Swap the screenshot and tighten the copy.", state: "Backlog", stateType: "backlog", priority: 4, priorityLabel: "Low", labels: ["design"], url: "https://linear.app/acme/issue/MKT-9/refresh-the-pricing-page-hero", updatedAt: new Date(Date.now() - 200 * 3_600_000).toISOString(), teamKey: "MKT", project: "Brand", repoId: "r2" },
+];
+const linearTeams: LinearTeam[] = [{ id: "t1", key: "ENG", name: "Engineering" }, { id: "t2", key: "MKT", name: "Marketing" }];
+// Tokens live only in the backend; the mock keeps them here and, like it, only ever reports set / last four.
+const mockSecrets: Record<SecretKind, string> = { linear: "lin_api_mock0000000000abcd", slackBot: "xoxb-mock-0000-0000-wxyz", slackApp: "xapp-mock-0000-0000-1234" };
+const secretStatus = (kind: SecretKind) => ({ set: !!mockSecrets[kind], last4: mockSecrets[kind].length >= 12 ? mockSecrets[kind].slice(-4) : "" });
+const integrationsStatus = (): IntegrationsStatus => ({
+  linear: secretStatus("linear"),
+  slackBot: secretStatus("slackBot"),
+  slackApp: secretStatus("slackApp"),
+  slack: settings.slackEnabled && mockSecrets.slackBot && mockSecrets.slackApp ? "connected" : "off",
+});
 
 const attachments: Attachment[] = [
   { id: "a1", workspaceId: "w1", path: "C:/code/shared-ui", name: "shared-ui", editable: false, worktreePath: null, branch: null },
@@ -561,6 +579,13 @@ let settings: Settings = {
   remoteEnabled: false,
   remotePort: 47821,
   remotePush: true,
+  linearDefaultTeam: "",
+  linearRepoMap: { eng: "relay", mkt: "marketing-site" },
+  linearReportBack: true,
+  linearAutoComplete: false,
+  slackEnabled: true,
+  slackChannels: ["C0ORBIT", "dm"],
+  slackUsers: [],
   routineConcurrency: 2,
   backlogAutoStart: false,
   backlogIdleMinutes: 20,
@@ -1625,6 +1650,58 @@ export function installMockBackend() {
           if (a.repoId === "r2") throw "No GitHub remote found for this repo";
           await new Promise((r) => setTimeout(r, 300));
           return issues;
+        case "integrations_status":
+          return integrationsStatus();
+        case "integrations_set_secret": {
+          const { kind, value } = args as { kind: SecretKind; value: string };
+          if (kind === "slackBot" && value && !value.startsWith("xoxb-")) throw "A Slack bot token starts with xoxb-";
+          if (kind === "slackApp" && value && !value.startsWith("xapp-")) throw "A Slack app-level token starts with xapp-";
+          mockSecrets[kind] = value.trim();
+          return integrationsStatus();
+        }
+        case "integrations_test": {
+          await new Promise((r) => setTimeout(r, 400));
+          if ((args as { kind: string }).kind === "linear") {
+            if (!mockSecrets.linear) throw "Add a Linear API key first";
+            return "Signed in as Sam Rivera (2 teams)";
+          }
+          if (!mockSecrets.slackBot) throw "Add the bot token first";
+          return "Connected as orbit in Acme";
+        }
+        case "linear_teams":
+          return linearTeams;
+        case "linear_list_issues": {
+          if (!mockSecrets.linear) throw "Add a Linear API key in Settings > Integrations";
+          await new Promise((r) => setTimeout(r, 300));
+          const f = (args as { filter: LinearFilter }).filter;
+          const team = f.team ?? settings.linearDefaultTeam;
+          const q = (f.query ?? "").trim().toLowerCase();
+          return linearIssues.filter((i) => (!team || i.teamKey === team) && (!q || i.title.toLowerCase().includes(q) || i.identifier.toLowerCase() === q));
+        }
+        case "start_linear_issue": {
+          const n = args as { repoId: string; identifier: string; profile: string; agent: "claude" | "codex" };
+          const issue = linearIssues.find((i) => i.identifier === n.identifier);
+          if (!issue) throw "That Linear issue was not found";
+          const w = ws(`w${workspaces.length + 1}`, n.repoId, `${issue.identifier} ${issue.title}`, n.agent, "running");
+          w.branch = `${issue.identifier.toLowerCase()}-${issue.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40)}`;
+          w.profile = n.profile || null;
+          w.linearIssue = issue.identifier;
+          w.linearUrl = issue.url;
+          workspaces.unshift(w);
+          mockSetup(w.id);
+          return { ...w };
+        }
+        case "linear_issue_url":
+          return workspaces.find((x) => x.id === a.workspaceId)?.linearUrl ?? "";
+        case "debug_text_guess": {
+          const text = (args as { text: string }).text;
+          const frames = (text.match(/^\s*at\s+\S.*:\d/gm) ?? []).length + (text.match(/^\s*File ".+", line \d+/gm) ?? []).length;
+          const isTrace = frames >= 2 || (frames >= 1 && /(Error|Exception)/.test(text)) || /panicked at/.test(text);
+          // The mock "tracks" a few files per repo, enough to show the guess landing.
+          const files: Record<string, string[]> = { r1: ["src/billing/invoice.ts", "src/auth/session.ts", "src/onboarding/org.ts"], r2: ["src/pages/pricing.tsx", "src/components/Hero.tsx"] };
+          const hit = Object.entries(files).find(([, list]) => list.some((f) => text.split(String.fromCharCode(92)).join("/").includes(f) || text.includes(f.split("/").pop()!)));
+          return { isTrace, repoId: isTrace ? hit?.[0] ?? null : null };
+        }
         case "issue_url":
           return `https://github.com/acme/${LAUNCH ? "relay" : "relay"}/issues/${workspaces.find((x) => x.id === a.workspaceId)?.issueNumber ?? 0}`;
         case "create_workspace":

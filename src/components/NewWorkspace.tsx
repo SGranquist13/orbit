@@ -1,8 +1,9 @@
 import { GoalFields, goalChecks } from "./Goal";
 import { goalApi, orchestratorApi } from "../lib/ipc";
-import { FolderPlus, Lock, LoaderCircle } from "lucide-react";
+import { FolderPlus, Lock, LoaderCircle, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type AgentKind, type Profile, type Template } from "../lib/ipc";
+import { IMAGE_INTRO } from "../lib/debugPrompt";
 import { fill, placeholders } from "../lib/templates";
 import { defaultModelFor, modelLabelFor, modelsFor } from "../lib/settings";
 import { useApp } from "../stores/app";
@@ -39,10 +40,12 @@ export function NewWorkspace() {
   const profiles = useApp((s) => s.profiles);
   // Roles are opt-in: no role unless Settings > General names a default, never last time's pick
   // (silently inheriting a read-only profile is a trap).
-  const [profileId, setProfileId] = useState(() => settings?.defaultProfile ?? "");
+  const [profileId, setProfileId] = useState(() => useApp.getState().newWorkspacePrefill?.profile ?? settings?.defaultProfile ?? "");
   const profile = profiles.find((p) => p.id === profileId);
   // Chips stay hidden behind "Add role" unless a default role is configured.
-  const [pickerOpen, setPickerOpen] = useState(() => !!settings?.defaultProfile);
+  const [pickerOpen, setPickerOpen] = useState(() => !!(useApp.getState().newWorkspacePrefill?.profile ?? settings?.defaultProfile));
+  // A pasted screenshot ("Debug from clipboard") travels with the first message.
+  const [image, setImage] = useState(() => useApp.getState().newWorkspacePrefill?.image ?? null);
   const [prompt, setPrompt] = useState(() => useApp.getState().newWorkspacePrefill?.prompt ?? "");
   const [orchestrate, setOrchestrate] = useState(() => useApp.getState().newOrchestration);
   const [goalMode, setGoalMode] = useState(false);
@@ -77,7 +80,8 @@ export function NewWorkspace() {
   const patchExtra = (i: number, patch: Partial<{ agent: AgentKind; model: string }>) =>
     setExtras((list) => list.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const waiting = !!after && !orchestrate && !goalMode && !!prompt.trim();
-  const attempts = !orchestrate && !goalMode && !waiting && count > 1 && !!prompt.trim();
+  const withImage = !!image && !orchestrate && !goalMode && !waiting;
+  const attempts = !orchestrate && !goalMode && !waiting && !withImage && count > 1 && !!prompt.trim();
 
   useEffect(() => {
     if (!repos.some((r) => r.id === repoId)) setRepoId(selectedRepo ?? repos[0]?.id ?? "");
@@ -153,10 +157,14 @@ export function NewWorkspace() {
         name: name.trim() || titleFrom(prompt) || "New workspace",
         agent,
         model: model || null,
-        prompt: !goalMode && prompt.trim() ? prompt : null,
+        prompt: !goalMode && !withImage && prompt.trim() ? prompt : null,
         profile: profile?.id ?? null,
         ...(waiting ? { afterWorkspaceId: after, afterMode } : {}),
       });
+      if (withImage && image) {
+        const ref = await api.saveImage(ws.id, image.data, image.mediaType);
+        await api.sendMessage(ws.id, prompt.trim() || IMAGE_INTRO, [ref]);
+      }
       useApp.getState().upsertWorkspace(ws);
       useApp.getState().select(ws.id);
       close();
@@ -168,7 +176,7 @@ export function NewWorkspace() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-start justify-center bg-overlay pt-[12vh]" onMouseDown={close}>
+    <div data-testid="new-workspace" data-repo-id={repoId} data-profile-id={profile?.id ?? ""} className="fixed inset-0 z-50 grid place-items-start justify-center bg-overlay pt-[12vh]" onMouseDown={close}>
       <div
         className="w-[600px] overflow-hidden rounded-[6px] border-[1.5px] border-line-strong bg-raised shadow-pop"
         onMouseDown={(e) => e.stopPropagation()}
@@ -240,6 +248,15 @@ export function NewWorkspace() {
 
         <div className="flex items-center gap-4 border-t border-line px-4 py-2 text-[12px] text-dim"><label><input type="checkbox" checked={goalMode} onChange={e => { setGoalMode(e.target.checked); if (e.target.checked) setOrchestrate(false); }} /> Run as goal</label><label><input type="checkbox" checked={orchestrate} onChange={e => { setOrchestrate(e.target.checked); if (e.target.checked) setGoalMode(false); }} /> Orchestrate</label>{orchestrate && <span className="text-mute">Split into parts that run on Claude and Codex in parallel</span>}</div>
         {goalMode && <GoalFields testFirst={testFirst} setTestFirst={setTestFirst} checks={checks} setChecks={setChecks} turns={turns} setTurns={setTurns} minutes={minutes} setMinutes={setMinutes} repoId={repoId} />}
+        {image && (
+          <div data-testid="pasted-image" className="flex items-center gap-2 border-t border-line px-4 py-2 text-[12px] text-dim">
+            <img src={`data:${image.mediaType};base64,${image.data}`} alt="Pasted screenshot" className="h-10 max-w-[96px] rounded-[3px] border border-line object-cover" />
+            <span className="flex-1">Screenshot attached to the first message</span>
+            <button onClick={() => setImage(null)} title="Remove the screenshot" className="grid size-6 place-items-center rounded-[4px] text-mute hover:bg-hover hover:text-fg">
+              <X className="size-3.5" />
+            </button>
+          </div>
+        )}
         {profiles.length > 0 && !pickerOpen && (
           <div className="flex items-center gap-2 border-t border-line px-4 py-2 text-[12px] text-mute">
             <button data-testid="profile-change" onClick={() => setPickerOpen(true)} className="font-medium text-dim underline-offset-2 hover:text-fg hover:underline">
@@ -418,7 +435,7 @@ export function NewWorkspace() {
           </span>
           <Button variant="primary" onClick={() => void create()} disabled={!repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (!!after && !goalMode && !orchestrate && !prompt.trim())}>
             {busy && <LoaderCircle className="size-3.5 animate-spin" />}
-            {orchestrate ? "Plan orchestration" : waiting ? "Queue" : attempts ? `Start ${count} attempts` : prompt.trim() ? "Start" : "Create"}
+            {orchestrate ? "Plan orchestration" : waiting ? "Queue" : attempts ? `Start ${count} attempts` : prompt.trim() || withImage ? "Start" : "Create"}
           </Button>
         </div>
       </div>

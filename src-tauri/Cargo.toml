@@ -39,6 +39,9 @@ tauri-plugin-notification = "2.5.1"
 crypto_box = { version = "0.9", features = ["std", "salsa20"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
 tokio-tungstenite = "0.26"
+# Slack Socket Mode (wss): TLS over the rustls + webpki-roots already used by reqwest
+tokio-rustls = { version = "0.26", default-features = false }
+webpki-roots = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 base64 = "0.22"
 sha2 = "0.10"

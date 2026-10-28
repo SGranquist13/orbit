@@ -2498,4 +2498,36 @@ await step("conflict-forecast-and-deps", async () => {
   if (started.afterWorkspaceId || started.queuedPrompt) throw new Error(`C should no longer be waiting: ${JSON.stringify(started)}`);
 });
 
+await step("paste-to-debug", async () => {
+  // No external services: a Node stack trace naming a tracked file of the scratch repo is "on the clipboard"
+  // (the harness hook stands in for the system clipboard), and the palette entry opens the Debugger dialog.
+  const repos = await invoke("list_repos");
+  const row = repos.find((r) => path.resolve(r.path) === path.resolve(repo));
+  if (!row) throw new Error("the scratch repo is not added");
+  const file = path.join(repo, "math.ts").split("\\").join("/");
+  const trace = `TypeError: Cannot read properties of undefined (reading 'x')
+    at add (${file}:2:10)
+    at run (${file}:7:3)
+    at Object.<anonymous> (${file}:12:1)`;
+  const guess = await invoke("debug_text_guess", { text: trace });
+  if (!guess.isTrace || guess.repoId !== row.id) throw new Error(`the trace should be recognised and guessed to ${row.id}: ${JSON.stringify(guess)}`);
+  const prose = await invoke("debug_text_guess", { text: "Please look at the login page when you have time, it feels a bit slow today." });
+  if (prose.isTrace || prose.repoId) throw new Error(`prose is not a stack trace: ${JSON.stringify(prose)}`);
+  if (await js(`return !!document.querySelector('[data-testid=new-workspace]')`)) await key("Escape");
+  await js(`window.__ORBIT_CLIPBOARD__ = { text: ${JSON.stringify(trace)} }; return true;`);
+  await key("p", { ctrl: true, shift: true });
+  await waitFor("palette", `return !!document.querySelector('[cmdk-input]')`, 5000);
+  await type("Debug from clipboard");
+  await waitFor("palette item", `return [...document.querySelectorAll('[cmdk-item]')].some((i) => i.innerText.includes('Debug from clipboard'))`, 5000);
+  await key("Enter");
+  await waitFor("New workspace dialog", `return !!document.querySelector('[data-testid=new-workspace]')`, 8000);
+  const dialog = await js(`const e = document.querySelector('[data-testid=new-workspace]'); return { repoId: e.dataset.repoId, profileId: e.dataset.profileId, prompt: e.querySelector('textarea').value }`);
+  if (dialog.repoId !== row.id) throw new Error(`the dialog should preselect the scratch repo ${row.id}, got ${dialog.repoId}`);
+  if (dialog.profileId !== "shipkit:debugger") throw new Error(`the dialog should use the Debugger role, got "${dialog.profileId}"`);
+  if (!dialog.prompt.startsWith("Find the root cause of this error and fix it, with a test:") || !dialog.prompt.includes("```") || !dialog.prompt.includes("math.ts:2:10")) throw new Error(`unexpected prompt: ${dialog.prompt.slice(0, 200)}`);
+  await shot("paste-to-debug");
+  await key("Escape");
+  await js(`delete window.__ORBIT_CLIPBOARD__; return true;`);
+});
+
 await h.finish();

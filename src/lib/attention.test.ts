@@ -7,7 +7,7 @@ const ws: Workspace = {
   status: "done", agentSessionId: null, issueNumber: null, createdAt: Date.now(), updatedAt: Date.now(),
   seenSeq: 10, dismissedSeq: 0, profile: null, disabledPacks: [], disabledMcpServers: [], snoozedUntil: 0,
   checksFailed: false, checksCommand: null, checksOutput: null, syncConflicts: [], behind: 0, ahead: 0,
-  routineId: null, attemptGroup: null, teammate: null, commentsNew: 0, commentsNote: null, stackStuck: false, afterWorkspaceId: null, afterMode: null, queuedPrompt: null,
+  routineId: null, attemptGroup: null, teammate: null, commentsNew: 0, commentsNote: null, stackStuck: false, afterWorkspaceId: null, afterMode: null, queuedPrompt: null, linearIssue: null, linearUrl: null,
 };
 const summary: Summary = { workspaceId: "w", lastSeq: 10, lastActivityTs: 0, lastTurnSeq: 10, lastTurnError: null, lastTurnInterrupted: false, lastAssistantText: "Finished", lastUserText: "Task", routineName: null };
 const context = { contextTokens: 80, contextWindow: 100, suggestAt: 80 };
