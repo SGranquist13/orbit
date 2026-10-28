@@ -10,6 +10,7 @@ mod gh;
 mod git;
 mod images;
 mod llm;
+mod memory;
 mod mcp;
 mod maintenance;
 mod related;
@@ -233,11 +234,18 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
         }
     }
     drop(completion_guard);
+    let memory_simplify = matches!(ev, AgentEvent::TurnCompleted { .. }) && simplify::active(ws_id);
     simplify::on_event(ws_id, &ev);
     if let AgentEvent::UserMessage { text, .. } = &ev {
         teammates::on_user_message(app, state, ws_id, text);
     }
     if let AgentEvent::TurnCompleted { is_error, error, interrupted, .. } = &ev {
+        let memory_on = { let s = state.settings(); s.memory_enabled && s.memory_suggest != "off" && s.model_memory_suggest != "off" };
+        let memory_routine = memory_on && state.db().running_run_for_workspace(ws_id).ok().flatten().is_some();
+        if memory_on && !*is_error && !*interrupted && !memory_simplify && !memory_routine {
+            let events = state.db().events(ws_id).unwrap_or_default();
+            memory::suggest(app, state, ws_id, memory::turn_events(&events));
+        }
         attempts::finish_turn(app, state, ws_id, &ev);
         teammates::finish_turn(app, state, ws_id, *is_error, error.as_deref(), *interrupted);
         if !*is_error && !*interrupted { review::after_ship(app, state, ws_id); }
@@ -271,7 +279,7 @@ pub(crate) fn notify_turn_done(app: &AppHandle, settings: &settings::Settings, w
 }
 
 /// Appended to every agent's system prompt so shipping skills know the branch, base, and issue.
-fn workspace_context(ws: &Workspace, repo: &Repo, attachments: &[Attachment], profile: Option<&skills::Profile>, teammate: Option<&str>, readonly: bool) -> String {
+fn workspace_context(ws: &Workspace, repo: &Repo, attachments: &[Attachment], profile: Option<&skills::Profile>, teammate: Option<&str>, readonly: bool, memory: &str) -> String {
     let mut s = format!(
         "You are running inside an Orbit workspace named \"{}\".\n\
          - Repository: {}. Your working directory is a dedicated git worktree for this task; work only there.\n\
@@ -304,6 +312,7 @@ fn workspace_context(ws: &Workspace, repo: &Repo, attachments: &[Attachment], pr
             s.push_str(&format!("Scratch folder for temporary files (the only place you can write): {}\n", scratch.display()));
         }
     }
+    s.push_str(memory);
     if let Some(t) = teammate {
         s.push_str(t);
     }
@@ -360,6 +369,9 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace) -> anyhow::
         }
     }
     let settings = state.settings();
+    let memory = if settings.memory_enabled {
+        memory::context_section(&memory::read(&state.home, &memory::Scope::User)?, &memory::read(&state.home, &memory::Scope::Repo(ws.repo_id.clone()))?)
+    } else { String::new() };
     let settings_local_ollama_url = settings.ollama_url();
     let servers = mcp::list(&state.db())?;
     let mcp_servers = mcp::effective(&servers, &ws.disabled_mcp_servers);
@@ -375,7 +387,7 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace) -> anyhow::
         resume: ws.agent_session_id.clone(),
         plugin_dirs,
         add_dirs,
-        instructions: Some(workspace_context(ws, &repo, &attachments, profile.as_ref(), teammate_context.as_deref(), readonly)),
+        instructions: Some(workspace_context(ws, &repo, &attachments, profile.as_ref(), teammate_context.as_deref(), readonly, &memory)),
         readonly,
         permission_mode: settings.claude_permission_mode,
         sandbox: settings.codex_sandbox,
@@ -1373,7 +1385,7 @@ async fn update_settings(app: AppHandle, state: State<'_, AppState>, patch: serd
     let before = state.settings();
     let after = before.patched(&patch)?;
     state.db().set_setting(settings::KEY, &serde_json::to_string(&after).map_err(err)?).map_err(err)?;
-    if before.claude_permission_mode != after.claude_permission_mode || before.codex_sandbox != after.codex_sandbox {
+    if before.claude_permission_mode != after.claude_permission_mode || before.codex_sandbox != after.codex_sandbox || before.memory_enabled != after.memory_enabled {
         state.restart_idle_sessions();
     }
     if before.remote_enabled != after.remote_enabled || before.remote_port != after.remote_port {
@@ -1582,6 +1594,11 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            memory::memory_get,
+            memory::memory_set,
+            memory::memory_proposals,
+            memory::memory_accept,
+            memory::memory_reject,
             voice::voice_models,
             voice::voice_download,
             voice::voice_delete_model,

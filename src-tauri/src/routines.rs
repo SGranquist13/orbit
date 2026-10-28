@@ -782,6 +782,7 @@ struct Finish {
 /// Finishes the run row synchronously, then (off the event thread) decides whether the run was quiet,
 /// notifies if not, and asks the summary model for a better summary. The row never waits on the model.
 fn finish_run_with(app: &AppHandle, state: &AppState, run: RoutineRun, ws_id: &str, ws: Option<Workspace>, f: Finish) {
+    let memory_events = crate::memory::turn_events(&state.db().events(ws_id).unwrap_or_default());
     let _ = state.db().finish_run(&run.id, f.status, Some(&f.summary), db::now());
     changed(app);
     let (app, state, ws_id) = (app.clone(), state.clone(), ws_id.to_string());
@@ -816,27 +817,31 @@ fn finish_run_with(app: &AppHandle, state: &AppState, run: RoutineRun, ws_id: &s
             f.digest.clone()
         };
         let files = probe.as_ref().map(|p| p.files.clone());
-        refine_summary(&app, &state, &run.id, &ws_id, &name, &digest, files.as_deref(), quiet).await;
+        let quiet = refine_summary(&app, &state, &run.id, &ws_id, &name, &digest, files.as_deref(), quiet).await;
+        if !quiet && !f.ignore_reflog { crate::memory::suggest(&app, &state, &ws_id, memory_events); }
     });
 }
 
 /// Asks the summary model (`llm::Task::RoutineSummary`) for the run's summary and whether there was
 /// nothing to do. Any failure leaves the fallback summary in place.
 #[allow(clippy::too_many_arguments)]
-async fn refine_summary(app: &AppHandle, state: &AppState, run_id: &str, ws_id: &str, name: &str, digest: &[String], files: Option<&[String]>, already_quiet: bool) {
+async fn refine_summary(app: &AppHandle, state: &AppState, run_id: &str, ws_id: &str, name: &str, digest: &[String], files: Option<&[String]>, already_quiet: bool) -> bool {
     let prompt = summary_prompt(name, digest, files.unwrap_or(&[]));
     let schema = summary_schema();
     let call = crate::llm::complete_json(state, crate::llm::Task::RoutineSummary, SUMMARY_SYSTEM, &prompt, &schema);
-    let Some(reply) = crate::trunk::bounded(std::time::Duration::from_secs(90), call).await else { return };
-    let Some((summary, nothing_to_do)) = parse_summary(&reply) else { return };
+    let Some(reply) = crate::trunk::bounded(std::time::Duration::from_secs(90), call).await else { return already_quiet };
+    let Some((summary, nothing_to_do)) = parse_summary(&reply) else { return already_quiet };
     let _ = state.db().set_run_summary(run_id, &summary);
     // Only a probe that saw the worktree can vouch for "no file changes".
+    let mut quiet = already_quiet;
     if !already_quiet && files.is_some_and(|f| is_quiet_by_model(Mode::Fresh, "done", f.len(), nothing_to_do))
         && state.db().set_run_status_if(run_id, "done", "quiet").unwrap_or(false)
     {
         archive_quiet(app, state, ws_id).await;
+        quiet = true;
     }
     changed(app);
+    quiet
 }
 
 async fn archive_quiet(app: &AppHandle, state: &AppState, ws_id: &str) {

@@ -7,7 +7,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { previewTimes } from "./routines";
 import { LAUNCH, applyLaunchSeed, launchIssueName, launchMerge, launchSetHero, launchTeammates, launchChanges, launchEvents, launchPr, launchSend, launchSuggestions } from "./mock-launch";
-import type { VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, HandoffChip, PartState, PlanPart, PlanView, Teammate, TeammateInput, TeammateMessage, TeammateTask, TeammateView, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs } from "./ipc";
+import type { MemoryProposal, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, HandoffChip, PartState, PlanPart, PlanView, Teammate, TeammateInput, TeammateMessage, TeammateTask, TeammateView, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs } from "./ipc";
 
 const mockReviews = new Map<string, Review>();
 function fakeReview(workspaceId: string): Review {
@@ -423,6 +423,9 @@ let settings: Settings = {
   modelPrDescription: "default",
   modelTeammateReport: "default",
   modelChiefPlan: "default",
+  memoryEnabled: true,
+  memorySuggest: "suggest",
+  modelMemorySuggest: "default",
   modelVoiceTidy: "off",
   voiceModel: "base.en",
   voiceDevice: "",
@@ -446,6 +449,21 @@ const MOCK_LOCAL_MODELS = [
   { name: "qwen2.5-coder:7b", sizeBytes: 4_683_087_332, family: "qwen2", parameterSize: "7.6B", quantization: "Q4_K_M" },
   { name: "gpt-oss:20b", sizeBytes: 13_780_173_839, family: "gptoss", parameterSize: "20.9B", quantization: "MXFP4" },
 ];
+const memoryNotes: Record<string, string> = {
+  user: "- Prefer concise reports with test results.\n",
+  "repo:r1": "## Commands\n- Run bun run check:guards after changing database locks.\n- Use scripts/cargo.cmd for Rust builds on Windows.\n",
+};
+const memoryProposals: MemoryProposal[] = [
+  { id: "memory-1", scope: "repo", repoId: "r1", workspaceId: "w1", text: "Bind database results before calling helpers that lock the database.", reason: "The database mutex is not reentrant.", status: "pending", createdAt: now - 60_000, decidedAt: null },
+  { id: "memory-2", scope: "user", repoId: null, workspaceId: "w2", text: "Include the verification commands in completion reports.", reason: "Repeated user preference.", status: "pending", createdAt: now - 120_000, decidedAt: null },
+];
+const memoryKey = (scope: string, repoId?: string) => {
+  if (scope === "user") return "user";
+  if (scope === "repo" && repoId && /^[a-zA-Z0-9_-]+$/.test(repoId)) return `repo:${repoId}`;
+  throw "invalid memory scope or repoId";
+};
+const normalizeMemory = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
 const ENUMS: Record<string, string[]> = {
   localProvider: ["ollama", "openai"],
   claudePermissionMode: ["bypassPermissions", "acceptEdits"],
@@ -456,6 +474,7 @@ const ENUMS: Record<string, string[]> = {
   checksMode: ["off", "warn", "block"],
   commitMessages: ["prompt", "model"],
   syncMode: ["off", "suggest", "auto"],
+  memorySuggest: ["off", "suggest", "auto"],
   reviewOnShip: ["off", "draft", "post"],
   reviewModel: ["haiku", "sonnet", "opus"],
   simplifyModel: ["haiku", "sonnet", "opus"],
@@ -1479,6 +1498,39 @@ export function installMockBackend() {
           ];
         case "open_in_editor":
           return;
+        case "memory_get": {
+          const { scope, repoId } = args as { scope: string; repoId?: string };
+          return memoryNotes[memoryKey(scope, repoId)] ?? "";
+        }
+        case "memory_set": {
+          const { scope, repoId, text } = args as { scope: string; repoId?: string; text: string };
+          memoryNotes[memoryKey(scope, repoId)] = text;
+          void emit("memory-changed");
+          return;
+        }
+        case "memory_proposals": {
+          const { repoId } = args as { repoId?: string };
+          return memoryProposals.filter((p) => p.status === "pending" && (!repoId || p.scope === "user" || p.repoId === repoId)).map((p) => ({ ...p }));
+        }
+        case "memory_accept":
+        case "memory_reject": {
+          const { id, text } = args as { id: string; text?: string };
+          const p = memoryProposals.find((p) => p.id === id && p.status === "pending");
+          if (!p) throw "pending memory proposal not found";
+          if (cmd === "memory_accept") {
+            const entry = (text ?? p.text).trim().replace(/\s+/g, " ");
+            if (!entry || [...entry].length > 300) throw "memory entry must be 1-300 characters";
+            const key = memoryKey(p.scope, p.repoId ?? undefined);
+            const existing = memoryNotes[key] ?? "";
+            const duplicate = existing.split("\n").some((line) => /^[-*] /.test(line.trim()) && normalizeMemory(line) === normalizeMemory(entry));
+            if (!duplicate) memoryNotes[key] = `${existing}${existing && !existing.endsWith("\n") ? "\n" : ""}- ${entry}\n`;
+            p.text = entry;
+          }
+          p.status = cmd === "memory_accept" ? "accepted" : "rejected";
+          p.decidedAt = Date.now();
+          void emit("memory-changed");
+          return;
+        }
         case "get_settings":
           return settings;
         case "update_settings": {

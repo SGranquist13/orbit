@@ -509,6 +509,9 @@ export interface Settings {
   modelPrDescription: string;
   modelTeammateReport: string;
   modelChiefPlan: string;
+  memoryEnabled: boolean;
+  memorySuggest: "off" | "suggest" | "auto";
+  modelMemorySuggest: string;
   /** Turns dictated speech into a clean prompt. "off" (default) sends the transcript as heard. */
   modelVoiceTidy: string;
   voiceModel: VoiceModelId;
@@ -1341,4 +1344,25 @@ export const codeEvents = {
   onFs: (cb: (e: CodeFsEvent) => void): Promise<UnlistenFn> => listen<CodeFsEvent>("code-fs", (e) => cb(e.payload)),
   onPtyData: (cb: (e: PtyData) => void): Promise<UnlistenFn> => listen<PtyData>("pty-data", (e) => cb(e.payload)),
   onPtyExit: (cb: (e: PtyExit) => void): Promise<UnlistenFn> => listen<PtyExit>("pty-exit", (e) => cb(e.payload)),
+};
+
+
+export interface MemoryProposal {
+  id: string;
+  scope: "user" | "repo";
+  repoId: string | null;
+  workspaceId: string | null;
+  text: string;
+  reason: string;
+  status: "pending" | "accepted" | "rejected";
+  createdAt: number;
+  decidedAt: number | null;
+}
+
+export const memoryApi = {
+  get: (scope: "user" | "repo", repoId?: string) => invoke<string>("memory_get", { scope, repoId }),
+  set: (scope: "user" | "repo", repoId: string | undefined, text: string) => invoke<void>("memory_set", { scope, repoId, text }),
+  proposals: (repoId?: string) => invoke<MemoryProposal[]>("memory_proposals", { repoId }),
+  accept: (id: string, text?: string) => invoke<void>("memory_accept", { id, text }),
+  reject: (id: string) => invoke<void>("memory_reject", { id }),
 };

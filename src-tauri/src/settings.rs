@@ -16,6 +16,7 @@ pub const SUGGESTION_MODELS: &[&str] = &["haiku", "sonnet"];
 pub const AGENTS: &[&str] = &["claude", "codex"];
 pub const CHECKS_MODES: &[&str] = &["off", "warn", "block"];
 pub const SYNC_MODES: &[&str] = &["off", "suggest", "auto"];
+pub const MEMORY_SUGGEST_MODES: &[&str] = &["off", "suggest", "auto"];
 pub const COMMIT_MESSAGES: &[&str] = &["prompt", "model"];
 pub const LOCAL_PROVIDERS: &[&str] = &["ollama", "openai"];
 pub const DEFAULT_OLLAMA_URL: &str = "http://localhost:11434";
@@ -109,6 +110,9 @@ pub struct Settings {
     pub model_pr_description: String,
     pub model_teammate_report: String,
     pub model_chief_plan: String,
+    pub memory_enabled: bool,
+    pub memory_suggest: String,
+    pub model_memory_suggest: String,
     /// Experimental: offer "Local: <model>" in the New Workspace model picker.
     pub local_agents: bool,
     // simplify (simplify.rs)
@@ -199,6 +203,9 @@ impl Default for Settings {
             model_pr_description: "default".into(),
             model_teammate_report: "default".into(),
             model_chief_plan: "default".into(),
+            memory_enabled: true,
+            memory_suggest: "suggest".into(),
+            model_memory_suggest: "default".into(),
             local_agents: false,
             simplify_model: "sonnet".into(),
             simplify_max_candidates: 12,
@@ -334,6 +341,8 @@ impl Settings {
         check_task_model("modelPrDescription", &self.model_pr_description, false)?;
         check_task_model("modelTeammateReport", &self.model_teammate_report, false)?;
         check_task_model("modelChiefPlan", &self.model_chief_plan, false)?;
+        check_task_model("modelMemorySuggest", &self.model_memory_suggest, true)?;
+        check("memorySuggest", &self.memory_suggest, MEMORY_SUGGEST_MODES)?;
         if !(1..=600).contains(&self.local_timeout_secs) {
             return Err(format!("invalid localTimeoutSecs {} (expected 1-600)", self.local_timeout_secs));
         }
@@ -544,6 +553,19 @@ mod tests {
         assert!(d.patched(&json!({ "modelChiefPlan": "off" })).is_err(), "Chief's plan is required, so it cannot be turned off");
         assert!(d.patched(&json!({ "localProvider": "vllm" })).is_err());
         assert!(d.patched(&json!({ "localTimeoutSecs": 0 })).is_err());
+    }
+
+    #[test]
+    fn memory_settings_defaults_and_validation() {
+        let d = Settings::load(None, None);
+        assert!(d.memory_enabled);
+        assert_eq!(d.memory_suggest, "suggest");
+        assert_eq!(d.model_memory_suggest, "default");
+        let s = d.patched(&json!({"memoryEnabled":false,"memorySuggest":"auto","modelMemorySuggest":"off"})).unwrap();
+        assert!(!s.memory_enabled);
+        assert_eq!(s.memory_suggest, "auto");
+        assert!(d.patched(&json!({"memorySuggest":"invalid"})).is_err());
+        assert!(d.patched(&json!({"modelMemorySuggest":"local:"})).is_err());
     }
 
     #[test]

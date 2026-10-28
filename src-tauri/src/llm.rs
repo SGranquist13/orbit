@@ -25,12 +25,13 @@ pub enum Task {
     TeammateReport,
     ChiefPlan,
     VoiceTidy,
+    MemorySuggest,
 }
 
 impl Task {
     /// Optional tasks are simply skipped when their backend fails; required ones fall back to Claude.
     pub fn optional(self) -> bool {
-        matches!(self, Task::Suggestions | Task::WorkspaceName | Task::VoiceTidy)
+        matches!(self, Task::Suggestions | Task::WorkspaceName | Task::VoiceTidy | Task::MemorySuggest)
     }
 
     /// The task's setting: "default" | "off" | "local:<model>".
@@ -44,6 +45,7 @@ impl Task {
             Task::TeammateReport => &s.model_teammate_report,
             Task::ChiefPlan => &s.model_chief_plan,
             Task::VoiceTidy => &s.model_voice_tidy,
+            Task::MemorySuggest => &s.model_memory_suggest,
         }
     }
 }
@@ -467,6 +469,16 @@ mod tests {
             Backend::OpenAiCompat { url: "http://localhost:1234".into(), model: "qwen3:4b".into(), api_key: Some("sk-test".into()) }
         );
         assert_eq!(p.fallback, Some(Backend::Claude { model: "sonnet".into() }));
+    }
+
+    #[test]
+    fn memory_suggestions_are_optional() {
+        let mut s = Settings::default();
+        assert!(matches!(plan(&s, Task::MemorySuggest).unwrap().primary, Backend::Claude { .. }));
+        s.model_memory_suggest = "off".into();
+        assert_eq!(plan(&s, Task::MemorySuggest), None);
+        s.model_memory_suggest = "local:small".into();
+        assert_eq!(plan(&s, Task::MemorySuggest).unwrap().fallback, None);
     }
 
     #[test]

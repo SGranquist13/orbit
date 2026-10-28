@@ -134,6 +134,19 @@ pub struct StoredEvent {
 }
 
 const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS memory_proposals (
+    id TEXT PRIMARY KEY,
+    scope TEXT NOT NULL CHECK(scope IN ('user', 'repo')),
+    repo_id TEXT,
+    workspace_id TEXT,
+    text TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('pending', 'accepted', 'rejected')),
+    created_at INTEGER NOT NULL,
+    decided_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS memory_proposals_pending ON memory_proposals(status, repo_id);
+
 CREATE TABLE IF NOT EXISTS reviews (
     workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     pr_number INTEGER NOT NULL,
@@ -508,6 +521,34 @@ impl Db {
         conn.execute_batch(SCHEMA).unwrap();
         migrate(&conn).unwrap();
         Self { conn }
+    }
+
+    pub fn memory_insert(&self, p: &crate::memory::MemoryProposal) -> anyhow::Result<()> {
+        self.conn.execute("INSERT INTO memory_proposals (id, scope, repo_id, workspace_id, text, reason, status, created_at, decided_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![p.id, p.scope, p.repo_id, p.workspace_id, p.text, p.reason, p.status, p.created_at, p.decided_at])?;
+        Ok(())
+    }
+
+    fn memory_row(r: &Row<'_>) -> rusqlite::Result<crate::memory::MemoryProposal> {
+        Ok(crate::memory::MemoryProposal { id: r.get(0)?, scope: r.get(1)?, repo_id: r.get(2)?, workspace_id: r.get(3)?, text: r.get(4)?, reason: r.get(5)?, status: r.get(6)?, created_at: r.get(7)?, decided_at: r.get(8)? })
+    }
+
+    pub fn memory_proposal(&self, id: &str) -> anyhow::Result<crate::memory::MemoryProposal> {
+        Ok(self.conn.query_row("SELECT id, scope, repo_id, workspace_id, text, reason, status, created_at, decided_at FROM memory_proposals WHERE id=?1", [id], Self::memory_row)?)
+    }
+
+    /// A repository view includes global user proposals; no filter lists all pending proposals.
+    pub fn memory_pending(&self, repo_id: Option<&str>) -> anyhow::Result<Vec<crate::memory::MemoryProposal>> {
+        let mut stmt = self.conn.prepare("SELECT id, scope, repo_id, workspace_id, text, reason, status, created_at, decided_at FROM memory_proposals WHERE status='pending' AND (?1 IS NULL OR scope='user' OR repo_id=?1) ORDER BY created_at DESC, id")?;
+        let rows = stmt.query_map([repo_id], Self::memory_row)?.collect::<Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn memory_decide(&self, id: &str, status: &str, text: Option<&str>) -> anyhow::Result<()> {
+        anyhow::ensure!(matches!(status, "accepted" | "rejected"), "invalid memory decision");
+        let n = self.conn.execute("UPDATE memory_proposals SET status=?2, decided_at=?3, text=COALESCE(?4, text) WHERE id=?1 AND status='pending'", params![id, status, now(), text])?;
+        anyhow::ensure!(n == 1, "pending memory proposal not found");
+        Ok(())
     }
 
     pub fn setting(&self, key: &str) -> anyhow::Result<Option<String>> {
@@ -1200,6 +1241,28 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_proposals_insert_list_and_decide() {
+        let db = Db::memory();
+        let mut p = crate::memory::MemoryProposal { id: "one".into(), scope: "repo".into(), repo_id: Some("r1".into()), workspace_id: Some("w1".into()), text: "Run guards".into(), reason: "trap".into(), status: "pending".into(), created_at: 1, decided_at: None };
+        db.memory_insert(&p).unwrap();
+        p.id = "two".into(); p.scope = "user".into(); p.repo_id = None;
+        db.memory_insert(&p).unwrap();
+        assert_eq!(db.memory_pending(None).unwrap().len(), 2);
+        assert_eq!(db.memory_pending(Some("r2")).unwrap().len(), 1);
+        assert_eq!(db.memory_pending(Some("r1")).unwrap().len(), 2);
+        db.memory_decide("one", "accepted", Some("Run check:guards")).unwrap();
+        let accepted = db.memory_proposal("one").unwrap();
+        assert_eq!(accepted.status, "accepted");
+        assert_eq!(accepted.text, "Run check:guards");
+        assert!(accepted.decided_at.is_some());
+        assert!(db.memory_decide("one", "rejected", None).is_err());
+        db.memory_decide("two", "rejected", None).unwrap();
+        assert!(db.memory_pending(None).unwrap().is_empty());
+        assert!(db.memory_decide("missing", "accepted", None).is_err());
+    }
+
 
     #[test]
     fn workspace_pack_migration_and_round_trip() {
