@@ -5,6 +5,7 @@ import { Editor } from "./settings/Editor";
 import { Agents } from "./settings/Agents";
 import { Section } from "./settings/controls";
 import { Data } from "./settings/Data";
+import { WorktreeSetup } from "./settings/WorktreeSetup";
 import { General } from "./settings/General";
 import { Models } from "./settings/Models";
 import { Mcp } from "./settings/Mcp";
@@ -19,6 +20,7 @@ const SECTIONS = [
   { id: "general", title: "General", body: <General /> },
   { id: "editor", title: "Editor", body: <Editor />, description: "The Code view: editor, autosave, terminal." },
   { id: "agents", title: "Agents", body: <Agents />, description: "Permissions, models and the tools Orbit drives." },
+  { id: "repos", title: "Repos", body: <WorktreeSetup />, description: "Setup and run scripts for each repository." },
   { id: "git", title: "Git", body: <Git />, description: "How Orbit handles commits, checks, syncing and merging. Defaults follow trunk-based practice; every piece can be changed or switched off." },
   { id: "github", title: "GitHub", body: <GitHub /> },
   { id: "review", title: "Review", body: <ReviewSettings />, description: "The Review view: how diffs look and which pull requests fill the queue." },

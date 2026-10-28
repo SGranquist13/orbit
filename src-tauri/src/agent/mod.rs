@@ -101,6 +101,13 @@ pub enum AgentEvent {
     Orchestration { status: String, part: Option<u32>, title: Option<String>, detail: Option<String> },
     Goal { status: String, reason: Option<String>, turn: u32, max_turns: u32 },
     Checks { status: String, command: String, tail: Option<String>, attempt: u32, max: u32, duration_ms: Option<u64> },
+    Preview {
+        image: ImageRef, url: String, width: u32,
+        /// Anchors delayed screenshots to their completed turn, even if another turn has begun.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn_seq: Option<i64>,
+    },
+    Info { message: String },
     TurnStarted,
     Plan { items: Vec<PlanItem>, explanation: Option<String> },
     TextDelta { text: String },

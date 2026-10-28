@@ -2183,6 +2183,34 @@ await step("worktree-setup", async () => {
   }
 });
 
+// Standalone: node scripts/e2e.mjs live-preview (one cheap real Haiku turn).
+await step("live-preview", async () => {
+  const repoId = (await invoke("list_repos"))[0].id;
+  const scripts = await invoke("get_repo_scripts", { repoId });
+  let ws;
+  try {
+    await invoke("set_repo_scripts", { repoId, scripts: { ...scripts, setupScript: null, runScript: `node -e "require('http').createServer((q,s)=>{s.setHeader('Content-Type','text/html');s.end(require('fs').readFileSync('preview.html'))}).listen(process.env.PORT)"` } });
+    await withSettings({ previewScreenshots: "changed", previewReloadOnTurn: true, previewSettleMs: 1500, turnChecks: "off" }, async () => {
+      ws = await mkWs("live preview");
+      fs.writeFileSync(path.join(ws.path, "preview.html"), "<h1>Before preview</h1>");
+      gitIn(ws.path, "add", "preview.html");
+      gitCommit(ws.path, "preview fixture");
+      const port = await invoke("start_run", { workspaceId: ws.id });
+      await until("static preview responds", async () => { try { return (await (await fetch(`http://localhost:${port}/`)).text()).includes("Before preview"); } catch { return false; } }, 15000);
+      await selectWsInSidebar(ws.name);
+      await chord(["k", { ctrl: true }], ["p", {}]);
+      await waitFor("preview iframe loads", `const f = document.querySelector('iframe[data-preview-frame]'); return f?.src === 'http://localhost:${port}/' && f?.dataset.previewLoaded === 'true'`, 15000);
+      await invoke("send_message", { id: ws.id, text: "Edit preview.html to contain only <h1>After preview</h1>. Reply done.", images: [], files: [] });
+      await until("persistent preview event with image", async () => (await invoke("load_events", { id: ws.id })).some(e => e.event.type === "preview" && e.event.image.path.endsWith(".png") && e.event.url === `http://localhost:${port}/`), 150000);
+      await waitFor("preview thumbnail in transcript", `return !!document.querySelector('[data-preview-image] [data-chat-image] img')`, 15000);
+      if (!fs.readFileSync(path.join(ws.path, "preview.html"), "utf8").includes("After preview")) throw new Error("served file was not edited");
+    });
+  } finally {
+    if (ws) await invoke("stop_run", { workspaceId: ws.id });
+    await invoke("set_repo_scripts", { repoId, scripts });
+  }
+});
+
 // Standalone: node scripts/e2e.mjs mcp-servers (one cheap real Haiku turn).
 await step("mcp-servers", async () => {
   const stub = path.join(scratch, "orbit-mcp-stub.cjs");

@@ -56,3 +56,27 @@ test("orchestration transitions stay in the lead transcript as quiet lines", () 
   const event = { type: "orchestration" as const, status: "merged", part: 1, title: "Checks", detail: "Merged into the lead" };
   expect(fold([{ seq: 1, ts: 0, event }])).toEqual([{ kind: "orchestration", key: "1", event }]);
 });
+
+
+test("preview images survive transcript reload after a completed turn", () => {
+  const image = { path: "images/w/abc.png", mediaType: "image/png" };
+  const blocks = fold([
+    { seq: 1, ts: 0, event: { type: "turnCompleted", durationMs: 12, costUsd: null, isError: false, error: null } },
+    { seq: 2, ts: 1, event: { type: "preview", image, url: "http://localhost:4321/dashboard", width: 390 } },
+    { seq: 3, ts: 2, event: { type: "info", message: "Preview screenshot skipped" } },
+  ]);
+  expect(blocks.map(b => b.kind)).toEqual(["turnEnd", "preview", "info"]);
+  expect(blocks[1]).toEqual({ kind: "preview", key: "2", image, url: "http://localhost:4321/dashboard", width: 390 });
+});
+
+
+test("a delayed preview stays under its own turn after another turn starts", () => {
+  const end = { type: "turnCompleted" as const, durationMs: 10, costUsd: null, isError: false, error: null };
+  const blocks = fold([
+    { seq: 1, ts: 0, event: end },
+    { seq: 2, ts: 1, event: { type: "userMessage", text: "Next turn" } },
+    { seq: 3, ts: 2, event: end },
+    { seq: 4, ts: 3, event: { type: "preview", image: { path: "a.png", mediaType: "image/png" }, url: "http://localhost:123/", width: 768, turnSeq: 1 } },
+  ]);
+  expect(blocks.map(b => b.kind)).toEqual(["turnEnd", "preview", "user", "turnEnd"]);
+});

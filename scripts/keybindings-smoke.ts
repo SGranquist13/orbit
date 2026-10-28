@@ -84,6 +84,7 @@ const expected: Record<string, string> = {
   "code.focusExplorer": "ctrl+shift+e",
   "workbench.toggleSidebar": "ctrl+b",
   "code.toggleActivity": "ctrl+alt+b",
+  "workbench.togglePreview": "ctrl+k p",
   "workbench.toggleShip": "ctrl+shift+g",
   "workbench.newWorkspace": "ctrl+n",
   "workbench.settings": "ctrl+,",
@@ -91,6 +92,8 @@ const expected: Record<string, string> = {
   "workbench.theme": "ctrl+k ctrl+t",
   "workbench.focusMode": "ctrl+k z",
   "workbench.openInEditor": "",
+  "voice.dictate": "ctrl+shift+space",
+  "voice.handsFree": "",
   "agent.openChat": "ctrl+alt+i",
   "agent.askSelection": "ctrl+i",
   "review.addComment": "",
@@ -143,7 +146,7 @@ const expected: Record<string, string> = {
   "editor.wordWrap": "alt+z",
   "editor.startCompletion": "ctrl+space",
 };
-["inbox", "code", "routines", "teammates", "issues"].forEach((v, i) => (expected[`views.${v}`] = `alt+${i + 1}`));
+["inbox", "code", "routines", "teammates", "issues", "review", "memory"].forEach((v, i) => (expected[`views.${v}`] = `alt+${i + 1}`));
 for (let i = 1; i <= 9; i++) expected[`workbench.workspace${i}`] = `ctrl+${i}`;
 assert.equal(commands.length, Object.keys(expected).length);
 for (const c of commands) {

@@ -42,7 +42,7 @@ import { Fragment, Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, us
 const MarkdownText = lazy(() => import("./MarkdownText"));
 import { defaultSchedule, describeShort, textToAction } from "../lib/routines";
 import { MAX_FILE_BYTES, formatSize, isImageFile, prepareImage, toDataUrl } from "../lib/images";
-import { FileChip, FileRow, ImageRow } from "./ChatImage";
+import { ChatImage, FileChip, FileRow, ImageRow } from "./ChatImage";
 import { activeProfile, api, workspacePackItems, type Attachment, type EditorInfo, type FileRef, type ImageRef, type Schedule, type PrStatus, type Related, type Skill, type Workspace } from "../lib/ipc";
 import { fold, formatCost, formatDuration, formatTokens, toolSummary, type Block, type ToolCallView } from "../lib/transcript";
 import { editorLabel } from "../lib/openEditor";
@@ -416,6 +416,10 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
 
 const BlockView = memo(function BlockView({ block, active, wsId }: { block: Block; active: boolean; wsId: string }) {
   switch (block.kind) {
+    case "preview":
+      return <figure data-preview-image className="my-2 space-y-1"><ChatImage workspaceId={wsId} image={block.image} /><figcaption className="text-[11px] text-mute">{block.url} ({block.width}px)</figcaption></figure>;
+    case "info":
+      return <p className="text-[12px] text-mute">{block.message}</p>;
     case "user":
       return (
         <div className="group/user flex items-start justify-end gap-1.5">

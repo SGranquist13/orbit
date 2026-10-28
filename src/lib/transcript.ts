@@ -11,6 +11,8 @@ export interface ToolCallView {
 }
 
 export type Block =
+  | { kind: "preview"; key: string; image: ImageRef; url: string; width: number }
+  | { kind: "info"; key: string; message: string }
   | { kind: "orchestration"; key: string; event: Extract<AgentEvent, { type: "orchestration" }> }
   | { kind: "goal"; key: string; event: Extract<AgentEvent, { type: "goal" }> }
   | { kind: "checks"; key: string; event: Extract<AgentEvent, { type: "checks" }>; sentFix?: boolean }
@@ -42,6 +44,16 @@ export function fold(events: StoredEvent[]): Block[] {
     const key = String(seq);
     const last = blocks[blocks.length - 1];
     switch (ev.type) {
+      case "preview": {
+        const block: Block = { kind: "preview", key, image: ev.image, url: ev.url, width: ev.width };
+        const turn = ev.turnSeq === undefined ? -1 : blocks.findIndex(b => b.kind === "turnEnd" && b.key === String(ev.turnSeq));
+        if (turn < 0) blocks.push(block);
+        else blocks.splice(turn + 1, 0, block);
+        break;
+      }
+      case "info":
+        blocks.push({ kind: "info", key, message: ev.message });
+        break;
       case "orchestration":
         blocks.push({ kind: "orchestration", key, event: ev });
         break;

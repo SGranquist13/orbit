@@ -1,3 +1,4 @@
+import { usePreview } from "../stores/preview";
 import { openSelectedInEditor } from "./openEditor";
 import { useApp } from "../stores/app";
 import { useCode } from "../stores/code";
@@ -69,6 +70,15 @@ export function installKeybindings(hint: (message: string) => void) {
   add("workbench.focusMode", () => {
     const s = useApp.getState();
     s.setFocusMode(!s.focusMode);
+  });
+  add("workbench.togglePreview", () => {
+    const s = useApp.getState();
+    const id = s.selectedId;
+    if (!id) return false;
+    const open = !s.shipOpen || !usePreview.getState().tabs[id];
+    usePreview.getState().setTab(id, open);
+    s.setShipOpen(open);
+    s.setView("workspace");
   });
   add("workbench.toggleShip", () => {
     const s = useApp.getState();

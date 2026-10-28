@@ -234,6 +234,8 @@ export interface RateLimits {
 }
 
 export type AgentEvent =
+  | { type: "preview"; image: ImageRef; url: string; width: number; turnSeq?: number }
+  | { type: "info"; message: string }
   | { type: "orchestration"; status: string; part: number | null; title: string | null; detail: string | null }
   | ({ type: "rateLimits" } & RateLimits)
   | { type: "sessionStarted"; sessionId: string; model: string | null }
@@ -481,6 +483,9 @@ export interface Settings {
   aiSuggestions: boolean;
   suggestionModel: "haiku" | "sonnet";
   // git handling
+  previewReloadOnTurn: boolean;
+  previewScreenshots: "off" | "changed" | "always";
+  previewSettleMs: number;
   saveCommits: boolean;
   squashWip: boolean;
   commitMessages: "prompt" | "model";
@@ -942,6 +947,7 @@ export const api = {
   mergePr: (id: string, number: number) => invoke<{ archived: boolean }>("merge_pr", { id, number }),
   getRepoScripts: (repoId: string) => invoke<RepoScripts>("get_repo_scripts", { repoId }),
   setRepoScripts: (repoId: string, scripts: RepoScripts) => invoke<void>("set_repo_scripts", { repoId, scripts }),
+  setPreviewTarget: (workspaceId: string, path: string, width: number) => invoke<void>("set_preview_target", { workspaceId, path, width }),
   startRun: (workspaceId: string) => invoke<number>("start_run", { workspaceId }),
   stopRun: (workspaceId: string) => invoke<void>("stop_run", { workspaceId }),
   runStatus: (workspaceId: string) => invoke<WorkspaceRunStatus>("run_status", { workspaceId }),

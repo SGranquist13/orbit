@@ -22,6 +22,7 @@ mod routines;
 mod settings;
 mod editor;
 mod setup;
+mod preview;
 mod simplify;
 mod review;
 mod pr_review;
@@ -195,6 +196,8 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
         }
     }
     let completion_guard = matches!(ev, AgentEvent::TurnCompleted { .. }).then(rewind::operation_lock);
+    preview::on_event(state, ws_id, &ev);
+    let preview_changed = completion_guard.is_some().then(|| preview::changed(state, ws_id));
     goals::on_event(app, state, ws_id, &ev);
     // Only read at turn end; checking the db here on every streamed delta would be wasteful.
     let goal_turn = completion_guard.is_some() && (goals::owns_turn(ws_id) || goals::active(state, ws_id));
@@ -282,6 +285,7 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
         else { turn_checks::after_turn(app, state, ws_id, generation, commit_sha.is_some(), error, interrupted, simplify, routine); }
     }
     drop(completion_guard);
+    if let Some(changed) = preview_changed { preview::after_turn(app, state, ws_id, changed, seq); }
 }
 
 pub(crate) fn notify_turn_done(app: &AppHandle, settings: &settings::Settings, ws: Option<&Workspace>, is_error: bool, error: Option<&str>) {
@@ -1807,6 +1811,7 @@ pub fn run() {
             setup::start_run,
             setup::stop_run,
             setup::run_status,
+            preview::set_preview_target,
             trunk::get_check_command,
             trunk::set_check_command,
             trunk::run_checks,

@@ -25,6 +25,7 @@ function fakeReview(workspaceId: string): Review {
 
 const repoScripts: Record<string, RepoScripts> = { r1: { setupScript: "bun install", runScript: "bun run dev -- --port $PORT", copyGlobs: [".env*"] } };
 const workspaceRuns: Record<string, WorkspaceRunStatus> = {};
+const mockPreviewTargets: Record<string, { path: string; width: number }> = {};
 const now = Date.now();
 const repos: Repo[] = [
   { id: "r1", name: "relay", path: "C:/code/relay", baseBranch: "main" },
@@ -322,6 +323,13 @@ function emitAgentEvent(workspaceId: string, event: AgentEvent) {
   if (event.type === "plan") latestPlans.set(workspaceId, event);
   if (event.type === "turnCompleted" && !event.isError && !event.interrupted && latestPlans.get(workspaceId)) emitAgentEvent(workspaceId, mockPlan(4));
   void emit("agent-event", { workspaceId, seq: ++seq, ts: Date.now(), event });
+  if (event.type === "turnCompleted" && settings.previewScreenshots !== "off" && workspaceRuns[workspaceId]?.status === "running") {
+    const path = `mock-preview-${workspaceId}.svg`;
+    mockImages.set(path, "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="white"/><text x="40" y="80" font-size="28">Mock app preview</text></svg>'));
+    const turnSeq = seq;
+    const target = mockPreviewTargets[workspaceId] ?? { path: "/", width: 1280 };
+    setTimeout(() => emitAgentEvent(workspaceId, { type: "preview", turnSeq, image: { path, mediaType: "image/svg+xml" }, url: `http://localhost:${workspaceRuns[workspaceId]?.port}${target.path}`, width: target.width }), settings.previewSettleMs);
+  }
   if (event.type === "turnCompleted" && mockCheckPending.delete(workspaceId) && !event.isError && !event.interrupted && !mockGoals.some(g => g.workspaceId === workspaceId && g.status === "running") && settings.turnChecks !== "off") {
     const failed = !mockCheckTurns.get(workspaceId);
     mockCheckTurns.set(workspaceId, failed);
@@ -385,6 +393,9 @@ let settings: Settings = {
   deleteBranchOnMerge: false,
   aiSuggestions: true,
   suggestionModel: "haiku",
+  previewReloadOnTurn: true,
+  previewScreenshots: "changed",
+  previewSettleMs: 1500,
   saveCommits: true,
   squashWip: true,
   commitMessages: "prompt",
@@ -1701,6 +1712,11 @@ export function installMockBackend() {
         case "set_repo_scripts":
           repoScripts[a.repoId!] = (args as { scripts: RepoScripts }).scripts;
           return null;
+        case "set_preview_target": {
+          const target = args as { workspaceId: string; path: string; width: number };
+          mockPreviewTargets[target.workspaceId] = { path: target.path, width: target.width };
+          return;
+        }
         case "start_run": {
           if (!repoScripts[workspaces.find((x) => x.id === a.workspaceId)?.repoId ?? ""]?.runScript) throw "This repository has no run script";
           workspaceRuns[a.workspaceId!] = { status: "running", port: 4173 };

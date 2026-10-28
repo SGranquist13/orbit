@@ -408,7 +408,7 @@ pub fn active(state: &AppState, id: &str) -> bool {
         .flatten()
         .is_some_and(|g| g.status == "running")
 }
-fn snapshot(path: &str) -> u64 {
+pub(crate) fn snapshot(path: &str) -> u64 {
     let path = Path::new(path);
     let mut parts = vec![
         crate::git::run(path, &["rev-parse", "HEAD"]).unwrap_or_default(),

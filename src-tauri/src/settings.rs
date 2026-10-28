@@ -73,6 +73,10 @@ pub struct Settings {
     pub ai_suggestions: bool,
     /// Claude model behind every task set to "default" (kept under its old key for the stored blob).
     pub suggestion_model: String,
+    // live preview
+    pub preview_reload_on_turn: bool,
+    pub preview_screenshots: String,
+    pub preview_settle_ms: u32,
     // git handling (trunk.rs)
     /// Commit the worktree after each agent turn as a `wip:` save point.
     pub save_commits: bool,
@@ -197,6 +201,9 @@ impl Default for Settings {
             delete_branch_on_merge: false,
             ai_suggestions: true,
             suggestion_model: "haiku".into(),
+            preview_reload_on_turn: true,
+            preview_screenshots: "changed".into(),
+            preview_settle_ms: 1500,
             save_commits: true,
             squash_wip: true,
             commit_messages: "prompt".into(),
@@ -344,6 +351,8 @@ impl Settings {
 
     /// Rejects unknown enum values and tidies free-form fields.
     pub fn validated(mut self) -> Result<Self, String> {
+        if !["off", "changed", "always"].contains(&self.preview_screenshots.as_str()) { return Err("invalid previewScreenshots".into()); }
+        if self.preview_settle_ms > 30000 { return Err("invalid previewSettleMs (expected 0-30000)".into()); }
         crate::voice::models::lookup(&self.voice_model)?;
         check("voiceReadAloud", &self.voice_read_aloud, &["off", "handsfree", "always"])?;
         check_task_model("modelVoiceTidy", &self.model_voice_tidy, true)?;

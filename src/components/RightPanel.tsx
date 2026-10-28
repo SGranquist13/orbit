@@ -1,3 +1,5 @@
+import { PreviewPanel } from "./PreviewPanel";
+import { usePreview } from "../stores/preview";
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { bufferKey, useCode } from "../stores/code";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -26,6 +28,7 @@ import { diffTotals, useApp } from "../stores/app";
 import { Button, DiffStat, cn } from "./ui";
 
 export function RightPanel({ ws }: { ws: Workspace }) {
+  const preview = usePreview(s => !!s.tabs[ws.id]);
   const keyLabel = useKeybindingLabels();
   const files = useApp((s) => s.changes[ws.id]);
   const repo = useApp((s) => s.repos.find((r) => r.id === ws.repoId));
@@ -53,9 +56,10 @@ export function RightPanel({ ws }: { ws: Workspace }) {
   };
 
   return (
-    <aside className="flex h-full w-[304px] shrink-0 flex-col border-l-[1.5px] border-line bg-panel">
+    <aside className={cn("flex h-full shrink-0 flex-col border-l-[1.5px] border-line bg-panel", preview ? "w-[48vw] max-w-[720px]" : "w-[304px]")}>
       <div className="flex h-12 items-center gap-1 px-3" data-tauri-drag-region>
-        <span className="label px-1 text-fg">Ship</span>
+        <button className={cn("label rounded-[3px] px-2 py-1 hover:bg-hover", !preview && "bg-hover text-fg")} aria-pressed={!preview} onClick={() => usePreview.getState().setTab(ws.id, false)}>Ship</button>
+        <button className={cn("label rounded-[3px] px-2 py-1 hover:bg-hover", preview && "bg-hover text-fg")} aria-pressed={preview} onClick={() => usePreview.getState().setTab(ws.id, true)}>Preview</button>
         <span className="flex-1" />
         <Button onClick={() => void revealItemInDir(ws.path)} title="Open worktree folder" className="px-1.5">
           <FolderOpen className="size-3.5" />
@@ -69,6 +73,7 @@ export function RightPanel({ ws }: { ws: Workspace }) {
       </div>
 
       <div className="dither-rule bg-line-strong" />
+      {preview ? <PreviewPanel key={ws.id} ws={ws} /> : <>
       <ShipSection ws={ws} />
       <ReviewSection ws={ws} />
 
@@ -114,6 +119,7 @@ export function RightPanel({ ws }: { ws: Workspace }) {
         })}
         {files && files.length === 0 && <p className="px-2 pt-2 text-[12px] text-mute">No changes yet.</p>}
       </ul>
+      </>}
     </aside>
   );
 }

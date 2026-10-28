@@ -61,7 +61,7 @@ export default defineConfig(() => ({
   server: {
     port: 1420,
     strictPort: true,
-    headers: ISOLATION_HEADERS,
+    headers: { ...ISOLATION_HEADERS, "Content-Security-Policy": "frame-src http://localhost:* http://127.0.0.1:*" },
     host: host || false,
     hmr: host
       ? {
