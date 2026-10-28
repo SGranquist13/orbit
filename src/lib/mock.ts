@@ -1176,7 +1176,10 @@ export function installMockBackend() {
         if (mockGoals.some(g => g.workspaceId === input.workspaceId && g.status === "running")) throw "A goal is already running";
         if (!input.objective.trim() || (input.maxTurns ?? 1) < 1) throw "Invalid goal";
         for (const old of mockGoals.filter(g => g.workspaceId === input.workspaceId && ["paused", "blocked", "budget", "stuck"].includes(g.status))) { old.status = "stopped"; mockGoalChanged(old); }
-        const g: Goal = { id: `goal-${Date.now()}`, workspaceId: input.workspaceId, objective: input.objective, checks: input.checks ?? [], maxTurns: input.maxTurns ?? settings.goalDefaultTurns, maxTokens: input.maxTokens ?? null, maxMinutes: input.maxMinutes ?? settings.goalDefaultMinutes, status: "running", reason: null, turnsUsed: 0, tokensUsed: 0, startedAt: Date.now(), updatedAt: Date.now(), lastCheck: null, history: [] };
+        const repoId = workspaces.find(w => w.id === input.workspaceId)?.repoId;
+        const command = repoId ? checkOverrides[repoId] ?? (repoId === "r1" ? "bun run typecheck" : null) : null;
+        const checks = input.checks?.length ? input.checks : command ? [command] : [];
+        const g: Goal = { id: `goal-${Date.now()}`, workspaceId: input.workspaceId, objective: input.objective, checks, maxTurns: input.maxTurns ?? settings.goalDefaultTurns, maxTokens: input.maxTokens ?? null, maxMinutes: input.maxMinutes ?? settings.goalDefaultMinutes, status: "running", reason: null, turnsUsed: 0, tokensUsed: 0, startedAt: Date.now(), updatedAt: Date.now(), lastCheck: null, history: [] };
         mockGoals.unshift(g); mockGoalChanged(g); mockGoalRun(g); return structuredClone(g);
       }
       if (["goal_pause", "goal_resume", "goal_stop"].includes(cmd)) {

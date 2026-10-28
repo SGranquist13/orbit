@@ -1,3 +1,5 @@
+import { GoalCard, GoalFields, goalChecks } from "./Goal";
+import { goalApi } from "../lib/ipc";
 import { useMemory } from "../stores/memory";
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -125,6 +127,7 @@ export function Chat({ ws }: { ws: Workspace }) {
       <div className="border-t-[1.5px] border-line" />
       <RelatedPopover ws={ws} />
 
+      <GoalCard wsId={ws.id} />
       <PlanCard wsId={ws.id} running={running} />
       <Transcript blocks={blocks} live={live} running={running} loading={!events} wsId={ws.id} />
       {showMemory && <div className="flex items-center gap-2 border-t-[1.5px] border-line px-6 py-2 text-[12px] text-mute">
@@ -463,7 +466,7 @@ const BlockView = memo(function BlockView({ block, active, wsId }: { block: Bloc
         </div>
       );
     case "goal":
-      return <div data-goal={block.event.status} className="text-[11px] text-mute">Goal {block.event.status} - turn {block.event.turn}/{block.event.maxTurns}{block.event.reason && `: ${block.event.reason}`}</div>;
+      return <div data-goal={block.event.status} className="flex items-center gap-2 text-[11px] text-mute"><span className="dither-rule flex-1 bg-line-strong" />Goal {block.event.status === "running" && block.event.turn === 0 ? "started" : block.event.status === "done" ? `met after ${block.event.turn} turns` : block.event.status}{block.event.reason && `: ${block.event.reason}`}<span className="dither-rule flex-1 bg-line-strong" /></div>;
     case "checks": {
       const ev = block.event;
       const label = {
@@ -988,6 +991,12 @@ function ReviewChip({ wsId }: { wsId: string }) {
 
 function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
   const [text, setText] = useState("");
+  const [goalMode, setGoalMode] = useState(false);
+  const [checks, setChecks] = useState("");
+  const settings = useApp(s => s.settings);
+  const [turns, setTurns] = useState(() => useApp.getState().settings?.goalDefaultTurns ?? 20);
+  const [minutes, setMinutes] = useState(() => useApp.getState().settings?.goalDefaultMinutes ?? 120);
+  useEffect(() => { const start = () => { setGoalMode(true); ref.current?.focus(); }; window.addEventListener("orbit-start-goal", start); return () => window.removeEventListener("orbit-start-goal", start); }, []);
   const [pending, setPending] = useState<Pending[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -1106,7 +1115,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
   const slashCmd = /^\/(\S+)\s*([\s\S]*)$/.exec(text.trim());
   // Skills are sent as a command: attachments can't ride along.
   const isSkill = !!slashCmd && !!resolveSkill(skills, slashCmd[1]);
-  const canSend = (!!text.trim() || ready.length > 0) && !uploading && !(isSkill && ready.length > 0);
+  const canSend = (!goalMode || (!!text.trim() && turns > 0 && minutes > 0 && ready.length === 0)) && (!!text.trim() || ready.length > 0) && !uploading && !(isSkill && ready.length > 0);
 
   const send = async () => {
     const t = text.trim();
@@ -1118,7 +1127,8 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
     const skill = slash && resolveSkill(skills, slash[1]);
     try {
       // Unknown slash commands pass through untouched (e.g. Claude's own /compact).
-      if (skill) await api.runSkill(ws.id, skill.id, slash[2]);
+      if (goalMode) { await goalApi.start(ws.id, t, goalChecks(checks), turns, undefined, minutes); setGoalMode(false); }
+      else if (skill) await api.runSkill(ws.id, skill.id, slash[2]);
       else {
         const images = sent.flatMap((p) => (p.image ? [p.image] : []));
         const files = sent.flatMap((p) => (p.file ? [p.file] : []));
@@ -1141,6 +1151,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const voice = useVoice.getState();
+    if (e.key === "Escape" && goalMode) { e.preventDefault(); e.stopPropagation(); setGoalMode(false); return; }
     if (e.key === "Escape" && voice.status === "listening" && voice.mode === "dictate" && voice.workspaceId === ws.id) {
       // Cancel the recording before Esc gets to interrupt the agent.
       e.preventDefault();
@@ -1227,6 +1238,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
             e.target.value = "";
           }}
         />
+        {goalMode && <GoalFields checks={checks} setChecks={setChecks} turns={turns} setTurns={setTurns} minutes={minutes} setMinutes={setMinutes} repoId={ws.repoId} />}
         <textarea
           ref={ref}
           value={text}
@@ -1268,6 +1280,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
           >
             <ImagePlus className="size-4" />
           </button>
+          <button onClick={() => { if (!goalMode) { setTurns(settings?.goalDefaultTurns ?? 20); setMinutes(settings?.goalDefaultMinutes ?? 120); } setGoalMode(!goalMode); }} aria-pressed={goalMode} className="rounded-[4px] border-[1.5px] border-line-strong px-2 py-1.5 text-[12px] text-dim hover:bg-hover">{goalMode ? "Goal on" : "Goal"}</button>
           <ScheduleButton
             ws={ws}
             text={text}

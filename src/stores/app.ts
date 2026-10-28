@@ -2,7 +2,8 @@ import { startScriptEvents } from "./scripts";
 import { archiveWithWorktree } from "../lib/archive";
 import { create } from "zustand";
 import {
-  api,
+  api, goalApi,
+  type Goal,
   type AttemptGroup,
   type AgentKind,
   type RateLimits,
@@ -39,6 +40,8 @@ export type View = "memory" | "code" | "workspace" | "inbox" | "issues" | "setti
 interface AppState {
   repos: Repo[];
   workspaces: Workspace[];
+  goals: Record<string, Goal>;
+  refreshGoals: () => Promise<void>;
   selectedId: string | null;
   /** Persisted transcript per workspace, loaded lazily on first open. */
   transcripts: Record<string, StoredEvent[]>;
@@ -230,6 +233,15 @@ const planLoads = new Map<string, object>();
 export const useApp = create<AppState>((set, get) => ({
   repos: [],
   workspaces: [],
+  goals: {},
+  refreshGoals: async () => {
+    try {
+      const goals = await goalApi.list();
+      const latest: Record<string, Goal> = {};
+      for (const goal of goals) if (!latest[goal.workspaceId] || goal.startedAt > latest[goal.workspaceId].startedAt) latest[goal.workspaceId] = goal;
+      set({ goals: latest });
+    } catch (e) { get().setError(String(e)); }
+  },
   selectedId: null,
   transcripts: {},
   rewound: {},
@@ -367,6 +379,8 @@ export const useApp = create<AppState>((set, get) => ({
         .then((list) => set((s) => ({ rateLimits: { ...s.rateLimits, ...Object.fromEntries(list.map((l) => [l.agent, l])) } })))
         .catch(() => {});
       await events.onRateLimits((l) => set((s) => ({ rateLimits: { ...s.rateLimits, [l.agent]: l } })));
+      await events.onGoalChanged(() => void get().refreshGoals());
+      await get().refreshGoals();
       await events.onWorkspace((ws) => get().upsertWorkspace(ws));
       await events.onAgentEvent(onAgentEvent);
       await events.onWorkspaceArchived((id) => get().removeWorkspace(id));

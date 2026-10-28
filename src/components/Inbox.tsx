@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { attemptsReady, attemptLetter } from "../lib/attempts";
 import { activeProfile } from "../lib/ipc";
 import { attentionReason, formatSnooze, isSnoozed, reasonMeta, reviewBugCount, ruleSuggestions, snoozeOptions, timeAgo, type Reason, type Suggestion } from "../lib/attention";
-import { api, type Summary, type TeammateView, type Workspace } from "../lib/ipc";
+import { api, goalApi, type Summary, type TeammateView, type Workspace } from "../lib/ipc";
 import { diffTotals, useApp } from "../stores/app";
 import { TeammateAvatar } from "./TeammateAvatar";
 import { AgentIcon, Button, Kbd, StatusDot, TeammateDot, agentLabel, cn } from "./ui";
@@ -26,6 +26,7 @@ const aiInflight = new Set<string>();
 
 export function Inbox() {
   const workspaces = useApp((s) => s.workspaces);
+  const goals = useApp((s) => s.goals);
   const repos = useApp((s) => s.repos);
   const summaries = useApp((s) => s.summaries);
   const prs = useApp((s) => s.prs);
@@ -64,9 +65,9 @@ export function Inbox() {
     () =>
       workspaces
         .filter((ws) => !(ws.attemptGroup && attemptGroups[ws.attemptGroup]?.status === "running"))
-        .map((ws) => ({ ws, summary: summaries[ws.id], reason: attentionReason(ws, summaries[ws.id], prs[ws.id], staleLimits, reviews[ws.id]?.review, { contextTokens: usage[ws.id]?.contextTokens ?? null, contextWindow: usage[ws.id]?.contextWindow ?? null, suggestAt: settings?.handoffSuggestAt ?? 80 }) }))
+        .map((ws) => ({ ws, summary: summaries[ws.id], reason: attentionReason(ws, summaries[ws.id], prs[ws.id], staleLimits, reviews[ws.id]?.review, { contextTokens: usage[ws.id]?.contextTokens ?? null, contextWindow: usage[ws.id]?.contextWindow ?? null, suggestAt: settings?.handoffSuggestAt ?? 80 }, goals[ws.id]) }))
         .sort((a, b) => (b.summary?.lastActivityTs ?? 0) - (a.summary?.lastActivityTs ?? 0)),
-    [workspaces, summaries, prs, staleLimits, reviews, attemptGroups, usage, settings?.handoffSuggestAt],
+    [workspaces, summaries, prs, staleLimits, reviews, attemptGroups, usage, goals, settings?.handoffSuggestAt],
   );
   // Best of N groups whose attempts all finished and have their check results: ready to compare.
   const readyGroups = useMemo(
@@ -117,7 +118,10 @@ export function Inbox() {
       const i = rows.findIndex((r) => r.ws.id === id);
       setFocusedId((rows[i + 1] ?? rows[i - 1])?.ws.id ?? null);
       try {
-        if (typeof chip === "string") await api.sendMessage(id, chip);
+        if (typeof chip === "string") { await api.sendMessage(id, chip); const goal = useApp.getState().goals[id]; if (goal?.status === "blocked") await goalApi.resume(goal.id); }
+        else if (chip.kind === "goalStop") { const goal = useApp.getState().goals[id]; if (goal) await goalApi.stop(goal.id); }
+        else if (chip.kind === "goalAddTurns") { const goal = useApp.getState().goals[id]; if (goal) await goalApi.resume(goal.id, 5); }
+        else if (chip.kind === "compactContinue") { await api.compactSession(id); const goal = useApp.getState().goals[id]; if (goal) await goalApi.resume(goal.id); }
         else if (chip.kind === "skill") await api.runSkill(id, chip.skillId, "");
         else if (chip.kind === "ship") await useApp.getState().ship(id, chip.anyway);
         else if (chip.kind === "freshSession") await useApp.getState().newSession(id, true);

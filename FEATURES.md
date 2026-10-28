@@ -123,6 +123,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Rewind a workspace to any earlier turn, or branch a new workspace from it (hover a message of yours) | 🧪 | Preview |
 | Per-repo check command, auto-detected or set by you | ✅ | Timeout and one-time dependency install |
 | Checks after each agent turn, with optional automatic fix retries | 🧪 | Opt in under Settings > Git; reports results in the transcript |
+| **Goal mode**: give a workspace an objective and acceptance checks; it keeps going until they pass, within a turn, token and time budget, and stops when stuck or when it needs you | 🧪 | Goal toggle in the composer or "Run as goal" in New workspace; goal card with pause, resume, stop and +5 turns; typing in the workspace takes over |
 | Ship gate: checks run before Ship (Off / Warn / Block) with "Ship anyway" | ✅ | |
 | After merge: archive, remove the worktree, delete the branch | ✅ | Each step is a setting |
 | Auto-sync idle workspaces onto the latest base; conflicts land in the inbox | 🧪 | Never while an agent is running |

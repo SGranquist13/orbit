@@ -1,7 +1,7 @@
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { BookOpen, ChevronDown, ChevronRight, Code2, CircleDot, Clock, FolderPlus, GitPullRequest, Inbox, PanelLeft, Plus, Search, Settings, Users } from "lucide-react";
+import { Target, BookOpen, ChevronDown, ChevronRight, Code2, CircleDot, Clock, FolderPlus, GitPullRequest, Inbox, PanelLeft, Plus, Search, Settings, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { attentionReason, isUnread } from "../lib/attention";
 import { archiveWithWorktree } from "../lib/archive";
@@ -36,7 +36,8 @@ export function Sidebar() {
   const teammatesNeedYou = useApp((s) => s.teammates.filter((t) => t.status === "needsYou").length);
   const usage = useApp((s) => s.usage);
   const handoffSuggestAt = useApp((s) => s.settings?.handoffSuggestAt ?? 80);
-  const needsYou = workspaces.filter((w) => attentionReason(w, summaries[w.id], prs[w.id], undefined, reviews[w.id]?.review, { contextTokens: usage[w.id]?.contextTokens ?? null, contextWindow: usage[w.id]?.contextWindow ?? null, suggestAt: handoffSuggestAt })).length + teammatesNeedYou;
+  const goals = useApp((s) => s.goals);
+  const needsYou = workspaces.filter((w) => attentionReason(w, summaries[w.id], prs[w.id], undefined, reviews[w.id]?.review, { contextTokens: usage[w.id]?.contextTokens ?? null, contextWindow: usage[w.id]?.contextWindow ?? null, suggestAt: handoffSuggestAt }, goals[w.id])).length + teammatesNeedYou;
   const memoryCount = useMemory((s) => s.proposals.length);
   const activeRoutines = useApp((s) => s.routines.filter((r) => r.enabled).length);
   const reviewRequests = usePrReview((s) => s.queue?.filter((q) => q.sources.includes("requested")).length ?? 0);
@@ -460,6 +461,7 @@ function WorkspaceRow({ ws, label }: { ws: Workspace; label?: string }) {
   const totals = diffTotals(useApp((s) => s.changes[ws.id]));
   const running = ws.status === "running";
   const plan = useApp((s) => s.plans[ws.id]);
+  const goal = useApp((s) => s.goals[ws.id]);
   useEffect(() => {
     if (running) useApp.getState().ensurePlan(ws.id);
   }, [running, ws.id]);
@@ -511,7 +513,8 @@ function WorkspaceRow({ ws, label }: { ws: Workspace; label?: string }) {
           </>
         )}
         {running && <span className="dither-sweep bg-run opacity-30" />}
-        <StatusDot status={ws.status} unread={unread} />
+        {/* A running goal replaces the status dot so the narrow row keeps room for the name. */}
+        {goal?.status === "running" ? <Target className="relative size-3 shrink-0 text-run" aria-label="Goal running" /> : <StatusDot status={ws.status} unread={unread} />}
         <span className={cn("relative min-w-0 flex-1 truncate", unread && "text-fg")}>{label ?? ws.name}</span>
         {ws.teammate && <TeammateLabel slug={ws.teammate} className="relative max-w-[72px] truncate" />}
         {ws.routineId && (

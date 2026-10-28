@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { attentionReason, contextAlmostFull, reasonMeta, ruleSuggestions } from "./attention";
-import type { Summary, Workspace } from "./ipc";
+import type { Goal, Summary, Workspace } from "./ipc";
 
 const ws: Workspace = {
   id: "w", repoId: "r", name: "Task", branch: "task", path: "/task", agent: "claude", model: null,
@@ -29,4 +29,21 @@ test("completed high-context workspace offers brief even when seen, respects dis
   }
   expect(attentionReason(ws, { ...summary, lastTurnSeq: 0 }, null, undefined, null, context)).toBeNull();
   expect(attentionReason(ws, summary, null, undefined, null, { ...context, contextTokens: null })).toBeNull();
+});
+
+
+test("goal reasons and actions respect priority and dismissal", () => {
+  const goal: Goal = { id: "g", workspaceId: "w", objective: "Fix it", checks: [], maxTurns: 20, maxTokens: null, maxMinutes: 120, status: "blocked", reason: "Which API?", turnsUsed: 3, tokensUsed: 0, startedAt: 0, updatedAt: 0, lastCheck: null, history: [] };
+  const unseen = { ...summary, lastSeq: 11, lastTurnSeq: 11 };
+  const reason = (g: Goal, row = ws, sum = unseen) => attentionReason(row, sum, null, undefined, null, undefined, g);
+  expect(reason(goal)).toBe("goalBlocked");
+  expect(reason({ ...goal, status: "stuck" })).toBe("goalStuck");
+  expect(reason({ ...goal, status: "budget" })).toBe("goalBudget");
+  expect(reason({ ...goal, status: "done" })).toBe("goalDone");
+  expect(reason(goal, { ...ws, status: "error" })).toBe("error");
+  expect(reason({ ...goal, status: "budget" }, { ...ws, checksFailed: true })).toBe("checksFailed");
+  expect(reason(goal, { ...ws, dismissedSeq: 11 })).toBeNull();
+  expect(ruleSuggestions("goalStuck", { hasPr: false, changedFiles: 0 }).map(x => x.label)).toEqual(["Try another approach", "Compact and continue", "Stop"]);
+  expect(ruleSuggestions("goalBudget", { hasPr: false, changedFiles: 0 }).map(x => x.label)).toEqual(["+5 turns", "Stop"]);
+  expect(ruleSuggestions("goalDone", { hasPr: false, changedFiles: 0 })[0].kind).toBe("ship");
 });

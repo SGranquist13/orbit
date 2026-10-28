@@ -1,3 +1,5 @@
+import { GoalFields, goalChecks } from "./Goal";
+import { goalApi } from "../lib/ipc";
 import { FolderPlus, Lock, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type AgentKind, type Profile } from "../lib/ipc";
@@ -41,6 +43,10 @@ export function NewWorkspace() {
   // Chips stay hidden behind "Add role" unless a default role is configured.
   const [pickerOpen, setPickerOpen] = useState(() => !!settings?.defaultProfile);
   const [prompt, setPrompt] = useState(() => useApp.getState().newWorkspacePrefill?.prompt ?? "");
+  const [goalMode, setGoalMode] = useState(false);
+  const [checks, setChecks] = useState("");
+  const [turns, setTurns] = useState(() => settings?.goalDefaultTurns ?? 20);
+  const [minutes, setMinutes] = useState(() => settings?.goalDefaultMinutes ?? 120);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -53,7 +59,7 @@ export function NewWorkspace() {
   });
   const patchExtra = (i: number, patch: Partial<{ agent: AgentKind; model: string }>) =>
     setExtras((list) => list.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-  const attempts = count > 1 && !!prompt.trim();
+  const attempts = !goalMode && count > 1 && !!prompt.trim();
 
   useEffect(() => {
     if (!repos.some((r) => r.id === repoId)) setRepoId(selectedRepo ?? repos[0]?.id ?? "");
@@ -72,7 +78,7 @@ export function NewWorkspace() {
   const close = () => useApp.getState().setNewWorkspaceOpen(false);
 
   const create = async () => {
-    if (!repoId || busy) return;
+    if (!repoId || busy || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1))) return;
     setBusy(true);
     localStorage.setItem("lastRepo", repoId);
     try {
@@ -94,12 +100,13 @@ export function NewWorkspace() {
         name: name.trim() || titleFrom(prompt) || "New workspace",
         agent,
         model: model || null,
-        prompt: prompt.trim() ? prompt : null,
+        prompt: !goalMode && prompt.trim() ? prompt : null,
         profile: profile?.id ?? null,
       });
       useApp.getState().upsertWorkspace(ws);
       useApp.getState().select(ws.id);
       close();
+      if (goalMode) await goalApi.start(ws.id, prompt.trim(), goalChecks(checks), turns, undefined, minutes);
     } catch (e) {
       useApp.getState().setError(String(e));
       setBusy(false);
@@ -139,6 +146,8 @@ export function NewWorkspace() {
           className="block w-full resize-none bg-transparent px-4 py-3 text-[15px] font-medium leading-relaxed placeholder:text-mute focus:outline-none"
         />
 
+        <label className="flex items-center gap-2 border-t border-line px-4 py-2 text-[12px] text-dim"><input type="checkbox" checked={goalMode} onChange={e => setGoalMode(e.target.checked)} />Run as goal</label>
+        {goalMode && <GoalFields checks={checks} setChecks={setChecks} turns={turns} setTurns={setTurns} minutes={minutes} setMinutes={setMinutes} repoId={repoId} />}
         {profiles.length > 0 && !pickerOpen && (
           <div className="flex items-center gap-2 border-t border-line px-4 py-2 text-[12px] text-mute">
             <button data-testid="profile-change" onClick={() => setPickerOpen(true)} className="font-medium text-dim underline-offset-2 hover:text-fg hover:underline">
@@ -170,7 +179,7 @@ export function NewWorkspace() {
           </div>
         )}
 
-        <div data-testid="attempts-control" className="border-t border-line px-3 py-2.5">
+        <div data-testid="attempts-control" hidden={goalMode} className="border-t border-line px-3 py-2.5">
           <div className="flex items-center gap-2">
             <span className="label text-mute">Attempts</span>
             <div className="flex rounded-[4px] border-[1.5px] border-line-strong p-0.5">

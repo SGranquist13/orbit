@@ -1229,6 +1229,7 @@ export const reviewApi = {
 };
 
 export const events = {
+  onGoalChanged: (cb: (goal: Goal) => void): Promise<UnlistenFn> => listen<Goal>("goal-changed", (e) => cb(e.payload)),
   onVoiceDownload: (cb: (d: VoiceDownload) => void): Promise<UnlistenFn> => listen<VoiceDownload>("voice-download", (e) => cb(e.payload)),
   onRateLimits: (cb: (limits: RateLimits) => void): Promise<UnlistenFn> =>
     listen<RateLimits>("rate-limits", (e) => cb(e.payload)),

@@ -1,9 +1,12 @@
 // Pure rules for the attention inbox: which workspaces need the user, and why.
-import type { PrStatus, Review, Summary, Workspace } from "./ipc";
+import type { Goal, PrStatus, Review, Summary, Workspace } from "./ipc";
 
-export type Reason = "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "checks" | "changes" | "review" | "done" | "stale" | "teammate";
+export type Reason = "goalDone" | "goalStuck" | "goalBudget" | "goalBlocked" | "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "checks" | "changes" | "review" | "done" | "stale" | "teammate";
 
 export type Suggestion =
+  | { label: string; kind: "goalAddTurns" }
+  | { label: string; kind: "goalStop" }
+  | { label: string; kind: "compactContinue" }
   | { label: string; kind: "freshSession" }
   | { label: string; kind: "skill"; skillId: string }
   /** Orbit's ship gate (checks + squash) first, then `shipkit:ship`; `anyway` skips the checks. */
@@ -81,6 +84,7 @@ export function attentionReason(
   staleLimits?: { days: number; behind: number },
   review?: Pick<Review, "findings"> | null,
   context?: { contextTokens: number | null; contextWindow: number | null; suggestAt: number },
+  goal?: Goal,
 ): Reason | null {
   if (!summary || ws.status === "running") return null;
   if (isSnoozed(ws)) return null;
@@ -91,13 +95,17 @@ export function attentionReason(
   const open = pr?.state === "OPEN";
   // Priority: error > question > Orbit's checks > needs sync > PR checks > changes > review > context full > done > stale.
   if (unseen && failed) return "error";
+  if (goal?.status === "blocked") return "goalBlocked";
+  if (goal?.status === "stuck") return "goalStuck";
   if (unseen && asksQuestion(summary.lastAssistantText)) return "question";
   if (ws.checksFailed) return "checksFailed";
   if (ws.syncConflicts.length > 0) return "needsSync";
   if (open && pr.checks.failed > 0) return "checks";
+  if (goal?.status === "budget") return "goalBudget";
   if (open && pr.reviewDecision === "CHANGES_REQUESTED") return "changes";
   if (reviewBugCount(review) > 0) return "review";
   if (summary.lastTurnSeq > 0 && contextAlmostFull(context)) return "contextFull";
+  if (goal?.status === "done" && unseen) return "goalDone";
   if (unseen && summary.lastTurnSeq > ws.seenSeq) return "done";
   if (isStale(ws, staleLimits)) return "stale";
   return null;
@@ -108,6 +116,10 @@ export function contextAlmostFull(context?: { contextTokens: number | null; cont
 }
 
 const meta: Record<Reason, { label: string; tone: string }> = {
+  goalDone: { label: "Goal met", tone: "text-ok" },
+  goalStuck: { label: "Stuck", tone: "text-bad" },
+  goalBudget: { label: "Out of budget", tone: "text-warn" },
+  goalBlocked: { label: "Asked you", tone: "text-info" },
   contextFull: { label: "Context almost full", tone: "text-warn" },
   error: { label: "Failed", tone: "text-bad" },
   question: { label: "Asked you", tone: "text-info" },
@@ -157,6 +169,10 @@ export function ruleSuggestions(
   const skill = (label: string, skillId: string): Suggestion => ({ label, kind: "skill", skillId });
   const ship = (label: string, anyway = false): Suggestion => ({ label, kind: "ship", anyway });
   switch (reason) {
+    case "goalDone": return [ship("Ship it")];
+    case "goalStuck": return [text("Try another approach"), { label: "Compact and continue", kind: "compactContinue" }, { label: "Stop", kind: "goalStop" }];
+    case "goalBudget": return [{ label: "+5 turns", kind: "goalAddTurns" }, { label: "Stop", kind: "goalStop" }];
+    case "goalBlocked": return [];
     case "contextFull":
       return [{ label: "Fresh session with brief", kind: "freshSession" }];
     case "checksFailed":

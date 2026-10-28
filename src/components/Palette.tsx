@@ -10,7 +10,7 @@ import { Headphones, Mic, Volume2, SquareArrowOutUpRight, AlarmClock, Archive, C
 import { snoozeOptions } from "../lib/attention";
 import { confirmAction } from "../lib/confirm";
 import { openSelectedInEditor } from "../lib/openEditor";
-import { api, activeProfile, workspacePackItems } from "../lib/ipc";
+import { goalApi, api, activeProfile, workspacePackItems } from "../lib/ipc";
 import { useApp } from "../stores/app";
 import { usePrReview } from "../stores/prReview";
 import { startDevServer, stopDevServer } from "../stores/scripts";
@@ -35,6 +35,7 @@ export function Palette() {
   const [scope, setScope] = useState(useApp.getState().paletteScope);
   const [search, setSearch] = useState("");
   const selectedId = useApp((s) => s.selectedId);
+  const goal = useApp(s => selectedId ? s.goals[selectedId] : undefined);
   const selected = workspaces.find((w) => w.id === selectedId);
   const pr = useApp((s) => (selectedId ? s.prs[selectedId] : undefined));
   const currentProfile = selected && activeProfile(profiles, selected);
@@ -90,6 +91,10 @@ export function Palette() {
           {scope !== "teammates" && (
           <>
           <Command.Group heading="Commands" className={heading}>
+            {selected && selected.status !== "running" && goal?.status !== "running" && <Command.Item className={item} onSelect={run(() => { useApp.getState().select(selected.id); window.setTimeout(() => window.dispatchEvent(new Event("orbit-start-goal")), 50); })}>Start goal in this workspace</Command.Item>}
+            {goal?.status === "running" && <Command.Item className={item} onSelect={run(() => prAct(() => goalApi.pause(goal.id)))}>Pause goal</Command.Item>}
+            {goal && ["paused", "stuck"].includes(goal.status) && <Command.Item className={item} onSelect={run(() => prAct(() => goalApi.resume(goal.id)))}>Resume goal</Command.Item>}
+            {goal && !["done", "failed", "stopped"].includes(goal.status) && <Command.Item className={item} onSelect={run(() => prAct(() => goalApi.stop(goal.id)))}>Stop goal</Command.Item>}
             {commands.filter((c) => !c.id.startsWith("voice.")).map((c) => <Command.Item key={c.id} value={`${c.title} ${c.id} Open ${c.title} Toggle ${c.title}`} className={item} onSelect={run(() => {
               // Restore the editor after the palette unmounts before invoking editor commands.
               window.setTimeout(() => executeCommand(c.id), 0);
