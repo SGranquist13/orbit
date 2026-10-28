@@ -1,6 +1,7 @@
 import { create } from "zustand";
-import { codeApi, codeEvents, events, CONFLICT_PREFIX, type DirEntry, type AgentEventPayload } from "../lib/ipc";
-import { createEditTracker, samePath } from "../lib/code/agentEdits";
+import { notesForTurn } from "../lib/code/pairNotes";
+import { api, codeApi, codeEvents, events, CONFLICT_PREFIX, type DirEntry, type AgentEventPayload } from "../lib/ipc";
+import { createEditTracker, normalizePath, samePath } from "../lib/code/agentEdits";
 import { agentChanges, type LineRange } from "../lib/code/agentMarks";
 import { draftProjection, draftLineCount, makeReplay, type TypingProjection } from "../lib/code/liveTyping";
 import { confirmAction } from "../lib/confirm";
@@ -128,6 +129,7 @@ interface CodeState extends Persisted {
   previews: Record<string, LivePreview>;
   turns: Record<string, AgentTurn>;
   agentMessages: Record<string, string>;
+  pairNotes: Record<string, import("../lib/ipc").PairNote[]>;
   baselines: Record<string, string>;
   agentDiff: AgentActivity | null;
   marks: Record<string, { ranges: LineRange[]; nonce: number }>;
@@ -463,6 +465,7 @@ export const useCode = create<CodeState>((set, get) => {
     previews: {},
     turns: {},
     agentMessages: {},
+    pairNotes: {},
     baselines: {},
     agentDiff: null,
     marks: {},
@@ -484,6 +487,18 @@ export const useCode = create<CodeState>((set, get) => {
     },
     onAgentEvent: ({ workspaceId, event, ts }) => {
       const ws = useApp.getState().workspaces.find((w) => w.id === workspaceId);
+      if (event.type === "sessionReset" && ws) set(s => ({ pairNotes: Object.fromEntries(Object.entries(s.pairNotes).filter(([key]) => !samePath(key.split("|")[0], ws.path))) }));
+      if (event.type === "pairNotes" && ws) {
+        set(s => {
+          const pairNotes = { ...s.pairNotes };
+          for (const note of event.notes) {
+            const key = bufferKey(normalizePath(ws.path), note.path);
+            pairNotes[key] = [...(pairNotes[key] ?? []), note];
+          }
+          return { pairNotes };
+        });
+        return;
+      }
       const roots = get().roots.filter((r) => r.workspaceId === workspaceId || (ws && samePath(r.path, ws.path)));
       if (
         (event.type === "toolCall" || event.type === "toolDraft") &&
@@ -505,6 +520,7 @@ export const useCode = create<CodeState>((set, get) => {
             },
           },
           agentMessages: { ...s.agentMessages, [workspaceId]: "" },
+          pairNotes: Object.fromEntries(Object.entries(s.pairNotes).filter(([key]) => !(ws && samePath(key.split("|")[0], ws.path)) && !roots.some(r => key.startsWith(`${r.path}|`)))),
           baselines: Object.fromEntries(
             Object.entries(s.baselines).filter(([key]) => s.activity.some((a) => baselineKey(a) === key)),
           ),
@@ -758,6 +774,7 @@ export const useCode = create<CodeState>((set, get) => {
             try {
               await codeApi.watch(r.path);
               await refresh(r.path);
+              if (r.workspaceId) await restorePairNotes(r.path, r.workspaceId);
               for (const t of r.tabs) await get().reloadFromDisk(t.rel, r.path);
             } catch (e) {
               error(e);
@@ -809,6 +826,7 @@ export const useCode = create<CodeState>((set, get) => {
       }));
       await refresh(path);
       const ws = useApp.getState().workspaces.find((w) => w.id === options?.workspaceId || samePath(w.path, path));
+      if (ws) await restorePairNotes(path, ws.id);
       if (ws && !get().turns[ws.id])
         set((s) => ({
           turns: {
@@ -1173,3 +1191,20 @@ useApp.subscribe((app, previous) => {
       if (root.workspaceId === ws.id || samePath(root.path, ws.path)) useCode.getState().setMode(root.path, "watch", true);
   }
 });
+
+
+async function restorePairNotes(root: string, workspaceId: string) {
+  const before = useCode.getState().pairNotes;
+  if (Object.keys(before).some(key => samePath(key.split("|")[0], root))) return;
+  try {
+    const history = await api.loadEvents(workspaceId);
+    if (useCode.getState().pairNotes !== before) return;
+    const notes = notesForTurn(history);
+    const pairNotes = Object.fromEntries(Object.entries(before).filter(([key]) => !samePath(key.split("|")[0], root)));
+    for (const note of notes) {
+      const key = bufferKey(root, note.path);
+      pairNotes[key] = [...(pairNotes[key] ?? []), note];
+    }
+    useCode.setState({ pairNotes });
+  } catch { /* A failed history load must never prevent opening Code. */ }
+}

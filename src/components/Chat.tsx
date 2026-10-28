@@ -7,6 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   ArrowUp,
+  Eye,
   Code2,
   CalendarClock,
   Check,
@@ -414,8 +415,24 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
   );
 }
 
+async function openPairNote(wsId: string, path: string, line: number) {
+  const ws = useApp.getState().workspaces.find(w => w.id === wsId);
+  if (!ws) return;
+  await useCode.getState().openRoot(ws.path, { workspaceId: ws.id });
+  await useCode.getState().openFileAt(path, { line, start: 0, end: 0 }, ws.path);
+  useApp.getState().setView("code");
+}
+
+function PairChip({ ws }: { ws: Workspace }) {
+  const settings = useApp(s => s.settings);
+  const on = settings?.pairWorkspaces[ws.id] ?? settings?.pairDefault ?? false;
+  return <button data-pair-toggle aria-pressed={on} title="Toggle pair mode" onClick={() => void api.setPair(ws.id, !on).then(settings => useApp.setState({ settings })).catch(e => useApp.getState().setError(String(e)))} className={`inline-flex items-center gap-1.5 rounded-[4px] px-1.5 py-1 text-[12px] hover:bg-hover ${on ? "text-fg" : "text-mute"}`}><Eye className="size-3.5" />Pair{on && <span className="size-1.5 rounded-full bg-info" />}</button>;
+}
+
 const BlockView = memo(function BlockView({ block, active, wsId }: { block: Block; active: boolean; wsId: string }) {
   switch (block.kind) {
+    case "pairNotes":
+      return <details data-pair-notes className="my-1 text-[12px] text-mute"><summary className="cursor-pointer">Pair: {block.notes.length} notes</summary><ul className="mt-1 space-y-1">{block.notes.map((n, i) => <li key={i}><button className="text-left hover:text-fg" onClick={() => void openPairNote(wsId, n.path, n.line)}><span className="font-mono">{n.path}:{n.line}</span> {n.text}</button></li>)}</ul></details>;
     case "preview":
       return <figure data-preview-image className="my-2 space-y-1"><ChatImage workspaceId={wsId} image={block.image} /><figcaption className="text-[11px] text-mute">{block.url} ({block.width}px)</figcaption></figure>;
     case "info":
@@ -1268,6 +1285,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
             {agentLabel[ws.agent]}
             {ws.model && <span className="text-mute">· {ws.model}</span>}
             <ProfileMenu ws={ws} running={running} />
+            <PairChip ws={ws} />
           </span>
           <span className="flex-1" />
           <LimitsBadge />

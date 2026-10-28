@@ -11,6 +11,7 @@ export interface ToolCallView {
 }
 
 export type Block =
+  | { kind: "pairNotes"; key: string; notes: import("./ipc").PairNote[] }
   | { kind: "preview"; key: string; image: ImageRef; url: string; width: number }
   | { kind: "info"; key: string; message: string }
   | { kind: "orchestration"; key: string; event: Extract<AgentEvent, { type: "orchestration" }> }
@@ -39,11 +40,16 @@ export function fold(events: StoredEvent[]): Block[] {
   const calls = new Map<string, ToolCallView>();
   let turnTokens: number | null = null;
   let lastTurnSeq: number | undefined;
+  let pairBlock: Extract<Block, { kind: "pairNotes" }> | undefined;
 
   for (const { seq, event: ev } of events) {
     const key = String(seq);
     const last = blocks[blocks.length - 1];
     switch (ev.type) {
+      case "pairNotes":
+        if (pairBlock) pairBlock.notes.push(...ev.notes);
+        else { pairBlock = { kind: "pairNotes", key, notes: [...ev.notes] }; blocks.push(pairBlock); }
+        break;
       case "preview": {
         const block: Block = { kind: "preview", key, image: ev.image, url: ev.url, width: ev.width };
         const turn = ev.turnSeq === undefined ? -1 : blocks.findIndex(b => b.kind === "turnEnd" && b.key === String(ev.turnSeq));
@@ -69,6 +75,7 @@ export function fold(events: StoredEvent[]): Block[] {
         if (ev.items.length) blocks.push({ kind: "plan", key, done: ev.items.filter((i) => i.status === "done").length, total: ev.items.length });
         break;
       case "turnStarted":
+        pairBlock = undefined;
         if (last?.kind === "checks" && last.event.status === "running") blocks.pop();
         break;
       case "userMessage":
@@ -103,6 +110,7 @@ export function fold(events: StoredEvent[]): Block[] {
         blocks.push({ kind: "handoffBrief", key, text: ev.text, fallback: ev.fallback });
         break;
       case "sessionReset":
+        pairBlock = undefined;
         blocks.push({ kind: "sessionReset", key });
         break;
       case "turnCompleted":

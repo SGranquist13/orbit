@@ -80,3 +80,17 @@ test("a delayed preview stays under its own turn after another turn starts", () 
   ]);
   expect(blocks.map(b => b.kind)).toEqual(["turnEnd", "preview", "user", "turnEnd"]);
 });
+
+
+test("pair notes fold into a quiet block, including after completion", () => {
+  const notes = [{ path: "add.js", line: 1, severity: "warn" as const, text: "Subtracts instead of adding." }];
+  const blocks = fold([
+    { seq: 1, ts: 0, event: { type: "turnStarted" } },
+    { seq: 2, ts: 0, event: { type: "pairNotes", notes } },
+    { seq: 3, ts: 0, event: { type: "turnCompleted", durationMs: null, costUsd: null, isError: false, error: null } },
+    { seq: 4, ts: 0, event: { type: "pairNotes", notes } },
+  ]);
+  expect(blocks.map(b => b.kind)).toEqual(["pairNotes", "turnEnd"]);
+  expect(blocks[0]).toEqual({ kind: "pairNotes", key: "2", notes: [...notes, ...notes] });
+  expect(notes).toHaveLength(1);
+});

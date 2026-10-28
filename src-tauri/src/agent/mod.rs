@@ -107,6 +107,7 @@ pub enum AgentEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn_seq: Option<i64>,
     },
+    PairNotes { notes: Vec<crate::pair::PairNote> },
     Info { message: String },
     TurnStarted,
     Plan { items: Vec<PlanItem>, explanation: Option<String> },

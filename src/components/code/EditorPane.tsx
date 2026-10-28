@@ -9,6 +9,7 @@ import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { codeApi } from "../../lib/ipc";
 import { samePath } from "../../lib/code/agentEdits";
+import { pairMarks, setPairMarks } from "../../lib/code/pairMarks";
 import { agentMarks, setAgentMarks, clearAgentMarks, clearAgentFlash } from "../../lib/code/agentMarks";
 import { AskSelection, editorSelection, type SelectionQuestion } from "./AskSelection";
 import { gitGutter } from "../../lib/code/gitGutter";
@@ -51,6 +52,7 @@ export function EditorPane() {
   const workspace = useApp((s) => s.workspaces.find((w) => w.id === codeRoot?.workspaceId || (!!root && samePath(w.path, root))));
   const turn = useCode((s) => (workspace ? s.turns[workspace.id] : undefined));
   const readonly = !!preview || (codeRoot?.mode === "watch" && (turn?.running || workspace?.status === "running"));
+  const pairNotes = useCode(s => s.pairNotes[key]);
   const marks = useCode((s) => s.marks[key]);
   const epoch = useCode((s) => s.markEpoch);
   const agentDiff = useCode((s) => s.agentDiff);
@@ -163,6 +165,7 @@ export function EditorPane() {
           extensions: [
             codeTheme,
             agentMarks,
+            pairMarks,
             typingDecorations,
             git.of([]),
             readonly.of([]),
@@ -335,6 +338,9 @@ export function EditorPane() {
     }, 1250);
     return () => clearTimeout(timer);
   }, [key, visible, marks, epoch]);
+  useLayoutEffect(() => {
+    if (visible && view.current) view.current.dispatch({ effects: setPairMarks.of(pairNotes ?? []) });
+  }, [key, visible, pairNotes]);
   useEffect(() => {
     setAsk(null);
   }, [key]);

@@ -9,10 +9,11 @@ import { Dot, Row, Segmented, Select, SubHeading, TextInput, Toggle, save, useSe
 /** Small instruct model that returned valid JSON in our tests, ~2 GB. */
 const SUGGESTED_MODEL = "llama3.2:3b";
 
-type TaskField = "modelOrchestratePlan" | "modelGoalJudge" | "modelHandoffBrief" | "modelMemorySuggest" | "modelSuggestions" | "modelWorkspaceName" | "modelCommitMessage" | "modelRoutineSummary" | "modelPrDescription" | "modelTeammateReport" | "modelChiefPlan" | "modelVoiceTidy";
+type TaskField = "modelPairReview" | "modelOrchestratePlan" | "modelGoalJudge" | "modelHandoffBrief" | "modelMemorySuggest" | "modelSuggestions" | "modelWorkspaceName" | "modelCommitMessage" | "modelRoutineSummary" | "modelPrDescription" | "modelTeammateReport" | "modelChiefPlan" | "modelVoiceTidy";
 
 const TASKS: { field: TaskField; label: string; description: string; optional: boolean }[] = [
   { field: "modelOrchestratePlan", label: "Orchestrator plans", description: "Splits one request into independent parts for Claude and Codex, with dependencies and acceptance checks.", optional: false },
+  { field: "modelPairReview", label: "Pair review", description: "Short warnings while the agent edits. Default uses Claude Haiku.", optional: true },
   { field: "modelGoalJudge", label: "Goal completion", description: "Confirms completion when a goal has no acceptance checks. Off trusts the agent DONE marker.", optional: true },
   { field: "modelHandoffBrief", label: "Session hand-off brief", description: "Preserves goals, decisions and remaining work when starting a fresh session.", optional: false },
   { field: "modelMemorySuggest", label: "Memory suggestions", description: "Durable notes proposed after substantial agent turns.", optional: true },
@@ -111,10 +112,11 @@ export function Models() {
   const optionsFor = (field: TaskField, optional: boolean) => {
     const current = s[field];
     const opts = [
-      { value: "default", label: `Default (Claude ${s.suggestionModel})` },
+      { value: "default", label: `Default (Claude ${field === "modelPairReview" ? "haiku" : s.suggestionModel})` },
       ...installed.map((m) => ({ value: `local:${m}`, label: `Local: ${m}` })),
     ];
     if (current.startsWith("local:") && !installed.includes(current.slice(6))) opts.push({ value: current, label: `Local: ${current.slice(6)} (unavailable)` });
+    if (field === "modelPairReview") opts.push({ value: "haiku", label: "Claude Haiku" });
     if (optional) opts.push({ value: "off", label: "Off" });
     return opts;
   };
@@ -122,7 +124,7 @@ export function Models() {
   const useLocalForAll = () => {
     if (!defaultLocal) return;
     const value = `local:${defaultLocal}`;
-    void save({ localDefaultModel: defaultLocal, modelSuggestions: value, modelWorkspaceName: value, modelCommitMessage: value, modelRoutineSummary: value, modelPrDescription: value, modelTeammateReport: value, modelChiefPlan: value, modelVoiceTidy: value, modelMemorySuggest: value, modelHandoffBrief: value });
+    void save({ localDefaultModel: defaultLocal, modelPairReview: value, modelSuggestions: value, modelWorkspaceName: value, modelCommitMessage: value, modelRoutineSummary: value, modelPrDescription: value, modelTeammateReport: value, modelChiefPlan: value, modelVoiceTidy: value, modelMemorySuggest: value, modelHandoffBrief: value });
   };
 
   return (
@@ -198,7 +200,7 @@ export function Models() {
 
       <SubHeading>Model per task</SubHeading>
       <div className="border-t border-line">
-        <Row label="Default Claude model" field="suggestionModel" description="Used by every task set to Default, and as the fallback when a local model fails.">
+        <Row label="Default Claude model" field="suggestionModel" description="Used by tasks set to Default, except Pair review which always uses Haiku. Required tasks fall back here when a local model fails.">
           <Segmented<"haiku" | "sonnet">
             label="Default Claude model"
             value={s.suggestionModel}

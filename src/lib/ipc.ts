@@ -233,7 +233,10 @@ export interface RateLimits {
   status: string | null;
 }
 
+export interface PairNote { path: string; line: number; severity: "warn" | "info"; text: string }
+
 export type AgentEvent =
+  | { type: "pairNotes"; notes: PairNote[] }
   | { type: "preview"; image: ImageRef; url: string; width: number; turnSeq?: number }
   | { type: "info"; message: string }
   | { type: "orchestration"; status: string; part: number | null; title: string | null; detail: string | null }
@@ -539,6 +542,10 @@ export interface Settings {
   memorySuggest: "off" | "suggest" | "auto";
   modelMemorySuggest: string;
   modelGoalJudge: string;
+  modelPairReview: string;
+  pairDefault: boolean;
+  pairMaxPerTurn: number;
+  pairWorkspaces: Record<string, boolean>;
   testGlobs: string[];
   goalDefaultTurns: number;
   goalDefaultMinutes: number;
@@ -937,6 +944,7 @@ export const api = {
   listSkills: () => invoke<Skill[]>("list_skills"),
   listProfiles: (workspaceId?: string) => invoke<Profile[]>("list_profiles", { workspaceId }),
   setWorkspacePacks: (id: string, disabled: string[]) => invoke<Workspace>("set_workspace_packs", { id, disabled }),
+  setPair: (workspaceId: string, on: boolean) => invoke<Settings>("set_pair", { workspaceId, on }),
   setWorkspaceProfile: (id: string, profile: string | null) => invoke<Workspace>("set_workspace_profile", { id, profile }),
   installPack: (url: string) => invoke<Pack>("install_pack", { url }),
   updatePack: (name: string) => invoke<void>("update_pack", { name }),

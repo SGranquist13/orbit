@@ -13,6 +13,7 @@ mod git;
 mod images;
 mod llm;
 mod memory;
+mod pair;
 mod mcp;
 mod maintenance;
 mod related;
@@ -196,6 +197,7 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
         }
     }
     let completion_guard = matches!(ev, AgentEvent::TurnCompleted { .. }).then(rewind::operation_lock);
+    pair::on_event(app, state, ws_id, &ev);
     preview::on_event(state, ws_id, &ev);
     let preview_changed = completion_guard.is_some().then(|| preview::changed(state, ws_id));
     goals::on_event(app, state, ws_id, &ev);
@@ -1761,6 +1763,7 @@ pub fn run() {
             list_editors,
             open_in_editor,
             update_settings,
+            pair::set_pair,
             environment_info,
             agent_models,
             list_archived_workspaces,

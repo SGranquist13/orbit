@@ -28,13 +28,14 @@ pub enum Task {
     VoiceTidy,
     MemorySuggest,
     GoalJudge,
+    PairReview,
     HandoffBrief,
 }
 
 impl Task {
     /// Optional tasks are simply skipped when their backend fails; required ones fall back to Claude.
     pub fn optional(self) -> bool {
-        matches!(self, Task::Suggestions | Task::WorkspaceName | Task::VoiceTidy | Task::MemorySuggest | Task::GoalJudge)
+        matches!(self, Task::PairReview | Task::Suggestions | Task::WorkspaceName | Task::VoiceTidy | Task::MemorySuggest | Task::GoalJudge)
     }
 
     /// The task's setting: "default" | "off" | "local:<model>".
@@ -50,6 +51,7 @@ impl Task {
             Task::OrchestratePlan => &s.model_orchestrate_plan,
             Task::VoiceTidy => &s.model_voice_tidy,
             Task::HandoffBrief => &s.model_handoff_brief,
+            Task::PairReview => &s.model_pair_review,
             Task::GoalJudge => &s.model_goal_judge,
             Task::MemorySuggest => &s.model_memory_suggest,
         }
@@ -82,7 +84,7 @@ pub struct Plan {
 }
 
 pub fn plan(s: &Settings, task: Task) -> Option<Plan> {
-    let claude = Backend::Claude { model: s.suggestion_model.clone() };
+    let claude = Backend::Claude { model: if task == Task::PairReview { "haiku".into() } else { s.suggestion_model.clone() } };
     match task.setting(s) {
         "off" if task.optional() => None,
         v if v.starts_with("local:") => {

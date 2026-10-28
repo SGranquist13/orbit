@@ -65,6 +65,9 @@ export function General() {
       </Row>
       {modelSelect("claude")}
       {modelSelect("codex")}
+      <SubHeading>Pair mode</SubHeading>
+      <Row label="Pair on by default" field="pairDefault" description="A read-only watcher flags concrete issues while an agent edits."><Toggle label="Pair on by default" checked={s.pairDefault} onChange={v => void save({ pairDefault: v })} /></Row>
+      <Row label="Reviews per turn" field="pairMaxPerTurn"><input aria-label="Reviews per turn" type="number" min={0} max={20} value={s.pairMaxPerTurn} className="w-24 rounded-[4px] border border-line bg-panel px-2 py-1 text-sm" onChange={e => { const v = e.target.valueAsNumber; if (Number.isInteger(v) && v >= 0 && v <= 20) void save({ pairMaxPerTurn: v }); }} /></Row>
       <SubHeading>Preview</SubHeading>
       <Row label="Reload after each turn" field="previewReloadOnTurn">
         <Toggle label="Reload after each turn" checked={s.previewReloadOnTurn} onChange={v => void save({ previewReloadOnTurn: v })} />

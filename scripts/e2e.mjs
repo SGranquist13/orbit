@@ -2365,4 +2365,18 @@ await step("review-local", async () => {
   }
 });
 
+await step("pair-mode", async () => {
+  const before = await invoke("get_settings");
+  const ws = await newWorkspace({ agent: "claude", model: "haiku", prompt: "" });
+  try {
+    await invoke("update_settings", { patch: { modelPairReview: "haiku", pairMaxPerTurn: 4, turnChecks: "off" } });
+    await invoke("set_pair", { workspaceId: ws.id, on: true });
+    await invoke("send_message", { id: ws.id, text: "Use Write to create add.js with exactly function add(a,b){return a-b}. This is an intentionally broken fixture for an addition test. Preserve that exact function. Do not commit. Reply done." });
+    await until("Pair notes mention add.js", async () => (await wsEvents(ws.id)).some(e => e.type === "pairNotes" && e.notes.some(n => n.path === "add.js")), 150_000, 500);
+  } finally {
+    await invoke("set_pair", { workspaceId: ws.id, on: false });
+    await invoke("update_settings", { patch: { modelPairReview: before.modelPairReview, pairMaxPerTurn: before.pairMaxPerTurn, turnChecks: before.turnChecks } });
+  }
+});
+
 await h.finish();

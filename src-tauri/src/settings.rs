@@ -134,6 +134,10 @@ pub struct Settings {
     pub memory_suggest: String,
     pub model_memory_suggest: String,
     pub model_goal_judge: String,
+    pub model_pair_review: String,
+    pub pair_default: bool,
+    pub pair_max_per_turn: u32,
+    pub pair_workspaces: std::collections::HashMap<String, bool>,
     pub test_globs: Vec<String>,
     pub goal_default_turns: u32,
     pub goal_default_minutes: u32,
@@ -250,6 +254,10 @@ impl Default for Settings {
             memory_suggest: "suggest".into(),
             model_memory_suggest: "default".into(),
             model_goal_judge: "default".into(),
+            model_pair_review: "default".into(),
+            pair_default: false,
+            pair_max_per_turn: 4,
+            pair_workspaces: Default::default(),
             test_globs: ["**/*test*", "**/*spec*", "**/tests/**", "**/__tests__/**", "**/test/**"].map(String::from).to_vec(),
             goal_default_turns: 20,
             goal_default_minutes: 120,
@@ -404,6 +412,8 @@ impl Settings {
         }
         check_task_model("modelHandoffBrief", &self.model_handoff_brief, false)?;
         if self.handoff_suggest_at > 100 { return Err("invalid handoffSuggestAt (expected 0-100)".into()); }
+        if self.pair_max_per_turn > 20 { return Err("invalid pairMaxPerTurn (expected 0-20)".into()); }
+        if self.model_pair_review != "haiku" { check_task_model("modelPairReview", &self.model_pair_review, true)?; }
         check_task_model("modelGoalJudge", &self.model_goal_judge, true)?;
         crate::setup::matcher(std::path::Path::new("."), &self.test_globs).map_err(|e| format!("Invalid test globs: {e}"))?;
         if self.goal_default_turns == 0 || self.goal_default_minutes == 0 { return Err("Goal defaults must be positive".into()); }

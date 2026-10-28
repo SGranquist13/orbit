@@ -117,6 +117,7 @@ export function Palette() {
             ))}
           </Command.Group>
           <Command.Group heading="Code" className={heading}>
+            {selected && <Command.Item className={item} value="Toggle pair mode" onSelect={run(() => { const s = useApp.getState().settings; void api.setPair(selected.id, !(s?.pairWorkspaces[selected.id] ?? s?.pairDefault ?? false)).then(settings => useApp.setState({ settings })).catch(e => useApp.getState().setError(String(e))); })}>Toggle pair mode</Command.Item>}
             {selected && (["Open this workspace in Code", "Watch the agent"] as const).map((title) => <Command.Item key={title} className={item} value={title} onSelect={run(() => { void useCode.getState().openRoot(selected.path, { workspaceId: selected.id }).then(() => { if (title === "Watch the agent") useCode.getState().setMode(useCode.getState().activeRoot!, "watch"); useApp.getState().setView("code"); }); })}>{title}</Command.Item>)}
             {codeView && <>
               {codeRoot && <>

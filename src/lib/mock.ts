@@ -303,6 +303,7 @@ function mockSetup(workspaceId: string) {
   lines.forEach((l, i) => setTimeout(() => send("running", l), 300 + i * 500));
   setTimeout(() => send("done"), 300 + lines.length * 500);
 }
+const pairHistory = new Map<string, StoredEvent[]>();
 const mockCheckTurns = new Map<string, boolean>();
 const mockCheckPending = new Set<string>();
 const latestPlans = new Map<string, Extract<AgentEvent, { type: "plan" }> | null>();
@@ -322,11 +323,19 @@ function emitAgentEvent(workspaceId: string, event: AgentEvent) {
   if (event.type === "turnStarted" || event.type === "sessionReset") latestPlans.set(workspaceId, null);
   if (event.type === "plan") latestPlans.set(workspaceId, event);
   if (event.type === "turnCompleted" && !event.isError && !event.interrupted && latestPlans.get(workspaceId)) emitAgentEvent(workspaceId, mockPlan(4));
-  void emit("agent-event", { workspaceId, seq: ++seq, ts: Date.now(), event });
+  const eventSeq = ++seq;
+  if (["turnStarted", "sessionReset", "pairNotes"].includes(event.type)) pairHistory.set(workspaceId, [...(pairHistory.get(workspaceId) ?? []), { seq: eventSeq, ts: Date.now(), event }]);
+  void emit("agent-event", { workspaceId, seq: eventSeq, ts: Date.now(), event });
+  if (event.type === "turnCompleted" && (settings.pairWorkspaces[workspaceId] ?? settings.pairDefault) && settings.modelPairReview !== "off" && settings.pairMaxPerTurn > 0) {
+    emitAgentEvent(workspaceId, { type: "pairNotes", notes: [
+      { path: "add.js", line: 1, severity: "warn", text: "add subtracts b; return a + b to add the arguments." },
+      { path: "add.js", line: 2, severity: "info", text: "Remove the leftover debug log." },
+    ] });
+  }
   if (event.type === "turnCompleted" && settings.previewScreenshots !== "off" && workspaceRuns[workspaceId]?.status === "running") {
     const path = `mock-preview-${workspaceId}.svg`;
     mockImages.set(path, "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="white"/><text x="40" y="80" font-size="28">Mock app preview</text></svg>'));
-    const turnSeq = seq;
+    const turnSeq = eventSeq;
     const target = mockPreviewTargets[workspaceId] ?? { path: "/", width: 1280 };
     setTimeout(() => emitAgentEvent(workspaceId, { type: "preview", turnSeq, image: { path, mediaType: "image/svg+xml" }, url: `http://localhost:${workspaceRuns[workspaceId]?.port}${target.path}`, width: target.width }), settings.previewSettleMs);
   }
@@ -462,6 +471,10 @@ let settings: Settings = {
   memorySuggest: "suggest",
   modelMemorySuggest: "default",
   modelGoalJudge: "default",
+  modelPairReview: "default",
+  pairDefault: false,
+  pairMaxPerTurn: 4,
+  pairWorkspaces: {},
   testGlobs: ["**/*test*", "**/*spec*", "**/tests/**", "**/__tests__/**", "**/test/**"],
   goalDefaultTurns: 20,
   goalDefaultMinutes: 120,
@@ -1302,7 +1315,7 @@ export function installMockBackend() {
         case "list_workspaces":
           return [...workspaces];
         case "load_events":
-          return rewoundMockEvents.get(id) ?? (LAUNCH ? launchEvents(id, transcript) : transcript);
+          return [...(rewoundMockEvents.get(id) ?? (LAUNCH ? launchEvents(id, transcript) : transcript)), ...(pairHistory.get(id) ?? [])];
         case "latest_plan": {
           const workspaceId = a.workspaceId ?? "";
           if (latestPlans.has(workspaceId)) return latestPlans.get(workspaceId);
@@ -1655,6 +1668,9 @@ export function installMockBackend() {
           void emit("memory-changed");
           return;
         }
+        case "set_pair":
+          settings = { ...settings, pairWorkspaces: { ...settings.pairWorkspaces, [(args as { workspaceId: string }).workspaceId]: (args as { on: boolean }).on } };
+          return settings;
         case "get_settings":
           return settings;
         case "update_settings": {
@@ -1664,6 +1680,8 @@ export function installMockBackend() {
           }
           if (patch.goalDefaultTurns !== undefined && (!Number.isInteger(patch.goalDefaultTurns) || patch.goalDefaultTurns < 1)) throw "invalid goalDefaultTurns";
           if (patch.goalDefaultMinutes !== undefined && (!Number.isInteger(patch.goalDefaultMinutes) || patch.goalDefaultMinutes < 1)) throw "invalid goalDefaultMinutes";
+          if (patch.pairMaxPerTurn !== undefined && (!Number.isInteger(patch.pairMaxPerTurn) || patch.pairMaxPerTurn < 0 || patch.pairMaxPerTurn > 20)) throw "invalid pairMaxPerTurn";
+          if (patch.modelPairReview !== undefined && !["default", "haiku", "off"].includes(patch.modelPairReview) && !/^local:\S+$/.test(patch.modelPairReview)) throw "invalid modelPairReview";
           if (patch.modelGoalJudge === "local:") throw "invalid modelGoalJudge";
           if (patch.turnCheckRetries !== undefined && (!Number.isInteger(patch.turnCheckRetries) || patch.turnCheckRetries < 0 || patch.turnCheckRetries > 5)) throw "invalid turnCheckRetries";
           if (patch.handoffSuggestAt !== undefined && (!Number.isInteger(patch.handoffSuggestAt) || patch.handoffSuggestAt < 0 || patch.handoffSuggestAt > 100)) throw "invalid handoffSuggestAt";

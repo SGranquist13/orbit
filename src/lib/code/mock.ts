@@ -26,6 +26,7 @@ function tree(root: string) {
   files = new Map();
   trees.set(root, files);
   const seed: Record<string, string> = {
+    "add.js": "function add(a,b){return a-b}\nconsole.log(add(1,2));\n",
     "package.json":
       JSON.stringify(
         {
