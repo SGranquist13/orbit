@@ -1,6 +1,6 @@
 // Launch-video seed for the browser mock: open http://localhost:1420/?seed=launch.
-// A believable fleet across three repos, a transcript and diff per workspace, and a PR whose
-// checks go red -> green after /shipkit:fix-ci. The default mock (and its tests) never load this.
+// A single Relay fleet, a transcript and diff per workspace, and a PR whose
+// checks go red -> green after /shipkit:fix-ci.
 import type { AgentEvent, FileChange, Issue, Related, PrStatus, Repo, StoredEvent, Summary, Workspace } from "./ipc";
 
 export const LAUNCH = typeof location !== "undefined" && new URLSearchParams(location.search).get("seed") === "launch";
@@ -20,20 +20,17 @@ const hour = 3_600_000;
 
 const REPOS: Repo[] = [
   { id: "r1", name: "relay", path: "C:/code/relay", baseBranch: "main" },
-  { id: "r2", name: "marketing-site", path: "C:/code/marketing-site", baseBranch: "main" },
-  { id: "r3", name: "api-gateway", path: "C:/code/api-gateway", baseBranch: "main" },
 ];
 
 // [id, repo, name, agent, status, profile, issue, ageMin, seenSeq]
 const FLEET: [string, string, string, "claude" | "codex", Workspace["status"], string | null, number | null, number, number][] = [
-  ["w1", "r1", "Onboarding crash", "claude", "idle", null, 398, 2, 40],
-  ["w2", "r1", "Idempotent webhooks", "codex", "done", null, 377, 4, 6],
-  ["w3", "r1", "Split auth module", "claude", "idle", null, null, 11, 5],
-  ["w4", "r2", "Homepage hero", "claude", "error", null, null, 26, 3],
-  ["w5", "r1", "Invoice tables", "claude", "running", null, null, 0, 20],
-  ["w6", "r3", "Rate-limit API", "codex", "running", null, null, 0, 21],
-  ["w7", "r1", "CSV billing export", "claude", "idle", null, 391, 48, 30],
-  ["w8", "r1", "Dark mode flash", "codex", "running", null, 412, 0, 12],
+  ["w1", "r1", "Fix onboarding crash", "claude", "idle", null, 398, 2, 40],
+  ["w2", "r1", "Billing webhooks", "codex", "done", null, 377, 4, 6],
+  ["w3", "r1", "Refactor auth flow", "claude", "idle", null, null, 11, 5],
+  ["w4", "r1", "Slack: repair invite expiry", "claude", "error", null, 405, 3, 3],
+  ["w5", "r1", "Migrate billing schema", "claude", "idle", null, null, 0, 20],
+  ["w6", "r1", "Test token rotation", "codex", "running", null, null, 0, 21],
+  ["w7", "r1", "Profile the sync worker", "claude", "done", null, null, 48, 30],
 ];
 
 const SUMMARIES: Record<string, Partial<Summary>> = {
@@ -54,6 +51,7 @@ const CHANGES: Record<string, FileChange[]> = {
     { path: "src/lib/slug.ts", additions: 3, deletions: 1, untracked: false },
   ],
   w2: [
+    { path: "src/db/schema.ts", additions: 12, deletions: 0, untracked: false },
     { path: "src/billing/webhook.ts", additions: 64, deletions: 21, untracked: false },
     { path: "src/billing/retry.ts", additions: 38, deletions: 0, untracked: true },
     { path: "src/billing/webhook.test.ts", additions: 112, deletions: 6, untracked: false },
@@ -61,8 +59,8 @@ const CHANGES: Record<string, FileChange[]> = {
   ],
   w3: [],
   w4: [
-    { path: "src/components/Hero.astro", additions: 41, deletions: 33, untracked: false },
-    { path: "src/styles/hero.css", additions: 22, deletions: 9, untracked: false },
+    { path: "src/invites/expiry.ts", additions: 3, deletions: 1, untracked: false },
+    { path: "src/invites/expiry.test.ts", additions: 24, deletions: 0, untracked: true },
   ],
   w5: [
     { path: "src/db/schema.ts", additions: 57, deletions: 12, untracked: false },
@@ -70,14 +68,12 @@ const CHANGES: Record<string, FileChange[]> = {
     { path: "scripts/backfill-invoices.ts", additions: 74, deletions: 0, untracked: true },
   ],
   w6: [
-    { path: "middleware/ratelimit.go", additions: 96, deletions: 0, untracked: true },
-    { path: "middleware/ratelimit_test.go", additions: 131, deletions: 0, untracked: true },
-    { path: "cmd/gateway/main.go", additions: 6, deletions: 2, untracked: false },
+    { path: "src/auth/session.test.ts", additions: 87, deletions: 4, untracked: false },
+    { path: "src/auth/token.test.ts", additions: 64, deletions: 0, untracked: true },
   ],
   w7: [
-    { path: "src/billing/export.ts", additions: 52, deletions: 0, untracked: true },
-    { path: "src/routes/billing/history.tsx", additions: 19, deletions: 3, untracked: false },
-    { path: "src/billing/export.test.ts", additions: 61, deletions: 0, untracked: true },
+    { path: "src/sync/worker.ts", additions: 28, deletions: 17, untracked: false },
+    { path: "src/sync/worker.bench.ts", additions: 46, deletions: 0, untracked: true },
   ],
   w8: [
     { path: "index.html", additions: 9, deletions: 0, untracked: false },
@@ -107,8 +103,8 @@ const SUGGESTIONS: Record<string, string[]> = {
   w1: ["Fix the failing test and push", "Show me the failing assertion", "Mark the PR ready for review"],
   w2: ["Ship it as a draft PR", "Add a test for out-of-order events", "Review this with Codex"],
   w3: ["Keep the cookie path until v3", "Drop it now and add a migration note", "Build this plan"],
-  w4: ["Use the gradient and drop the image", "Regenerate hero.png from the Figma export", "Show me the build log"],
-  w7: ["Merge it", "Add a row limit for huge exports", "Write release notes"],
+  w4: ["Set the invite TTL to seven days", "Run the invite regression test", "Show me the failing assertion"],
+  w7: ["Show the sync benchmark report", "Review the cursor batching change", "Run the sync regression suite"],
 };
 
 const ISSUES: Issue[] = [

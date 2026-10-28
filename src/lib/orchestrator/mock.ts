@@ -2,7 +2,7 @@ import type { AgentEvent, OrchestrationPart, OrchestrationPartInput, Orchestrati
 
 export const ORCHESTRATOR_COMMANDS = new Set(["orchestrate_plan", "orchestrate_edit", "orchestrate_start", "orchestrate_cancel", "orchestrate_retry_part", "orchestration_get", "orchestrations_list", "orchestration_for_workspace"]);
 
-export function createOrchestratorMock(workspaces: Workspace[], settings: () => Settings, event: (workspace: string, event: AgentEvent) => void, emit: (name: string, payload: unknown) => void, archived: Workspace[] = []) {
+export function createOrchestratorMock(workspaces: Workspace[], settings: () => Settings, event: (workspace: string, event: AgentEvent) => void, emit: (name: string, payload: unknown) => void, archived: Workspace[] = [], demo?: { lead: string; tests: string }) {
   let serial = 0;
   let seeding = true;
   const uid = () => `orch-mock-${++serial}`;
@@ -11,34 +11,46 @@ export function createOrchestratorMock(workspaces: Workspace[], settings: () => 
     const base = workspaces.find(w => w.repoId === repoId) ?? workspaces[0];
     if (!base) throw "Repository not found";
     const w: Workspace = { ...structuredClone(base), id: uid(), repoId, name: title, branch: `orch/${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${serial}`, path: `${base.path}/orchestrator-${serial}`, agent, model, status: "idle", agentSessionId: null, attemptGroup: null, routineId: null, teammate: null, seenSeq: 0, dismissedSeq: 0, createdAt: Date.now(), updatedAt: Date.now() };
+    Object.assign(w, { issueNumber: null, linearIssue: null, linearUrl: null, targetId: null, profile: null, checksFailed: false, checksOutput: null, syncConflicts: [], behind: 0, ahead: 0, commentsNew: 0, commentsNote: null, afterWorkspaceId: null, afterMode: null, queuedPrompt: null });
     workspaces.push(w); if (!seeding) emit("workspace", structuredClone(w)); return w;
   }
-  function make(prompt: string, repoId: string): OrchestrationView {
+  function make(prompt: string, repoId: string, existingLead?: Workspace): OrchestrationView {
     const s = settings();
     const agent = s.orchestratorAgents === "codex" ? "codex" : "claude";
-    const lead = workspace(prompt.slice(0, 60), repoId, agent, agent === "claude" ? s.orchestratorClaudeModel : s.orchestratorCodexModel);
+    const lead = existingLead ?? workspace(prompt.slice(0, 60), repoId, agent, agent === "claude" ? s.orchestratorClaudeModel : s.orchestratorCodexModel);
     const id = uid();
     const parts: OrchestrationPart[] = ["claude", "codex", "claude"].map((a, idx) => ({ id: uid(), idx, title: ["Implement the API", "Cover the checks", "Integrate the result"][idx], brief: ["Implement the API in src/api. Add validation and document the result.", "Add independent tests in tests/api and run the test suite.", "Integrate the API and test results and update docs."][idx], agent: a as Workspace["agent"], model: a === "claude" ? s.orchestratorClaudeModel : s.orchestratorCodexModel, dependsOn: idx === 2 ? [0, 1] : [], files: [["src/api/**"], ["tests/api/**"], ["docs/**"]][idx], checks: ["bun test"], workspaceId: null, status: "waiting", reason: "Split into independent areas", mergedSha: null, attempts: 0, baseSha: null, reviewerWorkspaceId: null, reviewVerdict: null, reviewFindings: [], reviewRounds: 0, createdAt: Date.now(), updatedAt: Date.now() }));
     return { id, repoId, leadWorkspaceId: lead.id, prompt, summary: "Build the API and its checks in parallel, then integrate their results.", status: "proposed", parts, overlaps: [], error: null, createdAt: Date.now(), updatedAt: Date.now() };
   }
   const repo = workspaces[0]?.repoId ?? "r1";
   const proposed = make("Add a searchable activity history", repo);
-  const running = make("Build the notification API", repo);
+  const running = make("Split auth into session and token modules without breaking existing sessions", repo, workspaces.find(w => w.id === demo?.lead));
+  if (demo) {
+    running.summary = "Claude extracts session handling while Codex covers token rotation and legacy cookies; integrate after both checks pass.";
+    running.parts.forEach((p, i) => Object.assign(p, {
+      title: ["Extract session handling", "Test token rotation", "Integrate auth modules"][i],
+      brief: ["Extract session restore and expiry checks into src/auth/session.ts; preserve the existing cookie path.", "Add regression tests for refresh-token rotation, expired sessions, and legacy cookies.", "Move auth importers to the new modules and document the migration."][i],
+      files: [["src/auth/session.ts"], ["src/auth/session.test.ts", "src/auth/token.test.ts"], ["src/auth/index.ts", "docs/auth.md"]][i],
+      checks: ["bun test src/auth"],
+    }));
+  }
   running.status = "running";
   for (const idx of [0, 1]) {
     const p = running.parts[idx];
-    const w = workspace(p.title, repo, p.agent, p.model);
+    const w = (idx === 1 && demo ? workspaces.find(w => w.id === demo.tests) : undefined) ?? workspace(p.title, repo, p.agent, p.model);
+    w.name = p.title;
     p.workspaceId = w.id; p.attempts = 1;
-    p.status = idx === 0 ? "merged" : "running";
+    p.status = idx === 0 ? (demo ? "review" : "merged") : "running";
     w.status = idx === 0 ? "done" : "running";
-    if (idx === 0) p.mergedSha = "mock-merged-sha";
+    if (idx === 0 && !demo) p.mergedSha = "mock-merged-sha";
   }
-  const rows = [proposed, running];
+  const rows = demo ? [running] : [proposed, running];
   function archive(id: string) {
     const index = workspaces.findIndex(w => w.id === id);
     if (index >= 0) archived.push(...workspaces.splice(index, 1));
   }
-  archive(running.parts[0].workspaceId!);
+  if (demo) workspaces.splice(workspaces.findIndex(w => w.id === proposed.leadWorkspaceId), 1);
+  else archive(running.parts[0].workspaceId!);
   seeding = false;
   function publish(o: OrchestrationView, status: string, part: number | null = null, detail: string | null = null) {
     o.updatedAt = Date.now();

@@ -31,7 +31,7 @@ function tree(root: string) {
         {
           name: "relay",
           private: true,
-          scripts: { dev: "vite", build: "tsc && vite build", test: "bun test" },
+          scripts: { dev: "vite", build: "tsc && vite build", test: "bun test", typecheck: "tsc --noEmit", "test:e2e": "playwright test" },
           dependencies: { react: "^19.1.0", "react-dom": "^19.1.0" },
           devDependencies: { typescript: "^5.6.0", vite: "^6.0.0" },
         },
@@ -215,6 +215,37 @@ function glob(patterns: string, rel: string) {
       );
     });
 }
+/** Saved onboarding revisions for the demo scrubber; the live filesystem story stays intact. */
+export function mockHistoricalFile(root: string, rel: string, sha: string): string | null {
+  const turn = Math.min(9, Math.max(1, Number(sha[0]) || 1));
+  if (rel === "src/onboarding/submit.test.ts") return turn < 4 ? null : [
+    'import { expect, mock, test } from "bun:test";',
+    'mock.module("../api/org", () => ({ createOrganization: async (org: { slug: string }) => org }));',
+    'const { submitOrganization } = await import("./submit");',
+    'test("rejects an empty organization name", async () => {',
+    '  await expect(submitOrganization({ name: "", email: "maya@northwind.studio" })).rejects.toThrow("Enter a name");',
+    '});',
+    ...(turn >= 8 ? ['test("generates a slug for punctuation-only names", async () => {', '  const org = await submitOrganization({ name: "!!!", email: "maya@northwind.studio" });', '  expect(org.slug).toMatch(/^org-[0-9a-f]{4}$/);', '});'] : []), "",
+  ].join("\n");
+  if (rel === "src/lib/slug.ts" && turn >= 7) return `${tree(root).get(rel)!.text}\n/** Fallback for names without usable slug characters. */\nexport function generatedSlug(): string {\n  return \`org-\${Math.random().toString(16).slice(2, 6)}\`;\n}\n`;
+  if (rel !== "src/onboarding/submit.ts") return tree(root).get(rel)?.text ?? null;
+  return [
+    'import { createOrganization } from "../api/org";',
+    `import { ${turn >= 7 ? "generatedSlug, " : ""}slugify } from "../lib/slug";`,
+    "",
+    "export interface OrgInput { name: string; email: string }",
+    "export class OrgValidationError extends Error {}",
+    "",
+    "export async function submitOrganization(org: Partial<OrgInput>) {",
+    turn >= 5 ? "  const name = org.name?.trim();" : "  const name = org.name;",
+    ...(turn >= 3 ? ['  if (!name) throw new OrgValidationError("Enter a name for your organization.");'] : ['  if (!name) return null;']),
+    ...(turn >= 6 ? ['  if (!org.email?.includes("@")) throw new OrgValidationError("Enter a valid work email.");'] : []),
+    `  const slug = slugify(name)${turn >= 7 ? " || generatedSlug()" : ""};`,
+    '  return createOrganization({ name, email: org.email ?? "", slug });',
+    "}", "",
+  ].join("\n");
+}
+
 export async function mockCodeCommand(cmd: string, args: unknown): Promise<unknown> {
   const a = (args ?? {}) as {
     root: string;

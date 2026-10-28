@@ -1,5 +1,5 @@
 import { createOrchestratorMock, ORCHESTRATOR_COMMANDS } from "./orchestrator/mock";
-import { mockCodeCommand, simulateCodeTurn } from "./code/mock";
+import { mockCodeCommand, mockHistoricalFile, simulateCodeTurn } from "./code/mock";
 import { mockReviewCommand } from "./review/mock";
 import { BUILTIN_MODELS } from "./settings";
 import { commentsSummary } from "./comments";
@@ -31,7 +31,6 @@ const mockPreviewTargets: Record<string, { path: string; width: number }> = {};
 const now = Date.now();
 const repos: Repo[] = [
   { id: "r1", name: "relay", path: "C:/code/relay", baseBranch: "main" },
-  { id: "r2", name: "marketing-site", path: "C:/code/marketing-site", baseBranch: "main" },
 ];
 
 const ws = (id: string, repoId: string, name: string, agent: "claude" | "codex", status: Workspace["status"]): Workspace => ({
@@ -74,25 +73,25 @@ const ws = (id: string, repoId: string, name: string, agent: "claude" | "codex",
 });
 
 const workspaces: Workspace[] = [
-  ws("w1", "r1", "Fix onboarding crash", "claude", "running"),
+  ws("w1", "r1", "Fix onboarding crash", "claude", "idle"),
   ws("w2", "r1", "Billing webhooks", "codex", "done"),
   ws("w3", "r1", "Refactor auth flow", "claude", "idle"),
-  ws("w4", "r2", "Refresh homepage hero", "claude", "error"),
+  ws("w4", "r1", "Slack: repair invite expiry", "claude", "error"),
   ws("w5", "r1", "Migrate billing schema", "claude", "idle"),
-  ws("w6", "r2", "Try new pricing layout", "codex", "idle"),
+  ws("w6", "r1", "Test token rotation", "codex", "running"),
   ws("w7", "r1", "Profile the sync worker", "claude", "idle"),
 ];
 // Remote targets (Preview): one ssh host and one Docker sandbox; w7 runs on the ssh host.
 let mockTargets: Target[] = [
-  { id: "t-ssh", kind: "ssh", name: "devbox", sshHost: "devbox", sshPort: null, dockerImage: null, remoteRoot: "~/orbit", createdAt: now },
-  { id: "t-docker", kind: "docker", name: "sandbox", sshHost: null, sshPort: null, dockerImage: "node:22", remoteRoot: "/work", createdAt: now },
+  { id: "t-ssh", kind: "ssh", name: "relay-dev", sshHost: "relay-dev.internal", sshPort: 22, dockerImage: null, remoteRoot: "~/relay", createdAt: now },
+  { id: "t-docker", kind: "docker", name: "relay-sandbox", sshHost: null, sshPort: null, dockerImage: "oven/bun:1.3", remoteRoot: "/work", createdAt: now },
 ];
 Object.assign(workspaces.find((w) => w.id === "w7")!, { targetId: "t-ssh", path: "~/orbit/.orbit-worktrees/relay/profile-the-sync-worker-3f2a" });
 // w2's PR has two unresolved reviewer threads that Orbit has not handed to the agent yet.
 const mockCommentsPr: PrStatus = { number: 829, title: "feat(billing): idempotent Stripe webhooks", url: "https://github.com/acme/relay/pull/829", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "", checks: { passed: 4, failed: 0, pending: 0, failing: [] } };
-workspaces.find((w) => w.id === "w2")!.commentsNew = 2;
+Object.assign(workspaces.find((w) => w.id === "w2")!, { commentsNew: 0, commentsNote: "Addressed 3 of 3 comments" });
 // w6 has a green PR you have already looked at, so the board shows it under Review.
-const mockReadyPr: PrStatus = { number: 822, title: "feat(pricing): three-column layout", url: "https://github.com/acme/relay/pull/822", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "REVIEW_REQUIRED", checks: { passed: 6, failed: 0, pending: 0, failing: [] } };
+const mockReadyPr: PrStatus = { number: 832, title: "perf(sync): batch conversation cursor reads", url: "https://github.com/acme/relay/pull/832", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "REVIEW_REQUIRED", checks: { passed: 6, failed: 0, pending: 0, failing: [] } };
 workspaces.find((w) => w.id === "w6")!.seenSeq = 21;
 workspaces.find((w) => w.id === "w3")!.behind = 2;
 // w5 waits for w2's PR to merge before it starts.
@@ -108,7 +107,7 @@ const attemptGroups: AttemptGroup[] = [{
     const w = ws(id, "r1", `add-retry-handling · ${"ABC"[i]}`, i === 1 ? "codex" : "claude", "done");
     w.attemptGroup = "attempt-demo";
     w.branch = `you/add-retry-handling-${"abc"[i]}`;
-    workspaces.push(w);
+    // Attempts stay available through attempt_group without crowding the demo fleet.
     return { workspaceId: id, finished: true, durationMs: 60_000 + i * 10_000, costUsd: 0.1 + i * 0.05,
       summary: { checks: i === 2 ? "fail" : "pass", filesChanged: i + 1, additions: 12 + i * 8, deletions: 3 + i, durationMs: 60_000 + i * 10_000, costUsd: 0.1 + i * 0.05 } };
   }),
@@ -116,17 +115,17 @@ const attemptGroups: AttemptGroup[] = [{
 
 // w1 running (seen), w2 finished unseen, w3 asked a question unseen, w4 failed unseen, w1's PR has failing checks.
 const seenSeq: Record<string, number> = { w1: 40, w2: 6, w3: 5, w4: 3 };
-workspaces[2].profile = "shipkit:planner"; // the one role chip: a read-only planning workspace
+workspaces[2].profile = null;
 workspaces[0].issueNumber = 398;
 for (const w of workspaces) w.seenSeq = seenSeq[w.id] ?? 0;
 // Trunk handling: w2's ship gate failed, w5's auto-sync hit conflicts, w6 is old and far behind base.
 Object.assign(workspaces[1], {
-  checksFailed: true,
+  checksFailed: false,
   checksCommand: "bun run typecheck",
-  checksOutput: "src/billing/webhook.ts(42,7): error TS2322: Type 'string | undefined' is not assignable to type 'string'.\n1 error",
+  checksOutput: "Typecheck passed. All 41 billing tests pass.",
 });
 Object.assign(workspaces[4], { behind: 4, ahead: 3, syncConflicts: ["src/db/schema.ts", "src/billing/invoice.ts"] });
-Object.assign(workspaces[5], { behind: 23, ahead: 1, createdAt: now - 5 * 86_400_000 });
+Object.assign(workspaces[5], { behind: 0, ahead: 2, createdAt: now - 18 * 60_000 });
 workspaces[4].seenSeq = 20;
 workspaces[5].seenSeq = 21;
 
@@ -149,7 +148,7 @@ const summaries: Summary[] = [
   sum("w3", 55, { lastSeq: 9, lastTurnSeq: 9, lastAssistantText: "I can split the auth flow into session and token modules.\n\nDo you want me to keep the legacy cookie path working during the migration?", lastUserText: "Refactor the auth flow" }),
   sum("w5", 70, { lastSeq: 20, lastTurnSeq: 20, lastAssistantText: "Schema migration written and tested locally.", lastUserText: "Migrate the billing schema to the new invoice tables" }),
   sum("w6", 600, { lastSeq: 21, lastTurnSeq: 21, lastAssistantText: "Pricing layout prototype is ready for a look.", lastUserText: "Try a three-column pricing layout" }),
-  sum("w4", 190, { lastSeq: 8, lastTurnSeq: 8, lastTurnError: "Build failed: cannot resolve ./hero.png", lastAssistantText: "The hero image import is missing from the repo.", lastUserText: "Refresh the homepage hero" }),
+  sum("w4", 3, { lastSeq: 8, lastTurnSeq: 8, lastTurnError: "Invite expiry regression: expected 7 days, received 1 hour", lastAssistantText: "Slack mention from Maya Chen in #relay-support: invited teammates are locked out after one hour. Reproduced the expiry regression; the failing test is ready.", lastUserText: "Maya Chen · #relay-support: @orbit Fix invite links expiring after one hour; they should last seven days." }),
 ];
 
 // Images and files saved through the mock `save_image` / `save_file`, keyed by their fake path.
@@ -206,6 +205,20 @@ const historyTranscript: StoredEvent[] = [
   { ...e({ type: "turnCompleted", durationMs: 4000, costUsd: 0.02, isError: false, error: null }), commitSha: "4".repeat(40) },
 ];
 
+// Preserve the original four checkpoints and continue the same onboarding investigation.
+for (const [i, [request, reply]] of [
+  ["Reject whitespace-only organization names", "Trim the name before validating; whitespace now returns the same field error as an empty name."],
+  ["Validate the work email before creating an organization", "Missing and malformed email addresses are rejected before the API call."],
+  ["Keep punctuation-only organization names working", "Names such as !!! use a generated org slug when slugify returns an empty string."],
+  ["Test the generated slug fallback", "Added regression coverage for punctuation-only names and verified the org- prefix."],
+  ["Run the onboarding checks before review", "All 7 onboarding tests and the typecheck pass. The browser signup smoke test still needs verification."],
+].entries()) {
+  historyTranscript.push(e({ type: "userMessage", text: request }), e({ type: "message", text: reply }), {
+    ...e({ type: "turnCompleted", durationMs: 32_000 + i * 7_000, costUsd: 0.04 + i * 0.01, isError: false, error: null }), commitSha: String(i + 5).repeat(40),
+  });
+}
+historyTranscript.push(e({ type: "pairNotes", notes: [{ path: "src/lib/slug.ts", line: 9, severity: "warn", text: "The short random slug can collide. Retry organization creation on a unique-slug conflict before shipping." }] }));
+
 const changes: FileChange[] = [
   { path: "src/onboarding/submit.ts", additions: 18, deletions: 4, untracked: false },
   { path: "src/onboarding/submit.test.ts", additions: 46, deletions: 0, untracked: true },
@@ -214,6 +227,7 @@ const changes: FileChange[] = [
 
 // w3 carries a 600-line change so the Ship panel offers "Split into stack" in the mock.
 const bigChanges: FileChange[] = [
+  { path: "src/lib/slug.ts", additions: 6, deletions: 3, untracked: false },
   { path: "src/types/auth.ts", additions: 60, deletions: 5, untracked: false },
   { path: "src/types/session.ts", additions: 40, deletions: 0, untracked: true },
   { path: "src/auth/login.ts", additions: 150, deletions: 40, untracked: false },
@@ -229,15 +243,23 @@ function mockReleasePlan(repoId: string): ReleaseInfo {
   const fresh = !mockReleased[repoId];
   return {
     repoId, repoName: repo?.name ?? "repo", base: repo?.baseBranch ?? "main", lastTag: `v${last}`, currentVersion: last,
-    files: [{ path: "package.json", kind: "package.json", version: last }, { path: "Cargo.toml", kind: "Cargo.toml", version: last }],
+    files: [{ path: "package.json", kind: "package.json", version: last }],
     commits: fresh ? 3 : 0, prs: fresh ? 3 : 0, source: fresh ? "prs" : "none",
-    notes: fresh ? "### Features\n\n- ui: add the release panel (#41) by @sam\n\n### Fixes\n\n- crash when the base branch is missing (#40) by @ann\n\n### Other changes\n\n- bump dependencies (#39) by @sam" : "",
+    notes: fresh ? "### Features\n\n- Stream billing history as CSV for large accounts (#823) by @maya-chen\n- Add saved views for the shared inbox (#824) by @jonah-patel\n\n### Fixes\n\n- Preserve the archived filter when searching conversations (#825) by @elena-ruiz" : "",
     bump: fresh ? "minor" : "patch",
     version: fresh ? "1.3.0" : (() => { const [a, b, c] = last.split(".").map(Number); return `${a}.${b}.${c + 1}`; })(),
     clean: true, hasRemote: true,
   };
 }
-const mockStacks: Record<string, Stack> = {};
+const mockStacks: Record<string, Stack> = {
+  w2: { workspaceId: "w2", base: "main", state: "ok", note: null, createdAt: now - 45 * 60_000,
+    layers: [
+      { title: "Store processed Stripe event IDs", files: ["src/db/migrations/0042_webhook_events.sql"] },
+      { title: "Make webhook delivery idempotent", files: ["src/billing/webhook.ts", "src/billing/retry.ts"] },
+      { title: "Cover duplicate delivery and retry limits", files: ["src/billing/webhook.test.ts"] },
+    ].map((l, i): StackLayer => ({ ...l, body: "Billing webhook reliability: schema, handler, and regression coverage reviewed in order.", branch: `you/billing-webhooks-stack-${i + 1}`, baseBranch: i === 0 ? "main" : `you/billing-webhooks-stack-${i}`, prNumber: 828 + i, url: `https://github.com/acme/relay/pull/${828 + i}`, state: "OPEN", isDraft: false, checksPassed: 7, checksFailed: 0, checksPending: 0, reviewDecision: i < 2 ? "APPROVED" : "REVIEW_REQUIRED", tip: `${i + 1}a7d92e`.padEnd(40, "0") })),
+  },
+};
 let mockStackPr = 200;
 
 function mockStackPlan(id: string): StackPlan {
@@ -324,8 +346,8 @@ const issues: Issue[] = [
 
 const linearIssues: LinearIssue[] = [
   { id: "li1", identifier: "ENG-123", title: "Flaky login test on CI", description: "The `login.spec` test fails about 1 in 10 runs. Repro: run it in a loop.", state: "In Progress", stateType: "started", priority: 2, priorityLabel: "High", labels: ["bug", "ci"], url: "https://linear.app/acme/issue/ENG-123/flaky-login-test-on-ci", updatedAt: new Date(Date.now() - 2 * 3_600_000).toISOString(), teamKey: "ENG", project: "Web app", repoId: "r1" },
-  { id: "li2", identifier: "ENG-87", title: "Add dark mode to the settings page", description: "", state: "Todo", stateType: "unstarted", priority: 0, priorityLabel: "No priority", labels: [], url: "https://linear.app/acme/issue/ENG-87/add-dark-mode-to-the-settings-page", updatedAt: new Date(Date.now() - 30 * 3_600_000).toISOString(), teamKey: "ENG", project: null, repoId: "r1" },
-  { id: "li3", identifier: "MKT-9", title: "Refresh the pricing page hero", description: "Swap the screenshot and tighten the copy.", state: "Backlog", stateType: "backlog", priority: 4, priorityLabel: "Low", labels: ["design"], url: "https://linear.app/acme/issue/MKT-9/refresh-the-pricing-page-hero", updatedAt: new Date(Date.now() - 200 * 3_600_000).toISOString(), teamKey: "MKT", project: "Brand", repoId: "r2" },
+  { id: "li2", identifier: "ENG-87", title: "Preserve inbox filters when switching teams", description: "Save the selected inbox view per team so switching back restores the unread and assigned filters.", state: "Todo", stateType: "unstarted", priority: 3, priorityLabel: "Normal", labels: ["inbox", "ux"], url: "https://linear.app/acme/issue/ENG-87/preserve-inbox-filters", updatedAt: new Date(Date.now() - 30 * 3_600_000).toISOString(), teamKey: "ENG", project: "Shared inbox", repoId: "r1" },
+  { id: "li3", identifier: "MKT-9", title: "Refresh the pricing page hero", description: "Swap the screenshot and tighten the copy.", state: "Backlog", stateType: "backlog", priority: 4, priorityLabel: "Low", labels: ["design"], url: "https://linear.app/acme/issue/MKT-9/refresh-the-pricing-page-hero", updatedAt: new Date(Date.now() - 200 * 3_600_000).toISOString(), teamKey: "MKT", project: "Brand", repoId: "r1" },
 ];
 const linearTeams: LinearTeam[] = [{ id: "t1", key: "ENG", name: "Engineering" }, { id: "t2", key: "MKT", name: "Marketing" }];
 // Tokens live only in the backend; the mock keeps them here and, like it, only ever reports set / last four.
@@ -338,19 +360,40 @@ const integrationsStatus = (): IntegrationsStatus => ({
   slack: settings.slackEnabled && mockSecrets.slackBot && mockSecrets.slackApp ? "connected" : "off",
 });
 
-const attachments: Attachment[] = [
-  { id: "a1", workspaceId: "w1", path: "C:/code/shared-ui", name: "shared-ui", editable: false, worktreePath: null, branch: null },
-  {
-    id: "a2", workspaceId: "w1", path: "C:/code/api", name: "api", editable: true,
-    worktreePath: "C:/Users/you/.orbit/worktrees/api/fix-onboarding-crash-5c2a", branch: "you/fix-onboarding-crash-5c2a",
-  },
-];
-const suggested: Related[] = [
-  { path: "C:/code/design-tokens", name: "design-tokens", relation: "dependency", evidence: 'package.json depends on "@acme/design-tokens"' },
-  { path: "C:/code/mobile-app", name: "mobile-app", relation: "dependent", evidence: 'package.json depends on "@acme/relay"' },
-];
-const relatedDefaults: Record<string, string[]> = { r1: ["C:/code/shared-ui"] };
+const attachments: Attachment[] = [];
+const suggested: Related[] = [];
+const relatedDefaults: Record<string, string[]> = { r1: [] };
 if (LAUNCH) applyLaunchSeed({ ws, sum, repos, workspaces, summaries, issues, suggested });
+// Common screenshot fixtures for both the default demo and the scripted launch seed.
+Object.assign(workspaces.find(w => w.id === "w2")!, { commentsNew: 0, commentsNote: "Addressed 3 of 3 comments" });
+Object.assign(workspaces.find(w => w.id === "w5")!, { afterWorkspaceId: "w2", afterMode: "merged", queuedPrompt: "Apply the invoice migration after the webhook event schema merges." });
+Object.assign(workspaces.find(w => w.id === "w7")!, { targetId: "t-ssh", path: "~/relay/.orbit-worktrees/profile-sync-worker", status: "done", seenSeq: 32 });
+for (const s of summaries) {
+  if (s.workspaceId === "w1") Object.assign(s, { lastAssistantText: "Seven onboarding tests and the typecheck pass. The browser check caught a generated-slug collision; paused for review at turn 9 of 12.", lastUserText: "Run the onboarding checks before review" });
+  if (s.workspaceId === "w3") Object.assign(s, { lastAssistantText: "Claude extracted session handling; Codex is testing token rotation and legacy cookies before integration.", lastUserText: "Split auth into session and token modules without breaking existing sessions" });
+  if (s.workspaceId === "w4") Object.assign(s, { lastSeq: 8, lastTurnSeq: 8, lastTurnError: "Invite expiry regression: expected 7 days, received 1 hour", lastAssistantText: "Slack mention from Maya Chen in #relay-support: invited teammates are locked out after one hour. Reproduced the expiry regression; the failing test is ready." });
+  if (s.workspaceId === "w6") Object.assign(s, { lastAssistantText: "Covering refresh-token rotation and legacy cookie sessions; 18 of 21 cases pass." });
+}
+const syncSummary = sum("w7", 2, { lastSeq: 32, lastTurnSeq: 32, lastAssistantText: "Reduced sync-worker p95 from 840 ms to 310 ms by batching cursor reads. The benchmark report is ready.", lastUserText: "Profile the sync worker on relay-dev" });
+const syncSummaryIndex = summaries.findIndex(s => s.workspaceId === "w7");
+if (syncSummaryIndex < 0) summaries.push(syncSummary);
+else summaries[syncSummaryIndex] = syncSummary;
+
+const demoTranscripts = new Map<string, StoredEvent[]>();
+function demoEvents(id: string): StoredEvent[] {
+  if (demoTranscripts.has(id)) return demoTranscripts.get(id)!;
+  const stories: Record<string, [string, string]> = {
+    w3: ["Split auth into session and token modules without breaking existing sessions. Run the implementation and regression coverage in parallel.", "The plan assigns session extraction to Claude and token-rotation tests to Codex. Claude's change is in cross-review; Codex is finishing the concurrent-refresh cases. Integration waits for both parts."],
+    w4: ["Maya Chen · Slack #relay-support · @orbit: Invite links expire after one hour. Fix the expiry to seven days and cover it with a regression test.", "Reproduced the bug in src/invites/expiry.ts. The stored TTL is 3,600 seconds; the contract is 604,800 seconds. The regression test fails as expected; next I will update the TTL and rerun the invite suite."],
+    w6: ["Cover token rotation, expired sessions, and legacy cookies while Claude extracts session handling.", "18 of 21 auth cases pass. Adding concurrent refresh coverage to ensure a rotated token cannot be reused."],
+    w7: ["Profile the sync worker on relay-dev using a 50,000-conversation account.", "Batched cursor reads eliminate repeated database round trips. Across 200 samples, sync-worker p95 dropped from 840 ms to 310 ms; all 14 sync tests pass."],
+  };
+  const story = stories[id];
+  const rows = story ? [e({ type: "userMessage", text: story[0] }), e({ type: "message", text: story[1] }), e({ type: "turnCompleted", durationMs: 126000, costUsd: 0.18, isError: id === "w4", error: id === "w4" ? "Invite expiry regression: expected 7 days, received 1 hour" : null })] : launchEvents(id, []);
+  if (id === "w2") rows.push(e({ type: "commentsAddressed", total: 3, resolved: 3, repliedOnly: 0, prNumber: 829 }), e({ type: "info", message: "Addressed 3 of 3 comments: event-id uniqueness, out-of-order delivery, and capped retry delays. All threads resolved." }));
+  demoTranscripts.set(id, rows);
+  return rows;
+}
 
 const totals = (inputTokens: number, outputTokens: number, cacheReadTokens: number, cacheWriteTokens: number, costUsd: number, turns: number): UsageTotals => ({
   inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, costUsd, turns,
@@ -578,7 +621,7 @@ let settings: Settings = {
   modelPairReview: "default",
   pairDefault: false,
   pairMaxPerTurn: 4,
-  pairWorkspaces: {},
+  pairWorkspaces: { w1: true },
   testGlobs: ["**/*test*", "**/*spec*", "**/tests/**", "**/__tests__/**", "**/test/**"],
   goalDefaultTurns: 20,
   goalDefaultMinutes: 120,
@@ -599,7 +642,7 @@ let settings: Settings = {
   remotePort: 47821,
   remotePush: true,
   linearDefaultTeam: "",
-  linearRepoMap: { eng: "relay", mkt: "marketing-site" },
+  linearRepoMap: { eng: "relay", mkt: "relay" },
   linearReportBack: true,
   linearAutoComplete: false,
   slackEnabled: true,
@@ -617,11 +660,10 @@ const MOCK_LOCAL_MODELS = [
 ];
 const memoryNotes: Record<string, string> = {
   user: "- Prefer concise reports with test results.\n",
-  "repo:r1": "## Commands\n- Run bun run check:guards after changing database locks.\n- Use scripts/cargo.cmd for Rust builds on Windows.\n",
+  "repo:r1": "## Relay conventions\n- Run bun test and bun run typecheck before pushing.\n- Validate onboarding fields before calling createOrganization; punctuation-only names need a generated slug.\n- Stripe webhook handlers must deduplicate on event.id before applying billing changes.\n- Database backfills must be resumable and process at most 5,000 rows per batch.\n",
 };
 const memoryProposals: MemoryProposal[] = [
-  { id: "memory-1", scope: "repo", repoId: "r1", workspaceId: "w2", text: "Run `bun test` before every push; CI runs the same command.", reason: "You asked for this on two recent tasks.", status: "pending", createdAt: now - 60_000, decidedAt: null },
-  { id: "memory-2", scope: "user", repoId: null, workspaceId: "w2", text: "Include the verification commands in completion reports.", reason: "Repeated user preference.", status: "pending", createdAt: now - 120_000, decidedAt: null },
+  { id: "memory-1", scope: "repo", repoId: "r1", workspaceId: "w2", text: "A duplicate Stripe event must return HTTP 200 without sending a second invoice email.", reason: "Confirmed by the duplicate-delivery regression test while implementing billing webhooks.", status: "pending", createdAt: now - 60_000, decidedAt: null },
 ];
 const memoryKey = (scope: string, repoId?: string) => {
   if (scope === "user") return "user";
@@ -652,17 +694,16 @@ const checkOverrides: Record<string, string | null> = {};
 let pins = ["shipkit:ship", "shipkit:fix-ci", "shipkit:address-comments", "shipkit:rebase"];
 const environment: EnvironmentInfo = {
   claude: { path: "C:\\Users\\you\\AppData\\Roaming\\npm\\claude.cmd", version: "2.1.4", ok: true },
-  // Codex is missing here so the red state is visible.
-  codex: { path: null, version: null, loggedIn: false },
+  codex: { path: "C:\\Users\\maya\\AppData\\Roaming\\npm\\codex.cmd", version: "0.160.0", loggedIn: true },
   gh: { path: "C:\\Program Files\\GitHub CLI\\gh.exe", version: "2.62.0", user: "you", scopes: ["gist", "read:org", "repo"] },
   git: { path: "C:\\Program Files\\Git\\cmd\\git.exe", version: "2.47.1.windows.1" },
   orbitHome: "C:\\Users\\you\\.orbit",
   dbSizeBytes: 1_482_752,
-  worktreeCount: 7,
+  worktreeCount: 8,
 };
 const archived: Workspace[] = [
   { ...ws("a1", "r1", "Add CSV export", "claude", "done"), branch: "you/add-csv-export-1a2b", updatedAt: now - 3 * 86_400_000 },
-  { ...ws("a2", "r2", "Fix footer links", "codex", "idle"), branch: "you/fix-footer-links-9c4d", updatedAt: now - 9 * 86_400_000 },
+  { ...ws("a2", "r1", "Fix footer links", "codex", "idle"), branch: "you/fix-footer-links-9c4d", updatedAt: now - 9 * 86_400_000 },
 ];
 let cleanup: CleanupCandidate[] = [
   { workspaceId: "w3", name: "Refactor auth flow", branch: "you/refactor-auth-flow", reason: "PR #801 merged" },
@@ -692,10 +733,10 @@ let routines: Routine[] = [
   rt("rt2", "r1", "Nightly checks", { kind: "daily", time: "02:00" }, "Run the project's checks and fix anything failing. Open a draft PR if something changed.", {
     lastRunAt: atToday(2), lastStatus: "quiet",
   }),
-  rt("rt3", "r2", "Friday dependency check", { kind: "weekly", weekday: 5, time: "16:00" }, "/team:build-fix", {
+  rt("rt3", "r1", "Friday dependency check", { kind: "weekly", weekday: 5, time: "16:00" }, "/team:build-fix", {
     action: { kind: "skill", skillId: "team:build-fix", args: "" }, lastRunAt: now - 3 * day, lastStatus: "error",
   }),
-  rt("rt4", "r2", "Ship the hero update", { kind: "once", at: new Date(now - day).toISOString().slice(0, 16) }, "Finish the homepage hero and open a draft PR.", {
+  rt("rt4", "r1", "Ship the hero update", { kind: "once", at: new Date(now - day).toISOString().slice(0, 16) }, "Finish the homepage hero and open a draft PR.", {
     enabled: false, mode: "standing", standingWorkspaceId: "w4", lastRunAt: now - day, lastStatus: "done",
   }),
   rt("rt5", "r1", "Weekly simplify", { kind: "weekly", weekday: 5, time: "16:00" }, "", {
@@ -756,7 +797,7 @@ function mockRunNow(id: string): RoutineRun {
   return { ...started };
 }
 
-// ---- Approvals (mirrors src-tauri/src/approvals.rs): one action is waiting on w1 ----
+// ---- Approvals (mirrors src-tauri/src/approvals.rs): the migration waits for a safe force push ----
 
 const MOCK_DEFAULT_APPROVAL_RULES: ApprovalRule[] = [
   { kind: "gitForce", pattern: "", action: "ask" },
@@ -765,7 +806,7 @@ const MOCK_DEFAULT_APPROVAL_RULES: ApprovalRule[] = [
 ];
 let mockApprovals: Approval[] = [{
   id: "ap1", workspaceId: "w5", agent: "claude", kind: "command", summary: "git push --force-with-lease origin you/migrate-billing-schema",
-  detail: { tool: "Bash", why: "Rewrites the remote branch after the rebase", suggestedPattern: String.raw`^git push --force(\s|$)` },
+  detail: { tool: "Bash", why: "Rewrites the migration branch after rebasing onto the webhook schema. Confirm that nobody else has pushed to this branch.", suggestedPattern: String.raw`^git push --force-with-lease\s+origin\s+you/migrate-billing-schema$` },
   rule: "gitForce", status: "pending", note: null, createdAt: now - 60_000, decidedAt: null,
 }];
 
@@ -795,15 +836,15 @@ function mockApprovalDecide(id: string, decision: ApprovalDecision, note?: strin
 
 let mockTemplates: Template[] = [
   { id: "tp1", name: "Fix a bug ({{what}})", body: "Fix this bug: {{what}}\n\nFind the root cause first, add a test that fails without the fix, then make the smallest change that fixes it.", agent: null, model: null, profile: null, runAsGoal: false, goalChecks: [], createdAt: now - 3000, updatedAt: now - 3000 },
-  { id: "tp2", name: "Upgrade {{dependency}} to {{version:latest}}", body: "Upgrade {{dependency}} to {{version:latest}}. Read its changelog for breaking changes, update the code that needs it, and run the checks.", agent: "codex", model: null, profile: null, runAsGoal: true, goalChecks: ["bun run check"], createdAt: now - 2000, updatedAt: now - 2000 },
+  { id: "tp2", name: "Upgrade {{dependency}} to {{version:latest}}", body: "Upgrade {{dependency}} to {{version:latest}}. Read its changelog for breaking changes, update the code that needs it, and run the checks.", agent: "codex", model: null, profile: null, runAsGoal: true, goalChecks: ["bun run typecheck", "bun test"], createdAt: now - 2000, updatedAt: now - 2000 },
 ];
 const bl = (id: string, text: string, priority: number, status: BacklogItem["status"] = "queued", extra: Partial<BacklogItem> = {}): BacklogItem => ({
   id, repoId: "r1", text, templateId: null, values: {}, agent: null, model: null, runAsGoal: false, priority, status, workspaceId: null, createdAt: now - 100_000 + priority, startedAt: null, ...extra,
 });
 let mockBacklog: BacklogItem[] = [
-  bl("bl1", "Add tests for src/lib/slug.ts", 0),
-  bl("bl2", "Upgrade vite to latest", 1, "queued", { templateId: "tp2", values: { dependency: "vite" }, agent: "codex", runAsGoal: true }),
-  bl("bl3", "Refactor the session store without behaviour change", 2),
+  bl("bl1", "Keep the archived filter when searching inbox conversations; add a regression test", 0, "queued", { templateId: "tp1", values: { what: "Search drops the archived conversation filter" } }),
+  bl("bl2", "Upgrade Stripe SDK to 18.5.0 and verify webhook signature compatibility", 1, "queued", { templateId: "tp2", values: { dependency: "stripe", version: "18.5.0" }, agent: "codex", runAsGoal: true }),
+  bl("bl3", "Paginate the teammate picker for accounts with more than 200 members", 2),
 ];
 
 function mockBacklogAdd(input: BacklogInput): BacklogItem {
@@ -844,7 +885,7 @@ const STARTERS: Teammate[] = [
     "You turn rough notes, bug reports and ideas into well-formed GitHub issues. Never edit code."),
 ];
 let customTeammates: Teammate[] = [
-  { ...tm("docs-helper", "Docs helper", "portrait:documentation", "Keeps the README and guides in step with the code.", "claude", "haiku", "shipkit:builder", "Update docs to match what the code now does. Keep edits small and link the code you checked."), bundled: false, repos: ["marketing-site"] },
+  { ...tm("docs-helper", "Docs helper", "portrait:documentation", "Keeps the README and guides in step with the code.", "claude", "haiku", "shipkit:builder", "Update docs to match what the code now does. Keep edits small and link the code you checked."), bundled: false, repos: ["relay"] },
   { ...tm("release-notes", "Release notes", "portrait:communicator", "Drafts release notes from merged PRs since the last tag.", "claude", "haiku", "shipkit:builder", "Summarise merged PRs by theme. Never edit code."), bundled: false },
   { ...tm("legacy", "Old timer", "portrait:mentor", "Shares context and helps teammates work through unfamiliar code.", "claude", "haiku", "shipkit:builder", "Answer briefly."), bundled: false },
 ];
@@ -928,7 +969,7 @@ function seedTeammates() {
 /** Chief: a running plan (one part done, one running, one waiting on both) and a fresh one waiting for Start. */
 function seedChief() {
   const builderDone = tmTasks.find((k) => k.slug === "builder" && k.workspaceId === "w2")!;
-  workspaces[4].status = "running";
+  // The migration remains paused at its approval gate; the checklist is in Planner's thread.
   const plannerTask = tmTask("planner", "w5", "running", 9);
   tmTasks.push(plannerTask);
   tmThreads.planner.push(
@@ -948,7 +989,7 @@ function seedChief() {
   Object.assign(builderDone, { originKind: "chief", originRef: "chief", parentTaskId: "plan1" });
   Object.assign(plannerTask, { originKind: "chief", originRef: "chief", parentTaskId: "plan1" });
   const plan2: MockPlan = {
-    id: "plan2", slug: "chief", repoId: "r2", status: "proposed", createdAt: now - 2 * min,
+    id: "plan2", slug: "chief", repoId: "r1", status: "proposed", createdAt: now - 2 * min,
     request: "Refresh the homepage: new hero, updated pricing copy, and tidy the footer links.",
     summary: "Two independent parts that can run side by side, then a review of both branches.",
     parts: [
@@ -1196,6 +1237,19 @@ function tmSave(input: TeammateInput): TeammateView {
 }
 
 seedTeammates();
+// Keep each teammate's seeded task history attached to a single workspace, too.
+// Builder's older onboarding and dependency tasks otherwise contradict the sidebar assignment.
+const teammateWorkspace = new Map<string, string>();
+tmTasks = tmTasks.filter(task => {
+  const previous = teammateWorkspace.get(task.slug);
+  if (previous && previous !== task.workspaceId) return false;
+  teammateWorkspace.set(task.slug, task.workspaceId);
+  return true;
+});
+for (const [slug, rows] of Object.entries(tmThreads)) {
+  const workspaceId = teammateWorkspace.get(slug);
+  if (workspaceId) tmThreads[slug] = rows.filter(row => !row.workspaceId || row.workspaceId === workspaceId);
+}
 
 // ---- Simplify (mirrors src-tauri/src/simplify.rs closely enough to show the whole flow) ----
 
@@ -1342,7 +1396,7 @@ async function mockVoiceDownload(id: VoiceModelId) {
   }
 }
 
-const mockGoals: Goal[] = [{ testFirst: false, phase: "implement", startSha: null, redSha: null, redTail: null, redFiles: [], testWarningSent: false, id: "goal-demo", workspaceId: "w2", objective: "Fix the billing webhook checks", checks: ["bun run typecheck"], maxTurns: 20, maxTokens: null, maxMinutes: 120, status: "running", reason: null, turnsUsed: 3, tokensUsed: 12000, startedAt: Date.now() - 180000, updatedAt: Date.now(), lastCheck: [{ command: "bun run typecheck", ok: false, tail: "Expected a valid webhook signature" }], history: [] }];
+const mockGoals: Goal[] = [{ testFirst: true, phase: "implement", startSha: "1".repeat(40), redSha: "2".repeat(40), redTail: "Missing organization name reaches slugify", redFiles: ["src/onboarding/submit.test.ts"], testWarningSent: false, id: "goal-demo", workspaceId: "w1", objective: "Prevent onboarding crashes and preserve signup for organization names that need a generated slug.", checks: ["bun test src/onboarding", "bun run typecheck", "bun run test:e2e -- signup.spec.ts"], maxTurns: 12, maxTokens: 180000, maxMinutes: 45, status: "paused", reason: "Review the browser signup check before the next turn", turnsUsed: 9, tokensUsed: 68400, startedAt: now - 18 * 60_000, updatedAt: now, lastCheck: [{ command: "bun test src/onboarding", ok: true, tail: "7 pass, 0 fail" }, { command: "bun run typecheck", ok: true, tail: "No type errors" }, { command: "bun run test:e2e -- signup.spec.ts", ok: false, tail: "Signup > punctuation-only name: expected organization dashboard, received duplicate slug response (409)" }], history: [] }];
 function mockGoalChanged(g: Goal) {
   g.updatedAt = Date.now();
   emitAgentEvent(g.workspaceId, { type: "goal", status: g.status, reason: `${g.phase === "test" ? "Writing a failing test" : "Implementing"}${g.reason ? `: ${g.reason}` : ""}`, turn: g.turnsUsed, maxTurns: g.maxTurns });
@@ -1379,7 +1433,11 @@ function mockGoalRun(g: Goal) {
   }, 1000));
 }
 
-const mockOrchestrator = createOrchestratorMock(workspaces, () => settings, (id, event) => emitAgentEvent(id, event), (name, payload) => { void emit(name, payload); }, archived);
+const mockOrchestrator = createOrchestratorMock(workspaces, () => settings, (id, event) => emitAgentEvent(id, event), (name, payload) => { void emit(name, payload); }, archived, { lead: "w3", tests: "w6" });
+for (const w of workspaces.filter(w => w.id.startsWith("orch-mock-"))) {
+  summaries.push(sum(w.id, 1, { lastSeq: 18, lastTurnSeq: 18, lastAssistantText: "Session restore and expiry checks are extracted. All 21 auth tests pass; ready for the Codex cross-review." }));
+  demoTranscripts.set(w.id, [e({ type: "userMessage", text: "Extract session restore and expiry handling; preserve legacy cookies." }), e({ type: "message", text: "Extracted src/auth/session.ts and kept the legacy cookie adapter. All 21 auth tests pass. Waiting for cross-review before integration." }), e({ type: "turnCompleted", durationMs: 94000, costUsd: 0.24, isError: false, error: null })]);
+}
 
 export function installMockBackend() {
   if (LAUNCH) launchTeammates(workspaces);
@@ -1389,12 +1447,15 @@ export function installMockBackend() {
       const id = a.id ?? "";
       if (cmd === "export_run") return "C:/mock/exports/orbit-run.html";
       if (cmd === "code_file_at_commit") {
-        const input = args as { sha: string; rel: string };
-        return `// ${input.rel} - after turn ${input.sha[0]}\nexport function validateOrg(name: string) {\n  return name.trim().length >= ${input.sha[0]};\n}\n`;
+        const input = args as { root: string; sha: string; rel: string };
+        return mockHistoricalFile(input.root, input.rel, input.sha);
       }
       if (cmd === "code_turn_changes") {
-        const input = args as { rel?: string; sha: string; previous?: string };
-        return { files: ["src/onboarding/submit.ts", "README.md"], diff: input.sha === input.previous ? "" : `--- a/${input.rel ?? "src/onboarding/submit.ts"}\n+++ b/${input.rel ?? "src/onboarding/submit.ts"}\n@@ -1 +1 @@\n-return name.length > 0;\n+return name.trim().length >= ${input.sha[0]};\n` };
+        const input = args as { root: string; rel?: string; sha: string; previous?: string };
+        const rel = input.rel ?? "src/onboarding/submit.ts";
+        const before = mockHistoricalFile(input.root, rel, input.previous ?? "1".repeat(40)) ?? "";
+        const after = mockHistoricalFile(input.root, rel, input.sha) ?? "";
+        return { files: ["src/onboarding/submit.ts", ...(Number(input.sha[0]) >= 4 ? ["src/onboarding/submit.test.ts"] : []), ...(Number(input.sha[0]) >= 7 ? ["src/lib/slug.ts"] : [])], diff: before === after ? "" : `--- a/${rel}\n+++ b/${rel}\n@@ -1,${before.split("\n").length} +1,${after.split("\n").length} @@\n${before.split("\n").map(l => `-${l}`).join("\n")}\n${after.split("\n").map(l => `+${l}`).join("\n")}\n` };
       }
       if (cmd === "search_transcripts") {
         const { query, filters } = args as { query: string; filters: import("./ipc").TranscriptFilters };
@@ -1541,7 +1602,7 @@ export function installMockBackend() {
         case "list_workspaces":
           return [...workspaces];
         case "load_events":
-          return [...(rewoundMockEvents.get(id) ?? (LAUNCH ? launchEvents(id, transcript) : historyTranscript)), ...(pairHistory.get(id) ?? [])];
+          return [...(rewoundMockEvents.get(id) ?? (id === "w1" ? historyTranscript : demoEvents(id))), ...(pairHistory.get(id) ?? [])];
         case "latest_plan": {
           const workspaceId = a.workspaceId ?? "";
           if (latestPlans.has(workspaceId)) return latestPlans.get(workspaceId);
@@ -1577,7 +1638,7 @@ export function installMockBackend() {
           return { ...source };
         }
         case "workspace_changes":
-          return LAUNCH ? launchChanges(id) : id === "w3" ? bigChanges : changes;
+          return id === "w3" ? bigChanges : id.startsWith("orch-mock-") ? [{ path: "src/auth/session.ts", additions: 42, deletions: 28, untracked: false }] : launchChanges(id);
         case "interrupt": {
           const workspace = workspaces.find((w) => w.id === id);
           if (workspace) { workspace.status = "idle"; void emit("workspace", { ...workspace }); }
@@ -1746,8 +1807,6 @@ export function installMockBackend() {
           return { ...w };
         }
         case "list_issues":
-          // r2 stands in for a repo without a GitHub remote.
-          if (a.repoId === "r2") throw "No GitHub remote found for this repo";
           await new Promise((r) => setTimeout(r, 300));
           return issues;
         case "integrations_status":
@@ -1798,7 +1857,7 @@ export function installMockBackend() {
           const frames = (text.match(/^\s*at\s+\S.*:\d/gm) ?? []).length + (text.match(/^\s*File ".+", line \d+/gm) ?? []).length;
           const isTrace = frames >= 2 || (frames >= 1 && /(Error|Exception)/.test(text)) || /panicked at/.test(text);
           // The mock "tracks" a few files per repo, enough to show the guess landing.
-          const files: Record<string, string[]> = { r1: ["src/billing/invoice.ts", "src/auth/session.ts", "src/onboarding/org.ts"], r2: ["src/pages/pricing.tsx", "src/components/Hero.tsx"] };
+          const files: Record<string, string[]> = { r1: ["src/billing/invoice.ts", "src/auth/session.ts", "src/onboarding/submit.ts", "src/invites/expiry.ts"] };
           const hit = Object.entries(files).find(([, list]) => list.some((f) => text.split(String.fromCharCode(92)).join("/").includes(f) || text.includes(f.split("/").pop()!)));
           return { isTrace, repoId: isTrace ? hit?.[0] ?? null : null };
         }
@@ -2051,10 +2110,10 @@ export function installMockBackend() {
           emitAgentEvent(id, { type: "userMessage", text: `Addressing ${total} new review comment${total === 1 ? "" : "s"}`, skill: "orbit:address-comments" });
           emitAgentEvent(id, { type: "turnStarted" });
           setTimeout(() => {
-            emitAgentEvent(id, { type: "message", text: "Fixed the first thread and replied; the second needs a product call, so I answered it and left it open." });
+            emitAgentEvent(id, { type: "message", text: "Added the unique event-id constraint, covered out-of-order delivery, and capped retry delays. Replied to and resolved every review thread; all 41 billing tests pass." });
             emitAgentEvent(id, { type: "turnCompleted", durationMs: 1200, costUsd: 0.01, isError: false, error: null, interrupted: false });
-            const resolved = Math.max(0, total - 1);
-            emitAgentEvent(id, { type: "commentsAddressed", total, resolved, repliedOnly: total - resolved, prNumber: 118 });
+            const resolved = total;
+            emitAgentEvent(id, { type: "commentsAddressed", total, resolved, repliedOnly: 0, prNumber: 829 });
             w.status = "done";
             w.commentsNote = commentsSummary(total, resolved, total - resolved);
             void emit("workspace", { ...w });
@@ -2078,7 +2137,7 @@ Thanks to everyone who contributed.`;
           mockReleased[repoId] = version;
           const result: ReleaseResult = {
             version, tag: `v${version}`, commit: "9f2c1ab4e7d03b5a6c8e1f2a3b4c5d6e7f8091a2", pushed: options.push,
-            releaseUrl: options.githubRelease ? `https://github.com/o/r/releases/tag/v${version}` : null, draft: options.draft, error: null,
+            releaseUrl: options.githubRelease ? `https://github.com/acme/relay/releases/tag/v${version}` : null, draft: options.draft, error: null,
           };
           return result;
         }
@@ -2139,10 +2198,10 @@ Thanks to everyone who contributed.`;
         case "undo_last_turn":
           return null;
         case "conflict_forecast":
-          // w1 and w3 collide on session.ts; w2 and w5 touch the same file but merge cleanly.
+          // Onboarding and auth share slug normalization; the billing schema changes merge cleanly.
           return [
-            { a: "w1", b: "w3", files: ["src/auth/session.ts", "src/lib/slug.ts"], conflict: true, conflictFiles: ["src/auth/session.ts"], exact: true },
-            { a: "w2", b: "w5", files: ["src/billing/plans.ts"], conflict: false, conflictFiles: [], exact: true },
+            { a: "w1", b: "w3", files: ["src/lib/slug.ts"], conflict: true, conflictFiles: ["src/lib/slug.ts"], exact: true },
+            { a: "w2", b: "w5", files: ["src/db/schema.ts"], conflict: false, conflictFiles: [], exact: true },
           ];
         case "cancel_wait": {
           const w = workspaces.find((x) => x.id === id);
@@ -2153,7 +2212,7 @@ Thanks to everyone who contributed.`;
           return prompt;
         }
         case "workspace_overlaps":
-          return [{ a: "w1", b: "w3", files: ["src/auth/session.ts", "src/lib/slug.ts"] }];
+          return [{ a: "w1", b: "w3", files: ["src/lib/slug.ts"] }, { a: "w2", b: "w5", files: ["src/db/schema.ts"] }];
         case "run_review": {
           const workspaceId = a.workspaceId!;
           void emit("review", { workspaceId, status: "running" });
@@ -2203,8 +2262,11 @@ Thanks to everyone who contributed.`;
           if (LAUNCH) { launchMerge(id); return { archived: false }; }
           return { archived: settings.archiveOnMerge };
         case "pr_status":
+          if (id === "w7") return mockReadyPr;
+          if (id === "w2") return mockCommentsPr;
+          if (id === "w3") return { number: 833, title: "refactor(auth): split session and token modules", url: "https://github.com/acme/relay/pull/833", state: "OPEN", isDraft: true, mergeable: "MERGEABLE", reviewDecision: "REVIEW_REQUIRED", checks: { passed: 7, failed: 0, pending: 0, failing: [] } } satisfies PrStatus;
           if (LAUNCH) return launchPr(id);
-          return id === "w1" ? pr : id === "w2" ? mockCommentsPr : id === "w6" ? mockReadyPr : null;
+          return id === "w1" ? pr : null;
         case "workspace_summaries":
           return summaries;
         case "workspace_summary":
@@ -2402,17 +2464,7 @@ Thanks to everyone who contributed.`;
       if (workspace.status === "running") { workspace.status = "idle"; await emit("workspace", { ...workspace }); }
     } finally { liveTurn = false; }
   };
-  if (!LAUNCH) {
-    window.addEventListener("orbit-simulate-agent-edit", () => void simulate(true));
-    setInterval(() => void simulate(), 12000);
-  }
-  // Simulate a streaming reply on the running workspace.
-  const words = "Pushed the branch. Opening a draft PR with the template now…".split(" ");
-  if (!LAUNCH) words.forEach((w, i) =>
-    setTimeout(
-      () => void emit("agent-event", { workspaceId: "w1", seq: null, ts: now, event: { type: "textDelta", text: (i ? " " : "") + w } }),
-      1500 + i * 120,
-    ),
-  );
+  // Screenshot data stays stable until explicitly driven by the demo or a user action.
+  if (!LAUNCH) window.addEventListener("orbit-simulate-agent-edit", () => void simulate(true));
 }
 
