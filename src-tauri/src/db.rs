@@ -1120,7 +1120,7 @@ impl Db {
     /// The user's latest message (with its `/skill` prefix), for naming save-point commits.
     pub fn last_user_text(&self, id: &str) -> Option<String> {
         match self.latest(id, "userMessage").ok().flatten()?.event {
-            AgentEvent::UserMessage { text, skill, images, files } => Some(user_preview(text, skill, &images, &files)),
+            AgentEvent::UserMessage { text, skill, images, files, .. } => Some(user_preview(text, skill, &images, &files)),
             _ => None,
         }
     }
@@ -1228,7 +1228,7 @@ impl Db {
         if let Some(StoredEvent { event: AgentEvent::Message { text }, .. }) = self.latest(id, "message")? {
             s.last_assistant_text = Some(text);
         }
-        if let Some(StoredEvent { event: AgentEvent::UserMessage { text, skill, images, files }, .. }) = self.latest(id, "userMessage")? {
+        if let Some(StoredEvent { event: AgentEvent::UserMessage { text, skill, images, files, .. }, .. }) = self.latest(id, "userMessage")? {
             s.last_user_text = Some(user_preview(text, skill, &images, &files));
         }
         Ok(s)
@@ -1917,10 +1917,10 @@ mod tests {
             ..Default::default()
         };
         db.insert_workspace(&ws).unwrap();
-        db.append_event("w", &AgentEvent::UserMessage { text: "hi".into(), skill: None, images: vec![], files: vec![] }).unwrap();
+        db.append_event("w", &AgentEvent::UserMessage { text: "hi".into(), skill: None, images: vec![], files: vec![], origin: None }).unwrap();
         let evs = db.events("w").unwrap();
         assert_eq!(evs.len(), 1);
-        assert_eq!(evs[0].event, AgentEvent::UserMessage { text: "hi".into(), skill: None, images: vec![], files: vec![] });
+        assert_eq!(evs[0].event, AgentEvent::UserMessage { text: "hi".into(), skill: None, images: vec![], files: vec![], origin: None });
         assert_eq!(db.set_status("w", "running").unwrap().status, "running");
 
         // Inbox bookkeeping.

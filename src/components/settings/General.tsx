@@ -1,3 +1,4 @@
+import { WeeklyDigestSettings } from "./WeeklyDigestSettings";
 import { useKeybindingLabels } from "../../lib/useKeybinding";
 import type { AgentKind } from "../../lib/ipc";
 import { defaultModelFor, modelLabelFor, modelsFor } from "../../lib/settings";
@@ -32,6 +33,7 @@ export function General() {
 
   return (
     <>
+      <WeeklyDigestSettings />
       <Row label="Theme" description={"System follows your OS." + (keyLabel("workbench.theme") ? ` ${keyLabel("workbench.theme")} flips between dark and light.` : "")}>
         <Segmented<ThemeMode>
           label="Theme"

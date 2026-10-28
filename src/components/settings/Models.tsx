@@ -9,13 +9,15 @@ import { Dot, Row, Segmented, Select, SubHeading, TextInput, Toggle, save, useSe
 /** Small instruct model that returned valid JSON in our tests, ~2 GB. */
 const SUGGESTED_MODEL = "llama3.2:3b";
 
-type TaskField = "modelPairReview" | "modelOrchestratePlan" | "modelGoalJudge" | "modelStackPlan" | "modelReleaseNotes" | "modelHandoffBrief" | "modelMemorySuggest" | "modelSuggestions" | "modelWorkspaceName" | "modelCommitMessage" | "modelRoutineSummary" | "modelPrDescription" | "modelTeammateReport" | "modelChiefPlan" | "modelVoiceTidy";
+type TaskField = "modelPostmortem" | "modelDigest" | "modelPairReview" | "modelOrchestratePlan" | "modelGoalJudge" | "modelStackPlan" | "modelReleaseNotes" | "modelHandoffBrief" | "modelMemorySuggest" | "modelSuggestions" | "modelWorkspaceName" | "modelCommitMessage" | "modelRoutineSummary" | "modelPrDescription" | "modelTeammateReport" | "modelChiefPlan" | "modelVoiceTidy";
 
 const TASKS: { field: TaskField; label: string; description: string; optional: boolean }[] = [
   { field: "modelOrchestratePlan", label: "Orchestrator plans", description: "Splits one request into independent parts for Claude and Codex, with dependencies and acceptance checks.", optional: false },
   { field: "modelPairReview", label: "Pair review", description: "Short warnings while the agent edits. Default uses Claude Haiku.", optional: true },
   { field: "modelGoalJudge", label: "Goal completion", description: "Confirms completion when a goal has no acceptance checks. Off trusts the agent DONE marker.", optional: true },
   { field: "modelStackPlan", label: "Stack plans", description: "Proposes how to split a large change into a stack of small PRs. An unusable answer falls back to one layer per folder.", optional: false },
+  { field: "modelPostmortem", label: "Run postmortems", description: "Explains failure evidence and proposes lessons for repo memory.", optional: true },
+  { field: "modelDigest", label: "Weekly digest summary", description: "Adds one factual paragraph to the weekly digest. Off by default.", optional: true },
   { field: "modelReleaseNotes", label: "Release notes", description: "Tidies the drafted changelog in the Release panel on request. Off keeps the notes exactly as drafted.", optional: true },
   { field: "modelHandoffBrief", label: "Session hand-off brief", description: "Preserves goals, decisions and remaining work when starting a fresh session.", optional: false },
   { field: "modelMemorySuggest", label: "Memory suggestions", description: "Durable notes proposed after substantial agent turns.", optional: true },
@@ -112,7 +114,7 @@ export function Models() {
   const defaultLocal = s.localDefaultModel || installed[0] || "";
 
   const optionsFor = (field: TaskField, optional: boolean) => {
-    const current = s[field];
+    const current = s[field] ?? (field === "modelPostmortem" ? "default" : "off");
     const opts = [
       { value: "default", label: `Default (Claude ${field === "modelPairReview" ? "haiku" : s.suggestionModel})` },
       ...installed.map((m) => ({ value: `local:${m}`, label: `Local: ${m}` })),
@@ -215,7 +217,7 @@ export function Models() {
         </Row>
         {TASKS.map((t) => (
           <Row key={t.field} label={t.label} field={t.field} description={t.description}>
-            <Select<string> label={t.label} value={s[t.field]} options={optionsFor(t.field, t.optional)} onChange={(v) => void save({ [t.field]: v })} className="min-w-[220px]" />
+            <Select<string> label={t.label} value={s[t.field] ?? (t.field === "modelPostmortem" ? "default" : "off")} options={optionsFor(t.field, t.optional)} onChange={(v) => void save({ [t.field]: v })} className="min-w-[220px]" />
           </Row>
         ))}
         <Row label="Use local for all utility tasks" description="Points every task above at one local model. You can still change them one by one.">

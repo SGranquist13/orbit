@@ -26,6 +26,13 @@ pub const SIMPLIFY_MODELS: &[&str] = &["haiku", "sonnet", "opus"];
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
+    pub weekly_digest: bool,
+    pub weekly_digest_day: u8,
+    pub weekly_digest_time: String,
+    pub mcp_server: bool,
+    pub mcp_server_port: u16,
+    pub model_postmortem: String,
+    pub model_digest: String,
     pub voice_model: String,
     pub voice_device: String,
     pub voice_auto_send: bool,
@@ -197,6 +204,13 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            weekly_digest: false,
+            weekly_digest_day: 1,
+            weekly_digest_time: "09:00".into(),
+            mcp_server: false,
+            mcp_server_port: 4399,
+            model_postmortem: "default".into(),
+            model_digest: "off".into(),
             voice_model: "base.en".into(),
             voice_device: String::new(),
             voice_auto_send: false,
@@ -470,6 +484,9 @@ impl Settings {
         if self.model_pair_review != "haiku" { check_task_model("modelPairReview", &self.model_pair_review, true)?; }
         check_task_model("modelGoalJudge", &self.model_goal_judge, true)?;
         check_task_model("modelStackPlan", &self.model_stack_plan, false)?;
+        check_task_model("modelPostmortem", &self.model_postmortem, true)?;
+        check_task_model("modelDigest", &self.model_digest, true)?;
+        if self.mcp_server_port == 0 || self.weekly_digest_day > 6 || chrono::NaiveTime::parse_from_str(&self.weekly_digest_time, "%H:%M").is_err() { return Err("Invalid MCP port or weekly digest schedule".into()); }
         check_task_model("modelReleaseNotes", &self.model_release_notes, true)?;
         if !(1..=100_000).contains(&self.stack_suggest_lines) {
             return Err(format!("invalid stackSuggestLines {} (expected 1-100000)", self.stack_suggest_lines));
@@ -855,4 +872,15 @@ mod tests {
         let s = Settings::load(Some(r#"{"branchPrefix":""}"#), Some("old/"));
         assert_eq!(s.branch_prefix, "");
     }
+    #[test]
+    fn insights_settings_defaults_and_validation() {
+        let s = Settings::default();
+        assert!(!s.weekly_digest && !s.mcp_server);
+        assert_eq!((s.weekly_digest_day, s.weekly_digest_time.as_str(), s.mcp_server_port), (1,"09:00",4399));
+        assert_eq!((s.model_postmortem.as_str(),s.model_digest.as_str()),("default","off"));
+        for patch in [json!({"mcpServerPort":0}),json!({"weeklyDigestDay":7}),json!({"weeklyDigestTime":"25:00"}),json!({"modelPostmortem":"invalid"}),json!({"modelDigest":"invalid"})] {assert!(s.patched(&patch).is_err(),"{patch}");}
+        assert!(s.patched(&json!({"modelPostmortem":"off","modelDigest":"local:test","weeklyDigest":true,"mcpServer":true})).is_ok());
+        let empty:Settings=serde_json::from_str("{}").unwrap();assert_eq!(empty,s);
+    }
+
 }

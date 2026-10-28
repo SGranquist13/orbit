@@ -894,7 +894,7 @@ mod tests {
         b.workspace_id = Some("bl".into());
         db.insert_backlog(&b).unwrap();
         assert_eq!(db.last_user_message().unwrap(), None);
-        let msg = |t: &str| crate::agent::AgentEvent::UserMessage { text: t.into(), skill: None, images: vec![], files: vec![] };
+        let msg = |t: &str| crate::agent::AgentEvent::UserMessage { text: t.into(), skill: None, images: vec![], files: vec![], origin: None };
         db.append_event("bl", &msg("backlog")).unwrap();
         db.append_event("rt", &msg("routine")).unwrap();
         assert_eq!(db.last_user_message().unwrap(), None);

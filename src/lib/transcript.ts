@@ -18,7 +18,7 @@ export type Block =
   | { kind: "orchestration"; key: string; event: Extract<AgentEvent, { type: "orchestration" }> }
   | { kind: "goal"; key: string; event: Extract<AgentEvent, { type: "goal" }> }
   | { kind: "checks"; key: string; event: Extract<AgentEvent, { type: "checks" }>; sentFix?: boolean }
-  | { kind: "user"; key: string; text: string; skill?: string; images?: ImageRef[]; files?: FileRef[]; rewindSeq?: number }
+  | { kind: "user"; origin?: "mcp"; key: string; text: string; skill?: string; images?: ImageRef[]; files?: FileRef[]; rewindSeq?: number }
   | { kind: "assistant"; key: string; text: string }
   | { kind: "tools"; key: string; calls: ToolCallView[] }
   | {
@@ -85,7 +85,7 @@ export function fold(events: StoredEvent[]): Block[] {
       case "userMessage":
         if (last?.kind === "checks" && last.event.status === "running") blocks.pop();
         if (ev.skill === "orbit:checks" && last?.kind === "checks") last.sentFix = true;
-        blocks.push({ kind: "user", key, text: ev.text, skill: ev.skill, images: ev.images, files: ev.files, rewindSeq: lastTurnSeq });
+        blocks.push({ kind: "user", key, origin: ev.origin, text: ev.text, skill: ev.skill, images: ev.images, files: ev.files, rewindSeq: lastTurnSeq });
         break;
       case "message":
         if (ev.text.trim()) blocks.push({ kind: "assistant", key, text: ev.text });

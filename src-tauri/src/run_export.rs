@@ -366,6 +366,7 @@ mod tests {
             ts: 0,
             commit_sha: None,
             event: AgentEvent::UserMessage {
+                origin: None,
                 text: "<script src=\"evil\">alert(1)</script>\n![x](https://evil)\n**hello**"
                     .into(),
                 skill: None,

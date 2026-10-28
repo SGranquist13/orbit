@@ -165,7 +165,7 @@ export function TextInput({
   placeholder?: string;
   label: string;
   className?: string;
-  type?: "text" | "password";
+  type?: "text" | "password" | "number" | "time";
 }) {
   const [draft, setDraft] = useState(value);
   const focused = useRef(false);

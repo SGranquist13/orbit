@@ -2645,4 +2645,44 @@ await step("search-scrubber-share", async () => {
   if (/<script\s+src/i.test(html)) throw new Error("export contains an external script");
 });
 
+// Written for Wave 4.6B; intentionally not run during implementation.
+await step("orbit-mcp-server", async () => {
+  const before = await invoke("get_settings");
+  const ws = await needClaudeWs("orbit-mcp-server", w => w.agent === "claude" && w.model === "haiku" && w.status !== "running");
+  await until("MCP target is idle", async () => (await invoke("list_workspaces")).find(w => w.id === ws.id)?.status !== "running", 120_000, 1000);
+  const eventsBefore = await invoke("load_events", { id: ws.id });
+  const lastSeq = eventsBefore.at(-1)?.seq ?? 0;
+  try {
+    await invoke("update_settings", { patch: { mcpServer: true, mcpServerPort: 4399 } });
+    const status = await invoke("mcp_server_status");
+    if (!status.address || !status.token) throw new Error("MCP server did not start");
+    const url = `http://${status.address}/mcp`;
+    const rpc = async (method, params = {}) => {
+      const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${status.token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+      if (!response.ok) throw new Error(`MCP HTTP ${response.status}`);
+      const reply = await response.json();
+      if (reply.error || reply.result?.isError) throw new Error(JSON.stringify(reply));
+      return reply.result;
+    };
+    await rpc("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "orbit-e2e", version: "1" } });
+    const tools = (await rpc("tools/list")).tools;
+    for (const name of ["list_workspaces", "get_workspace", "send_message", "create_workspace", "list_inbox"]) if (!tools.some(t => t.name === name)) throw new Error(`Missing ${name}`);
+    const list = JSON.parse((await rpc("tools/call", { name: "list_workspaces", arguments: {} })).content[0].text);
+    const expected = await invoke("list_workspaces");
+    for (const workspace of expected) if (!list.some(w => w.id === workspace.id)) throw new Error(`e2e workspace ${workspace.id} missing from MCP`);
+    const unauthorized = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }) });
+    if (unauthorized.status !== 401) throw new Error("MCP accepted a missing token");
+    if (ws.model !== "haiku") throw new Error("MCP e2e requires the existing Haiku workspace");
+    await rpc("tools/call", { name: "send_message", arguments: { workspaceId: ws.id, text: "Reply with the single word orbit." } });
+    await until("MCP message runs a turn", async () => (await invoke("load_events", { id: ws.id })).some(e => e.seq > lastSeq && e.event.type === "turnCompleted"), 180_000, 1000);
+    const after = (await invoke("load_events", { id: ws.id })).filter(e => e.seq > lastSeq);
+    if (!after.some(e => e.event.type === "userMessage" && e.event.origin === "mcp")) throw new Error("MCP origin was not persisted");
+    const completed = after.find(e => e.event.type === "turnCompleted");
+    if (completed?.event.isError) throw new Error(completed.event.error || "MCP turn failed");
+    if (!after.some(e => e.event.type === "message")) throw new Error("MCP turn has no assistant reply");
+  } finally {
+    await invoke("update_settings", { patch: { mcpServer: before.mcpServer, mcpServerPort: before.mcpServerPort } });
+  }
+});
+
 await h.finish();

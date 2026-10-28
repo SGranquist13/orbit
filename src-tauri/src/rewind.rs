@@ -53,7 +53,7 @@ pub fn turn_points(rows: &[StoredEvent]) -> Vec<TurnPoint> {
     let mut turn_index = 0;
     for row in rows {
         match &row.event {
-            AgentEvent::UserMessage { text, skill, images, files } => {
+            AgentEvent::UserMessage { text, skill, images, files, .. } => {
                 user = preview(&db::user_preview(text.clone(), skill.clone(), images, files));
             }
             AgentEvent::TurnCompleted { .. } => {
@@ -84,7 +84,7 @@ fn target(rows: &[StoredEvent], seq: i64) -> anyhow::Result<TurnPoint> {
 
 fn handover(rows: &[StoredEvent], kept: &TurnPoint) -> String {
     let discarded = rows.iter().filter(|r| r.seq > kept.seq).filter_map(|r| match &r.event {
-        AgentEvent::UserMessage { text, skill, images, files } => Some(preview(&db::user_preview(text.clone(), skill.clone(), images, files))),
+        AgentEvent::UserMessage { text, skill, images, files, .. } => Some(preview(&db::user_preview(text.clone(), skill.clone(), images, files))),
         _ => None,
     }).collect::<Vec<_>>().join("; ");
     let mut note = format!(
@@ -93,7 +93,7 @@ fn handover(rows: &[StoredEvent], kept: &TurnPoint) -> String {
     );
     for row in rows.iter().filter(|r| r.seq <= kept.seq) {
         match &row.event {
-            AgentEvent::UserMessage { text, skill, images, files } => {
+            AgentEvent::UserMessage { text, skill, images, files, .. } => {
                 note.push_str(&format!("User: {}\n", db::user_preview(text.clone(), skill.clone(), images, files)));
             }
             AgentEvent::Message { text } => note.push_str(&format!("Assistant: {text}\n")),
@@ -205,7 +205,7 @@ mod tests {
         StoredEvent { seq, ts: 0, event, commit_sha: sha.map(str::to_owned) }
     }
     fn user(seq: i64, text: &str) -> StoredEvent {
-        row(seq, AgentEvent::UserMessage { text: text.into(), skill: None, images: vec![], files: vec![] }, None)
+        row(seq, AgentEvent::UserMessage { text: text.into(), skill: None, images: vec![], files: vec![], origin: None }, None)
     }
     fn done(seq: i64, sha: Option<&str>) -> StoredEvent {
         row(seq, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: false, error: None, interrupted: false }, sha)

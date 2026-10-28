@@ -93,6 +93,8 @@ pub enum AgentEvent {
     UserMessage {
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         skill: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         images: Vec<ImageRef>,

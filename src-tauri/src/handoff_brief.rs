@@ -90,7 +90,7 @@ pub fn render(brief: &Brief) -> String {
 mod tests {
     use super::*;
     fn row(event: AgentEvent) -> StoredEvent { StoredEvent { seq: 1, ts: 0, event, commit_sha: None } }
-    fn user(text: &str) -> StoredEvent { row(AgentEvent::UserMessage { text: text.into(), skill: None, images: vec![], files: vec![] }) }
+    fn user(text: &str) -> StoredEvent { row(AgentEvent::UserMessage { text: text.into(), skill: None, images: vec![], files: vec![], origin: None }) }
     fn end() -> StoredEvent { row(AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: false, error: None, interrupted: false }) }
     #[test]
     fn gather_keeps_original_and_newest_turns_with_cap() {

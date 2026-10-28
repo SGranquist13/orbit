@@ -174,6 +174,27 @@ pub struct MemoryProposal {
 }
 
 static EDIT: Mutex<()> = Mutex::new(());
+/// An explicitly accepted postmortem lesson shares the memory editor lock and proposal ledger.
+pub fn accept_postmortem(app: &AppHandle, state: &AppState, workspace_id: &str, text: &str) -> anyhow::Result<()> {
+    use sha2::{Digest, Sha256};
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() || text.chars().count() > 300 { anyhow::bail!("Lesson must be 1-300 characters"); }
+    {
+        let _edit = crate::relock(&EDIT);
+        let ws = state.db().workspace(workspace_id)?;
+        let scope = Scope::parse("repo", Some(&ws.repo_id))?;
+        let hash = format!("{:x}", Sha256::digest(text.as_bytes()));
+        let id = format!("postmortem-{workspace_id}-{hash}");
+        let existing = state.db().memory_proposal(&id).is_ok();
+        if existing { return Ok(()); }
+        let old = read(&state.home, &scope)?;
+        if !is_duplicate(&text, &old) { append_entry(&state.home, &scope, &text)?; }
+        state.db().memory_insert(&MemoryProposal { id, scope: "repo".into(), repo_id: Some(ws.repo_id), workspace_id: Some(workspace_id.into()), text, reason: "Accepted postmortem lesson".into(), status: "accepted".into(), created_at: db::now(), decided_at: Some(db::now()) })?;
+    }
+    changed(app, state, true);
+    Ok(())
+}
+
 static LAST: OnceLock<Mutex<HashMap<PathBuf, Instant>>> = OnceLock::new();
 
 /// `notes`: a notes file changed, so idle sessions restart to pick it up on their next message.
@@ -526,6 +547,7 @@ mod tests {
             interrupted: false,
         };
         let user = |text: &str| AgentEvent::UserMessage {
+            origin: None,
             text: text.into(),
             skill: None,
             images: vec![],

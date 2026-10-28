@@ -489,6 +489,7 @@ pub fn start(app: AppHandle, state: AppState) {
         let _ = state.db().fail_stale_runs(db::now(), "Orbit closed during the run");
         crate::backlog::init(&state);
         loop {
+            crate::insights::digest_tick(&app, &state).await;
             tick(&app, &state).await;
             crate::backlog::pickup(&app, &state).await;
             tokio::time::sleep(std::time::Duration::from_secs(TICK_SECS)).await;
@@ -1287,7 +1288,7 @@ mod tests {
         let ev = |seq: i64, event: AgentEvent| db::StoredEvent { seq, ts: 0, event, commit_sha: None };
         let events = vec![
             ev(1, AgentEvent::Message { text: "old run".into() }),
-            ev(2, AgentEvent::UserMessage { text: "go".into(), skill: None, images: vec![], files: vec![] }),
+            ev(2, AgentEvent::UserMessage { text: "go".into(), skill: None, images: vec![], files: vec![], origin: None }),
             ev(3, AgentEvent::Message { text: "one".into() }),
             ev(4, AgentEvent::TurnStarted),
             ev(5, AgentEvent::Message { text: "two".into() }),

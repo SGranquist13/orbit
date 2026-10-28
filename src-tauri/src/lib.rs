@@ -50,6 +50,8 @@ mod targets;
 mod forecast;
 mod deps;
 mod usage;
+mod insights;
+mod mcp_server;
 mod voice;
 
 use agent::{AgentEvent, AgentKind, Command, FileRef, ImageRef, SessionConfig, SessionHandle};
@@ -967,7 +969,7 @@ fn send(app: &AppHandle, state: &AppState, id: &str, display: String, skill: Opt
 fn send_with_images(app: &AppHandle, state: &AppState, id: &str, display: String, skill: Option<String>, payload: String, images: Vec<ImageRef>, files: Vec<FileRef>) -> anyhow::Result<()> {
     let result = {
         let _operation = rewind::operation_lock();
-        send_with_images_inner(app, state, id, display, skill, payload, images, files)
+        send_with_images_inner(app, state, id, display, skill, payload, images, files, None)
     };
     if let Err(e) = &result {
         on_agent_event(app, state, id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: true, error: Some(e.to_string()), interrupted: false });
@@ -976,10 +978,10 @@ fn send_with_images(app: &AppHandle, state: &AppState, id: &str, display: String
 }
 
 #[allow(clippy::too_many_arguments)]
-fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: String, skill: Option<String>, payload: String, images: Vec<ImageRef>, files: Vec<FileRef>) -> anyhow::Result<()> {
+fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: String, skill: Option<String>, payload: String, images: Vec<ImageRef>, files: Vec<FileRef>, origin: Option<String>) -> anyhow::Result<()> {
     if handoff_busy(id) { anyhow::bail!("Writing hand-off brief..."); }
     let ws = state.db().workspace(id)?;
-    on_agent_event(app, state, id, AgentEvent::UserMessage { text: display, skill, images: images.clone(), files: files.clone() });
+    on_agent_event(app, state, id, AgentEvent::UserMessage { text: display, skill, images: images.clone(), files: files.clone(), origin });
     // Attached files are read by the agent with its own tools, so it gets their paths.
     let payload = format!("{payload}{}", images::files_block(&files));
     // Pending role hand-over note from a profile switch goes to the agent, not the transcript.
@@ -1002,6 +1004,18 @@ fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: 
         return Ok(());
     }
     deliver_message(app, state, &ws, payload, images)
+}
+
+// MCP messages share the normal send path, operation lock and failure reporting.
+fn send_mcp(app: &AppHandle, state: &AppState, id: &str, text: String) -> anyhow::Result<()> {
+    let result = {
+        let _operation = rewind::operation_lock();
+        send_with_images_inner(app, state, id, text.clone(), None, text, vec![], vec![], Some("mcp".into()))
+    };
+    if let Err(e) = &result {
+        on_agent_event(app, state, id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: true, error: Some(e.to_string()), interrupted: false });
+    }
+    result
 }
 
 fn deliver_message(app: &AppHandle, state: &AppState, ws: &Workspace, payload: String, images: Vec<ImageRef>) -> anyhow::Result<()> {
@@ -1216,6 +1230,7 @@ async fn pr_status(app: AppHandle, state: State<'_, AppState>, id: String) -> Cm
     let ws = state.db().workspace(&id).map_err(err)?;
     let pr = tauri::async_runtime::spawn_blocking(move || gh::pr_status(Path::new(&ws.path), &ws.branch))
         .await.map_err(err)?.map_err(err)?;
+    insights::observe_pr(&state, &id, pr.as_ref());
     if pr.as_ref().is_some_and(|p| p.state == "OPEN") { review::after_ship(&app, &state, &id); }
     if pr.as_ref().is_some_and(|p| p.state == "MERGED") { deps::on_merged(&app, &state, &id); }
     if let Some(p) = &pr { pr_comments::observe(&app, &state, &id, p); linear::observe(&state, &id, &p.state, &p.url); }
@@ -1267,7 +1282,7 @@ async fn compact_session(app: AppHandle, state: State<'_, AppState>, id: String)
     if ws.agent_session_id.is_none() {
         return Err("Nothing to compact yet".into());
     }
-    on_agent_event(&app, &state, &id, AgentEvent::UserMessage { text: "/compact".into(), skill: None, images: vec![], files: vec![] });
+    on_agent_event(&app, &state, &id, AgentEvent::UserMessage { text: "/compact".into(), skill: None, images: vec![], files: vec![], origin: None });
     let handle = ensure_session(&app, &state, &ws).map_err(err)?;
     if !handle.send(Command::Compact) {
         state.sessions_lock().remove(&id);
@@ -1617,6 +1632,9 @@ async fn update_settings(app: AppHandle, state: State<'_, AppState>, patch: serd
     if before.remote_enabled != after.remote_enabled || before.remote_port != after.remote_port {
         remote::apply(&app, &state).await;
     }
+    if before.mcp_server != after.mcp_server || before.mcp_server_port != after.mcp_server_port {
+        let _ = mcp_server::apply(&app, &state).await;
+    }
     if before.slack_enabled != after.slack_enabled {
         slack::apply(&app, &state).await;
     }
@@ -1829,10 +1847,14 @@ pub fn run() {
             tauri::async_runtime::spawn(async move { slack::apply(&slack_handle, &slack_state).await });
             // Keeps idle workspaces close to base (Settings > Git).
             trunk::start(app.handle().clone(), state.clone());
+            let (mcp_app, mcp_state) = (app.handle().clone(), state.clone());
+            tauri::async_runtime::spawn(async move { let _ = mcp_server::apply(&mcp_app, &mcp_state).await; });
             routines::start(app.handle().clone(), state);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            insights::insights_report, insights::run_postmortem, insights::postmortem_save, insights::weekly_digest_get, insights::weekly_digest_dismiss,
+            mcp_server::mcp_server_status, mcp_server::mcp_server_regenerate,
             targets::list_targets, targets::save_target, targets::delete_target, targets::test_target,
             approvals::approvals_list, approvals::approval_decide, approvals::approval_default_rules,
             goals::goal_start, goals::goal_pause, goals::goal_resume, goals::goal_stop, goals::goal_get, goals::goals_list,

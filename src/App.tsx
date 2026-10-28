@@ -1,3 +1,4 @@
+import { Postmortem } from "./components/Postmortem";
 import { ShareRun } from "./components/ShareRun";
 import { FolderPlus, Plus, X } from "lucide-react";
 import { Suspense, lazy, useEffect, useState } from "react";
@@ -108,6 +109,7 @@ export default function App() {
       )}
       {paletteOpen && <Palette />}
       <ShareRun />
+      <Postmortem />
       <ReleasePanel />
       {packsOpen && <Lazy fallback={null}><Packs /></Lazy>}
       {ticketOpen && <Lazy fallback={null}><NewTicket /></Lazy>}

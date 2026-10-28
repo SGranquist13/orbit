@@ -1,3 +1,4 @@
+import { openPostmortem } from "./Postmortem";
 import { TranscriptSearch } from "./TranscriptSearch";
 import { shareRun } from "./ShareRun";
 import { useTranscriptNavigation } from "../stores/transcriptNavigation";
@@ -129,6 +130,12 @@ export function Palette() {
               ))}
             </Command.Group>
           )}
+          <Command.Group heading="Insights" className={heading}>
+            {selected && <Command.Item className={item} value="Why did this run go wrong? Postmortem" onSelect={run(() => openPostmortem(selected.id))}>Why did this run go wrong?</Command.Item>}
+            <Command.Item className={item} value="Outcomes and prompt analytics" onSelect={run(() => { try { sessionStorage.setItem("usage:tab", "outcomes"); } catch { /* storage unavailable */ } window.dispatchEvent(new Event("orbit-usage-outcomes")); openSettingsAt("usage"); })}>Outcomes and prompt analytics</Command.Item>
+            <Command.Item className={item} value="Weekly digest settings" onSelect={run(() => openSettingsAt("general"))}>Weekly digest settings</Command.Item>
+            <Command.Item className={item} value="Orbit MCP server settings" onSelect={run(() => openSettingsAt("mcp"))}>Orbit MCP server settings</Command.Item>
+          </Command.Group>
           <Command.Group heading="Conflicts and dependencies" className={heading}>
             <Command.Item className={item} value="Conflict forecast (which workspaces will conflict, merge order)" onSelect={run(() => {
               try { sessionStorage.setItem("inbox:tab", "all"); } catch { /* storage unavailable */ }

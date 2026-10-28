@@ -453,13 +453,20 @@ pub struct MergeOutcome {
 /// Runs after a successful merge: archive the workspace (if enabled), then sync the repo's other
 /// workspaces, those overlapping the merged one first.
 pub async fn after_merge(app: &AppHandle, state: &AppState, ws_id: &str) -> MergeOutcome {
+    crate::insights::mark_merged(state, ws_id);
     let settings = state.settings();
     // Dependents start from the updated base, so they go before the archive step removes this workspace.
     crate::deps::on_merged(app, state, ws_id);
     {
         // Tell Linear (comment / complete) before the archive step removes the worktree `gh` reads the PR from.
         let (st, id) = (state.clone(), ws_id.to_string());
-        let _ = tauri::async_runtime::spawn_blocking(move || crate::linear::on_merged(&st, &id)).await;
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let ws = st.db().workspace(&id);
+            if let Ok(ws) = ws {
+                if let Ok(pr) = crate::gh::pr_status(std::path::Path::new(&ws.path), &ws.branch) { crate::insights::observe_pr(&st, &id, pr.as_ref()); }
+            }
+            crate::linear::on_merged(&st, &id)
+        }).await;
     }
     let Ok(ws) = state.db().workspace(ws_id) else { return MergeOutcome { archived: false } };
     let Ok(repo) = state.db().repo(&ws.repo_id) else { return MergeOutcome { archived: false } };

@@ -295,7 +295,7 @@ mod tests {
     #[test]
     fn old_events_deserialize() {
         let ev: AgentEvent = serde_json::from_str(r#"{"type":"userMessage","text":"hi","skill":null}"#).unwrap();
-        assert_eq!(ev, AgentEvent::UserMessage { text: "hi".into(), skill: None, images: vec![], files: vec![] });
+        assert_eq!(ev, AgentEvent::UserMessage { text: "hi".into(), skill: None, images: vec![], files: vec![], origin: None });
         let json = serde_json::to_string(&ev).unwrap();
         assert!(!json.contains("images") && !json.contains("files"));
         let ev: AgentEvent = serde_json::from_str(r#"{"type":"toolResult","id":"a","output":"","isError":false}"#).unwrap();

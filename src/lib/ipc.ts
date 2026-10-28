@@ -370,7 +370,7 @@ export type AgentEvent =
   | { type: "sessionStarted"; sessionId: string; model: string | null }
   | { type: "goal"; status: Goal["status"]; reason: string | null; turn: number; maxTurns: number }
   | { type: "checks"; status: "running" | "passed" | "failed" | "timedOut" | "installFailed"; command: string; tail: string | null; attempt: number; max: number; durationMs: number | null }
-  | { type: "userMessage"; text: string; skill?: string; images?: ImageRef[]; files?: FileRef[] }
+  | { type: "userMessage"; text: string; origin?: "mcp"; skill?: string; images?: ImageRef[]; files?: FileRef[] }
   | { type: "turnStarted" }
   | { type: "plan"; items: PlanItem[]; explanation: string | null }
   | { type: "textDelta"; text: string }
@@ -737,6 +737,14 @@ export interface Settings {
   modelGoalJudge: string;
   modelStackPlan: string;
   modelReleaseNotes: string;
+  // Optional for older mock settings seeds; the backend always supplies these defaults.
+  modelPostmortem?: string;
+  modelDigest?: string;
+  weeklyDigest?: boolean;
+  weeklyDigestDay?: number;
+  weeklyDigestTime?: string;
+  mcpServer?: boolean;
+  mcpServerPort?: number;
   stackSuggestLines: number;
   modelPairReview: string;
   pairDefault: boolean;

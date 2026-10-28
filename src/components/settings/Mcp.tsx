@@ -1,3 +1,4 @@
+import { OrbitMcpServer } from "./OrbitMcpServer";
 import { LoaderCircle, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { confirmAction } from "../../lib/confirm";
@@ -122,6 +123,7 @@ export function Mcp() {
 
   return (
     <div>
+      <OrbitMcpServer />
       <div className="flex gap-2 py-3">
         <Button variant="outline" onClick={() => setEditing(blank())}><Plus className="size-3.5" />Add server</Button>
         <Button variant="outline" onClick={() => void startImport()}>Import from Claude</Button>

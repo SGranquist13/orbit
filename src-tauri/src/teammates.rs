@@ -637,7 +637,7 @@ fn seen_key(slug: &str) -> String {
     format!("teammate_seen:{slug}")
 }
 
-fn view(state: &AppState, teammate: Teammate) -> TeammateView {
+pub(crate) fn view(state: &AppState, teammate: Teammate) -> TeammateView {
     let slug = teammate.slug.clone();
     // Bind each db result first: the guard must be dropped before the next lock.
     let tasks = state.db().teammate_tasks(&slug).unwrap_or_default();

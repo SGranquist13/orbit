@@ -1,3 +1,4 @@
+import { OutcomesSection } from "./OutcomesSection";
 import { useEffect, useMemo, useState } from "react";
 import { api, type UsageReport, type UsageTotals } from "../../lib/ipc";
 import { formatCost, formatTokens } from "../../lib/transcript";
@@ -26,6 +27,11 @@ const cost = (t: UsageTotals) => (t.costUsd > 0 ? formatCost(t.costUsd) : "—")
 
 /** Tokens, cost and context fill across every workspace. Rendered inside Settings. */
 export function UsageSection() {
+  const [tab, setTab] = useState(() => { try { return sessionStorage.getItem("usage:tab") === "outcomes" ? "outcomes" : "usage"; } catch { return "usage"; } });
+  useEffect(() => { const onTab = () => setTab("outcomes"); window.addEventListener("orbit-usage-outcomes", onTab); return () => window.removeEventListener("orbit-usage-outcomes", onTab); }, []);
+  return <div className="space-y-5"><div role="tablist" aria-label="Usage view" className="flex gap-2 border-b border-line pb-2">{[["usage", "Usage"], ["outcomes", "Outcomes"]].map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} className={cn("rounded-[4px] px-3 py-1 text-[12px]", tab === id ? "bg-accent text-accent-fg" : "text-mute hover:bg-hover")} onClick={() => setTab(id)}>{label}</button>)}</div>{tab === "usage" ? <UsageDetails /> : <OutcomesSection />}</div>;
+}
+function UsageDetails() {
   const [period, setPeriod] = useState<Period>("7d");
   const [report, setReport] = useState<UsageReport | null>(null);
   const [failed, setFailed] = useState<string | null>(null);

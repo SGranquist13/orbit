@@ -1,3 +1,4 @@
+import { DigestInboxItem } from "./WeeklyDigest";
 import { Clock } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { attemptsReady, attemptLetter } from "../lib/attempts";
@@ -209,6 +210,7 @@ export function Inbox() {
       <div className="border-t-[1.5px] border-line" />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
+        <DigestInboxItem />
         {tab === "all" && <Conflicts />}
         {rows.length === 0 && teammateRows.length === 0 && readyGroups.length === 0 ? (
           <div className="grid h-full place-items-center">

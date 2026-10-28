@@ -32,17 +32,21 @@ pub enum Task {
     HandoffBrief,
     StackPlan,
     ReleaseNotes,
+    Postmortem,
+    Digest,
 }
 
 impl Task {
     /// Optional tasks are simply skipped when their backend fails; required ones fall back to Claude.
     pub fn optional(self) -> bool {
-        matches!(self, Task::PairReview | Task::ReleaseNotes | Task::Suggestions | Task::WorkspaceName | Task::VoiceTidy | Task::MemorySuggest | Task::GoalJudge)
+        matches!(self, Task::Postmortem | Task::Digest | Task::PairReview | Task::ReleaseNotes | Task::Suggestions | Task::WorkspaceName | Task::VoiceTidy | Task::MemorySuggest | Task::GoalJudge)
     }
 
     /// The task's setting: "default" | "off" | "local:<model>".
     fn setting(self, s: &Settings) -> &str {
         match self {
+            Task::Postmortem => &s.model_postmortem,
+            Task::Digest => &s.model_digest,
             Task::Suggestions => &s.model_suggestions,
             Task::WorkspaceName => &s.model_workspace_name,
             Task::CommitMessage => &s.model_commit_message,
