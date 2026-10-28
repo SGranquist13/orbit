@@ -51,6 +51,12 @@ export function NewWorkspace() {
   const [turns, setTurns] = useState(() => settings?.goalDefaultTurns ?? 20);
   const [minutes, setMinutes] = useState(() => settings?.goalDefaultMinutes ?? 120);
   const [name, setName] = useState("");
+  // "Start after": hold the task until another live workspace of the repo merges or finishes.
+  const allWorkspaces = useApp((s) => s.workspaces);
+  const [afterId, setAfterId] = useState(() => useApp.getState().newWorkspacePrefill?.afterWorkspaceId ?? "");
+  const [afterMode, setAfterMode] = useState<"merged" | "done">("merged");
+  const candidates = allWorkspaces.filter((w) => w.repoId === repoId);
+  const after = candidates.some((w) => w.id === afterId) ? afterId : "";
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   // A template fills the prompt from a small form and pre-sets agent, model, role and goal.
@@ -70,7 +76,8 @@ export function NewWorkspace() {
   });
   const patchExtra = (i: number, patch: Partial<{ agent: AgentKind; model: string }>) =>
     setExtras((list) => list.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-  const attempts = !orchestrate && !goalMode && count > 1 && !!prompt.trim();
+  const waiting = !!after && !orchestrate && !goalMode && !!prompt.trim();
+  const attempts = !orchestrate && !goalMode && !waiting && count > 1 && !!prompt.trim();
 
   useEffect(() => {
     if (!repos.some((r) => r.id === repoId)) setRepoId(selectedRepo ?? repos[0]?.id ?? "");
@@ -116,7 +123,7 @@ export function NewWorkspace() {
   const close = () => useApp.getState().setNewWorkspaceOpen(false);
 
   const create = async () => {
-    if (!repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1))) return;
+    if (!repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || (!!after && !goalMode && !orchestrate && !prompt.trim())) return;
     setBusy(true);
     localStorage.setItem("lastRepo", repoId);
     try {
@@ -148,6 +155,7 @@ export function NewWorkspace() {
         model: model || null,
         prompt: !goalMode && prompt.trim() ? prompt : null,
         profile: profile?.id ?? null,
+        ...(waiting ? { afterWorkspaceId: after, afterMode } : {}),
       });
       useApp.getState().upsertWorkspace(ws);
       useApp.getState().select(ws.id);
@@ -263,7 +271,38 @@ export function NewWorkspace() {
           </div>
         )}
 
-        <div data-testid="attempts-control" hidden={goalMode || orchestrate} className="border-t border-line px-3 py-2.5">
+        {candidates.length > 0 && (
+          <div data-testid="start-after" hidden={goalMode || orchestrate} className="flex items-center gap-2 border-t border-line px-3 py-2.5">
+            <span className="label text-mute">Start after</span>
+            <select
+              data-testid="start-after-select"
+              value={after}
+              onChange={(e) => setAfterId(e.target.value)}
+              className="h-7 min-w-0 max-w-[220px] flex-1 truncate rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
+            >
+              <option value="">Start now</option>
+              {candidates.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+            </select>
+            {after && (
+              <select
+                data-testid="start-after-mode"
+                value={afterMode}
+                onChange={(e) => setAfterMode(e.target.value as "merged" | "done")}
+                className="h-7 rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
+              >
+                <option value="merged">merges</option>
+                <option value="done">finishes</option>
+              </select>
+            )}
+            {after && !prompt.trim() && <span className="text-[11.5px] text-mute">Write the task to hold.</span>}
+          </div>
+        )}
+
+        <div data-testid="attempts-control" hidden={goalMode || orchestrate || waiting} className="border-t border-line px-3 py-2.5">
           <div className="flex items-center gap-2">
             <span className="label text-mute">Attempts</span>
             <div className="flex rounded-[4px] border-[1.5px] border-line-strong p-0.5">
@@ -377,9 +416,9 @@ export function NewWorkspace() {
             <Kbd>Ctrl</Kbd>
             <Kbd>Enter</Kbd>
           </span>
-          <Button variant="primary" onClick={() => void create()} disabled={!repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim())}>
+          <Button variant="primary" onClick={() => void create()} disabled={!repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (!!after && !goalMode && !orchestrate && !prompt.trim())}>
             {busy && <LoaderCircle className="size-3.5 animate-spin" />}
-            {orchestrate ? "Plan orchestration" : attempts ? `Start ${count} attempts` : prompt.trim() ? "Start" : "Create"}
+            {orchestrate ? "Plan orchestration" : waiting ? "Queue" : attempts ? `Start ${count} attempts` : prompt.trim() ? "Start" : "Create"}
           </Button>
         </div>
       </div>

@@ -2472,4 +2472,30 @@ await step("backlog-templates", async () => {
   await invoke("template_delete", { id: tpl.id });
 });
 
+await step("conflict-forecast-and-deps", async () => {
+  const repoId = (await invoke("list_repos"))[0].id;
+  const make = (name, prompt, extra = {}) => invoke("create_workspace", { repoId, name, agent: "claude", model: "haiku", prompt, ...extra });
+  const finished = (id, label) => until(label, async () => (await invoke("list_workspaces")).find((w) => w.id === id && w.status === "done"), 240_000, 1000);
+  // Two workspaces write a different word to the same line of the same new file.
+  const a = await make("Forecast A", "Use the Write tool to create forecast.txt containing exactly the single word alpha. Reply with the one word: done.");
+  const b = await make("Forecast B", "Use the Write tool to create forecast.txt containing exactly the single word beta. Reply with the one word: done.");
+  await finished(a.id, "A finished");
+  await finished(b.id, "B finished");
+  const pair = await until("forecast reports the conflict", async () => {
+    const pairs = await invoke("conflict_forecast");
+    return pairs.find((p) => [p.a, p.b].includes(a.id) && [p.a, p.b].includes(b.id) && p.conflict);
+  }, 60_000, 2000);
+  if (!pair.conflictFiles.includes("forecast.txt")) throw new Error(`conflict should name forecast.txt: ${JSON.stringify(pair)}`);
+  // Start after: C is created idle with its prompt held, and runs once A's next turn finishes.
+  const c = await make("Forecast C", "Reply with exactly one word: pong", { afterWorkspaceId: a.id, afterMode: "done" });
+  if (c.afterWorkspaceId !== a.id || c.afterMode !== "done" || !c.queuedPrompt) throw new Error(`C should be waiting for A: ${JSON.stringify(c)}`);
+  if ((await wsEvents(c.id)).some((e) => e.type === "userMessage")) throw new Error("C started before A finished");
+  const missing = await make("Forecast D", "x", { afterWorkspaceId: "no-such-workspace", afterMode: "done" }).then(() => null, (e) => String(e));
+  if (!missing) throw new Error("a dependency on a missing workspace should be refused");
+  await invoke("send_message", { id: a.id, text: "Reply with exactly one word: pong" });
+  await until("C started after A finished", async () => (await wsEvents(c.id)).find((e) => e.type === "userMessage" && e.text === "Reply with exactly one word: pong"), 240_000, 1000);
+  const started = (await invoke("list_workspaces")).find((w) => w.id === c.id);
+  if (started.afterWorkspaceId || started.queuedPrompt) throw new Error(`C should no longer be waiting: ${JSON.stringify(started)}`);
+});
+
 await h.finish();

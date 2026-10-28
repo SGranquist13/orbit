@@ -39,6 +39,8 @@ mod handoff;
 mod handoff_brief;
 mod teammates;
 mod trunk;
+mod forecast;
+mod deps;
 mod usage;
 mod voice;
 
@@ -266,6 +268,7 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
             memory::suggest(app, state, ws_id, memory::turn_events(&events));
         }
         attempts::finish_turn(app, state, ws_id, &ev);
+        deps::on_turn_finished(app, state, ws_id, *is_error, *interrupted);
         pr_comments::finish_turn(app, state, ws_id, *is_error, *interrupted);
         orchestrator::finish_turn(app, state, ws_id, &ev, goal_turn);
         teammates::finish_turn(app, state, ws_id, *is_error, error.as_deref(), *interrupted);
@@ -585,8 +588,29 @@ async fn create_workspace(
     prompt: Option<String>,
     issue_number: Option<i64>,
     profile: Option<String>,
+    after_workspace_id: Option<String>,
+    after_mode: Option<String>,
 ) -> CmdResult<Workspace> {
-    let ws = create_workspace_inner(&app, &state, NewWorkspaceArgs { repo_id, name, agent, model, issue_number, profile, routine_id: None, branch_prefix: None, teammate: None, start_ref: None, attempt_group: None, branch_suffix: None, branch: None, existing_branch: false }).await?;
+    // "Start after": validate first, branch from A's tip for "finishes", and hold the prompt back.
+    let after = match (after_workspace_id.filter(|a| !a.is_empty()), prompt.as_deref().filter(|p| !p.trim().is_empty())) {
+        (Some(target), Some(_)) => {
+            let mode = after_mode.unwrap_or_else(|| deps::MODE_MERGED.into());
+            deps::check_new(&state, &repo_id, &mode, &target)?;
+            Some((target, mode))
+        }
+        (Some(_), None) => return Err("Add a task to start after another workspace".into()),
+        _ => None,
+    };
+    let start_ref = after.as_ref().and_then(|(t, m)| deps::start_ref_for(&state, m, t));
+    let ws = create_workspace_inner(&app, &state, NewWorkspaceArgs { repo_id, name, agent, model, issue_number, profile, routine_id: None, branch_prefix: None, teammate: None, start_ref, attempt_group: None, branch_suffix: None, branch: None, existing_branch: false }).await?;
+    if let (Some((target, mode)), Some(p)) = (after, prompt.as_deref()) {
+        if issue_number.is_none() && is_derived_name(&ws.name, p) {
+            tauri::async_runtime::spawn(name_workspace(app.clone(), state.inner().clone(), ws.id.clone(), ws.name.clone(), p.to_string()));
+        }
+        let waiting = state.db().set_waiting(&ws.id, &target, &mode, p).map_err(err)?;
+        emit_workspace(&app, &waiting);
+        return Ok(waiting);
+    }
     if let Some(p) = prompt.filter(|p| !p.trim().is_empty()) {
         // Issues already have titles, and a typed name is kept: only the auto-derived one is replaced.
         if issue_number.is_none() && is_derived_name(&ws.name, &p) {
@@ -650,7 +674,7 @@ async fn start_issue(
     agent: String,
     model: Option<String>,
 ) -> CmdResult<Workspace> {
-    let ws = create_workspace(app.clone(), state.clone(), repo_id, title, agent, model, None, Some(number), profile).await?;
+    let ws = create_workspace(app.clone(), state.clone(), repo_id, title, agent, model, None, Some(number), profile, None, None).await?;
     // start-issue implements; a read-only role (e.g. Planner) is asked for a plan instead.
     if resolve_profile(&state, &ws).is_some_and(|p| p.readonly) {
         let text = format!(
@@ -1103,6 +1127,7 @@ async fn pr_status(app: AppHandle, state: State<'_, AppState>, id: String) -> Cm
     let pr = tauri::async_runtime::spawn_blocking(move || gh::pr_status(Path::new(&ws.path), &ws.branch))
         .await.map_err(err)?.map_err(err)?;
     if pr.as_ref().is_some_and(|p| p.state == "OPEN") { review::after_ship(&app, &state, &id); }
+    if pr.as_ref().is_some_and(|p| p.state == "MERGED") { deps::on_merged(&app, &state, &id); }
     if let Some(p) = &pr { pr_comments::observe(&app, &state, &id, p); }
     stacks::observe(&app, &state, &id);
     Ok(pr)
@@ -1844,6 +1869,8 @@ pub fn run() {
             trunk::prepare_ship,
             trunk::undo_last_turn,
             trunk::workspace_overlaps,
+            forecast::conflict_forecast,
+            deps::cancel_wait,
             trunk::sync_now,
             review::run_review,
             review::latest_review,

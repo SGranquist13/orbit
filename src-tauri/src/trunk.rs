@@ -417,6 +417,8 @@ pub fn start(app: AppHandle, state: AppState) {
             for r in repos {
                 sync_repo(&app, &state, &r.id, &[], None).await;
             }
+            crate::forecast::refresh(&app, &state).await;
+            crate::deps::sweep(&app, &state);
             let minutes = state.settings().sync_interval_minutes.max(1) as u64;
             tokio::time::sleep(Duration::from_secs(minutes * 60)).await;
         }
@@ -428,7 +430,7 @@ fn changed_files(ws: &Workspace, base: &str) -> Vec<String> {
 }
 
 /// Overlaps among live workspaces of each repo.
-fn compute_overlaps(workspaces: Vec<Workspace>, repos: &[crate::db::Repo]) -> Vec<Overlap> {
+pub(crate) fn compute_overlaps(workspaces: Vec<Workspace>, repos: &[crate::db::Repo]) -> Vec<Overlap> {
     let mut out = vec![];
     for repo in repos {
         let changed: Vec<(String, Vec<String>)> = workspaces
@@ -451,6 +453,8 @@ pub struct MergeOutcome {
 /// workspaces, those overlapping the merged one first.
 pub async fn after_merge(app: &AppHandle, state: &AppState, ws_id: &str) -> MergeOutcome {
     let settings = state.settings();
+    // Dependents start from the updated base, so they go before the archive step removes this workspace.
+    crate::deps::on_merged(app, state, ws_id);
     let Ok(ws) = state.db().workspace(ws_id) else { return MergeOutcome { archived: false } };
     let Ok(repo) = state.db().repo(&ws.repo_id) else { return MergeOutcome { archived: false } };
     let all = state.db().workspaces().unwrap_or_default();

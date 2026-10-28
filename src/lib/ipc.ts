@@ -81,6 +81,11 @@ export interface Workspace {
   commentsNote: string | null;
   /** The PR stack's last restack hit a conflict and waits for the agent. */
   stackStuck: boolean;
+  /** Waiting for this workspace (see `afterMode`) before the queued prompt is sent. */
+  afterWorkspaceId: string | null;
+  /** "merged": its PR merges; "done": its turn finishes cleanly. */
+  afterMode: "merged" | "done" | null;
+  queuedPrompt: string | null;
 }
 
 /** One changed file in a stack plan. */
@@ -282,6 +287,17 @@ export interface Overlap {
   a: string;
   b: string;
   files: string[];
+}
+
+/** A pair of live workspaces sharing files, and whether merging both would really conflict. */
+export interface PairForecast {
+  a: string;
+  b: string;
+  files: string[];
+  conflict: boolean;
+  conflictFiles: string[];
+  /** False when git could not simulate the merge and `conflict` only means "same files touched". */
+  exact: boolean;
 }
 
 /** An image on disk (absolute path); load it with `api.readImage`. */
@@ -546,6 +562,9 @@ export interface CreateWorkspaceArgs {
   prompt?: string | null;
   issueNumber?: number | null;
   profile?: string | null;
+  /** Hold the prompt until this workspace merges / finishes. */
+  afterWorkspaceId?: string | null;
+  afterMode?: "merged" | "done" | null;
 }
 
 export type AutoAddressMode = "off" | "suggest" | "auto";
@@ -1081,6 +1100,10 @@ export const api = {
   simplifyCancel: (workspaceId: string) => invoke<SimplifyState>("simplify_cancel", { workspaceId }),
   undoLastTurn: (workspaceId: string) => invoke<void>("undo_last_turn", { workspaceId }),
   workspaceOverlaps: () => invoke<Overlap[]>("workspace_overlaps"),
+  /** Recomputes the conflict forecast (cheap when no head moved). */
+  conflictForecast: () => invoke<PairForecast[]>("conflict_forecast"),
+  /** Stops a workspace waiting and returns its held prompt for the composer. */
+  cancelWait: (id: string) => invoke<string | null>("cancel_wait", { id }),
   syncNow: (workspaceId: string) => invoke<Workspace>("sync_now", { workspaceId }),
   markPrReady: (id: string, number: number) => invoke<void>("mark_pr_ready", { id, number }),
   listAttachments: (workspaceId: string) => invoke<Attachment[]>("list_attachments", { workspaceId }),
@@ -1361,6 +1384,7 @@ export const reviewApi = {
 };
 
 export const events = {
+  onForecast: (cb: (pairs: PairForecast[]) => void): Promise<UnlistenFn> => listen<PairForecast[]>("forecast", (e) => cb(e.payload)),
   onGoalChanged: (cb: (goal: Goal) => void): Promise<UnlistenFn> => listen<Goal>("goal-changed", (e) => cb(e.payload)),
   onVoiceDownload: (cb: (d: VoiceDownload) => void): Promise<UnlistenFn> => listen<VoiceDownload>("voice-download", (e) => cb(e.payload)),
   onRateLimits: (cb: (limits: RateLimits) => void): Promise<UnlistenFn> =>

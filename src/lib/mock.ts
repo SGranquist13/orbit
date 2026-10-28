@@ -65,6 +65,9 @@ const ws = (id: string, repoId: string, name: string, agent: "claude" | "codex",
   commentsNew: 0,
   commentsNote: null,
   stackStuck: false,
+  afterWorkspaceId: null,
+  afterMode: null,
+  queuedPrompt: null,
 });
 
 const workspaces: Workspace[] = [
@@ -78,6 +81,8 @@ const workspaces: Workspace[] = [
 // w2's PR has two unresolved reviewer threads that Orbit has not handed to the agent yet.
 const mockCommentsPr: PrStatus = { number: 118, title: "feat(billing): webhook retries", url: "https://github.com/o/r/pull/118", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "", checks: { passed: 4, failed: 0, pending: 0, failing: [] } };
 workspaces.find((w) => w.id === "w2")!.commentsNew = 2;
+// w5 waits for w2's PR to merge before it starts.
+Object.assign(workspaces.find((w) => w.id === "w5")!, { afterWorkspaceId: "w2", afterMode: "merged", queuedPrompt: "Migrate the billing schema to the new invoices table." });
 const repoAutoAddress: Record<string, "off" | "suggest" | "auto" | null> = {};
 
 // A completed Best of N group is available through attempt_group("attempt-demo").
@@ -1626,6 +1631,15 @@ export function installMockBackend() {
           if (LAUNCH && cmd === "start_issue") launchSetHero(w.id);
           w.issueNumber = n.number ?? n.issueNumber ?? null;
           w.profile = n.profile ?? null;
+          const dep = args as { afterWorkspaceId?: string | null; afterMode?: "merged" | "done" | null; prompt?: string | null };
+          if (dep.afterWorkspaceId && dep.prompt?.trim()) {
+            w.afterWorkspaceId = dep.afterWorkspaceId;
+            w.afterMode = dep.afterMode ?? "merged";
+            w.queuedPrompt = dep.prompt;
+            workspaces.unshift(w);
+            mockSetup(w.id);
+            return { ...w };
+          }
           if (LAUNCH) {
             const p = args as { prompt?: string | null; title?: string };
             const text = p.prompt?.trim() || (p.title ? `Fix #${w.issueNumber}: ${p.title}` : "");
@@ -1938,6 +1952,20 @@ Thanks to everyone who contributed.`;
         }
         case "undo_last_turn":
           return null;
+        case "conflict_forecast":
+          // w1 and w3 collide on session.ts; w2 and w5 touch the same file but merge cleanly.
+          return [
+            { a: "w1", b: "w3", files: ["src/auth/session.ts", "src/lib/slug.ts"], conflict: true, conflictFiles: ["src/auth/session.ts"], exact: true },
+            { a: "w2", b: "w5", files: ["src/billing/plans.ts"], conflict: false, conflictFiles: [], exact: true },
+          ];
+        case "cancel_wait": {
+          const w = workspaces.find((x) => x.id === id);
+          if (!w || !w.afterWorkspaceId) return null;
+          const prompt = w.queuedPrompt;
+          w.afterWorkspaceId = null; w.afterMode = null; w.queuedPrompt = null;
+          void emit("workspace", { ...w });
+          return prompt;
+        }
         case "workspace_overlaps":
           return [{ a: "w1", b: "w3", files: ["src/auth/session.ts", "src/lib/slug.ts"] }];
         case "run_review": {

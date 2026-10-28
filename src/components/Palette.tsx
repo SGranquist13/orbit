@@ -20,6 +20,7 @@ import { useVoice } from "../stores/voice";
 import { pickAttachFolder, requestAttachImage } from "./Chat";
 import { pickRepo } from "./Sidebar";
 import { TeammateAvatar } from "./TeammateAvatar";
+import { cancelWaiting } from "../lib/waiting";
 import { AgentIcon, StatusDot, TeammateDot } from "./ui";
 export function Palette() {
   const keyLabel = useKeybindingLabels();
@@ -114,6 +115,15 @@ export function Palette() {
               ))}
             </Command.Group>
           )}
+          <Command.Group heading="Conflicts and dependencies" className={heading}>
+            <Command.Item className={item} value="Conflict forecast (which workspaces will conflict, merge order)" onSelect={run(() => {
+              try { sessionStorage.setItem("inbox:tab", "all"); } catch { /* storage unavailable */ }
+              useApp.getState().setView("inbox");
+              window.dispatchEvent(new CustomEvent("orbit-inbox-tab", { detail: "all" }));
+            })}>Conflict forecast</Command.Item>
+            {selected && <Command.Item className={item} value="Start after... (queue a new task until this workspace merges or finishes)" onSelect={run(() => useApp.setState({ newWorkspaceOpen: true, newWorkspacePrefill: { prompt: "", repoId: selected.repoId, afterWorkspaceId: selected.id } }))}>Start after...</Command.Item>}
+            {selected?.afterWorkspaceId && <Command.Item className={item} value="Cancel waiting (start now manually, keep the prompt in the composer)" onSelect={run(() => prAct(() => cancelWaiting(selected.id)))}>Cancel waiting</Command.Item>}
+          </Command.Group>
           <Command.Group heading="Templates and backlog" className={heading}>
             <Command.Item className={item} value="New from template..." onSelect={run(() => useApp.setState({ newWorkspaceOpen: true, newWorkspacePrefill: { prompt: "", pickTemplate: true } }))}>New from template...</Command.Item>
             <Command.Item className={item} value="Manage templates" onSelect={run(() => useApp.getState().openSettingsAt("templates"))}>Manage templates</Command.Item>

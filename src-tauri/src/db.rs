@@ -96,6 +96,11 @@ pub struct Workspace {
     pub comments_note: Option<String>,
     /// The last restack of this workspace's PR stack hit a conflict and waits for the agent.
     pub stack_stuck: bool,
+    /// Workspace this one waits for before starting (`after_mode`: "merged" | "done").
+    pub after_workspace_id: Option<String>,
+    pub after_mode: Option<String>,
+    /// The prompt held back while the workspace waits; sent when the dependency is met.
+    pub queued_prompt: Option<String>,
 }
 
 /// What the inbox needs to know about a workspace's recent activity.
@@ -402,6 +407,9 @@ fn workspace_from_row(r: &Row) -> rusqlite::Result<Workspace> {
         comments_new: r.get("comments_new")?,
         comments_note: r.get("comments_note")?,
         stack_stuck: r.get::<_, i64>("stack_stuck")? != 0,
+        after_workspace_id: r.get("after_workspace_id")?,
+        after_mode: r.get("after_mode")?,
+        queued_prompt: r.get("queued_prompt")?,
     })
 }
 
@@ -537,6 +545,9 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
         ("comments_new", "ALTER TABLE workspaces ADD COLUMN comments_new INTEGER NOT NULL DEFAULT 0"),
         ("comments_note", "ALTER TABLE workspaces ADD COLUMN comments_note TEXT"),
         ("stack_stuck", "ALTER TABLE workspaces ADD COLUMN stack_stuck INTEGER NOT NULL DEFAULT 0"),
+        ("after_workspace_id", "ALTER TABLE workspaces ADD COLUMN after_workspace_id TEXT"),
+        ("after_mode", "ALTER TABLE workspaces ADD COLUMN after_mode TEXT"),
+        ("queued_prompt", "ALTER TABLE workspaces ADD COLUMN queued_prompt TEXT"),
     ] {
         if !cols.iter().any(|c| c == col) {
             conn.execute(ddl, [])?;
@@ -952,6 +963,26 @@ impl Db {
             params![s.workspace_id, s.base, serde_json::to_string(&s.layers)?, s.state, s.note, s.created_at],
         )?;
         Ok(())
+    }
+
+    /// Holds `prompt` until `after` (a workspace id) is merged or done.
+    pub fn set_waiting(&self, id: &str, after: &str, mode: &str, prompt: &str) -> anyhow::Result<Workspace> {
+        self.conn.execute(
+            "UPDATE workspaces SET after_workspace_id = ?2, after_mode = ?3, queued_prompt = ?4 WHERE id = ?1",
+            params![id, after, mode, prompt],
+        )?;
+        self.workspace(id)
+    }
+
+    /// Clears the dependency and takes the queued prompt in one statement, so two triggers (a merge
+    /// event and a sweep) can never both start the same workspace. None = nothing was waiting.
+    pub fn take_waiting(&self, id: &str) -> anyhow::Result<Option<String>> {
+        let prompt: Option<String> = self.conn.query_row("SELECT queued_prompt FROM workspaces WHERE id = ?1", [id], |r| r.get(0))?;
+        let changed = self.conn.execute(
+            "UPDATE workspaces SET after_workspace_id = NULL, after_mode = NULL, queued_prompt = NULL WHERE id = ?1 AND after_workspace_id IS NOT NULL",
+            [id],
+        )?;
+        Ok(if changed == 1 { Some(prompt.unwrap_or_default()) } else { None })
     }
 
     pub fn set_stack_stuck(&self, id: &str, stuck: bool) -> anyhow::Result<Workspace> {

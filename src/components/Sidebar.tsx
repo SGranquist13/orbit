@@ -7,6 +7,7 @@ import { attentionReason, isUnread } from "../lib/attention";
 import { archiveWithWorktree } from "../lib/archive";
 import { confirmAction } from "../lib/confirm";
 import { api, type Repo, type Workspace } from "../lib/ipc";
+import { waitingLabel } from "../lib/forecast";
 import { diffTotals, useApp } from "../stores/app";
 import { useMemory } from "../stores/memory";
 import { usePrReview } from "../stores/prReview";
@@ -495,6 +496,7 @@ function WorkspaceRow({ ws, label, suffix }: { ws: Workspace; label?: string; su
   const running = ws.status === "running";
   const plan = useApp((s) => s.plans[ws.id]);
   const goal = useApp((s) => s.goals[ws.id]);
+  const waitName = useApp((s) => (ws.afterWorkspaceId ? s.workspaces.find((w) => w.id === ws.afterWorkspaceId)?.name : undefined));
   useEffect(() => {
     if (running) useApp.getState().ensurePlan(ws.id);
   }, [running, ws.id]);
@@ -550,6 +552,12 @@ function WorkspaceRow({ ws, label, suffix }: { ws: Workspace; label?: string; su
         {goal?.status === "running" ? <Target className="relative size-3 shrink-0 text-run" aria-label="Goal running" /> : <StatusDot status={ws.status} unread={unread} />}
         <span className={cn("relative min-w-0 flex-1 truncate", unread && "text-fg")}>{label ?? ws.name}</span>
         {suffix && <span className="relative shrink-0 text-[10px] text-mute">{suffix}</span>}
+        {ws.afterWorkspaceId && (
+          <span data-testid="waiting-chip" title={waitingLabel(ws, () => waitName) ?? ""} className="relative flex max-w-[96px] shrink-0 items-center gap-1 truncate text-[10px] text-mute">
+            <Clock className="size-3" />
+            Waiting for {waitName ?? "..."}
+          </span>
+        )}
         {ws.teammate && <TeammateLabel slug={ws.teammate} className="relative max-w-[72px] truncate" />}
         {ws.routineId && (
           <span title="Started by a routine" className="relative shrink-0 text-mute">

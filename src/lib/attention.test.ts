@@ -7,7 +7,7 @@ const ws: Workspace = {
   status: "done", agentSessionId: null, issueNumber: null, createdAt: Date.now(), updatedAt: Date.now(),
   seenSeq: 10, dismissedSeq: 0, profile: null, disabledPacks: [], disabledMcpServers: [], snoozedUntil: 0,
   checksFailed: false, checksCommand: null, checksOutput: null, syncConflicts: [], behind: 0, ahead: 0,
-  routineId: null, attemptGroup: null, teammate: null, commentsNew: 0, commentsNote: null, stackStuck: false,
+  routineId: null, attemptGroup: null, teammate: null, commentsNew: 0, commentsNote: null, stackStuck: false, afterWorkspaceId: null, afterMode: null, queuedPrompt: null,
 };
 const summary: Summary = { workspaceId: "w", lastSeq: 10, lastActivityTs: 0, lastTurnSeq: 10, lastTurnError: null, lastTurnInterrupted: false, lastAssistantText: "Finished", lastUserText: "Task", routineName: null };
 const context = { contextTokens: 80, contextWindow: 100, suggestAt: 80 };
@@ -77,4 +77,13 @@ test("a stuck stack restack raises its own inbox row with a resolve action", () 
   expect(ruleSuggestions("stackRebase", { hasPr: false, changedFiles: 0 })).toEqual([{ label: "Resolve with agent", kind: "stackResolve" }]);
   expect(attentionReason({ ...stuck, status: "running" }, summary, null)).toBeNull();
   expect(attentionReason({ ...stuck, syncConflicts: ["a.ts"] }, summary, null)).toBe("needsSync");
+});
+
+test("an open PR that will conflict with another open PR raises a warn row", () => {
+  const seen = { ...ws, seenSeq: 10 };
+  const openPr = { state: "OPEN", checks: { failed: 0 }, reviewDecision: "" } as never;
+  expect(attentionReason(seen, summary, openPr, undefined, null, undefined, undefined, undefined, true)).toBe("conflictSoon");
+  expect(attentionReason(seen, summary, openPr)).not.toBe("conflictSoon");
+  expect(attentionReason(seen, summary, null, undefined, null, undefined, undefined, undefined, true)).not.toBe("conflictSoon");
+  expect(reasonMeta("conflictSoon").tone).toBe("text-warn");
 });

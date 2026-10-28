@@ -5,6 +5,8 @@ import { activeProfile } from "../lib/ipc";
 import { attentionReason, formatSnooze, isSnoozed, reasonMeta, reviewBugCount, ruleSuggestions, snoozeOptions, timeAgo, type Reason, type Suggestion } from "../lib/attention";
 import { api, goalApi, orchestratorApi, type Summary, type TeammateView, type Workspace } from "../lib/ipc";
 import { diffTotals, useApp } from "../stores/app";
+import { Conflicts } from "./Conflicts";
+import { conflictsSoon } from "../lib/forecast";
 import { TeammateAvatar } from "./TeammateAvatar";
 import { AgentIcon, Button, Kbd, StatusDot, TeammateDot, agentLabel, cn } from "./ui";
 
@@ -41,7 +43,20 @@ export function Inbox() {
   const teammates = useApp((s) => s.teammates);
   const orchestrations = useApp(s => s.orchestrations);
   const attemptGroups = useApp((s) => s.attemptGroups);
-  const [tab, setTab] = useState<Tab>("needs");
+  const forecast = useApp((s) => s.forecast);
+  const [tab, setTab] = useState<Tab>(() => {
+    let wanted: string | null = null;
+    try {
+      wanted = sessionStorage.getItem("inbox:tab");
+      sessionStorage.removeItem("inbox:tab");
+    } catch { /* storage unavailable */ }
+    return wanted === "all" ? "all" : "needs";
+  });
+  useEffect(() => {
+    const onTab = (e: Event) => setTab((e as CustomEvent<Tab>).detail);
+    window.addEventListener("orbit-inbox-tab", onTab);
+    return () => window.removeEventListener("orbit-inbox-tab", onTab);
+  }, []);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [, bump] = useState(0);
 
@@ -66,9 +81,9 @@ export function Inbox() {
     () =>
       workspaces
         .filter((ws) => !(ws.attemptGroup && attemptGroups[ws.attemptGroup]?.status === "running"))
-        .map((ws) => ({ ws, summary: summaries[ws.id], reason: attentionReason(ws, summaries[ws.id], prs[ws.id], staleLimits, reviews[ws.id]?.review, { contextTokens: usage[ws.id]?.contextTokens ?? null, contextWindow: usage[ws.id]?.contextWindow ?? null, suggestAt: settings?.handoffSuggestAt ?? 80 }, goals[ws.id], Object.values(orchestrations).find(o => o.leadWorkspaceId === ws.id)) }))
+        .map((ws) => ({ ws, summary: summaries[ws.id], reason: attentionReason(ws, summaries[ws.id], prs[ws.id], staleLimits, reviews[ws.id]?.review, { contextTokens: usage[ws.id]?.contextTokens ?? null, contextWindow: usage[ws.id]?.contextWindow ?? null, suggestAt: settings?.handoffSuggestAt ?? 80 }, goals[ws.id], Object.values(orchestrations).find(o => o.leadWorkspaceId === ws.id), conflictsSoon(ws, forecast, prs)) }))
         .sort((a, b) => (b.summary?.lastActivityTs ?? 0) - (a.summary?.lastActivityTs ?? 0)),
-    [workspaces, summaries, prs, staleLimits, reviews, attemptGroups, usage, goals, orchestrations, settings?.handoffSuggestAt],
+    [workspaces, summaries, prs, staleLimits, reviews, attemptGroups, usage, goals, orchestrations, settings?.handoffSuggestAt, forecast],
   );
   // Best of N groups whose attempts all finished and have their check results: ready to compare.
   const readyGroups = useMemo(
@@ -192,6 +207,7 @@ export function Inbox() {
       <div className="border-t-[1.5px] border-line" />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
+        {tab === "all" && <Conflicts />}
         {rows.length === 0 && teammateRows.length === 0 && readyGroups.length === 0 ? (
           <div className="grid h-full place-items-center">
             <div className="text-center">

@@ -25,6 +25,7 @@ import { archiveWithWorktree } from "../lib/archive";
 import { confirmAction } from "../lib/confirm";
 import type { AutoAddressMode, PrStatus, ReviewFinding, Workspace } from "../lib/ipc";
 import { api } from "../lib/ipc";
+import { conflictLine } from "../lib/forecast";
 import { diffTotals, useApp } from "../stores/app";
 import { Button, DiffStat, cn } from "./ui";
 
@@ -37,13 +38,19 @@ export function RightPanel({ ws }: { ws: Workspace }) {
   const overlaps = useApp((s) => s.overlaps);
   const workspaces = useApp((s) => s.workspaces);
   const nChanges = files?.length ?? 0;
+  const forecast = useApp((s) => s.forecast);
   useEffect(() => {
     void useApp.getState().refreshOverlaps();
+    void useApp.getState().refreshForecast();
   }, [ws.id, nChanges]);
   // "Also edited in <workspace>: file, file" for each live workspace touching the same files.
   const alsoEdited = overlaps
     .filter((o) => o.a === ws.id || o.b === ws.id)
-    .map((o) => ({ name: workspaces.find((w) => w.id === (o.a === ws.id ? o.b : o.a))?.name, files: o.files }))
+    .map((o) => {
+      // A real conflict (git simulated the merge) is called out; otherwise the quiet "also edited" line.
+      const f = forecast.find((p) => p.conflict && p.exact && ((p.a === o.a && p.b === o.b) || (p.a === o.b && p.b === o.a)));
+      return { name: workspaces.find((w) => w.id === (o.a === ws.id ? o.b : o.a))?.name, files: o.files, conflictFiles: f?.conflictFiles ?? null };
+    })
     .filter((o) => o.name);
 
   const archive = async () => {
@@ -91,12 +98,19 @@ export function RightPanel({ ws }: { ws: Workspace }) {
         <span className="truncate">→ {repo?.baseBranch ?? "main"}</span>
       </div>
 
-      {alsoEdited.map((o) => (
-        <p key={o.name} className="truncate px-4 pb-2 text-[11px] text-mute" title={o.files.join(", ")}>
-          Also edited in {o.name}: {o.files.slice(0, 3).join(", ")}
-          {o.files.length > 3 ? ` +${o.files.length - 3}` : ""}
-        </p>
-      ))}
+      {alsoEdited.map((o) =>
+        o.conflictFiles ? (
+          <p key={o.name} data-testid="forecast-conflict" className="flex items-center gap-1.5 truncate px-4 pb-2 text-[11px] text-bad" title={o.conflictFiles.join(", ")}>
+            <span className="size-1.5 shrink-0 rounded-full bg-bad" />
+            {conflictLine(o.name!, o.conflictFiles)}
+          </p>
+        ) : (
+          <p key={o.name} className="truncate px-4 pb-2 text-[11px] text-mute" title={o.files.join(", ")}>
+            Also edited in {o.name}: {o.files.slice(0, 3).join(", ")}
+            {o.files.length > 3 ? ` +${o.files.length - 3}` : ""}
+          </p>
+        ),
+      )}
 
       <ul className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {files?.map((f) => {

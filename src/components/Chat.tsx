@@ -11,6 +11,7 @@ import {
   Eye,
   Code2,
   CalendarClock,
+  Clock,
   Check,
   ChevronRight,
   CircleAlert,
@@ -61,6 +62,8 @@ import { HandsFreeButton, MicButton, VoiceNotice } from "./voice/MicButton";
 import { ReadAloudButton } from "./voice/ReadAloudButton";
 import { insertAtCursor } from "../lib/voice";
 import { commentsSummary } from "../lib/comments";
+import { waitingLabel } from "../lib/forecast";
+import { cancelWaiting } from "../lib/waiting";
 import { useVoice, type VoiceTextDetail } from "../stores/voice";
 import { AgentIcon, Button, Kbd, StatusDot, agentLabel, cn } from "./ui";
 
@@ -130,6 +133,7 @@ export function Chat({ ws }: { ws: Workspace }) {
       </header>
       <div className="border-t-[1.5px] border-line" />
       <RelatedPopover ws={ws} />
+      <WaitingBanner ws={ws} />
 
       <OrchestrationCard wsId={ws.id} />
       <GoalCard wsId={ws.id} />
@@ -155,6 +159,21 @@ export async function pickAttachFolder(workspaceId: string) {
 const chipBase = "flex h-5 shrink-0 items-center gap-1 rounded-[3px] border border-line px-1.5 text-[10.5px] font-medium text-mute";
 
 /** Attached folders as quiet chips after the branch pill; overflow scrolls sideways instead of wrapping the header. */
+/** "Waiting for X to merge": the task is queued until the dependency is met. */
+function WaitingBanner({ ws }: { ws: Workspace }) {
+  const target = useApp((s) => s.workspaces.find((w) => w.id === ws.afterWorkspaceId));
+  const label = waitingLabel(ws, () => target?.name);
+  if (!label) return null;
+  return (
+    <div data-testid="waiting-banner" className="flex items-center gap-3 border-b border-line bg-panel px-6 py-2 text-[12px] text-dim">
+      <Clock className="size-3.5 shrink-0 text-mute" />
+      <span className="shrink-0 font-medium">{label}</span>
+      <span className="min-w-0 flex-1 truncate text-mute" title={ws.queuedPrompt ?? ""}>{ws.queuedPrompt}</span>
+      <Button onClick={() => void cancelWaiting(ws.id).catch((e) => useApp.getState().setError(String(e)))}>Cancel and edit</Button>
+    </div>
+  );
+}
+
 function AttachmentBar({ ws }: { ws: Workspace }) {
   const attachments = useApp((s) => s.attachments[ws.id]) ?? [];
   const suggestions = useApp((s) => s.related[ws.id]) ?? [];
@@ -1137,6 +1156,16 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
   useEffect(() => {
     setText(sessionStorage.getItem(`draft:${ws.id}`) ?? "");
     ref.current?.focus();
+  }, [ws.id]);
+
+  // A cancelled "start after" hands its held prompt back through here.
+  useEffect(() => {
+    const onDraft = (e: Event) => {
+      const d = (e as CustomEvent<{ workspaceId: string; text: string }>).detail;
+      if (d.workspaceId === ws.id) setText(d.text);
+    };
+    window.addEventListener("orbit-set-draft", onDraft);
+    return () => window.removeEventListener("orbit-set-draft", onDraft);
   }, [ws.id]);
 
   useEffect(() => {

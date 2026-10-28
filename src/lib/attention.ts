@@ -1,7 +1,7 @@
 // Pure rules for the attention inbox: which workspaces need the user, and why.
 import type { OrchestrationView, Goal, PrStatus, Review, Summary, Workspace } from "./ipc";
 
-export type Reason = "orchDone" | "orchPartFailed" | "orchConflict" | "goalDone" | "goalStuck" | "goalBudget" | "goalBlocked" | "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "stackRebase" | "checks" | "changes" | "comments" | "commentsDone" | "review" | "done" | "stale" | "teammate";
+export type Reason = "orchDone" | "orchPartFailed" | "orchConflict" | "goalDone" | "goalStuck" | "goalBudget" | "goalBlocked" | "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "stackRebase" | "conflictSoon" | "checks" | "changes" | "comments" | "commentsDone" | "review" | "done" | "stale" | "teammate";
 
 export type Suggestion =
   | { label: string; kind: "orchRetry" }
@@ -91,6 +91,8 @@ export function attentionReason(
   context?: { contextTokens: number | null; contextWindow: number | null; suggestAt: number },
   goal?: Goal,
   orchestration?: OrchestrationView,
+  /** The forecast says this open PR will conflict with another open PR. */
+  conflictSoon?: boolean,
 ): Reason | null {
   if (!summary) return null;
   if (orchestration?.leadWorkspaceId === ws.id && !isSnoozed(ws) && ws.dismissedSeq < summary.lastSeq) {
@@ -115,6 +117,7 @@ export function attentionReason(
   if (ws.stackStuck) return "stackRebase";
   if (open && pr.checks.failed > 0) return "checks";
   if (goal?.status === "budget") return "goalBudget";
+  if (open && conflictSoon) return "conflictSoon";
   if (open && ws.commentsNew > 0) return "comments";
   if (open && pr.reviewDecision === "CHANGES_REQUESTED") return "changes";
   if (ws.commentsNote && unseen) return "commentsDone";
@@ -144,6 +147,7 @@ const meta: Record<Reason, { label: string; tone: string }> = {
   checksFailed: { label: "Checks failed", tone: "text-bad" },
   needsSync: { label: "Needs sync", tone: "text-warn" },
   stackRebase: { label: "Stack needs a rebase", tone: "text-warn" },
+  conflictSoon: { label: "Will conflict with another PR", tone: "text-warn" },
   checks: { label: "Checks failing", tone: "text-bad" },
   changes: { label: "Changes requested", tone: "text-warn" },
   comments: { label: "New review comments", tone: "text-warn" },
@@ -229,6 +233,7 @@ export function ruleSuggestions(
     case "comments":
       return [{ label: "Address comments", kind: "addressComments" }];
     case "commentsDone":
+    case "conflictSoon":
       return [];
     case "review":
       return [text("Fix the bugs from the review"), text("Keep going")];

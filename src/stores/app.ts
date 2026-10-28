@@ -15,6 +15,7 @@ import {
   type AgentEventPayload,
   type Attachment,
   type Overlap,
+  type PairForecast,
   type FileChange,
   type Pack,
   type PrStatus,
@@ -119,7 +120,7 @@ interface AppState {
   openAttempts: (id: string) => void;
   upsertAttemptGroup: (g: AttemptGroup) => void;
   newWorkspaceWithAttempts: () => void;
-  newWorkspacePrefill: { prompt: string; repoId?: string; pickTemplate?: boolean } | null;
+  newWorkspacePrefill: { prompt: string; repoId?: string; pickTemplate?: boolean; afterWorkspaceId?: string } | null;
   /** "New ticket" dialog (Issues view). */
   ticketOpen: boolean;
   packsOpen: boolean;
@@ -206,6 +207,9 @@ interface AppState {
   /** Workspace pairs that edit the same files. */
   overlaps: Overlap[];
   refreshOverlaps: () => Promise<void>;
+  /** Conflict forecast per pair of live workspaces that share files. */
+  forecast: PairForecast[];
+  refreshForecast: () => Promise<void>;
   setPacksOpen: (open: boolean) => void;
   setNewWorkspaceOpen: (open: boolean) => void;
   setTicketOpen: (open: boolean) => void;
@@ -408,6 +412,7 @@ export const useApp = create<AppState>((set, get) => ({
       await events.onGoalChanged(() => void get().refreshGoals());
       await get().refreshGoals();
       await events.onWorkspace((ws) => get().upsertWorkspace(ws));
+      await events.onForecast((forecast) => set({ forecast }));
       await events.onAgentEvent(onAgentEvent);
       await events.onWorkspaceArchived((id) => get().removeWorkspace(id));
       await events.onRoutinesChanged(() => void get().refreshRoutines());
@@ -766,6 +771,14 @@ Uncommitted work is saved as a commit first.`, "Rewind");
     }
   },
 
+  forecast: [],
+  refreshForecast: async () => {
+    try {
+      set({ forecast: await api.conflictForecast() });
+    } catch {
+      // A forecast is a hint; keep the last known one.
+    }
+  },
   overlaps: [],
   refreshOverlaps: async () => {
     try {
