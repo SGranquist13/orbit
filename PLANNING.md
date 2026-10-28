@@ -37,8 +37,8 @@ Ideas being considered, unsorted.
 
 Ideas being worked through: the problem, a sketch, open questions.
 
-### Velocity: the next set of features (in progress)
-Less watching, more shipping. Built in waves, each on top of the last.
+### Velocity: the next set of features (built, in preview)
+Less watching, more shipping. Built in waves, each on top of the last; every item below is now a Preview in [FEATURES.md](FEATURES.md).
 
 ```
 Velocity

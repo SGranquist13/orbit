@@ -2,13 +2,19 @@
 
 ## Unreleased
 
-Agents that remember, keep going until the job is done, and work together: memory, goal mode and an orchestrator for Claude and Codex.
+Agents that remember, keep going until the job is done and work together, plus a fleet board, stacked PRs, approvals, remote workspaces and more.
 
 - Preview: memory. Your notes and each repository's notes reach every Claude and Codex agent; after a substantial turn Orbit suggests new notes for you to approve (Memory view, Alt+7).
 - Preview: hand-off brief. New session starts the next agent with the goal, decisions, what's done and what's left, and the inbox suggests a fresh session when context is almost full.
 - Preview: checks after every turn. Orbit runs your check command after a turn that changed files and can send failures back to the agent to fix (Settings > Git).
 - Preview: goal mode. Give a workspace an objective and acceptance checks; it keeps going until they pass, within a turn, token and time budget, and stops when stuck or when it needs you.
 - Preview: orchestrator. One prompt becomes parts that run on Claude and Codex in parallel, each reviewed by the other agent and merged into one lead workspace; parts move to the other agent when one hits its plan limit.
+- Preview: test-first goals, pair mode (a cheap reviewer watching the agent's edits) and a live preview of the worktree's app with a screenshot after each turn.
+- Preview: new PR review comments can be addressed automatically; split a large change into a stack of PRs; a release helper for your own repos.
+- Preview: a board view (Alt+8), bulk actions, task templates, a backlog Orbit starts when the fleet is idle, a conflict forecast, and "start after" another workspace.
+- Preview: Linear issues, Slack mentions that start workspaces, and paste a stack trace or screenshot to start a Debugger.
+- Preview: an approvals inbox for risky agent actions (off by default) and remote workspaces on an SSH host or in a Docker container.
+- Preview: search all transcripts, time travel through a workspace's turns, share a run as HTML, outcome analytics, postmortems, a weekly digest, and Orbit as a local MCP server.
 
 ## 0.4.0 - 2026-10-26
 

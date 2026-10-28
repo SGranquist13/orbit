@@ -11,9 +11,6 @@ What Orbit does today and where it's heading. For how features were designed, an
 ## Roadmap
 
 **Next**
-- Memory: repo and personal notes every agent reads, suggested after a turn and approved by you, plus a hand-off brief when a new session starts
-- Goal mode: give a workspace an objective and acceptance checks; it keeps going until they pass, within a budget, and flags itself when stuck
-- Orchestrator: one prompt split into parts that run on Claude and Codex in parallel, cross-reviewed and merged back
 - Linked pull requests across repositories (ship an attached project's changes alongside the main PR)
 - Your installed Claude plugins in `/` autocomplete and as pinnable chips
 - Teammates and archived workspaces mirrored to the phone app
@@ -53,6 +50,15 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Inbox: inline reply, open, dismiss (returns on new activity), snooze, j/k navigation | ✅ | |
 | Inbox "All" tab: every workspace and what it's doing | 🧪 | |
 | Clean up worktrees of merged branches (Settings > Data, with a dry run) | ✅ | |
+| **Board** (Alt+8): workspaces as cards in Backlog, Running, Needs you, Review and Done; drag a queued task to start it | 🧪 | Repo filter; drag Needs you to Done to dismiss |
+| Bulk actions: Ctrl-click several workspaces (board or sidebar) to message, sync, ship, archive or dismiss them at once | 🧪 | Progress and per-workspace failures shown |
+| Task templates with blanks (`{{what}}`), from New workspace or `#` in the chat box | 🧪 | Settings > Templates; four starters included |
+| Backlog per repo, started by Orbit when the fleet is idle and both plans have headroom | 🧪 | Off by default; Routines view > Backlog |
+| Conflict forecast: which live workspaces will really conflict, on which files, and a suggested merge order | 🧪 | Inbox All tab; uses `git merge-tree` |
+| Start a workspace after another one merges or finishes | 🧪 | "Start after" in New workspace |
+| Live preview of the worktree's app beside the chat, with a screenshot after each turn | 🧪 | Ctrl+K P; needs a run script (Settings > Repos) |
+| Search all transcripts, including archived workspaces | 🧪 | `?` in the palette or Ctrl+K Ctrl+F |
+| Paste a stack trace or screenshot to start a Debugger, with the repo guessed | 🧪 | Palette "Debug from clipboard" |
 
 ## Agents & chat
 
@@ -79,6 +85,10 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Claude and Codex plan limits (5-hour and weekly) in Settings > Usage, with a quiet warning in the composer near the limit | 🧪 | |
 | Compact context / New session | ✅ | |
 | Safe launch from inside another Claude Code session (host environment scrubbed) | ✅ | |
+| Test-first goals: the agent writes a failing test, Orbit checks it failed, then the agent implements until it passes | 🧪 | "Test first" on a goal; test file patterns in Settings > Git |
+| **Pair mode**: a cheap model reads the agent's edits and leaves short warnings in the Code view margin and the chat | 🧪 | Pair chip in the composer |
+| **Approvals inbox**: risky actions you define pause the agent until you Allow, Deny or Always allow | 🧪 | Off by default; Settings > Agents > Approvals |
+| Remote workspaces on an SSH host or in a Docker container: chat, changes and Ship | 🧪 | Settings > Remote; Code view, terminal and preview stay local |
 
 ## Skills
 
@@ -112,6 +122,11 @@ What Orbit does today and where it's heading. For how features were designed, an
 | New ticket: rough notes → a well-formed GitHub issue | ✅ | |
 | `#n` chip in the header opens the linked issue | ✅ | |
 | **Preflight**: checks boundary changes against consumers in this repo and attached projects (Safe / Risky / Breaking) | ✅ | |
+| Auto-address new PR review comments: the agent fixes them, replies on each thread and resolves what it fixed | 🧪 | Off / Suggest / Auto per repo (Settings > Git) |
+| Split a large change into a stack of small PRs; Orbit restacks as lower PRs merge | 🧪 | "Split into stack" in the Ship panel |
+| Release helper for your repos: version bump, changelog from merged PRs, tag, optional push and GitHub release | 🧪 | Right-click a repo > Release |
+| Linear: browse, start and plan Linear issues; Orbit comments with the PR link | 🧪 | Settings > Integrations |
+| Slack: mention Orbit with a task and it starts a workspace and replies in the thread | 🧪 | Settings > Integrations (Socket Mode) |
 
 ## Routines, git flow & simplify
 
@@ -169,6 +184,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Ask about a selection (Ctrl+I) | ✅ | Sends the lines + your question to the workspace's agent |
 | Open in Code from the chat header, Ship panel and palette | ✅ | |
 | Settings > Editor: font size, tabs, word wrap, autosave, follow the agent, terminal shell | 🧪 | |
+| Time travel: step through a workspace's turns and see each file as it was after that turn | 🧪 | Scrubber above the editor |
 
 ## Review
 
@@ -221,3 +237,8 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Content-security-policy in every build | ✅ | |
 | Continuous integration (licence checks, typecheck, Rust tests and lints) | ✅ | |
 | Tested with an end-to-end suite that drives the real app with real agents and real GitHub | ✅ | |
+| Outcomes: merge rate, turns and cost per merged PR by agent, model and role | 🧪 | Settings > Usage > Outcomes |
+| "Why did this run go wrong?" postmortem, with lessons saved to repo memory | 🧪 | Palette |
+| Weekly digest in the inbox: what merged, what's stuck, where tokens went | 🧪 | Off by default |
+| Share a run as one self-contained HTML file, with secrets and home paths redacted | 🧪 | Palette "Share run as HTML" |
+| Orbit as a local MCP server: other Claude sessions can list workspaces and send messages | 🧪 | Off by default; localhost only, token-protected |
