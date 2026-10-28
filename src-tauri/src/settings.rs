@@ -118,6 +118,11 @@ pub struct Settings {
     pub orchestrator_claude_model: String,
     pub orchestrator_codex_model: String,
     pub orchestrator_part_turns: u32,
+    pub orchestrator_cross_review: bool,
+    pub orchestrator_review_rounds: u32,
+    pub orchestrator_review_claude_model: String,
+    pub orchestrator_review_codex_model: String,
+    pub orchestrator_fallback: bool,
     pub handoff_brief: bool,
     pub handoff_suggest_at: u8,
     pub model_handoff_brief: String,
@@ -225,6 +230,11 @@ impl Default for Settings {
             orchestrator_claude_model: "sonnet".into(),
             orchestrator_codex_model: "gpt-6.1-sol".into(),
             orchestrator_part_turns: 8,
+            orchestrator_cross_review: true,
+            orchestrator_review_rounds: 1,
+            orchestrator_review_claude_model: "sonnet".into(),
+            orchestrator_review_codex_model: "gpt-6.1-terra".into(),
+            orchestrator_fallback: true,
             handoff_brief: true,
             handoff_suggest_at: 80,
             model_handoff_brief: "default".into(),
@@ -376,6 +386,8 @@ impl Settings {
         if !(1..=100).contains(&self.orchestrator_limit_share) || !(1..=100).contains(&self.orchestrator_part_turns) {
             return Err("Invalid orchestrator limit share or part turns (expected 1-100)".into());
         }
+        if self.orchestrator_review_rounds > 3 { return Err("Invalid orchestrator review rounds (expected 0-3)".into()); }
+        if self.orchestrator_review_claude_model.trim().is_empty() || self.orchestrator_review_codex_model.trim().is_empty() { return Err("Orchestrator review models must not be empty".into()); }
         if self.orchestrator_claude_model.trim().is_empty() || self.orchestrator_codex_model.trim().is_empty() {
             return Err("Orchestrator models must not be empty".into());
         }

@@ -1,7 +1,7 @@
 import { LoaderCircle, Lock, RefreshCw } from "lucide-react";
 import type { EnvironmentInfo } from "../../lib/ipc";
 import { Button } from "../ui";
-import { Cards, Dot, Row, Select, SubHeading, TagInput, TextInput, save, useSettings } from "./controls";
+import { Cards, Dot, Row, Select, SubHeading, TagInput, TextInput, Toggle, save, useSettings } from "./controls";
 import { useEnvironment } from "./env";
 import { useApp } from "../../stores/app";
 
@@ -83,6 +83,22 @@ export function Agents() {
       </Row>
       <Row field="orchestratorPartTurns" label="Turns per part" description="Parts with acceptance checks keep working until they pass or reach this budget.">
         <Select label="Orchestrator part turns" value={String(s.orchestratorPartTurns)} options={[...new Set([1, 4, 8, 12, 20, s.orchestratorPartTurns])].sort((a, b) => a - b).map(n => ({ value: String(n), label: String(n) }))} onChange={v => void save({ orchestratorPartTurns: Number(v) })} />
+      </Row>
+
+      <Row field="orchestratorCrossReview" label="Cross-review" description="Have the other available agent review each part in a read-only workspace before merging.">
+        <Toggle label="Orchestrator cross-review" checked={s.orchestratorCrossReview} onChange={v => void save({ orchestratorCrossReview: v })} />
+      </Row>
+      <Row field="orchestratorReviewRounds" label="Review rounds" description="Maximum reviews per part. Findings go back to the part for fixes; zero skips review.">
+        <Select label="Orchestrator review rounds" value={String(s.orchestratorReviewRounds)} options={[0, 1, 2, 3].map(n => ({ value: String(n), label: String(n) }))} onChange={v => void save({ orchestratorReviewRounds: Number(v) })} />
+      </Row>
+      <Row field="orchestratorReviewClaudeModel" label="Claude review model" description="Model used when Claude reviews a part.">
+        <TextInput label="Orchestrator Claude review model" value={s.orchestratorReviewClaudeModel} onCommit={v => void save({ orchestratorReviewClaudeModel: v })} />
+      </Row>
+      <Row field="orchestratorReviewCodexModel" label="Codex review model" description="Model used when Codex reviews a part.">
+        <TextInput label="Orchestrator Codex review model" value={s.orchestratorReviewCodexModel} onCommit={v => void save({ orchestratorReviewCodexModel: v })} />
+      </Row>
+      <Row field="orchestratorFallback" label="Switch on usage limit" description="Continue a part once on the other allowed agent when a usage limit stops it. Keeps the work already done.">
+        <Toggle label="Orchestrator limit fallback" checked={s.orchestratorFallback} onChange={v => void save({ orchestratorFallback: v })} />
       </Row>
 
       <SubHeading>Routines</SubHeading>

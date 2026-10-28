@@ -48,6 +48,16 @@ pub struct Part {
     #[serde(default)]
     pub attempts: u32,
     #[serde(default)]
+    pub base_sha: Option<String>,
+    #[serde(default)]
+    pub reviewer_workspace_id: Option<String>,
+    #[serde(default)]
+    pub review_verdict: Option<String>,
+    #[serde(default)]
+    pub review_findings: Vec<String>,
+    #[serde(default)]
+    pub review_rounds: u32,
+    #[serde(default)]
     pub created_at: i64,
     #[serde(default)]
     pub updated_at: i64,
@@ -134,16 +144,7 @@ pub fn parse_orchestration(v: &Value) -> CmdResult<(String, Vec<Part>)> {
 }
 
 pub fn route(parts: &[Part], limits: &[RateLimits], settings: &Settings) -> Vec<Route> {
-    let over = |agent: &str| {
-        limits
-            .iter()
-            .filter(|l| Some(l.agent) == AgentKind::parse(agent))
-            .flat_map(|l| &l.windows)
-            .any(|w| {
-                matches!(w.kind.as_str(), "fiveHour" | "weekly")
-                    && w.used_percent >= f64::from(settings.orchestrator_limit_share)
-            })
-    };
+    let over = |agent: &str| !has_headroom(agent, limits, settings);
     parts
         .iter()
         .map(|p| {
@@ -176,6 +177,130 @@ pub fn route(parts: &[Part], limits: &[RateLimits], settings: &Settings) -> Vec<
             Route { agent, model, why }
         })
         .collect()
+}
+#[derive(Debug, PartialEq)]
+pub enum ReviewVerdict {
+    Ok,
+    Changes(Vec<String>),
+    Unclear,
+}
+/// Only a terminal marker is authoritative; arbitrary reviewer prose cannot block a part.
+pub fn parse_review(text: &str) -> ReviewVerdict {
+    let lines: Vec<_> = text.trim().lines().collect();
+    let Some(last) = lines.last() else {
+        return ReviewVerdict::Unclear;
+    };
+    let Some((key, value)) = last.trim().split_once(':') else {
+        return ReviewVerdict::Unclear;
+    };
+    if !key.trim().eq_ignore_ascii_case("review") {
+        return ReviewVerdict::Unclear;
+    }
+    match value.trim().to_ascii_uppercase().as_str() {
+        "OK" => ReviewVerdict::Ok,
+        "CHANGES" => {
+            let mut findings: Vec<String> = vec![];
+            for line in &lines[..lines.len() - 1] {
+                let line = line.trim();
+                let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+                if digits > 0 && matches!(line.as_bytes().get(digits), Some(b'.' | b')')) {
+                    let finding = line[digits + 1..].trim();
+                    if !finding.is_empty() {
+                        findings.push(finding.to_string());
+                    }
+                } else if !line.is_empty() {
+                    if let Some(finding) = findings.last_mut() {
+                        finding.push(' ');
+                        finding.push_str(line);
+                    }
+                }
+            }
+            findings.truncate(5);
+            for f in &mut findings {
+                *f = crate::teammates::clip(f, 1500);
+            }
+            if findings.is_empty() {
+                ReviewVerdict::Unclear
+            } else {
+                ReviewVerdict::Changes(findings)
+            }
+        }
+        _ => ReviewVerdict::Unclear,
+    }
+}
+pub fn is_limit_error(text: &str) -> bool {
+    let words: Vec<_> = text
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    words.iter().any(|w| {
+        w == "429"
+            || w == "usagelimitexceeded"
+            || w == "ratelimitexceeded"
+            || w == "usage_limit_reached"
+            || w == "rate_limit_exceeded"
+    }) || words.windows(2).any(|w| {
+        matches!(
+            (w[0].as_str(), w[1].as_str()),
+            ("usage", "limit") | ("rate", "limit") | ("limit", "reached")
+        )
+    }) || words
+        .windows(3)
+        .any(|w| w == ["hit", "your", "limit"] || w == ["hit", "the", "limit"])
+}
+fn agent_name(agent: &str) -> &str {
+    if agent == "claude" {
+        "Claude"
+    } else {
+        "Codex"
+    }
+}
+fn other_agent(agent: &str) -> &str {
+    if agent == "claude" {
+        "codex"
+    } else {
+        "claude"
+    }
+}
+fn has_headroom(agent: &str, limits: &[RateLimits], settings: &Settings) -> bool {
+    !limits
+        .iter()
+        .filter(|l| Some(l.agent) == AgentKind::parse(agent))
+        .any(|l| {
+            l.status.as_deref() == Some("rejected")
+                || l.windows.iter().any(|w| {
+                    matches!(w.kind.as_str(), "fiveHour" | "weekly")
+                        && w.used_percent >= f64::from(settings.orchestrator_limit_share)
+                })
+        })
+}
+fn alternate_allowed(agent: &str, limits: &[RateLimits], settings: &Settings) -> bool {
+    (settings.orchestrator_agents == "both" || settings.orchestrator_agents == agent)
+        && has_headroom(agent, limits, settings)
+}
+fn fallback_agent<'a>(
+    part: &'a Part,
+    error: &str,
+    limits: &[RateLimits],
+    settings: &Settings,
+) -> Option<&'a str> {
+    let other = other_agent(&part.agent);
+    (settings.orchestrator_fallback
+        && part.attempts < 2
+        && is_limit_error(error)
+        && alternate_allowed(other, limits, settings))
+    .then_some(other)
+}
+fn send_review_findings(part: &Part, settings: &Settings) -> bool {
+    part.review_verdict.as_deref() == Some("changes")
+        && part.review_rounds > 0
+        && part.review_rounds <= settings.orchestrator_review_rounds
+}
+fn needs_review(part: &Part, settings: &Settings) -> bool {
+    settings.orchestrator_cross_review
+        && part.review_rounds < settings.orchestrator_review_rounds
+        && !matches!(part.review_verdict.as_deref(), Some("ok" | "unclear"))
 }
 fn states(parts: &[Part]) -> Vec<chief::PartState> {
     parts
@@ -270,7 +395,7 @@ pub fn overlaps(parts: &[Part]) -> Vec<(usize, usize, String)> {
     }
     out
 }
-/// Chunk B inserts cross-review policy here, without changing the scheduler/merge contract.
+/// A ready part passes through review policy before entering the merge path.
 pub fn ready_to_merge(part: &Part) -> bool {
     part.status == "review"
 }
@@ -514,6 +639,11 @@ pub async fn orchestrate_cancel(
         .filter(|p| p.status == "cancelled")
         .filter_map(|p| p.workspace_id.clone())
         .collect::<Vec<_>>();
+    workspaces.extend(
+        o.parts
+            .iter()
+            .filter_map(|p| p.reviewer_workspace_id.clone()),
+    );
     if conflict {
         workspaces.push(o.lead_workspace_id.clone());
     }
@@ -556,6 +686,11 @@ pub async fn orchestrate_retry_part(
         }
         p.status = "waiting".into();
         p.workspace_id = None;
+        p.base_sha = None;
+        p.reviewer_workspace_id = None;
+        p.review_rounds = 0;
+        p.review_verdict = None;
+        p.review_findings.clear();
         p.reason = None;
         p.updated_at = db::now();
         save(&state, &mut o)?;
@@ -626,6 +761,7 @@ async fn start_part(
     p.attempts += 1;
     let mut args = workspace_args(&o.repo_id, &p.title, p.agent.clone(), p.model.clone());
     let lead = state.db().workspace(&o.lead_workspace_id).map_err(err)?;
+    p.base_sha = Some(tip.clone());
     args.start_ref = Some(tip);
     args.branch = Some(format!(
         "{}-p{}-{}{}",
@@ -686,11 +822,20 @@ async fn start_part(
             p.model.as_deref().unwrap_or("default")
         )),
     );
-    if !p.checks.is_empty() || trunk::resolve_command(state, &ws).is_some() {
+    run_part(app, state, p, &ws, brief)
+}
+fn run_part(
+    app: &AppHandle,
+    state: &AppState,
+    p: &Part,
+    ws: &crate::Workspace,
+    brief: String,
+) -> CmdResult<()> {
+    if !p.checks.is_empty() || trunk::resolve_command(state, ws).is_some() {
         goals::start_inner(
             app,
             state,
-            ws.id,
+            ws.id.clone(),
             brief,
             p.checks.clone(),
             Some(state.settings().orchestrator_part_turns),
@@ -709,6 +854,237 @@ async fn start_part(
         .map_err(err)?;
     }
     Ok(())
+}
+
+async fn start_review(
+    app: &AppHandle,
+    state: &AppState,
+    o: &mut OrchestrationView,
+    i: usize,
+) -> CmdResult<()> {
+    let p = &o.parts[i];
+    let part = state
+        .db()
+        .workspace(p.workspace_id.as_deref().ok_or("Part has no workspace")?)
+        .map_err(err)?;
+    let (st, work) = (state.clone(), part.clone());
+    let tip = tauri::async_runtime::spawn_blocking(move || -> CmdResult<Option<String>> {
+        let _operation = crate::rewind::operation_lock();
+        let _git = trunk::lock();
+        if st.db().workspace(&work.id).map_err(err)?.status == "running" {
+            return Ok(None);
+        }
+        trunk::commit_save_point(Path::new(&work.path), "wip: before orchestration review")
+            .map_err(err)?;
+        git::run(Path::new(&work.path), &["rev-parse", "HEAD"])
+            .map(Some)
+            .map_err(err)
+    })
+    .await
+    .map_err(err)??;
+    let Some(tip) = tip else { return Ok(()) };
+    let settings = state.settings();
+    let limits = crate::relock(&state.rate_limits).snapshots();
+    let other = other_agent(&p.agent);
+    let agent = if alternate_allowed(other, &limits, &settings) {
+        other
+    } else {
+        &p.agent
+    };
+    let model = if agent == "claude" {
+        &settings.orchestrator_review_claude_model
+    } else {
+        &settings.orchestrator_review_codex_model
+    };
+    let mut args = workspace_args(
+        &o.repo_id,
+        &format!("Review: {}", p.title),
+        agent.into(),
+        Some(model.clone()),
+    );
+    args.start_ref = Some(tip);
+    args.profile = Some("shipkit:reviewer".into());
+    // Fail closed if the installed profile disappeared or lost its read-only flag.
+    let profiles = crate::skills::list_profiles(&state.packs().map_err(err)?);
+    if !profiles
+        .iter()
+        .any(|p| p.id == "shipkit:reviewer" && p.readonly)
+    {
+        return Err("Read-only Reviewer profile unavailable".into());
+    }
+    let base = p
+        .base_sha
+        .as_deref()
+        .ok_or("Part has no pinned review base")?;
+    let prompt = format!("{}\n\nReview the diff of this branch against {base} (`git diff {base}...HEAD`). Report only concrete bugs and missing requirements, max 5. Put findings in a numbered list above the final marker. End with exactly one line: REVIEW: OK or REVIEW: CHANGES.", p.brief);
+    let reviewer = crate::create_workspace_inner(app, state, args).await?;
+    o.parts[i].reviewer_workspace_id = Some(reviewer.id.clone());
+    o.parts[i].review_rounds += 1;
+    o.parts[i].status = "reviewing".into();
+    if let Err(e) = save(state, o) {
+        let _ = crate::archive_inner(state, &reviewer.id, false, false).await;
+        return Err(e);
+    }
+    publish(app, state, o, "reviewing", Some(i), None);
+    // Send failures also emit a completion, which is handled as an unclear review.
+    let _ = crate::send(
+        app,
+        state,
+        &reviewer.id,
+        prompt.clone(),
+        Some(ORBIT_SKILL.into()),
+        prompt,
+    );
+    Ok(())
+}
+async fn complete_review(
+    app: &AppHandle,
+    state: &AppState,
+    o: &mut OrchestrationView,
+    i: usize,
+    ok: bool,
+) -> CmdResult<()> {
+    let id = o.parts[i]
+        .reviewer_workspace_id
+        .clone()
+        .ok_or("Missing reviewer")?;
+    let reviewer = state.db().workspace(&id).map_err(err)?;
+    if reviewer.status == "running" {
+        return Ok(());
+    }
+    let last = if ok {
+        state
+            .db()
+            .summary(&id)
+            .map_err(err)?
+            .last_assistant_text
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let verdict = parse_review(&last);
+    let p = &mut o.parts[i];
+    p.review_findings = match &verdict {
+        ReviewVerdict::Changes(f) => f.clone(),
+        _ => vec![],
+    };
+    p.review_verdict = Some(
+        match verdict {
+            ReviewVerdict::Ok => "ok",
+            ReviewVerdict::Changes(_) => "changes",
+            ReviewVerdict::Unclear => "unclear",
+        }
+        .into(),
+    );
+    let fix = send_review_findings(p, &state.settings());
+    p.status = if fix { "running" } else { "review" }.into();
+    p.updated_at = db::now();
+    save(state, o)?;
+    crate::archive_inner(state, &id, false, false).await?;
+    let _ = app.emit("workspace-archived", &id);
+    let detail = if fix {
+        format!("{} findings sent back", o.parts[i].review_findings.len())
+    } else if verdict == ReviewVerdict::Unclear {
+        "approved (unclear review; continuing)".into()
+    } else {
+        "approved".into()
+    };
+    publish(
+        app,
+        state,
+        o,
+        "reviewed",
+        Some(i),
+        Some(format!(
+            "Part {} reviewed by {}: {detail}",
+            i + 1,
+            agent_name(&reviewer.agent)
+        )),
+    );
+    if fix {
+        let p = &o.parts[i];
+        let ws = state
+            .db()
+            .workspace(p.workspace_id.as_deref().ok_or("Missing part workspace")?)
+            .map_err(err)?;
+        let prompt = format!("A reviewer ({}) found:\n{}\nFix what's valid, explain what you disagree with, then stop.", reviewer.agent, p.review_findings.iter().enumerate().map(|(n,f)| format!("{}. {f}",n+1)).collect::<Vec<_>>().join("\n"));
+        run_part(app, state, p, &ws, prompt)?;
+    }
+    Ok(())
+}
+async fn switch_part(
+    app: &AppHandle,
+    state: &AppState,
+    o: &mut OrchestrationView,
+    i: usize,
+    agent: String,
+) -> CmdResult<()> {
+    let p = &o.parts[i];
+    let old = state
+        .db()
+        .workspace(p.workspace_id.as_deref().ok_or("Missing part workspace")?)
+        .map_err(err)?;
+    let (st, work, stop_app) = (state.clone(), old.clone(), app.clone());
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
+        let _operation = crate::rewind::operation_lock();
+        goals::pause_workspace(&stop_app, &st, &work.id, "Agent limit; moving part");
+        let _git = trunk::lock();
+        trunk::commit_save_point(Path::new(&work.path), "wip: before agent limit fallback")
+            .map_err(err)?;
+        Ok(())
+    })
+    .await
+    .map_err(err)??;
+    o.parts[i].attempts += 1;
+    save(state, o)?;
+    crate::archive_inner(state, &old.id, false, false).await?;
+    let _ = app.emit("workspace-archived", &old.id);
+    // Keep the archived worktree and branch, freeing the branch for the replacement worktree.
+    let path = old.path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _git = trunk::lock();
+        git::run(Path::new(&path), &["switch", "--detach"])
+    })
+    .await
+    .map_err(err)?
+    .map_err(err)?;
+    let s = state.settings();
+    let model = if agent == "claude" {
+        s.orchestrator_claude_model
+    } else {
+        s.orchestrator_codex_model
+    };
+    let mut args = workspace_args(
+        &o.repo_id,
+        &o.parts[i].title,
+        agent.clone(),
+        Some(model.clone()),
+    );
+    args.branch = Some(old.branch);
+    args.existing_branch = true;
+    let ws = crate::create_workspace_inner(app, state, args).await?;
+    let p = &mut o.parts[i];
+    p.agent = agent;
+    p.model = Some(model);
+    p.workspace_id = Some(ws.id.clone());
+    p.status = "running".into();
+    p.updated_at = db::now();
+    let brief = format!("Continuing a part another agent started; check what's done first.\n{}\nDo not push or ship; Orbit will merge your branch.", p.brief);
+    save(state, o)?;
+    publish(
+        app,
+        state,
+        o,
+        "running",
+        Some(i),
+        Some(format!(
+            "{} hit its limit; part {} moved to {}",
+            agent_name(&old.agent),
+            i + 1,
+            agent_name(&ws.agent)
+        )),
+    );
+    run_part(app, state, &o.parts[i], &ws, brief)
 }
 
 #[derive(Debug, PartialEq)]
@@ -916,7 +1292,11 @@ async fn advance_locked(app: &AppHandle, state: &AppState, id: &str) {
         return;
     }
     for i in 0..o.parts.len() {
-        if ready_to_merge(&o.parts[i]) || o.parts[i].status == "merging" {
+        if ready_to_merge(&o.parts[i]) && needs_review(&o.parts[i], &state.settings()) {
+            if let Err(e) = start_review(app, state, &mut o, i).await {
+                fail_part(app, state, &mut o, i, e);
+            }
+        } else if ready_to_merge(&o.parts[i]) || o.parts[i].status == "merging" {
             if let Err(e) = merge_part(app, state, &mut o, i).await {
                 fail_part(app, state, &mut o, i, e);
             }
@@ -1084,6 +1464,34 @@ pub fn finish_turn(
         ..
     } = event
     {
+        if *is_error && error.as_deref().is_some_and(is_limit_error) {
+            let current = state
+                .db()
+                .orchestration_for_workspace(workspace)
+                .ok()
+                .flatten();
+            if let Some(o) = current.filter(|o| o.status == "running") {
+                let limits = crate::relock(&state.rate_limits).snapshots();
+                if o.parts.iter().any(|p| {
+                    p.status == "running"
+                        && p.workspace_id.as_deref() == Some(workspace)
+                        && fallback_agent(
+                            p,
+                            error.as_deref().unwrap_or_default(),
+                            &limits,
+                            &state.settings(),
+                        )
+                        .is_some()
+                }) {
+                    goals::pause_workspace(
+                        app,
+                        state,
+                        workspace,
+                        "Agent limit; moving orchestration part",
+                    );
+                }
+            }
+        }
         enqueue_completion(
             app,
             state,
@@ -1118,6 +1526,17 @@ fn enqueue_completion(
         let Some(mut o) = current.filter(|o| o.status == "running") else {
             return;
         };
+        if let Some(i) = o.parts.iter().position(|p| {
+            p.reviewer_workspace_id.as_deref() == Some(&workspace) && p.status == "reviewing"
+        }) {
+            if let Some((ok, _)) = outcome {
+                if let Err(e) = complete_review(&app, &state, &mut o, i, ok).await {
+                    fail_part(&app, &state, &mut o, i, e);
+                }
+            }
+            advance_locked(&app, &state, &o.id).await;
+            return;
+        }
         if let Some(i) = o
             .parts
             .iter()
@@ -1155,13 +1574,18 @@ fn enqueue_completion(
                         }
                     })
                     .await;
-                    fail_part(
-                        &app,
-                        &state,
-                        &mut o,
-                        i,
-                        reason.unwrap_or_else(|| "Part failed".into()),
-                    );
+                    let reason = reason.unwrap_or_else(|| "Part failed".into());
+                    let limits = crate::relock(&state.rate_limits).snapshots();
+                    let alternate =
+                        fallback_agent(&o.parts[i], &reason, &limits, &state.settings())
+                            .map(str::to_string);
+                    if let Some(agent) = alternate {
+                        if let Err(e) = switch_part(&app, &state, &mut o, i, agent).await {
+                            fail_part(&app, &state, &mut o, i, e);
+                        }
+                    } else {
+                        fail_part(&app, &state, &mut o, i, reason);
+                    }
                 }
             }
         } else {
@@ -1191,6 +1615,146 @@ mod tests {
             status: "waiting".into(),
             ..Default::default()
         }
+    }
+    #[test]
+    fn reviews_require_a_terminal_marker_and_parse_numbered_findings() {
+        for text in [
+            "REVIEW: OK",
+            " \n review : ok  \n",
+            "Checked the diff.\nReViEw: oK",
+        ] {
+            assert_eq!(parse_review(text), ReviewVerdict::Ok);
+        }
+        assert_eq!(parse_review("1. src/a.rs:3 crashes on empty input\n   because index zero is missing\n2) Missing the required check.\n  review: changes "), ReviewVerdict::Changes(vec!["src/a.rs:3 crashes on empty input because index zero is missing".into(), "Missing the required check.".into()]));
+        for text in [
+            "",
+            "Looks fine",
+            "REVIEW: OK\nmore text",
+            "REVIEW: MAYBE",
+            "REVIEW: CHANGES",
+            "Change this\nREVIEW: CHANGES",
+        ] {
+            assert_eq!(parse_review(text), ReviewVerdict::Unclear, "{text}");
+        }
+        let many = format!(
+            "{}\nREVIEW: CHANGES",
+            (1..8)
+                .map(|n| format!("{n}. Bug {n}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+        assert!(matches!(parse_review(&many), ReviewVerdict::Changes(f) if f.len() == 5));
+    }
+    #[test]
+    fn review_rounds_bound_review_and_fix_turns() {
+        let mut p = part("claude");
+        let mut s = Settings::default();
+        assert!(needs_review(&p, &s));
+        s.orchestrator_cross_review = false;
+        assert!(!needs_review(&p, &s));
+        s.orchestrator_cross_review = true;
+        s.orchestrator_review_rounds = 0;
+        assert!(!needs_review(&p, &s));
+        for max in 1..=3 {
+            s.orchestrator_review_rounds = max;
+            p.review_verdict = None;
+            p.review_rounds = 0;
+            assert!(needs_review(&p, &s));
+            for round in 1..=max {
+                p.review_rounds = round;
+                p.review_verdict = Some("changes".into());
+                assert!(send_review_findings(&p, &s));
+                assert_eq!(needs_review(&p, &s), round < max);
+            }
+            p.review_rounds += 1;
+            assert!(!send_review_findings(&p, &s));
+            for verdict in ["ok", "unclear"] {
+                p.review_rounds = 1;
+                p.review_verdict = Some(verdict.into());
+                assert!(!needs_review(&p, &s));
+                assert!(!send_review_findings(&p, &s));
+            }
+        }
+    }
+    #[test]
+    fn limit_errors_are_specific_and_real_nonlimit_fixtures_stay_negative() {
+        // No captured limit-failure stream exists yet; these message examples are synthetic.
+        for text in [
+            "You've hit your usage limit. Try again later.",
+            "You've hit your limit - resets 4pm",
+            "Rate limit reached",
+            "rate-limit exceeded",
+            "Usage limit exceeded",
+            "HTTP 429 Too Many Requests",
+            "usage_limit_reached",
+            "rateLimitExceeded",
+            "Limit reached for this account",
+        ] {
+            assert!(is_limit_error(text), "{text}");
+        }
+        for text in [
+            "",
+            "limit the diff to five files",
+            "Unlimited access",
+            "4290 tokens",
+            "a rate limiter",
+            "The limit is 5",
+            "usage limits go further",
+        ] {
+            assert!(!is_limit_error(text), "{text}");
+        }
+        for fixture in [
+            include_str!("../tests/fixtures/claude_auth_error.jsonl"),
+            include_str!("../tests/fixtures/codex_model_error.jsonl"),
+            include_str!("../tests/fixtures/claude_real_turn.jsonl"),
+            include_str!("../tests/fixtures/codex_rate_limits.jsonl"),
+        ] {
+            assert!(!is_limit_error(fixture));
+        }
+    }
+    #[test]
+    fn fallback_requires_permission_headroom_and_an_unused_switch() {
+        let mut s = Settings::default();
+        let mut p = part("claude");
+        p.attempts = 1;
+        assert_eq!(fallback_agent(&p, "usage limit", &[], &s), Some("codex"));
+        assert_eq!(fallback_agent(&p, "authentication failed", &[], &s), None);
+        s.orchestrator_fallback = false;
+        assert_eq!(fallback_agent(&p, "429", &[], &s), None);
+        s.orchestrator_fallback = true;
+        s.orchestrator_agents = "claude".into();
+        assert_eq!(fallback_agent(&p, "429", &[], &s), None);
+        s.orchestrator_agents = "codex".into();
+        assert_eq!(fallback_agent(&p, "429", &[], &s), Some("codex"));
+        s.orchestrator_agents = "both".into();
+        for kind in ["fiveHour", "weekly"] {
+            assert_eq!(
+                fallback_agent(&p, "429", &[limits(AgentKind::Codex, kind, 85.0)], &s),
+                None
+            );
+        }
+        assert_eq!(
+            fallback_agent(&p, "429", &[limits(AgentKind::Codex, "weekly", 84.0)], &s),
+            Some("codex")
+        );
+        p.attempts = 2;
+        assert_eq!(fallback_agent(&p, "429", &[], &s), None);
+        p.agent = "codex".into();
+        p.attempts = 1;
+        assert_eq!(fallback_agent(&p, "429", &[], &s), Some("claude"));
+        assert_eq!(
+            fallback_agent(
+                &p,
+                "429",
+                &[RateLimits {
+                    agent: AgentKind::Claude,
+                    windows: vec![],
+                    status: Some("rejected".into())
+                }],
+                &s
+            ),
+            None
+        );
     }
     #[test]
     fn parsing_validates_and_reuses_chief_dependency_remapping() {
@@ -1318,6 +1882,11 @@ mod tests {
         p.id = "p".into();
         p.workspace_id = Some("child".into());
         p.files = vec!["src/**".into()];
+        p.base_sha = Some("base".into());
+        p.reviewer_workspace_id = Some("reviewer".into());
+        p.review_verdict = Some("changes".into());
+        p.review_findings = vec!["Missing validation".into()];
+        p.review_rounds = 1;
         p.checks = vec!["cargo test".into()];
         let mut o = OrchestrationView {
             id: "o".into(),
@@ -1334,7 +1903,7 @@ mod tests {
         };
         db.save_orchestration(&o).unwrap();
         assert_eq!(db.orchestration("o").unwrap(), Some(o.clone()));
-        for ws in ["lead", "child"] {
+        for ws in ["lead", "child", "reviewer"] {
             assert_eq!(db.orchestration_for_workspace(ws).unwrap(), Some(o.clone()));
         }
         assert!(db.orchestration_for_workspace("other").unwrap().is_none());
@@ -1384,6 +1953,26 @@ mod tests {
         (tmp, lead, part)
     }
     #[test]
+    fn fallback_preserves_dirty_work_on_the_same_branch() {
+        let _git = trunk::lock();
+        let (tmp, lead, part) = repo();
+        std::fs::write(part.join("partial.txt"), "work so far").unwrap();
+        trunk::commit_save_point(&part, "wip: before agent limit fallback").unwrap();
+        let tip = git::run(&part, &["rev-parse", "HEAD"]).unwrap();
+        git::run(&part, &["switch", "--detach"]).unwrap();
+        let replacement = tmp.path().join("replacement");
+        git::create_worktree_existing(&lead, &replacement, "part").unwrap();
+        assert_eq!(git::run(&replacement, &["rev-parse", "HEAD"]).unwrap(), tip);
+        assert_eq!(
+            git::run(&replacement, &["branch", "--show-current"]).unwrap(),
+            "part"
+        );
+        assert_eq!(
+            std::fs::read_to_string(replacement.join("partial.txt")).unwrap(),
+            "work so far"
+        );
+    }
+    #[test]
     fn merge_part_commits_dirty_work_and_squashes_wip() {
         let _git = trunk::lock();
         let (_tmp, lead, part) = repo();
@@ -1424,6 +2013,12 @@ mod tests {
     fn orchestrator_settings_validation() {
         let s = Settings::default();
         for patch in [
+            json!({"orchestratorReviewRounds":4}),
+            json!({"orchestratorReviewRounds":-1}),
+            json!({"orchestratorReviewClaudeModel":" "}),
+            json!({"orchestratorReviewCodexModel":""}),
+            json!({"orchestratorCrossReview":"true"}),
+            json!({"orchestratorFallback":1}),
             json!({"orchestratorAgents":"unknown"}),
             json!({"orchestratorLimitShare":101}),
             json!({"orchestratorLimitShare":0}),

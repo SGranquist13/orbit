@@ -18,7 +18,7 @@ export function createOrchestratorMock(workspaces: Workspace[], settings: () => 
     const agent = s.orchestratorAgents === "codex" ? "codex" : "claude";
     const lead = workspace(prompt.slice(0, 60), repoId, agent, agent === "claude" ? s.orchestratorClaudeModel : s.orchestratorCodexModel);
     const id = uid();
-    const parts: OrchestrationPart[] = ["claude", "codex", "claude"].map((a, idx) => ({ id: uid(), idx, title: ["Implement the API", "Cover the checks", "Integrate the result"][idx], brief: ["Implement the API in src/api. Add validation and document the result.", "Add independent tests in tests/api and run the test suite.", "Integrate the API and test results and update docs."][idx], agent: a as Workspace["agent"], model: a === "claude" ? s.orchestratorClaudeModel : s.orchestratorCodexModel, dependsOn: idx === 2 ? [0, 1] : [], files: [["src/api/**"], ["tests/api/**"], ["docs/**"]][idx], checks: ["bun test"], workspaceId: null, status: "waiting", reason: "Split into independent areas", mergedSha: null, attempts: 0, createdAt: Date.now(), updatedAt: Date.now() }));
+    const parts: OrchestrationPart[] = ["claude", "codex", "claude"].map((a, idx) => ({ id: uid(), idx, title: ["Implement the API", "Cover the checks", "Integrate the result"][idx], brief: ["Implement the API in src/api. Add validation and document the result.", "Add independent tests in tests/api and run the test suite.", "Integrate the API and test results and update docs."][idx], agent: a as Workspace["agent"], model: a === "claude" ? s.orchestratorClaudeModel : s.orchestratorCodexModel, dependsOn: idx === 2 ? [0, 1] : [], files: [["src/api/**"], ["tests/api/**"], ["docs/**"]][idx], checks: ["bun test"], workspaceId: null, status: "waiting", reason: "Split into independent areas", mergedSha: null, attempts: 0, baseSha: null, reviewerWorkspaceId: null, reviewVerdict: null, reviewFindings: [], reviewRounds: 0, createdAt: Date.now(), updatedAt: Date.now() }));
     return { id, repoId, leadWorkspaceId: lead.id, prompt, summary: "Build the API and its checks in parallel, then integrate their results.", status: "proposed", parts, overlaps: [], error: null, createdAt: Date.now(), updatedAt: Date.now() };
   }
   const repo = workspaces[0]?.repoId ?? "r1";
@@ -59,6 +59,11 @@ export function createOrchestratorMock(workspaces: Workspace[], settings: () => 
         timers.delete(p.id);
         if (o.status !== "running" || p.status !== "running") return;
         p.status = "review"; publish(o, "review", p.idx);
+        if (settings().orchestratorCrossReview && settings().orchestratorReviewRounds > 0) {
+          p.reviewRounds++; p.reviewVerdict = "ok";
+          const reviewer = settings().orchestratorAgents === "both" ? (p.agent === "claude" ? "codex" : "claude") : p.agent;
+          publish(o, "reviewed", p.idx, `Part ${p.idx + 1} reviewed by ${reviewer}: approved`);
+        }
         p.status = "merged"; p.mergedSha = `mock-sha-${p.id}`; p.updatedAt = Date.now(); w.status = "done";
         archive(w.id); emit("workspace-archived", w.id); publish(o, "merged", p.idx);
         schedule(o);

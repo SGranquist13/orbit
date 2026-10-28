@@ -439,6 +439,11 @@ let settings: Settings = {
   orchestratorClaudeModel: "sonnet",
   orchestratorCodexModel: "gpt-6.1-sol",
   orchestratorPartTurns: 8,
+  orchestratorCrossReview: true,
+  orchestratorReviewRounds: 1,
+  orchestratorReviewClaudeModel: "sonnet",
+  orchestratorReviewCodexModel: "gpt-6.1-terra",
+  orchestratorFallback: true,
   handoffBrief: true,
   handoffSuggestAt: 80,
   modelHandoffBrief: "default",
@@ -1647,11 +1652,12 @@ export function installMockBackend() {
           if (patch.turnCheckRetries !== undefined && (!Number.isInteger(patch.turnCheckRetries) || patch.turnCheckRetries < 0 || patch.turnCheckRetries > 5)) throw "invalid turnCheckRetries";
           if (patch.handoffSuggestAt !== undefined && (!Number.isInteger(patch.handoffSuggestAt) || patch.handoffSuggestAt < 0 || patch.handoffSuggestAt > 100)) throw "invalid handoffSuggestAt";
           if (patch.modelHandoffBrief === "off" || patch.modelHandoffBrief === "local:") throw "invalid modelHandoffBrief";
+          if (patch.orchestratorReviewRounds !== undefined && (!Number.isInteger(patch.orchestratorReviewRounds) || patch.orchestratorReviewRounds < 0 || patch.orchestratorReviewRounds > 3)) throw "invalid orchestratorReviewRounds";
           for (const key of ["orchestratorLimitShare", "orchestratorPartTurns"] as const) {
             const value = patch[key];
             if (value !== undefined && (!Number.isInteger(value) || value < 1 || value > 100)) throw `invalid ${key}`;
           }
-          for (const key of ["orchestratorClaudeModel", "orchestratorCodexModel"] as const) if (patch[key] !== undefined && !patch[key]?.trim()) throw `invalid ${key}`;
+          for (const key of ["orchestratorClaudeModel", "orchestratorCodexModel", "orchestratorReviewClaudeModel", "orchestratorReviewCodexModel"] as const) if (patch[key] !== undefined && !patch[key]?.trim()) throw `invalid ${key}`;
           if (patch.modelOrchestratePlan !== undefined && patch.modelOrchestratePlan !== "default" && !/^local:.+/.test(patch.modelOrchestratePlan)) throw "invalid modelOrchestratePlan";
           settings = { ...settings, ...patch };
           if (patch.branchPrefix !== undefined) {

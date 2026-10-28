@@ -494,6 +494,12 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
         }
     }
     for (table, col, ddl) in [
+        ("orchestration_parts", "base_sha", "ALTER TABLE orchestration_parts ADD COLUMN base_sha TEXT"),
+        ("orchestration_parts", "reviewer_workspace_id", "ALTER TABLE orchestration_parts ADD COLUMN reviewer_workspace_id TEXT"),
+        ("orchestration_parts", "review_verdict", "ALTER TABLE orchestration_parts ADD COLUMN review_verdict TEXT"),
+        ("orchestration_parts", "review_findings", "ALTER TABLE orchestration_parts ADD COLUMN review_findings TEXT NOT NULL DEFAULT '[]'"),
+        ("orchestration_parts", "review_rounds", "ALTER TABLE orchestration_parts ADD COLUMN review_rounds INTEGER NOT NULL DEFAULT 0"),
+
         ("events", "commit_sha", "ALTER TABLE events ADD COLUMN commit_sha TEXT"),
         ("events", "rewound", "ALTER TABLE events ADD COLUMN rewound INTEGER NOT NULL DEFAULT 0"),
         ("teammate_messages", "meta", "ALTER TABLE teammate_messages ADD COLUMN meta TEXT"),
@@ -1705,7 +1711,7 @@ impl Db {
             params![o.id,o.repo_id,o.lead_workspace_id,o.prompt,o.summary,o.status,o.created_at,o.updated_at,o.error])?;
         tx.execute("DELETE FROM orchestration_parts WHERE orchestration_id=?1", [&o.id])?;
         for p in &o.parts {
-            tx.execute("INSERT INTO orchestration_parts (id,orchestration_id,idx,title,brief,agent,model,depends_on,files,checks,workspace_id,status,reason,merged_sha,attempts,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)", params![p.id,o.id,p.idx as i64,p.title,p.brief,p.agent,p.model,serde_json::to_string(&p.depends_on)?,serde_json::to_string(&p.files)?,serde_json::to_string(&p.checks)?,p.workspace_id,p.status,p.reason,p.merged_sha,p.attempts,p.created_at,p.updated_at])?;
+            tx.execute("INSERT INTO orchestration_parts (id,orchestration_id,idx,title,brief,agent,model,depends_on,files,checks,workspace_id,status,reason,merged_sha,attempts,created_at,updated_at,base_sha,reviewer_workspace_id,review_verdict,review_findings,review_rounds) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22)", params![p.id,o.id,p.idx as i64,p.title,p.brief,p.agent,p.model,serde_json::to_string(&p.depends_on)?,serde_json::to_string(&p.files)?,serde_json::to_string(&p.checks)?,p.workspace_id,p.status,p.reason,p.merged_sha,p.attempts,p.created_at,p.updated_at,p.base_sha,p.reviewer_workspace_id,p.review_verdict,serde_json::to_string(&p.review_findings)?,p.review_rounds])?;
         }
         tx.commit()?;
         Ok(())
@@ -1714,8 +1720,8 @@ impl Db {
         use crate::orchestrator::{OrchestrationView, Part};
         let o = self.conn.query_row("SELECT id,repo_id,lead_workspace_id,prompt,summary,status,created_at,updated_at,error FROM orchestrations WHERE id=?1", [id], |r| Ok(OrchestrationView { id:r.get(0)?,repo_id:r.get(1)?,lead_workspace_id:r.get(2)?,prompt:r.get(3)?,summary:r.get(4)?,status:r.get(5)?,created_at:r.get(6)?,updated_at:r.get(7)?,error:r.get(8)?,parts:vec![],overlaps:vec![] })).optional()?;
         let Some(mut o) = o else { return Ok(None) };
-        let mut stmt = self.conn.prepare("SELECT id,idx,title,brief,agent,model,depends_on,files,checks,workspace_id,status,reason,merged_sha,attempts,created_at,updated_at FROM orchestration_parts WHERE orchestration_id=?1 ORDER BY idx")?;
-        let rows = stmt.query_map([id], |r| Ok(Part { id:r.get(0)?,idx:r.get::<_,u32>(1)? as usize,title:r.get(2)?,brief:r.get(3)?,agent:r.get(4)?,model:r.get(5)?,depends_on:json_column(r,6)?,files:json_column(r,7)?,checks:json_column(r,8)?,workspace_id:r.get(9)?,status:r.get(10)?,reason:r.get(11)?,merged_sha:r.get(12)?,attempts:r.get(13)?,created_at:r.get(14)?,updated_at:r.get(15)? }))?;
+        let mut stmt = self.conn.prepare("SELECT id,idx,title,brief,agent,model,depends_on,files,checks,workspace_id,status,reason,merged_sha,attempts,created_at,updated_at,base_sha,reviewer_workspace_id,review_verdict,review_findings,review_rounds FROM orchestration_parts WHERE orchestration_id=?1 ORDER BY idx")?;
+        let rows = stmt.query_map([id], |r| Ok(Part { id:r.get(0)?,idx:r.get::<_,u32>(1)? as usize,title:r.get(2)?,brief:r.get(3)?,agent:r.get(4)?,model:r.get(5)?,depends_on:json_column(r,6)?,files:json_column(r,7)?,checks:json_column(r,8)?,workspace_id:r.get(9)?,status:r.get(10)?,reason:r.get(11)?,merged_sha:r.get(12)?,attempts:r.get(13)?,created_at:r.get(14)?,updated_at:r.get(15)?,base_sha:r.get(16)?,reviewer_workspace_id:r.get(17)?,review_verdict:r.get(18)?,review_findings:json_column(r,19)?,review_rounds:r.get(20)? }))?;
         o.parts = rows.collect::<Result<_,_>>()?;
         o.overlaps = crate::orchestrator::overlaps(&o.parts);
         Ok(Some(o))
@@ -1726,7 +1732,7 @@ impl Db {
         ids.iter().filter_map(|id| self.orchestration(id).transpose()).collect()
     }
     pub fn orchestration_for_workspace(&self, workspace: &str) -> anyhow::Result<Option<crate::orchestrator::OrchestrationView>> {
-        let id = self.conn.query_row("SELECT id FROM orchestrations WHERE lead_workspace_id=?1 OR id IN (SELECT orchestration_id FROM orchestration_parts WHERE workspace_id=?1) ORDER BY created_at DESC LIMIT 1", [workspace], |r| r.get::<_,String>(0)).optional()?;
+        let id = self.conn.query_row("SELECT id FROM orchestrations WHERE lead_workspace_id=?1 OR id IN (SELECT orchestration_id FROM orchestration_parts WHERE workspace_id=?1 OR reviewer_workspace_id=?1) ORDER BY created_at DESC LIMIT 1", [workspace], |r| r.get::<_,String>(0)).optional()?;
         match id { Some(id) => self.orchestration(&id), None => Ok(None) }
     }
 }

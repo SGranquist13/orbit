@@ -522,6 +522,11 @@ export interface Settings {
   orchestratorClaudeModel: string;
   orchestratorCodexModel: string;
   orchestratorPartTurns: number;
+  orchestratorCrossReview: boolean;
+  orchestratorReviewRounds: number;
+  orchestratorReviewClaudeModel: string;
+  orchestratorReviewCodexModel: string;
+  orchestratorFallback: boolean;
   handoffBrief: boolean;
   handoffSuggestAt: number;
   modelHandoffBrief: string;
@@ -1409,11 +1414,12 @@ export const goalApi = {
 
 
 export type OrchestrationStatus = "planning" | "proposed" | "running" | "merging" | "done" | "failed" | "cancelled";
-export type OrchestrationPartStatus = "waiting" | "running" | "review" | "merging" | "merged" | "failed" | "cancelled";
+export type OrchestrationPartStatus = "waiting" | "running" | "review" | "reviewing" | "merging" | "merged" | "failed" | "cancelled";
 export interface OrchestrationPart {
   id: string; idx: number; title: string; brief: string; agent: AgentKind; model: string | null;
   dependsOn: number[]; files: string[]; checks: string[]; workspaceId: string | null;
   status: OrchestrationPartStatus; reason: string | null; mergedSha: string | null; attempts: number;
+  baseSha: string | null; reviewerWorkspaceId: string | null; reviewVerdict: string | null; reviewFindings: string[]; reviewRounds: number;
   createdAt: number; updatedAt: number;
 }
 export interface OrchestrationView {

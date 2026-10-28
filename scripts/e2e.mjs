@@ -1540,18 +1540,13 @@ await step("orchestrator", async () => {
   runGit("add", "-A"); runGit("commit", "-qm", "fixture");
   const added = await invoke("add_repo", { path: dir });
   const repoId = added.id;
-  // Existing Codex steps use the default model (null). Prefer a configured small model when
-  // the catalog offers one, then fall back to that same default. No new model id is invented.
-  const catalog = await invoke("agent_models", { agent: "codex", refresh: false });
-  const codexModel = catalog.find(m => /(?:mini|luna)/i.test(m.id))?.id ?? catalog.find(m => m.isDefault)?.id ?? catalog[0]?.id;
-  if (!codexModel) throw new Error("No configured Codex model");
   let orchestration;
-  await withSettings({ orchestratorAgents: "both", orchestratorClaudeModel: "haiku", orchestratorCodexModel: codexModel, modelOrchestratePlan: "default", suggestionModel: "haiku", orchestratorLimitShare: 100, orchestratorPartTurns: 3, turnChecks: "off", modelGoalJudge: "off", installBeforeChecks: false }, async () => {
+  await withSettings({ orchestratorAgents: "claude", orchestratorClaudeModel: "haiku", orchestratorCrossReview: true, orchestratorReviewRounds: 1, orchestratorReviewClaudeModel: "haiku", modelOrchestratePlan: "default", suggestionModel: "haiku", orchestratorLimitShare: 100, orchestratorPartTurns: 3, turnChecks: "off", modelGoalJudge: "off", installBeforeChecks: false }, async () => {
     try {
       orchestration = await invoke("orchestrate_plan", { repoId, prompt: "Create a.txt containing A and b.txt containing B, as two separate parts" });
       if (orchestration.status !== "proposed" || orchestration.parts.length !== 2) throw new Error(`Expected two proposed parts: ${JSON.stringify(orchestration)}`);
-      // Make the two-provider test deterministic, while retaining the real model-produced split.
-      await invoke("orchestrate_edit", { id: orchestration.id, parts: orchestration.parts.map((p, i) => ({ ...p, agent: i ? "codex" : "claude", model: i ? codexModel : "haiku", dependsOn: [], checks: [`node -e "const f=require('fs');process.exit(f.readFileSync('${i ? "b" : "a"}.txt','utf8').trim()==='${i ? "B" : "A"}'?0:1)"`], brief: `Write ${i ? "b.txt containing B" : "a.txt containing A"}. Only edit that file. Do not push or ship.` })) });
+      // Claude haiku on both sides keeps the real review step cheap.
+      await invoke("orchestrate_edit", { id: orchestration.id, parts: orchestration.parts.map((p, i) => ({ ...p, agent: "claude", model: "haiku", dependsOn: [], checks: [`node -e "const f=require('fs');process.exit(f.readFileSync('${i ? "b" : "a"}.txt','utf8').trim()==='${i ? "B" : "A"}'?0:1)"`], brief: `Write ${i ? "b.txt containing B" : "a.txt containing A"}. Only edit that file. Do not push or ship.` })) });
       await invoke("orchestrate_start", { id: orchestration.id });
       const done = await until("orchestration merged", async () => {
         const o = await invoke("orchestration_get", { id: orchestration.id });
@@ -1563,6 +1558,8 @@ await step("orchestrator", async () => {
       for (const [file, expected] of [["a.txt", "A"], ["b.txt", "B"]]) if (fs.readFileSync(path.join(lead.path, file), "utf8").trim() !== expected) throw new Error(`Missing ${file} in lead worktree`);
       for (const p of done.parts) execFileSync("git", ["merge-base", "--is-ancestor", p.mergedSha, "HEAD"], { cwd: lead.path });
       const events = await invoke("load_events", { id: lead.id });
+      if (!events.some(e => e.event.type === "orchestration" && e.event.status === "reviewed" && /reviewed by/i.test(e.event.detail ?? ""))) throw new Error("Persistent reviewed event missing");
+      if (!done.parts.every(p => p.reviewRounds >= 1 && p.reviewVerdict)) throw new Error("Parts were not reviewed");
       if (!events.some(e => e.event.type === "orchestration" && e.event.status === "done")) throw new Error("Persistent lead completion event missing");
     } finally {
       if (orchestration) { const o = await invoke("orchestration_get", { id: orchestration.id }); if (!["done", "cancelled"].includes(o.status)) await invoke("orchestrate_cancel", { id: o.id }); }

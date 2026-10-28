@@ -4,7 +4,7 @@ import { createOrchestratorMock } from "./mock";
 
 function setup() {
   const workspaces = [{ id: "base", repoId: "repo", path: "repo", branch: "main", agent: "claude", model: null }] as Workspace[];
-  const settings = { orchestratorAgents: "both", orchestratorClaudeModel: "haiku", orchestratorCodexModel: "small" } as Settings;
+  const settings = { orchestratorAgents: "both", orchestratorClaudeModel: "haiku", orchestratorCodexModel: "small", orchestratorCrossReview: true, orchestratorReviewRounds: 1 } as Settings;
   const events: { workspace: string; event: AgentEvent }[] = [];
   const emitted: string[] = [];
   const mock = createOrchestratorMock(workspaces, () => settings, (workspace, event) => events.push({ workspace, event }), name => emitted.push(name));
@@ -48,6 +48,8 @@ test("mock runs independent parts before dependents and posts one result to the 
     await new Promise(r => setTimeout(r, 2600));
     const done = command("orchestration_get", { id: o.id });
     expect(done.status).toBe("done"); expect(done.parts.every(p => p.status === "merged" && p.mergedSha)).toBe(true);
+    expect(done.parts.every(p => p.reviewRounds === 1 && p.reviewVerdict === "ok")).toBe(true);
+    expect(events.filter(e => e.event.type === "orchestration" && e.event.status === "reviewed")).toHaveLength(3);
     expect(events.filter(e => e.workspace === done.leadWorkspaceId && e.event.type === "orchestration" && e.event.status === "done")).toHaveLength(1);
     expect(() => command("orchestrate_retry_part", { id: o.id, partIdx: 0 })).toThrow();
   } finally { mock.dispose(); }
