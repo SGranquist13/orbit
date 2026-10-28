@@ -22,7 +22,7 @@ import { useEffect, useState } from "react";
 import { reviewBugCount } from "../lib/attention";
 import { archiveWithWorktree } from "../lib/archive";
 import { confirmAction } from "../lib/confirm";
-import type { PrStatus, ReviewFinding, Workspace } from "../lib/ipc";
+import type { AutoAddressMode, PrStatus, ReviewFinding, Workspace } from "../lib/ipc";
 import { api } from "../lib/ipc";
 import { diffTotals, useApp } from "../stores/app";
 import { Button, DiffStat, cn } from "./ui";
@@ -159,6 +159,32 @@ function ShipSection({ ws }: { ws: Workspace }) {
   return <PrCard ws={ws} pr={pr} running={running} shipping={shipping} run={run} />;
 }
 
+/** "Auto-address: on" with a switch for this workspace's repo (writes the per-repo override). */
+function AutoAddressLine({ ws }: { ws: Workspace }) {
+  const setting = useApp((s) => s.settings?.autoAddressComments ?? "suggest");
+  const [override, setOverride] = useState<AutoAddressMode | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.getRepoAutoAddress(ws.repoId).then((m) => { if (live) setOverride(m); }, () => {});
+    return () => { live = false; };
+  }, [ws.repoId]);
+  const mode = override ?? setting;
+  const on = mode === "auto";
+  const toggle = () => {
+    const next: AutoAddressMode = on ? "suggest" : "auto";
+    api.setRepoAutoAddress(ws.repoId, next).then(() => setOverride(next), (e) => useApp.getState().setError(String(e)));
+  };
+  return (
+    <div data-auto-address className="flex items-center gap-2 text-[11.5px] text-mute">
+      <span>Auto-address: {on ? "on" : mode === "off" ? "off" : "suggest"}</span>
+      <span className="flex-1" />
+      <button role="switch" aria-checked={on} aria-label="Auto-address review comments" onClick={toggle} className={cn("h-4 w-7 rounded-full border-[1.5px] border-line-strong p-px transition-colors", on ? "bg-fg" : "bg-transparent")}>
+        <span className={cn("block size-2.5 rounded-full transition-transform", on ? "translate-x-3 bg-bg" : "bg-mute")} />
+      </button>
+    </div>
+  );
+}
+
 function PrCard({ ws, pr, running, shipping, run }: { ws: Workspace; pr: PrStatus; running: boolean; shipping: boolean; run: (skill: string) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const open = pr.state === "OPEN";
@@ -223,11 +249,13 @@ function PrCard({ ws, pr, running, shipping, run }: { ws: Workspace; pr: PrStatu
         </div>
       )}
 
+      {open && <AutoAddressLine ws={ws} />}
+
       {open && (
         <div className="grid grid-cols-2 gap-1.5">
           {failed > 0 && <Action icon={<X className="size-3.5" />} label="Fix CI" disabled={running} onClick={() => run("shipkit:fix-ci")} />}
           {conflicting && <Action label="Rebase" disabled={running} onClick={() => run("shipkit:rebase")} />}
-          <Action label="Address comments" disabled={running} onClick={() => run("shipkit:address-comments")} />
+          <Action label="Address comments" disabled={running} onClick={() => void act("comments", () => api.addressComments(ws.id))} />
           <Action icon={<Rocket className="size-3.5" />} label={shipping ? "Running checks…" : "Push updates"} busy={shipping} disabled={running || shipping} onClick={() => void useApp.getState().ship(ws.id)} />
           {pr.isDraft && (
             <Action

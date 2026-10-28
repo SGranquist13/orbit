@@ -90,6 +90,10 @@ pub struct Workspace {
     pub attempt_group: Option<String>,
     /// Slug of the teammate that created this workspace, if any.
     pub teammate: Option<String>,
+    /// Unresolved reviewer threads on the PR that Orbit has not had addressed yet.
+    pub comments_new: i64,
+    /// "Addressed 3 comments, 1 left open": the last auto-address outcome, cleared on the next run.
+    pub comments_note: Option<String>,
 }
 
 /// What the inbox needs to know about a workspace's recent activity.
@@ -357,6 +361,8 @@ fn workspace_from_row(r: &Row) -> rusqlite::Result<Workspace> {
         routine_id: r.get("routine_id")?,
         attempt_group: r.get("attempt_group")?,
         teammate: r.get("teammate")?,
+        comments_new: r.get("comments_new")?,
+        comments_note: r.get("comments_note")?,
     })
 }
 
@@ -488,6 +494,9 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
         ("routine_id", "ALTER TABLE workspaces ADD COLUMN routine_id TEXT"),
         ("attempt_group", "ALTER TABLE workspaces ADD COLUMN attempt_group TEXT"),
         ("teammate", "ALTER TABLE workspaces ADD COLUMN teammate TEXT"),
+        ("comments_seen_at", "ALTER TABLE workspaces ADD COLUMN comments_seen_at TEXT"),
+        ("comments_new", "ALTER TABLE workspaces ADD COLUMN comments_new INTEGER NOT NULL DEFAULT 0"),
+        ("comments_note", "ALTER TABLE workspaces ADD COLUMN comments_note TEXT"),
     ] {
         if !cols.iter().any(|c| c == col) {
             conn.execute(ddl, [])?;
@@ -532,6 +541,9 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
     }
     if !repo_cols.iter().any(|c| c == "check_command") {
         conn.execute("ALTER TABLE repos ADD COLUMN check_command TEXT", [])?;
+    }
+    if !repo_cols.iter().any(|c| c == "auto_address") {
+        conn.execute("ALTER TABLE repos ADD COLUMN auto_address TEXT", [])?;
     }
     Ok(())
 }
@@ -838,6 +850,43 @@ impl Db {
     pub fn set_check_command(&self, repo_id: &str, cmd: Option<&str>) -> anyhow::Result<()> {
         self.conn.execute("UPDATE repos SET check_command = ?2 WHERE id = ?1", params![repo_id, cmd])?;
         Ok(())
+    }
+
+    /// Per-repo override of the `autoAddressComments` setting (NULL = follow the setting).
+    pub fn repo_auto_address(&self, repo_id: &str) -> anyhow::Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT auto_address FROM repos WHERE id = ?1", [repo_id], |r| r.get::<_, Option<String>>(0))
+            .optional()?
+            .flatten())
+    }
+
+    pub fn set_repo_auto_address(&self, repo_id: &str, mode: Option<&str>) -> anyhow::Result<()> {
+        self.conn.execute("UPDATE repos SET auto_address = ?2 WHERE id = ?1", params![repo_id, mode])?;
+        Ok(())
+    }
+
+    /// Newest comment time (ISO 8601, so it compares as text) already handed to the agent.
+    pub fn comments_seen_at(&self, id: &str) -> anyhow::Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT comments_seen_at FROM workspaces WHERE id = ?1", [id], |r| r.get::<_, Option<String>>(0))
+            .optional()?
+            .flatten())
+    }
+
+    /// Only moves forward. `note` replaces the outcome line (None keeps it); `new_count` is the pending count.
+    pub fn set_comments_state(&self, id: &str, seen_at: Option<&str>, new_count: Option<i64>, note: Option<Option<&str>>) -> anyhow::Result<Workspace> {
+        if let Some(at) = seen_at {
+            self.conn.execute("UPDATE workspaces SET comments_seen_at = ?2 WHERE id = ?1 AND (comments_seen_at IS NULL OR comments_seen_at < ?2)", params![id, at])?;
+        }
+        if let Some(n) = new_count {
+            self.conn.execute("UPDATE workspaces SET comments_new = ?2 WHERE id = ?1", params![id, n])?;
+        }
+        if let Some(note) = note {
+            self.conn.execute("UPDATE workspaces SET comments_note = ?2 WHERE id = ?1", params![id, note])?;
+        }
+        self.workspace(id)
     }
 
     pub fn repo_scripts(&self, repo_id: &str) -> anyhow::Result<crate::setup::RepoScripts> {

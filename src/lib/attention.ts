@@ -1,7 +1,7 @@
 // Pure rules for the attention inbox: which workspaces need the user, and why.
 import type { OrchestrationView, Goal, PrStatus, Review, Summary, Workspace } from "./ipc";
 
-export type Reason = "orchDone" | "orchPartFailed" | "orchConflict" | "goalDone" | "goalStuck" | "goalBudget" | "goalBlocked" | "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "checks" | "changes" | "review" | "done" | "stale" | "teammate";
+export type Reason = "orchDone" | "orchPartFailed" | "orchConflict" | "goalDone" | "goalStuck" | "goalBudget" | "goalBlocked" | "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "checks" | "changes" | "comments" | "commentsDone" | "review" | "done" | "stale" | "teammate";
 
 export type Suggestion =
   | { label: string; kind: "orchRetry" }
@@ -11,6 +11,8 @@ export type Suggestion =
   | { label: string; kind: "compactContinue" }
   | { label: string; kind: "freshSession" }
   | { label: string; kind: "skill"; skillId: string }
+  /** Hand the new review threads (or all unresolved ones) to the agent, to be replied to and resolved. */
+  | { label: string; kind: "addressComments" }
   /** Orbit's ship gate (checks + squash) first, then `shipkit:ship`; `anyway` skips the checks. */
   | { label: string; kind: "ship"; anyway: boolean }
   /** Fetch and rebase onto base now. */
@@ -111,7 +113,9 @@ export function attentionReason(
   if (ws.syncConflicts.length > 0) return "needsSync";
   if (open && pr.checks.failed > 0) return "checks";
   if (goal?.status === "budget") return "goalBudget";
+  if (open && ws.commentsNew > 0) return "comments";
   if (open && pr.reviewDecision === "CHANGES_REQUESTED") return "changes";
+  if (ws.commentsNote && unseen) return "commentsDone";
   if (reviewBugCount(review) > 0) return "review";
   if (summary.lastTurnSeq > 0 && contextAlmostFull(context)) return "contextFull";
   if (goal?.status === "done" && unseen) return "goalDone";
@@ -139,6 +143,8 @@ const meta: Record<Reason, { label: string; tone: string }> = {
   needsSync: { label: "Needs sync", tone: "text-warn" },
   checks: { label: "Checks failing", tone: "text-bad" },
   changes: { label: "Changes requested", tone: "text-warn" },
+  comments: { label: "New review comments", tone: "text-warn" },
+  commentsDone: { label: "Comments addressed", tone: "text-ok" },
   review: { label: "Review found issues", tone: "text-bad" },
   done: { label: "Finished", tone: "text-ok" },
   stale: { label: "Stale branch", tone: "text-warn" },
@@ -215,6 +221,10 @@ export function ruleSuggestions(
       return [skill("Fix CI", "shipkit:fix-ci"), text("Explain why CI is failing")];
     case "changes":
       return [skill("Address comments", "shipkit:address-comments")];
+    case "comments":
+      return [{ label: "Address comments", kind: "addressComments" }];
+    case "commentsDone":
+      return [];
     case "review":
       return [text("Fix the bugs from the review"), text("Keep going")];
     case "done": {

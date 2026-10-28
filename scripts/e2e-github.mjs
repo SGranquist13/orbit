@@ -70,6 +70,9 @@ fs.mkdirSync(consumer, { recursive: true });
 fs.writeFileSync(path.join(consumer, "package.json"), JSON.stringify({ name: "sandbox-app", type: "module", dependencies: { "sandbox-lib": "file:../repo" } }, null, 2) + "\n");
 fs.writeFileSync(path.join(consumer, "index.js"), 'import { greet } from "sandbox-lib";\n\nconsole.log(greet("Orbit"));\n');
 
+// The sandbox comments below are posted as the maintainer, whom Orbit's review-comment detection ignores
+// (it is the signed-in "viewer"). This makes Orbit treat another login as the viewer, so they count as a reviewer's.
+process.env.ORBIT_GH_VIEWER = "e2e-not-the-maintainer";
 const h = createHarness({ scratch, only });
 const ui = uiHelpers(h);
 const shipPanel = `[...document.querySelectorAll('aside')].find(a => /CHANGES/i.test(a.innerText))`;
@@ -293,7 +296,7 @@ await h.step("address-comments", async () => {
     await h.js(`[...(${shipPanel}).querySelectorAll('button')].find(b => b.title === 'Refresh')?.click()`);
     await h.waitFor("Address comments button", `const b = ${panelButton("Address comments")}; return !!b && !b.disabled`, 60_000);
     await h.js(`(${panelButton("Address comments")}).click()`);
-    await h.waitFor("skill in transcript", `return [...document.querySelectorAll('[data-user-message]')].some((e) => e.innerText.includes('address-comments'))`, 15_000);
+    await h.waitFor("skill in transcript", `return [...document.querySelectorAll('[data-user-message]')].some((e) => e.innerText.includes('address-comments') || e.innerText.includes('Addressing'))`, 15_000);
     await waitIdle(ws.id, seq);
     await h.until("a new commit on the PR", async () => commits() > before, 90_000, 3000);
     const content = gh(["api", `repos/${SANDBOX}/contents/${file}?ref=${ws.branch}`, "-q", ".content"]);
@@ -301,6 +304,46 @@ await h.step("address-comments", async () => {
     if (!/hello/i.test(text)) throw new Error(`the comment was not addressed; file reads: ${JSON.stringify(text)}`);
   } finally {
     closePr(pr.number, ws.branch);
+  }
+});
+
+await h.step("auto-address-comments", async () => {
+  // Auto mode: a reviewer's new line comment is picked up by the PR status refresh (no click), the agent fixes
+  // it, replies and resolves the thread, and Orbit posts the summary event.
+  await h.invoke("update_settings", { patch: { autoAddressComments: "auto" } });
+  try {
+    const ws = await ui.newWorkspace({ model: "haiku", prompt: `Create a file notes/auto-${stamp}.txt containing the single line: hi. Do not commit.` });
+    await ui.waitTurn(0);
+    await ui.clickChip("ship");
+    await ui.waitTurn(1, 300_000);
+    const pr = await h.until("PR opened", () => prOf(ws.branch), 60_000);
+    try {
+      const file = `notes/auto-${stamp}.txt`;
+      const sha = gh(["pr", "view", ws.branch, "--json", "headRefOid", "-q", ".headRefOid"]);
+      gh(["api", `repos/${SANDBOX}/pulls/${pr.number}/comments`, "-f", "body=Please change the word hi to hello in this file.", "-f", `commit_id=${sha}`, "-f", `path=${file}`, "-F", "line=1", "-f", "side=RIGHT"]);
+      const seq = (await h.invoke("workspace_summary", { id: ws.id })).lastTurnSeq;
+      // Detection rides on the status refresh, at most once a minute per workspace; keep refreshing until it fires.
+      await h.until("Orbit sends the new comments to the agent", async () => {
+        await h.invoke("pr_status", { id: ws.id });
+        const events = await h.invoke("load_events", { id: ws.id });
+        return events.some((e) => e.event.type === "userMessage" && e.event.skill === "orbit:address-comments");
+      }, 180_000, 5000);
+      await waitIdle(ws.id, seq);
+      const resolved = () => {
+        const [owner, name] = SANDBOX.split("/");
+        const out = gh(["api", "graphql", "-f", "query=query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){reviewThreads(first:20){nodes{isResolved}}}}}", "-f", `o=${owner}`, "-f", `n=${name}`, "-F", `p=${pr.number}`]);
+        const threads = out.data.repository.pullRequest.reviewThreads.nodes;
+        return threads.length > 0 && threads.every((t) => t.isResolved);
+      };
+      await h.until("the thread is resolved on GitHub", async () => resolved(), 90_000, 3000);
+      const summary = await h.until("CommentsAddressed event", async () => (await h.invoke("load_events", { id: ws.id })).find((e) => e.event.type === "commentsAddressed")?.event, 60_000, 2000);
+      if (summary.total !== 1 || summary.resolved !== 1) throw new Error(`unexpected summary ${JSON.stringify(summary)}`);
+      await h.waitFor("summary line in the chat", `return !!document.querySelector('[data-comments-addressed]')`, 15_000);
+    } finally {
+      closePr(pr.number, ws.branch);
+    }
+  } finally {
+    await h.invoke("update_settings", { patch: { autoAddressComments: "suggest" } });
   }
 });
 

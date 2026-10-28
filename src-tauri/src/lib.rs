@@ -27,6 +27,7 @@ mod preview;
 mod simplify;
 mod review;
 mod pr_review;
+mod pr_comments;
 mod skills;
 mod chief;
 mod orchestrator;
@@ -232,7 +233,7 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
                 let _ = db.set_agent_session(ws_id, session_id);
             }
             // A real user message supersedes the flag; Orbit feedback keeps it until checks pass.
-            AgentEvent::UserMessage { skill, .. } if skill.as_deref() != Some(turn_checks::ORBIT_SKILL) && skill.as_deref() != Some(goals::ORBIT_SKILL) => {
+            AgentEvent::UserMessage { skill, .. } if skill.as_deref() != Some(turn_checks::ORBIT_SKILL) && skill.as_deref() != Some(goals::ORBIT_SKILL) && skill.as_deref() != Some(pr_comments::ORBIT_SKILL) => {
                 if db.clear_checks_failed(ws_id).unwrap_or(false) {
                     updated = db.workspace(ws_id).ok();
                 }
@@ -262,6 +263,7 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
             memory::suggest(app, state, ws_id, memory::turn_events(&events));
         }
         attempts::finish_turn(app, state, ws_id, &ev);
+        pr_comments::finish_turn(app, state, ws_id, *is_error, *interrupted);
         orchestrator::finish_turn(app, state, ws_id, &ev, goal_turn);
         teammates::finish_turn(app, state, ws_id, *is_error, error.as_deref(), *interrupted);
         if !*is_error && !*interrupted { review::after_ship(app, state, ws_id); }
@@ -953,6 +955,11 @@ async fn run_skill(app: AppHandle, state: State<'_, AppState>, id: String, skill
 /// `display_args` is what the transcript shows; `payload_args` is what the agent receives
 /// (routines append their unattended-run note there).
 pub(crate) fn run_skill_with(app: &AppHandle, state: &AppState, id: &str, skill_id: &str, display_args: &str, payload_args: &str) -> CmdResult<()> {
+    run_skill_marked(app, state, id, skill_id, display_args, payload_args, None)
+}
+
+/// Like `run_skill_with`; `marker` replaces the skill id on the transcript message (an `orbit:*` id = "Sent by Orbit").
+pub(crate) fn run_skill_marked(app: &AppHandle, state: &AppState, id: &str, skill_id: &str, display_args: &str, payload_args: &str, marker: Option<&str>) -> CmdResult<()> {
     let ws = state.db().workspace(id).map_err(err)?;
     let packs = skills::effective_packs(&state.packs().map_err(err)?, &ws.disabled_packs);
     let skill = skills::list_skills(&packs)
@@ -964,7 +971,7 @@ pub(crate) fn run_skill_with(app: &AppHandle, state: &AppState, id: &str, skill_
         Some(AgentKind::Codex) => skills::expand(&skill, &args).map_err(err)?,
         _ => format!("/{} {args}", skill.id).trim_end().to_string(),
     };
-    send(app, state, id, display, Some(skill.id), payload).map_err(err)
+    send(app, state, id, display, Some(marker.map(String::from).unwrap_or(skill.id)), payload).map_err(err)
 }
 
 /// Skill ids shown as one-click chips above the composer.
@@ -1093,6 +1100,7 @@ async fn pr_status(app: AppHandle, state: State<'_, AppState>, id: String) -> Cm
     let pr = tauri::async_runtime::spawn_blocking(move || gh::pr_status(Path::new(&ws.path), &ws.branch))
         .await.map_err(err)?.map_err(err)?;
     if pr.as_ref().is_some_and(|p| p.state == "OPEN") { review::after_ship(&app, &state, &id); }
+    if let Some(p) = &pr { pr_comments::observe(&app, &state, &id, p); }
     Ok(pr)
 }
 
@@ -1764,6 +1772,9 @@ pub fn run() {
             open_in_editor,
             update_settings,
             pair::set_pair,
+            pr_comments::address_comments,
+            pr_comments::get_repo_auto_address,
+            pr_comments::set_repo_auto_address,
             environment_info,
             agent_models,
             list_archived_workspaces,

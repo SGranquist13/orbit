@@ -69,6 +69,8 @@ pub struct Settings {
     pub review_max_findings: u32,
     pub merge_method: String,
     pub delete_branch_on_merge: bool,
+    /// off | suggest | auto: what to do when reviewers leave new comments on the workspace's PR.
+    pub auto_address_comments: String,
     // inbox
     pub ai_suggestions: bool,
     /// Claude model behind every task set to "default" (kept under its old key for the stored blob).
@@ -203,6 +205,7 @@ impl Default for Settings {
             review_max_findings: 8,
             merge_method: "squash".into(),
             delete_branch_on_merge: false,
+            auto_address_comments: "suggest".into(),
             ai_suggestions: true,
             suggestion_model: "haiku".into(),
             preview_reload_on_turn: true,
@@ -381,6 +384,7 @@ impl Settings {
         check("claudePermissionMode", &self.claude_permission_mode, PERMISSION_MODES)?;
         check("codexSandbox", &self.codex_sandbox, SANDBOXES)?;
         check("mergeMethod", &self.merge_method, MERGE_METHODS)?;
+        check("autoAddressComments", &self.auto_address_comments, &["off", "suggest", "auto"])?;
         check("suggestionModel", &self.suggestion_model, SUGGESTION_MODELS)?;
         check("defaultAgent", &self.default_agent, AGENTS)?;
         check("turnChecks", &self.turn_checks, &["off", "report", "fix"])?;

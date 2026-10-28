@@ -319,7 +319,7 @@ export function Palette() {
                   </Command.Item>
                 )}
                 {openPr && (
-                  <Command.Item className={item} value="Address comments (PR review comments)" onSelect={run(() => void useApp.getState().runSkill(selectedId, "shipkit:address-comments"))}>
+                  <Command.Item className={item} value="Address comments (PR review comments)" onSelect={run(() => void api.addressComments(selectedId).catch(e => useApp.getState().setError(String(e))))}>
                     <Rocket className="size-3.5" /> Address comments
                   </Command.Item>
                 )}

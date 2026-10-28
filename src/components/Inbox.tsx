@@ -130,6 +130,7 @@ export function Inbox() {
         else if (chip.kind === "goalAddTurns") { const goal = useApp.getState().goals[id]; if (goal) await goalApi.resume(goal.id, 5); }
         else if (chip.kind === "compactContinue") { await api.compactSession(id); const goal = useApp.getState().goals[id]; if (goal) await goalApi.resume(goal.id); }
         else if (chip.kind === "skill") await api.runSkill(id, chip.skillId, "");
+        else if (chip.kind === "addressComments") await api.addressComments(id);
         else if (chip.kind === "ship") await useApp.getState().ship(id, chip.anyway);
         else if (chip.kind === "freshSession") await useApp.getState().newSession(id, true);
         else if (chip.kind === "sync") await useApp.getState().syncNow(id);
@@ -366,11 +367,15 @@ function InboxRow({
       ? `${ws.checksCommand ?? "Checks"} failed: ${(ws.checksOutput ?? "").trim().split("\n").pop() ?? ""}`
       : reason === "needsSync"
         ? `Conflicts with base in ${ws.syncConflicts.join(", ")}`
-        : reason === "stale"
-          ? `${ws.behind} commit${ws.behind === 1 ? "" : "s"} behind base, open ${days} day${days === 1 ? "" : "s"}`
-          : reason === "error"
-            ? (summary?.lastTurnError ?? summary?.lastAssistantText)
-            : summary?.lastAssistantText;
+        : reason === "comments"
+          ? `${ws.commentsNew} unresolved thread${ws.commentsNew === 1 ? "" : "s"} from reviewers`
+          : reason === "commentsDone"
+            ? ws.commentsNote
+            : reason === "stale"
+              ? `${ws.behind} commit${ws.behind === 1 ? "" : "s"} behind base, open ${days} day${days === 1 ? "" : "s"}`
+              : reason === "error"
+                ? (summary?.lastTurnError ?? summary?.lastAssistantText)
+                : summary?.lastAssistantText;
 
   return (
     <li

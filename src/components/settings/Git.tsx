@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type CheckCommandInfo, type Repo, type Settings } from "../../lib/ipc";
+import { api, type AutoAddressMode, type CheckCommandInfo, type Repo, type Settings } from "../../lib/ipc";
 import { normalizePrefix } from "../../lib/settings";
 import { useApp } from "../../stores/app";
 import { Row, Segmented, Select, SubHeading, TextInput, Toggle, save, useSettings } from "./controls";
@@ -239,6 +239,27 @@ export function Git() {
         />
       </Row>
 
+      <SubHeading>Review comments</SubHeading>
+      <Row
+        label="Address new review comments"
+        field="autoAddressComments"
+        description="When reviewers leave comments on a workspace's PR. Suggest adds an inbox row; Auto has the agent fix them, reply on each thread and resolve the ones it addressed, but only when the workspace is idle and its work is pushed."
+      >
+        <Segmented<AutoAddressMode>
+          label="Address new review comments"
+          value={s.autoAddressComments}
+          options={[
+            { value: "off", label: "Off" },
+            { value: "suggest", label: "Suggest" },
+            { value: "auto", label: "Auto" },
+          ]}
+          onChange={(v) => void save({ autoAddressComments: v })}
+        />
+      </Row>
+      {repos.map((r) => (
+        <AutoAddressRow key={r.id} repo={r} />
+      ))}
+
       <SubHeading>Merging</SubHeading>
       <Row label="Merge method" field="mergeMethod" description="Used by the Merge button in the Ship panel.">
         <Segmented<Settings["mergeMethod"]>
@@ -275,6 +296,30 @@ export function Git() {
         />
       </Row>
     </>
+  );
+}
+
+/** One repo's override of the review-comments mode (empty = follow the setting above). */
+function AutoAddressRow({ repo }: { repo: Repo }) {
+  const [mode, setMode] = useState<AutoAddressMode | "">("");
+  const setError = useApp.getState().setError;
+  useEffect(() => {
+    api.getRepoAutoAddress(repo.id).then((m) => setMode(m ?? "")).catch((e) => setError(String(e)));
+  }, [repo.id, setError]);
+  return (
+    <Row label={`Review comments: ${repo.name}`} description="Overrides the setting above for this repository.">
+      <Segmented<AutoAddressMode | "">
+        label={`Review comments for ${repo.name}`}
+        value={mode}
+        options={[
+          { value: "", label: "Follow setting" },
+          { value: "off", label: "Off" },
+          { value: "suggest", label: "Suggest" },
+          { value: "auto", label: "Auto" },
+        ]}
+        onChange={(v) => api.setRepoAutoAddress(repo.id, v || null).then(() => setMode(v)).catch((e) => setError(String(e)))}
+      />
+    </Row>
   );
 }
 

@@ -59,6 +59,7 @@ import { HandsFreeBar } from "./voice/HandsFreeBar";
 import { HandsFreeButton, MicButton, VoiceNotice } from "./voice/MicButton";
 import { ReadAloudButton } from "./voice/ReadAloudButton";
 import { insertAtCursor } from "../lib/voice";
+import { commentsSummary } from "../lib/comments";
 import { useVoice, type VoiceTextDetail } from "../stores/voice";
 import { AgentIcon, Button, Kbd, StatusDot, agentLabel, cn } from "./ui";
 
@@ -437,6 +438,8 @@ const BlockView = memo(function BlockView({ block, active, wsId }: { block: Bloc
       return <figure data-preview-image className="my-2 space-y-1"><ChatImage workspaceId={wsId} image={block.image} /><figcaption className="text-[11px] text-mute">{block.url} ({block.width}px)</figcaption></figure>;
     case "info":
       return <p className="text-[12px] text-mute">{block.message}</p>;
+    case "commentsAddressed":
+      return <p data-comments-addressed className="text-[12px] text-mute">{commentsSummary(block.total, block.resolved, block.repliedOnly)} on #{block.prNumber}</p>;
     case "user":
       return (
         <div className="group/user flex items-start justify-end gap-1.5">
@@ -444,7 +447,7 @@ const BlockView = memo(function BlockView({ block, active, wsId }: { block: Bloc
           <div data-user-message className="selectable max-w-[80%] whitespace-pre-wrap rounded-[16px] rounded-br-[5px] border border-line bg-hover px-4 py-2.5 text-[14px] leading-relaxed text-fg">
             {block.skill && (
               <span className="mr-1.5 inline-flex items-center gap-1 rounded-[6px] border border-line-strong/60 bg-raised px-1.5 py-px align-[1px] text-[11.5px] font-medium text-dim">
-                <Zap className="size-3" />{(block.skill === "orbit:checks" || block.skill === "orbit:goal" || block.skill === "orbit:orchestrator") ? "Sent by Orbit" : `/${block.skill}`}
+                <Zap className="size-3" />{(block.skill === "orbit:checks" || block.skill === "orbit:goal" || block.skill === "orbit:orchestrator" || block.skill === "orbit:address-comments") ? "Sent by Orbit" : `/${block.skill}`}
               </span>
             )}
             {block.images && block.images.length > 0 && <ImageRow workspaceId={wsId} images={block.images} className={cn("justify-end", (block.text || block.files?.length) && "mb-2")} />}

@@ -7,7 +7,7 @@ const ws: Workspace = {
   status: "done", agentSessionId: null, issueNumber: null, createdAt: Date.now(), updatedAt: Date.now(),
   seenSeq: 10, dismissedSeq: 0, profile: null, disabledPacks: [], disabledMcpServers: [], snoozedUntil: 0,
   checksFailed: false, checksCommand: null, checksOutput: null, syncConflicts: [], behind: 0, ahead: 0,
-  routineId: null, attemptGroup: null, teammate: null,
+  routineId: null, attemptGroup: null, teammate: null, commentsNew: 0, commentsNote: null,
 };
 const summary: Summary = { workspaceId: "w", lastSeq: 10, lastActivityTs: 0, lastTurnSeq: 10, lastTurnError: null, lastTurnInterrupted: false, lastAssistantText: "Finished", lastUserText: "Task", routineName: null };
 const context = { contextTokens: 80, contextWindow: 100, suggestAt: 80 };
@@ -59,4 +59,13 @@ test("orchestration lead reasons and actions", () => {
   expect(reason({ ...o, status: "done", parts: [] })).toBe("orchDone");
   expect(reason(o, { ...ws, dismissedSeq: 11 })).toBeNull();
   expect(reason({ ...o, leadWorkspaceId: "other" })).toBeNull();
+});
+
+test("new review comments surface as their own reason, then the outcome until seen", () => {
+  const pr = { state: "OPEN", checks: { failed: 0 }, reviewDecision: "" } as never;
+  expect(attentionReason({ ...ws, seenSeq: 10, commentsNew: 2 }, summary, pr)).toBe("comments");
+  expect(attentionReason({ ...ws, seenSeq: 10, commentsNew: 2 }, summary, null)).not.toBe("comments");
+  expect(ruleSuggestions("comments", { hasPr: true, changedFiles: 0 })).toEqual([{ label: "Address comments", kind: "addressComments" }]);
+  expect(attentionReason({ ...ws, seenSeq: 5, commentsNote: "Addressed 3 comments, 1 left open" }, summary, pr)).toBe("commentsDone");
+  expect(attentionReason({ ...ws, seenSeq: 10, commentsNote: "Addressed 3 comments" }, summary, pr)).not.toBe("commentsDone");
 });

@@ -14,6 +14,7 @@ export type Block =
   | { kind: "pairNotes"; key: string; notes: import("./ipc").PairNote[] }
   | { kind: "preview"; key: string; image: ImageRef; url: string; width: number }
   | { kind: "info"; key: string; message: string }
+  | { kind: "commentsAddressed"; key: string; total: number; resolved: number; repliedOnly: number; prNumber: number }
   | { kind: "orchestration"; key: string; event: Extract<AgentEvent, { type: "orchestration" }> }
   | { kind: "goal"; key: string; event: Extract<AgentEvent, { type: "goal" }> }
   | { kind: "checks"; key: string; event: Extract<AgentEvent, { type: "checks" }>; sentFix?: boolean }
@@ -57,6 +58,9 @@ export function fold(events: StoredEvent[]): Block[] {
         else blocks.splice(turn + 1, 0, block);
         break;
       }
+      case "commentsAddressed":
+        blocks.push({ kind: "commentsAddressed", key, total: ev.total, resolved: ev.resolved, repliedOnly: ev.repliedOnly, prNumber: ev.prNumber });
+        break;
       case "info":
         blocks.push({ kind: "info", key, message: ev.message });
         break;

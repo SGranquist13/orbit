@@ -108,6 +108,8 @@ pub enum AgentEvent {
         turn_seq: Option<i64>,
     },
     PairNotes { notes: Vec<crate::pair::PairNote> },
+    /// Orbit had the agent address new PR review comments: how many it took on and how they ended.
+    CommentsAddressed { total: u32, resolved: u32, replied_only: u32, pr_number: u64 },
     Info { message: String },
     TurnStarted,
     Plan { items: Vec<PlanItem>, explanation: Option<String> },

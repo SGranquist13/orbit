@@ -75,6 +75,10 @@ export interface Workspace {
   attemptGroup: string | null;
   /** Slug of the teammate that created this workspace, if any. */
   teammate: string | null;
+  /** Unresolved reviewer threads on the PR that nobody has addressed yet. */
+  commentsNew: number;
+  /** "Addressed 3 comments, 1 left open" until the next run. */
+  commentsNote: string | null;
 }
 
 export interface AttemptSummary {
@@ -237,6 +241,7 @@ export interface PairNote { path: string; line: number; severity: "warn" | "info
 
 export type AgentEvent =
   | { type: "pairNotes"; notes: PairNote[] }
+  | { type: "commentsAddressed"; total: number; resolved: number; repliedOnly: number; prNumber: number }
   | { type: "preview"; image: ImageRef; url: string; width: number; turnSeq?: number }
   | { type: "info"; message: string }
   | { type: "orchestration"; status: string; part: number | null; title: string | null; detail: string | null }
@@ -469,6 +474,8 @@ export interface CreateWorkspaceArgs {
   profile?: string | null;
 }
 
+export type AutoAddressMode = "off" | "suggest" | "auto";
+
 export interface Settings {
   branchPrefix: string;
   defaultAgent: AgentKind;
@@ -483,6 +490,8 @@ export interface Settings {
   extraModelsCodex: string[];
   mergeMethod: "squash" | "merge" | "rebase";
   deleteBranchOnMerge: boolean;
+  /** What to do when reviewers leave new comments on the PR. */
+  autoAddressComments: "off" | "suggest" | "auto";
   aiSuggestions: boolean;
   suggestionModel: "haiku" | "sonnet";
   // git handling
@@ -959,6 +968,9 @@ export const api = {
   startRun: (workspaceId: string) => invoke<number>("start_run", { workspaceId }),
   stopRun: (workspaceId: string) => invoke<void>("stop_run", { workspaceId }),
   runStatus: (workspaceId: string) => invoke<WorkspaceRunStatus>("run_status", { workspaceId }),
+  addressComments: (id: string) => invoke<void>("address_comments", { id }),
+  getRepoAutoAddress: (repoId: string) => invoke<AutoAddressMode | null>("get_repo_auto_address", { repoId }),
+  setRepoAutoAddress: (repoId: string, mode: AutoAddressMode | null) => invoke<void>("set_repo_auto_address", { repoId, mode }),
   getCheckCommand: (repoId: string) => invoke<CheckCommandInfo>("get_check_command", { repoId }),
   setCheckCommand: (repoId: string, cmd: string | null) => invoke<void>("set_check_command", { repoId, cmd }),
   runChecks: (workspaceId: string) => invoke<CheckResult>("run_checks", { workspaceId }),

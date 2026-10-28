@@ -2,6 +2,7 @@ import { createOrchestratorMock, ORCHESTRATOR_COMMANDS } from "./orchestrator/mo
 import { mockCodeCommand, simulateCodeTurn } from "./code/mock";
 import { mockReviewCommand } from "./review/mock";
 import { BUILTIN_MODELS } from "./settings";
+import { commentsSummary } from "./comments";
 // Browser-only mock backend: `bun run dev` + open http://localhost:1420 to iterate on UI
 // without building the Rust app. Never loaded inside Tauri.
 import { emit } from "@tauri-apps/api/event";
@@ -60,6 +61,8 @@ const ws = (id: string, repoId: string, name: string, agent: "claude" | "codex",
   routineId: null,
   attemptGroup: null,
   teammate: null,
+  commentsNew: 0,
+  commentsNote: null,
 });
 
 const workspaces: Workspace[] = [
@@ -70,6 +73,10 @@ const workspaces: Workspace[] = [
   ws("w5", "r1", "Migrate billing schema", "claude", "idle"),
   ws("w6", "r2", "Try new pricing layout", "codex", "idle"),
 ];
+// w2's PR has two unresolved reviewer threads that Orbit has not handed to the agent yet.
+const mockCommentsPr: PrStatus = { number: 118, title: "feat(billing): webhook retries", url: "https://github.com/o/r/pull/118", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "", checks: { passed: 4, failed: 0, pending: 0, failing: [] } };
+workspaces.find((w) => w.id === "w2")!.commentsNew = 2;
+const repoAutoAddress: Record<string, "off" | "suggest" | "auto" | null> = {};
 
 // A completed Best of N group is available through attempt_group("attempt-demo").
 const attemptGroups: AttemptGroup[] = [{
@@ -400,6 +407,7 @@ let settings: Settings = {
   extraModelsCodex: [],
   mergeMethod: "squash",
   deleteBranchOnMerge: false,
+  autoAddressComments: "suggest",
   aiSuggestions: true,
   suggestionModel: "haiku",
   previewReloadOnTurn: true,
@@ -1748,6 +1756,32 @@ export function installMockBackend() {
           return null;
         case "run_status":
           return workspaceRuns[a.workspaceId!] ?? { status: "stopped", port: null };
+        case "address_comments": {
+          const w = workspaces.find((x) => x.id === id);
+          if (!w) throw "Workspace not found";
+          const total = w.commentsNew || 2;
+          w.commentsNew = 0;
+          w.commentsNote = null;
+          w.status = "running";
+          void emit("workspace", { ...w });
+          emitAgentEvent(id, { type: "userMessage", text: `Addressing ${total} new review comment${total === 1 ? "" : "s"}`, skill: "orbit:address-comments" });
+          emitAgentEvent(id, { type: "turnStarted" });
+          setTimeout(() => {
+            emitAgentEvent(id, { type: "message", text: "Fixed the first thread and replied; the second needs a product call, so I answered it and left it open." });
+            emitAgentEvent(id, { type: "turnCompleted", durationMs: 1200, costUsd: 0.01, isError: false, error: null, interrupted: false });
+            const resolved = Math.max(0, total - 1);
+            emitAgentEvent(id, { type: "commentsAddressed", total, resolved, repliedOnly: total - resolved, prNumber: 118 });
+            w.status = "done";
+            w.commentsNote = commentsSummary(total, resolved, total - resolved);
+            void emit("workspace", { ...w });
+          }, 600);
+          return null;
+        }
+        case "get_repo_auto_address":
+          return repoAutoAddress[a.repoId!] ?? null;
+        case "set_repo_auto_address":
+          repoAutoAddress[a.repoId!] = (args as { mode: "off" | "suggest" | "auto" | null }).mode;
+          return null;
         case "get_check_command":
           return { detected: a.repoId === "r1" ? "bun run typecheck" : null, override: checkOverrides[a.repoId!] ?? null };
         case "set_check_command":
@@ -1819,7 +1853,7 @@ export function installMockBackend() {
           return { archived: settings.archiveOnMerge };
         case "pr_status":
           if (LAUNCH) return launchPr(id);
-          return id === "w1" ? pr : null;
+          return id === "w1" ? pr : id === "w2" ? mockCommentsPr : null;
         case "workspace_summaries":
           return summaries;
         case "workspace_summary":

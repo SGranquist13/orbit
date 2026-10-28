@@ -1,0 +1,67 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "headRefOid": "abc123def456",
+        "reviewThreads": {
+          "nodes": [
+            {
+              "id": "PRRT_open",
+              "isResolved": false,
+              "isOutdated": false,
+              "path": "src/a.rs",
+              "line": 12,
+              "originalLine": 10,
+              "comments": { "nodes": [ { "id": "PRRC_1", "body": "Please handle the empty case.", "createdAt": "2026-10-20T10:00:00Z", "author": { "login": "ada", "__typename": "User" } } ] }
+            },
+            {
+              "id": "PRRT_mine",
+              "isResolved": false,
+              "isOutdated": false,
+              "path": "src/b.rs",
+              "line": null,
+              "originalLine": 4,
+              "comments": { "nodes": [ { "id": "PRRC_2", "body": "Done, see abc123.", "createdAt": "2026-10-20T11:00:00Z", "author": { "login": "maintainer", "__typename": "User" } } ] }
+            },
+            {
+              "id": "PRRT_bot",
+              "isResolved": false,
+              "isOutdated": false,
+              "path": "src/c.rs",
+              "line": 3,
+              "originalLine": 3,
+              "comments": { "nodes": [ { "id": "PRRC_3", "body": "Consider a nit.", "createdAt": "2026-10-20T12:00:00Z", "author": { "login": "coderabbitai", "__typename": "Bot" } } ] }
+            },
+            {
+              "id": "PRRT_old",
+              "isResolved": false,
+              "isOutdated": true,
+              "path": "src/d.rs",
+              "line": null,
+              "originalLine": 9,
+              "comments": { "nodes": [ { "id": "PRRC_4", "body": "Rename this.", "createdAt": "2026-10-20T13:00:00Z", "author": { "login": "grace", "__typename": "User" } } ] }
+            },
+            {
+              "id": "PRRT_done",
+              "isResolved": true,
+              "isOutdated": false,
+              "path": "src/e.rs",
+              "line": 7,
+              "originalLine": 7,
+              "comments": { "nodes": [ { "id": "PRRC_5", "body": "Typo.", "createdAt": "2026-10-20T14:00:00Z", "author": { "login": "grace", "__typename": "User" } } ] }
+            },
+            {
+              "id": "PRRT_ghost",
+              "isResolved": false,
+              "isOutdated": false,
+              "path": "src/f.rs",
+              "line": 21,
+              "originalLine": 21,
+              "comments": { "nodes": [ { "id": "PRRC_6", "body": "Why?", "createdAt": "2026-10-20T15:00:00Z", "author": null } ] }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
