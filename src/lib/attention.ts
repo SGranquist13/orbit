@@ -1,7 +1,7 @@
 // Pure rules for the attention inbox: which workspaces need the user, and why.
-import type { OrchestrationView, Goal, PrStatus, Review, Summary, Workspace } from "./ipc";
+import type { Approval, OrchestrationView, Goal, PrStatus, Review, Summary, Workspace } from "./ipc";
 
-export type Reason = "orchDone" | "orchPartFailed" | "orchConflict" | "goalDone" | "goalStuck" | "goalBudget" | "goalBlocked" | "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "stackRebase" | "conflictSoon" | "checks" | "changes" | "comments" | "commentsDone" | "review" | "done" | "stale" | "teammate";
+export type Reason = "approval" | "orchDone" | "orchPartFailed" | "orchConflict" | "goalDone" | "goalStuck" | "goalBudget" | "goalBlocked" | "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "stackRebase" | "conflictSoon" | "checks" | "changes" | "comments" | "commentsDone" | "review" | "done" | "stale" | "teammate";
 
 export type Suggestion =
   | { label: string; kind: "orchRetry" }
@@ -93,7 +93,11 @@ export function attentionReason(
   orchestration?: OrchestrationView,
   /** The forecast says this open PR will conflict with another open PR. */
   conflictSoon?: boolean,
+  /** The agent is paused on an action only you can allow (approvals mode). */
+  awaitingApproval?: boolean,
 ): Reason | null {
+  // The agent is blocked and the workspace still reads "running", so this comes before everything else.
+  if (awaitingApproval) return "approval";
   if (!summary) return null;
   if (orchestration?.leadWorkspaceId === ws.id && !isSnoozed(ws) && ws.dismissedSeq < summary.lastSeq) {
     if (orchestration.parts.some(p => p.status === "merging")) return "orchConflict";
@@ -133,7 +137,13 @@ export function contextAlmostFull(context?: { contextTokens: number | null; cont
   return !!context && context.suggestAt > 0 && context.suggestAt <= 100 && context.contextTokens !== null && !!context.contextWindow && context.contextWindow > 0 && context.contextTokens / context.contextWindow * 100 >= context.suggestAt;
 }
 
+/** Whether a pending approval belongs to this workspace. */
+export function hasApproval(approvals: Pick<Approval, "workspaceId" | "status">[], workspaceId: string) {
+  return approvals.some((a) => a.workspaceId === workspaceId && a.status === "pending");
+}
+
 const meta: Record<Reason, { label: string; tone: string }> = {
+  approval: { label: "Needs approval", tone: "text-warn" },
   orchDone: { label: "Orchestration done", tone: "text-ok" },
   orchPartFailed: { label: "Part failed", tone: "text-bad" },
   orchConflict: { label: "Merge conflict", tone: "text-warn" },
@@ -195,7 +205,9 @@ export function ruleSuggestions(
   const ship = (label: string, anyway = false): Suggestion => ({ label, kind: "ship", anyway });
   switch (reason) {
     case "orchDone":
-    case "orchConflict": return [];
+    case "orchConflict":
+    // The inbox shows the approval card instead of reply chips.
+    case "approval": return [];
     case "orchPartFailed": return [{ label: "Retry part", kind: "orchRetry" }, { label: "Open part", kind: "orchOpen" }];
     case "goalDone": return [ship("Ship it")];
     case "goalStuck": return [text("Try another approach"), { label: "Compact and continue", kind: "compactContinue" }, { label: "Stop", kind: "goalStop" }];

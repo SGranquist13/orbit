@@ -378,6 +378,20 @@ CREATE TABLE IF NOT EXISTS backlog (
   started_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS backlog_repo ON backlog(repo_id, status, priority);
+CREATE TABLE IF NOT EXISTS approvals (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  agent TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '{}',
+  rule TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',
+  note TEXT,
+  created_at INTEGER NOT NULL,
+  decided_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS approvals_status ON approvals(status, workspace_id);
 ";
 
 pub fn now() -> i64 {
@@ -1568,6 +1582,62 @@ impl Db {
             }
         }
         Ok(out)
+    }
+}
+
+const APPROVAL_COLS: &str = "id, workspace_id, agent, kind, summary, detail, rule, status, note, created_at, decided_at";
+
+fn approval_from_row(r: &Row<'_>) -> rusqlite::Result<crate::approvals::Approval> {
+    let detail: String = r.get("detail")?;
+    Ok(crate::approvals::Approval {
+        id: r.get("id")?,
+        workspace_id: r.get("workspace_id")?,
+        agent: r.get("agent")?,
+        kind: r.get("kind")?,
+        summary: r.get("summary")?,
+        detail: serde_json::from_str(&detail).unwrap_or_default(),
+        rule: r.get("rule")?,
+        status: r.get("status")?,
+        note: r.get("note")?,
+        created_at: r.get("created_at")?,
+        decided_at: r.get("decided_at")?,
+    })
+}
+
+/// Held agent actions (approvals.rs).
+impl Db {
+    pub fn insert_approval(&self, a: &crate::approvals::Approval) -> anyhow::Result<()> {
+        self.conn.execute(
+            "INSERT INTO approvals (id, workspace_id, agent, kind, summary, detail, rule, status, note, created_at, decided_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+            params![a.id, a.workspace_id, a.agent, a.kind, a.summary, a.detail.to_string(), a.rule, a.status, a.note, a.created_at, a.decided_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn approval(&self, id: &str) -> anyhow::Result<crate::approvals::Approval> {
+        self.conn
+            .query_row(&format!("SELECT {APPROVAL_COLS} FROM approvals WHERE id = ?1"), [id], approval_from_row)
+            .with_context(|| format!("approval {id} not found"))
+    }
+
+    pub fn pending_approvals(&self) -> anyhow::Result<Vec<crate::approvals::Approval>> {
+        let mut stmt = self.conn.prepare(&format!("SELECT {APPROVAL_COLS} FROM approvals WHERE status = 'pending' ORDER BY created_at, id"))?;
+        let rows = stmt.query_map([], approval_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Records the outcome of a still-pending approval; an already decided one is left alone.
+    pub fn decide_approval(&self, id: &str, status: &str, note: Option<&str>) -> anyhow::Result<()> {
+        self.conn.execute(
+            "UPDATE approvals SET status = ?2, note = ?3, decided_at = ?4 WHERE id = ?1 AND status = 'pending'",
+            params![id, status, note, now()],
+        )?;
+        Ok(())
+    }
+
+    pub fn expire_pending_approvals(&self) -> anyhow::Result<()> {
+        self.conn.execute("UPDATE approvals SET status = 'expired', decided_at = ?1 WHERE status = 'pending'", [now()])?;
+        Ok(())
     }
 }
 

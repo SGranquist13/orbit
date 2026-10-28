@@ -61,6 +61,11 @@ pub struct Settings {
     // agents
     pub claude_permission_mode: String,
     pub codex_sandbox: String,
+    /// `off` keeps today's unattended behaviour; `rules` pauses risky actions for your answer (approvals.rs).
+    pub approvals_mode: String,
+    pub approval_rules: Vec<crate::approvals::Rule>,
+    /// Minutes before an unanswered approval is denied; 0 = wait until you answer.
+    pub approval_timeout_minutes: u32,
     pub extra_models_claude: Vec<String>,
     pub extra_models_codex: Vec<String>,
     // github
@@ -222,6 +227,9 @@ impl Default for Settings {
             notify_only_unfocused: true,
             claude_permission_mode: "bypassPermissions".into(),
             codex_sandbox: "danger-full-access".into(),
+            approvals_mode: "off".into(),
+            approval_rules: crate::approvals::default_rules(),
+            approval_timeout_minutes: 0,
             extra_models_claude: vec![],
             extra_models_codex: vec![],
             review_on_ship: "off".into(),
@@ -420,6 +428,11 @@ impl Settings {
         }
         check("claudePermissionMode", &self.claude_permission_mode, PERMISSION_MODES)?;
         check("codexSandbox", &self.codex_sandbox, SANDBOXES)?;
+        check("approvalsMode", &self.approvals_mode, &["off", "rules"])?;
+        if self.approval_timeout_minutes > 1440 {
+            return Err(format!("invalid approvalTimeoutMinutes {} (expected 0-1440)", self.approval_timeout_minutes));
+        }
+        self.approval_rules = crate::approvals::normalize_rules(std::mem::take(&mut self.approval_rules))?;
         check("mergeMethod", &self.merge_method, MERGE_METHODS)?;
         check("autoAddressComments", &self.auto_address_comments, &["off", "suggest", "auto"])?;
         check("suggestionModel", &self.suggestion_model, SUGGESTION_MODELS)?;

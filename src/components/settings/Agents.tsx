@@ -2,6 +2,7 @@ import { LoaderCircle, Lock, RefreshCw } from "lucide-react";
 import type { EnvironmentInfo } from "../../lib/ipc";
 import { Button } from "../ui";
 import { Cards, Dot, Row, Select, SubHeading, TagInput, TextInput, Toggle, save, useSettings } from "./controls";
+import { Approvals } from "./Approvals";
 import { useEnvironment } from "./env";
 import { useApp } from "../../stores/app";
 
@@ -67,6 +68,8 @@ export function Agents() {
       <p className="flex items-center gap-1.5 border-b border-line py-2.5 text-[11.5px] text-mute">
         <Lock className="size-3 shrink-0" /> Read-only profiles (Planner, Reviewer, Ticket writer) are always enforced, whatever is chosen above.
       </p>
+
+      <Approvals />
 
       <SubHeading>Orchestrator</SubHeading>
       <Row field="orchestratorAgents" label="Agents" description="Agents available when splitting a request into parallel parts.">

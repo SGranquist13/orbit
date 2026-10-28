@@ -3,6 +3,7 @@
 #![deny(clippy::significant_drop_in_scrutinee)]
 
 mod agent;
+mod approvals;
 mod checks;
 mod turn_checks;
 mod goals;
@@ -289,6 +290,10 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
     if let AgentEvent::Exited { .. } = &ev {
         routines::finish_exited(app, state, ws_id);
     }
+    // Held approvals can't be answered once the turn or the session is over.
+    if matches!(ev, AgentEvent::TurnCompleted { .. } | AgentEvent::Exited { .. }) {
+        approvals::expire_workspace(app, state, ws_id);
+    }
     let payload = AgentEventPayload { workspace_id: ws_id.to_string(), seq, ts, event: ev };
     remote::publish_event(&payload);
     let _ = app.emit("agent-event", payload);
@@ -430,6 +435,8 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace) -> anyhow::
         permission_mode: settings.claude_permission_mode,
         sandbox: settings.codex_sandbox,
         local_url: Some(settings_local_ollama_url),
+        // Read-only roles keep their enforced setup; only editing sessions are gated.
+        approvals: (!readonly && settings.approvals_mode == "rules").then(|| approvals::gate(app.clone(), state.clone(), ws.id.clone(), kind)),
     };
     let (app2, state2, id) = (app.clone(), state.clone(), ws.id.clone());
     let generation = agent::next_generation();
@@ -1514,7 +1521,7 @@ async fn update_settings(app: AppHandle, state: State<'_, AppState>, patch: serd
     let before = state.settings();
     let after = before.patched(&patch)?;
     state.db().set_setting(settings::KEY, &serde_json::to_string(&after).map_err(err)?).map_err(err)?;
-    if before.claude_permission_mode != after.claude_permission_mode || before.codex_sandbox != after.codex_sandbox || before.memory_enabled != after.memory_enabled {
+    if before.claude_permission_mode != after.claude_permission_mode || before.codex_sandbox != after.codex_sandbox || before.approvals_mode != after.approvals_mode || before.memory_enabled != after.memory_enabled {
         state.restart_idle_sessions();
     }
     if before.remote_enabled != after.remote_enabled || before.remote_port != after.remote_port {
@@ -1715,6 +1722,7 @@ pub fn run() {
             }
             let rate_limits = Mutex::new(usage::RateLimitStore::load(&db));
             let state: AppState = Arc::new(Inner { db: Mutex::new(db), rate_limits, sessions: Mutex::default(), role_notices: Mutex::default(), home });
+            approvals::expire_stale(&state);
             app.manage::<AppState>(state.clone());
             // Phone bridge: listens only while Settings > Mobile allows it.
             let handle = app.handle().clone();
@@ -1729,6 +1737,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            approvals::approvals_list, approvals::approval_decide, approvals::approval_default_rules,
             goals::goal_start, goals::goal_pause, goals::goal_resume, goals::goal_stop, goals::goal_get, goals::goals_list,
             memory::memory_get,
             memory::memory_set,

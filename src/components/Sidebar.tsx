@@ -3,7 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Target, BookOpen, ChevronDown, ChevronRight, Code2, CircleDot, Clock, FolderPlus, GitPullRequest, Inbox, KanbanSquare, PanelLeft, Plus, Search, Settings, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { attentionReason, isUnread } from "../lib/attention";
+import { attentionReason, hasApproval, isUnread } from "../lib/attention";
 import { archiveWithWorktree } from "../lib/archive";
 import { confirmAction } from "../lib/confirm";
 import { api, type Repo, type Workspace } from "../lib/ipc";
@@ -40,7 +40,8 @@ export function Sidebar() {
   const handoffSuggestAt = useApp((s) => s.settings?.handoffSuggestAt ?? 80);
   const goals = useApp((s) => s.goals);
   const orchestrations = useApp(s => s.orchestrations);
-  const needsYou = workspaces.filter((w) => attentionReason(w, summaries[w.id], prs[w.id], undefined, reviews[w.id]?.review, { contextTokens: usage[w.id]?.contextTokens ?? null, contextWindow: usage[w.id]?.contextWindow ?? null, suggestAt: handoffSuggestAt }, goals[w.id], Object.values(orchestrations).find(o => o.leadWorkspaceId === w.id))).length + teammatesNeedYou;
+  const approvals = useApp((s) => s.approvals);
+  const needsYou = workspaces.filter((w) => attentionReason(w, summaries[w.id], prs[w.id], undefined, reviews[w.id]?.review, { contextTokens: usage[w.id]?.contextTokens ?? null, contextWindow: usage[w.id]?.contextWindow ?? null, suggestAt: handoffSuggestAt }, goals[w.id], Object.values(orchestrations).find(o => o.leadWorkspaceId === w.id), undefined, hasApproval(approvals, w.id))).length + teammatesNeedYou;
   const memoryCount = useMemory((s) => s.proposals.length);
   const activeRoutines = useApp((s) => s.routines.filter((r) => r.enabled).length);
   const reviewRequests = usePrReview((s) => s.queue?.filter((q) => q.sources.includes("requested")).length ?? 0);

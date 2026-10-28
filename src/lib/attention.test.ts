@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { attentionReason, contextAlmostFull, reasonMeta, ruleSuggestions } from "./attention";
+import { attentionReason, contextAlmostFull, hasApproval, reasonMeta, ruleSuggestions } from "./attention";
 import type { Goal, Summary, Workspace } from "./ipc";
 
 const ws: Workspace = {
@@ -86,4 +86,18 @@ test("an open PR that will conflict with another open PR raises a warn row", () 
   expect(attentionReason(seen, summary, openPr)).not.toBe("conflictSoon");
   expect(attentionReason(seen, summary, null, undefined, null, undefined, undefined, undefined, true)).not.toBe("conflictSoon");
   expect(reasonMeta("conflictSoon").tone).toBe("text-warn");
+});
+
+test("a held approval outranks everything, even while the workspace reads running", () => {
+  const ask = (row: Workspace, sum: Summary | undefined = summary) => attentionReason(row, sum, null, undefined, null, undefined, undefined, undefined, undefined, true);
+  expect(ask({ ...ws, status: "running" })).toBe("approval");
+  expect(ask({ ...ws, status: "error", dismissedSeq: 10, snoozedUntil: Date.now() + 60000 })).toBe("approval");
+  expect(ask(ws, undefined)).toBe("approval");
+  expect(attentionReason({ ...ws, status: "running" }, summary, null)).toBeNull();
+  expect(reasonMeta("approval")).toEqual({ label: "Needs approval", tone: "text-warn" });
+  expect(ruleSuggestions("approval", { hasPr: false, changedFiles: 0 })).toEqual([]);
+  const pending = [{ workspaceId: "w", status: "pending" as const }, { workspaceId: "other", status: "allowed" as const }];
+  expect(hasApproval(pending, "w")).toBe(true);
+  expect(hasApproval(pending, "other")).toBe(false);
+  expect(hasApproval([], "w")).toBe(false);
 });

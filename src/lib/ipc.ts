@@ -635,6 +635,11 @@ export interface Settings {
   notifyOnlyUnfocused: boolean;
   claudePermissionMode: "bypassPermissions" | "acceptEdits";
   codexSandbox: "danger-full-access" | "workspace-write";
+  /** `off`: agents run unattended as before. `rules`: risky actions pause for your answer. */
+  approvalsMode: "off" | "rules";
+  approvalRules: ApprovalRule[];
+  /** Minutes before an unanswered approval is denied; 0 = wait until answered. */
+  approvalTimeoutMinutes: number;
   extraModelsClaude: string[];
   extraModelsCodex: string[];
   mergeMethod: "squash" | "merge" | "rebase";
@@ -1695,6 +1700,44 @@ export const templateApi = {
   save: (input: TemplateInput) => invoke<Template>("template_save", { input }),
   remove: (id: string) => invoke<void>("template_delete", { id }),
 };
+// ── Approvals: risky agent actions that wait for you (Rust: approvals.rs). ──
+
+export type ApprovalRuleKind = "command" | "path" | "outsideWorktree" | "network" | "gitForce";
+export type ApprovalRuleAction = "ask" | "deny" | "allow";
+/** `pattern` is a regex for `command`, a glob for `path`, and ignored by the built-in kinds. */
+export interface ApprovalRule {
+  kind: ApprovalRuleKind;
+  pattern: string;
+  action: ApprovalRuleAction;
+}
+export interface Approval {
+  id: string;
+  workspaceId: string;
+  agent: AgentKind;
+  /** `command` or `write`. */
+  kind: "command" | "write" | "tool";
+  summary: string;
+  detail: { tool?: string; why?: string; suggestedPattern?: string };
+  rule: string;
+  status: "pending" | "allowed" | "denied" | "expired";
+  note: string | null;
+  createdAt: number;
+  decidedAt: number | null;
+}
+export type ApprovalDecision = "allow" | "deny" | "always";
+
+export const approvalsApi = {
+  /** Pending approvals across all workspaces, oldest first. */
+  list: () => invoke<Approval[]>("approvals_list"),
+  /** `always` also adds an allow rule from `pattern` (default: the suggested one). `note` is shown to the agent on deny. */
+  decide: (id: string, decision: ApprovalDecision, note?: string, pattern?: string) => invoke<void>("approval_decide", { id, decision, note, pattern }),
+  defaultRules: () => invoke<ApprovalRule[]>("approval_default_rules"),
+  onChanged: async (cb: () => void): Promise<UnlistenFn> => {
+    const unlisten = await Promise.all([listen("approval-requested", () => cb()), listen("approval-resolved", () => cb())]);
+    return () => unlisten.forEach((u) => u());
+  },
+};
+
 export const backlogApi = {
   list: (repoId?: string) => invoke<BacklogItem[]>("backlog_list", { repoId }),
   add: (input: BacklogInput) => invoke<BacklogItem>("backlog_add", { input }),

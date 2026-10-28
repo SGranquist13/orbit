@@ -2530,4 +2530,51 @@ await step("paste-to-debug", async () => {
   await js(`delete window.__ORBIT_CLIPBOARD__; return true;`);
 });
 
+await step("approvals", async () => {
+  // Rules mode with two harmless commands flagged: the agent must pause on them, and only on them.
+  const before = await invoke("get_settings");
+  const turns = async (id) => (await wsEvents(id)).filter((e) => e.type === "turnCompleted").length;
+  const pendingFor = (id, needle) => async () => (await invoke("approvals_list")).find((a) => a.workspaceId === id && a.summary.includes(needle));
+  try {
+    await invoke("update_settings", { patch: {
+      approvalsMode: "rules", approvalTimeoutMinutes: 0, turnChecks: "off",
+      approvalRules: [{ kind: "command", pattern: "echo APPROVE_ME", action: "ask" }, { kind: "command", pattern: "echo DENY_ME", action: "ask" }],
+    } });
+    // The session is spawned after the mode change, so it runs with the permission prompt tool.
+    const ws = await newWorkspace({ agent: "claude", model: "haiku", prompt: "" });
+
+    // Allow path.
+    await invoke("send_message", { id: ws.id, text: "Run exactly this shell command with the Bash tool, then reply with the one word it printed: echo APPROVE_ME" });
+    const held = await until("approval row for echo APPROVE_ME", pendingFor(ws.id, "echo APPROVE_ME"), 120_000, 500);
+    if (held.status !== "pending" || held.kind !== "command" || held.agent !== "claude") throw new Error(`unexpected approval row: ${JSON.stringify(held)}`);
+    await waitFor("approval card above the composer", `return !!document.querySelector('[data-approval=${JSON.stringify(held.id)}]')`, 10_000);
+    await shot("approval-pending");
+    // The turn is paused: nothing has finished and the command has not produced a result.
+    await sleep(2500);
+    const paused = await wsEvents(ws.id);
+    if (paused.some((e) => e.type === "turnCompleted")) throw new Error("the turn finished while the approval was pending");
+    if (paused.some((e) => e.type === "toolResult" && e.output.includes("APPROVE_ME") && !e.isError)) throw new Error("the command ran before it was allowed");
+    await js(`[...document.querySelectorAll('[data-approval=${JSON.stringify(held.id)}] button')].find((b) => b.innerText.trim() === 'Allow').click(); return true`);
+    await until("allowed turn finishes", async () => (await turns(ws.id)) >= 1, 180_000, 500);
+    const afterAllow = await wsEvents(ws.id);
+    if (!afterAllow.some((e) => e.type === "toolResult" && !e.isError && e.output.includes("APPROVE_ME"))) throw new Error("the allowed command did not run and print APPROVE_ME");
+    const row = (await invoke("approvals_list")).find((a) => a.id === held.id);
+    if (row) throw new Error("the allowed approval is still pending");
+    await waitFor("approval card gone", `return !document.querySelector('[data-approval=${JSON.stringify(held.id)}]')`, 10_000);
+
+    // Deny path, with a note the agent can read.
+    await invoke("send_message", { id: ws.id, text: "Now run exactly this shell command with the Bash tool: echo DENY_ME. If it is refused, say the word denied in your reply and do not retry." });
+    const second = await until("approval row for echo DENY_ME", pendingFor(ws.id, "echo DENY_ME"), 120_000, 500);
+    await invoke("approval_decide", { id: second.id, decision: "deny", note: "Not allowed in this task" });
+    await until("denied turn finishes", async () => (await turns(ws.id)) >= 2, 180_000, 500);
+    const afterDeny = await wsEvents(ws.id);
+    if (afterDeny.some((e) => e.type === "toolResult" && !e.isError && e.output.trim() === "DENY_ME")) throw new Error("the denied command ran anyway");
+    const last = afterDeny.filter((e) => e.type === "message").at(-1)?.text ?? "";
+    if (!/den|refus|not allowed|declin|unable|couldn't|could not/i.test(last)) throw new Error(`the agent should report the denial, said: ${last}`);
+    if ((await invoke("approvals_list")).some((a) => a.workspaceId === ws.id)) throw new Error("an approval is still pending after the deny");
+  } finally {
+    await invoke("update_settings", { patch: { approvalsMode: before.approvalsMode, approvalRules: before.approvalRules, approvalTimeoutMinutes: before.approvalTimeoutMinutes, turnChecks: before.turnChecks } });
+  }
+});
+
 await h.finish();

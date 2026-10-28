@@ -2,9 +2,10 @@ import { Clock } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { attemptsReady, attemptLetter } from "../lib/attempts";
 import { activeProfile } from "../lib/ipc";
-import { attentionReason, formatSnooze, isSnoozed, reasonMeta, reviewBugCount, ruleSuggestions, snoozeOptions, timeAgo, type Reason, type Suggestion } from "../lib/attention";
+import { attentionReason, formatSnooze, hasApproval, isSnoozed, reasonMeta, reviewBugCount, ruleSuggestions, snoozeOptions, timeAgo, type Reason, type Suggestion } from "../lib/attention";
 import { api, goalApi, orchestratorApi, type Summary, type TeammateView, type Workspace } from "../lib/ipc";
 import { diffTotals, useApp } from "../stores/app";
+import { ApprovalCard } from "./ApprovalCard";
 import { Conflicts } from "./Conflicts";
 import { conflictsSoon } from "../lib/forecast";
 import { TeammateAvatar } from "./TeammateAvatar";
@@ -44,6 +45,7 @@ export function Inbox() {
   const orchestrations = useApp(s => s.orchestrations);
   const attemptGroups = useApp((s) => s.attemptGroups);
   const forecast = useApp((s) => s.forecast);
+  const approvals = useApp((s) => s.approvals);
   const [tab, setTab] = useState<Tab>(() => {
     let wanted: string | null = null;
     try {
@@ -81,9 +83,9 @@ export function Inbox() {
     () =>
       workspaces
         .filter((ws) => !(ws.attemptGroup && attemptGroups[ws.attemptGroup]?.status === "running"))
-        .map((ws) => ({ ws, summary: summaries[ws.id], reason: attentionReason(ws, summaries[ws.id], prs[ws.id], staleLimits, reviews[ws.id]?.review, { contextTokens: usage[ws.id]?.contextTokens ?? null, contextWindow: usage[ws.id]?.contextWindow ?? null, suggestAt: settings?.handoffSuggestAt ?? 80 }, goals[ws.id], Object.values(orchestrations).find(o => o.leadWorkspaceId === ws.id), conflictsSoon(ws, forecast, prs)) }))
+        .map((ws) => ({ ws, summary: summaries[ws.id], reason: attentionReason(ws, summaries[ws.id], prs[ws.id], staleLimits, reviews[ws.id]?.review, { contextTokens: usage[ws.id]?.contextTokens ?? null, contextWindow: usage[ws.id]?.contextWindow ?? null, suggestAt: settings?.handoffSuggestAt ?? 80 }, goals[ws.id], Object.values(orchestrations).find(o => o.leadWorkspaceId === ws.id), conflictsSoon(ws, forecast, prs), hasApproval(approvals, ws.id)) }))
         .sort((a, b) => (b.summary?.lastActivityTs ?? 0) - (a.summary?.lastActivityTs ?? 0)),
-    [workspaces, summaries, prs, staleLimits, reviews, attemptGroups, usage, goals, orchestrations, settings?.handoffSuggestAt, forecast],
+    [workspaces, summaries, prs, staleLimits, reviews, attemptGroups, usage, goals, orchestrations, settings?.handoffSuggestAt, forecast, approvals],
   );
   // Best of N groups whose attempts all finished and have their check results: ready to compare.
   const readyGroups = useMemo(
@@ -379,8 +381,11 @@ function InboxRow({
   const snoozed = isSnoozed(ws);
   const running = ws.status === "running";
   const days = Math.floor((Date.now() - ws.createdAt) / 86_400_000);
+  const approval = useApp((st) => (reason === "approval" ? st.approvals.find((a) => a.workspaceId === ws.id) : undefined));
   const snippet =
-    reason === "checksFailed"
+    reason === "approval"
+      ? undefined // the approval card below shows the action itself
+      : reason === "checksFailed"
       ? `${ws.checksCommand ?? "Checks"} failed: ${(ws.checksOutput ?? "").trim().split("\n").pop() ?? ""}`
       : reason === "needsSync"
         ? `Conflicts with base in ${ws.syncConflicts.join(", ")}`
@@ -435,7 +440,8 @@ function InboxRow({
           {snippet.replace(/\s+/g, " ")}
         </p>
       )}
-      {focused && chips && <Expanded row={row} chips={chips} onSend={onSend} onDismiss={onDismiss} onSnooze={onSnooze} />}
+      {approval && <ApprovalCard approval={approval} className="mt-3 ml-[18px]" />}
+      {!approval && focused && chips && <Expanded row={row} chips={chips} onSend={onSend} onDismiss={onDismiss} onSnooze={onSnooze} />}
     </li>
   );
 }

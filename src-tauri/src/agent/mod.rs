@@ -163,7 +163,37 @@ impl AgentEvent {
     }
 }
 
+/// A tool call the agent wants to make, held for a decision. `tool` / `input` use the names the
+/// event stream already uses (`Bash`, `PowerShell`, `Write`, `Edit` with `files`, ...).
+pub struct ApprovalRequest {
+    pub tool: String,
+    pub input: Value,
+}
+
+/// The answer to an `ApprovalRequest`. `Deny` carries the note the agent is told, if any.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ApprovalDecision {
+    Allow,
+    Deny(Option<String>),
+}
+
+pub const DEFAULT_DENY_MESSAGE: &str = "The user denied this action";
+
+impl ApprovalDecision {
+    /// What a denied agent is told: the user's note, else a plain statement.
+    pub fn deny_message(note: &Option<String>) -> String {
+        note.clone().unwrap_or_else(|| DEFAULT_DENY_MESSAGE.to_string())
+    }
+}
+
+/// Asks the app whether a call may run. Resolves at once for non-risky calls and waits for the
+/// user for risky ones (approvals.rs). Present only for approvals-mode, non-read-only sessions.
+pub type ApprovalGate =
+    Arc<dyn Fn(ApprovalRequest) -> std::pin::Pin<Box<dyn std::future::Future<Output = ApprovalDecision> + Send>> + Send + Sync>;
+
 pub struct SessionConfig {
+    /// Approvals mode: risky calls pause for the user's answer. None = unattended, as before.
+    pub approvals: Option<ApprovalGate>,
     /// Effective MCP server snapshot, including for read-only profiles.
     pub mcp_servers: Vec<crate::mcp::McpServer>,
     /// Generated Claude config file (Codex uses the snapshot as CLI overrides).

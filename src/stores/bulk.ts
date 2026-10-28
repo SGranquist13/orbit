@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { attentionReason, type Reason } from "../lib/attention";
+import { attentionReason, hasApproval, type Reason } from "../lib/attention";
 import { bulkEligible, bulkPartition, type BulkAction } from "../lib/board";
 import { confirmAction } from "../lib/confirm";
 import { conflictsSoon } from "../lib/forecast";
@@ -23,6 +23,7 @@ export function reasonOf(s: AppSnapshot, ws: Workspace): Reason | null {
     s.goals[ws.id],
     Object.values(s.orchestrations).find((o) => o.leadWorkspaceId === ws.id),
     conflictsSoon(ws, s.forecast, s.prs),
+    hasApproval(s.approvals, ws.id),
   );
 }
 

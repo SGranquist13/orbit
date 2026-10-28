@@ -40,6 +40,8 @@ export function Palette() {
   const orchestration = Object.values(orchestrations).find(o => o.leadWorkspaceId === useApp.getState().selectedId);
   const attemptGroups = useApp((s) => s.attemptGroups);
   const bulkCount = useApp((s) => s.bulk.length);
+  // The pending approval "Allow / Deny pending action" answers: the open workspace's, else the oldest.
+  const pendingApproval = useApp((s) => s.approvals.find((a) => a.workspaceId === s.selectedId) ?? s.approvals[0]);
   // "Ask a teammate" narrows the palette to teammates; the scope can come from the store (openPalette("teammates")) or the entry.
   const [scope, setScope] = useState(useApp.getState().paletteScope);
   const [search, setSearch] = useState("");
@@ -134,6 +136,12 @@ export function Palette() {
             <Command.Item className={item} value="Manage templates" onSelect={run(() => useApp.getState().openSettingsAt("templates"))}>Manage templates</Command.Item>
             <Command.Item className={item} value="Open backlog" onSelect={run(() => useApp.getState().openBacklog(selected?.repoId))}>Open backlog</Command.Item>
           </Command.Group>
+          {pendingApproval && (
+            <Command.Group heading="Approvals" className={heading}>
+              <Command.Item className={item} value={`Allow pending action (${pendingApproval.summary})`} onSelect={run(() => void useApp.getState().decideApproval(pendingApproval.id, "allow"))}>Allow pending action</Command.Item>
+              <Command.Item className={item} value={`Deny pending action (${pendingApproval.summary})`} onSelect={run(() => void useApp.getState().decideApproval(pendingApproval.id, "deny"))}>Deny pending action</Command.Item>
+            </Command.Group>
+          )}
           {bulkCount > 0 && (
             <Command.Group heading={`Selected workspaces (${bulkCount})`} className={heading}>
               {(["message", "sync", "ship", "archive", "dismiss"] as BulkAction[]).map((a) => (

@@ -1,7 +1,7 @@
 //! Claude Code adapter: one long-lived `claude -p` process per session speaking
 //! stream-json on stdin/stdout.
 
-use super::{process, push_tail, AgentEvent, AgentKind, Command, EventSink, ImageRef, LimitWindow, RateLimits, SessionConfig};
+use super::{process, push_tail, AgentEvent, AgentKind, ApprovalDecision, ApprovalGate, ApprovalRequest, Command, EventSink, ImageRef, LimitWindow, RateLimits, SessionConfig};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,6 +27,12 @@ Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh issue create:*),Bash(gh labe
 // Availability via --tools does not bypass the read-only --allowedTools permission rules.
 const SESSION_TOOLS: &str = "Task,Bash,PowerShell,Edit,Write,Read,Glob,Grep,NotebookEdit,WebFetch,WebSearch,Skill,ToolSearch,TaskStop,TaskCreate,TaskUpdate,TaskList,TaskGet";
 
+/// Approvals mode runs in the default permission mode with the permission prompt tool on stdio:
+/// whatever is not allowed here (Bash, PowerShell, Edit, Write, NotebookEdit, MCP tools) reaches
+/// Orbit as a `can_use_tool` request, where `approvals::classify` answers it. The tools below can't
+/// change anything outside the worktree, so they never need asking.
+const APPROVAL_ALLOW: &str = "Read,Grep,Glob,LS,WebSearch,WebFetch,TodoWrite,Task,TaskCreate,TaskUpdate,TaskList,TaskGet,TaskStop,Skill,ToolSearch";
+
 /// Must match the fixed home-relative permission rule, even when ORBIT_HOME is customized.
 pub fn scratch_dir() -> anyhow::Result<std::path::PathBuf> {
     let home = dirs::home_dir().ok_or_else(|| anyhow::anyhow!("could not find your home folder for Claude scratch files"))?;
@@ -45,7 +51,7 @@ pub fn args(cfg: &SessionConfig) -> Vec<String> {
         "--tools",
         SESSION_TOOLS,
         "--permission-mode",
-        if cfg.readonly { "default" } else { cfg.permission_mode.as_str() },
+        if cfg.readonly || cfg.approvals.is_some() { "default" } else { cfg.permission_mode.as_str() },
     ]
     .iter()
     .map(|s| s.to_string())
@@ -69,10 +75,48 @@ pub fn args(cfg: &SessionConfig) -> Vec<String> {
         a.extend(["--allowedTools".into(), READONLY_ALLOW.into()]);
         a.extend(["--disallowedTools".into(), READONLY_DENY.into()]);
     }
+    if cfg.approvals.is_some() && !cfg.readonly {
+        a.extend(["--permission-prompt-tool".into(), "stdio".into()]);
+        a.extend(["--allowedTools".into(), APPROVAL_ALLOW.into()]);
+    }
     if let Some(text) = &cfg.instructions {
         a.extend(["--append-system-prompt".into(), text.clone()]);
     }
     a
+}
+
+/// A `can_use_tool` control request: Claude is waiting for the host to allow or deny one call.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PermissionRequest {
+    pub request_id: String,
+    pub tool_name: String,
+    pub input: Value,
+}
+
+/// Recognises a `can_use_tool` control request on stdout (none of the other lines).
+pub fn parse_permission_request(line: &str) -> Option<PermissionRequest> {
+    let v: Value = serde_json::from_str(line).ok()?;
+    if v["type"] != "control_request" || v["request"]["subtype"] != "can_use_tool" {
+        return None;
+    }
+    Some(PermissionRequest {
+        request_id: v["request_id"].as_str()?.to_string(),
+        tool_name: v["request"]["tool_name"].as_str()?.to_string(),
+        input: v["request"]["input"].clone(),
+    })
+}
+
+/// The `control_response` that answers a permission request. Allow echoes the original input.
+pub fn permission_response_line(req: &PermissionRequest, decision: &ApprovalDecision) -> String {
+    let response = match decision {
+        ApprovalDecision::Allow => json!({ "behavior": "allow", "updatedInput": req.input }),
+        ApprovalDecision::Deny(note) => json!({ "behavior": "deny", "message": ApprovalDecision::deny_message(note) }),
+    };
+    json!({
+        "type": "control_response",
+        "response": { "subtype": "success", "request_id": req.request_id, "response": response }
+    })
+    .to_string()
 }
 
 /// Env that points Claude Code at Ollama's Anthropic-compatible `/v1/messages` endpoint for a
@@ -585,10 +629,23 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
     let interrupt_pending = Arc::new(AtomicBool::new(false));
     let out_sink = sink.clone();
     let pending = interrupt_pending.clone();
+    // Lines the reader wants written to stdin (permission answers, which arrive after the user decides).
+    let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<String>();
+    let gate: Option<ApprovalGate> = cfg.approvals.clone().filter(|_| !cfg.readonly);
     tokio::spawn(async move {
         let mut lines = BufReader::new(stdout).lines();
         let mut parser = ClaudeParser::default();
         while let Ok(Some(line)) = lines.next_line().await {
+            if let Some(gate) = &gate {
+                if let Some(req) = parse_permission_request(&line) {
+                    let (gate, reply) = (gate.clone(), reply_tx.clone());
+                    tokio::spawn(async move {
+                        let decision = gate(ApprovalRequest { tool: req.tool_name.clone(), input: req.input.clone() }).await;
+                        let _ = reply.send(permission_response_line(&req, &decision));
+                    });
+                    continue;
+                }
+            }
             for ev in parser.parse(&line) {
                 out_sink(relabel_interrupted(ev, &pending));
             }
@@ -610,6 +667,11 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
             tokio::select! {
                 status = child.wait() => break status.ok().and_then(|s| s.code()),
                 Some(line) = err_rx.recv() => push_tail(&mut tail, line),
+                Some(line) = reply_rx.recv() => {
+                    let _ = stdin.write_all(format!("{line}
+").as_bytes()).await;
+                    let _ = stdin.flush().await;
+                }
                 cmd = rx.recv() => {
                     let line = match cmd {
                         Some(Command::User { text, images }) => {
@@ -1011,7 +1073,7 @@ mod tests {
             readonly: false,
             permission_mode: "bypassPermissions".into(),
             sandbox: "danger-full-access".into(),
-            mcp_servers: vec![], mcp_config: None, local_url: None,
+            mcp_servers: vec![], mcp_config: None, local_url: None, approvals: None,
         };
         let handle = super::super::spawn(cfg, 0, std::sync::Arc::new(move |ev| {
             let _ = tx.send(ev);
@@ -1046,7 +1108,7 @@ mod tests {
         let png = dir.join("red.png");
         std::fs::write(&png, base64::engine::general_purpose::STANDARD.decode(crate::images::RED_PNG_B64).unwrap()).unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let cfg = SessionConfig { kind: super::super::AgentKind::Claude, cwd: dir, model: Some("haiku".into()), resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None };
+        let cfg = SessionConfig { kind: super::super::AgentKind::Claude, cwd: dir, model: Some("haiku".into()), resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, approvals: None };
         let handle = super::super::spawn(cfg, 0, std::sync::Arc::new(move |ev| { let _ = tx.send(ev); })).unwrap();
         handle.send(Command::User {
             text: "What colour is this image? One word.".into(),
@@ -1156,6 +1218,102 @@ mod tests {
         assert!(parse_line(line).is_empty());
     }
 
+    fn base_cfg() -> SessionConfig {
+        SessionConfig {
+            kind: super::super::AgentKind::Claude,
+            cwd: ".".into(),
+            model: Some("opus".into()),
+            resume: Some("abc".into()),
+            plugin_dirs: vec!["/packs/ecc".into()],
+            add_dirs: vec!["/code/shared-ui".into()],
+            instructions: Some("ctx".into()),
+            readonly: false,
+            permission_mode: "bypassPermissions".into(),
+            sandbox: "danger-full-access".into(),
+            mcp_servers: vec![], mcp_config: Some("/mcp/workspace.json".into()), local_url: None, approvals: None,
+        }
+    }
+
+    fn allow_all_gate() -> ApprovalGate {
+        Arc::new(|_req| Box::pin(async { ApprovalDecision::Allow }))
+    }
+
+    #[test]
+    fn approvals_off_spawn_args_are_exactly_the_unattended_ones() {
+        // Frozen copy of the arguments before approvals existed: any change here changes every session.
+        let expected: Vec<String> = [
+            "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+            "--tools", SESSION_TOOLS, "--permission-mode", "bypassPermissions", "--mcp-config", "/mcp/workspace.json",
+            "--model", "opus", "--resume", "abc", "--plugin-dir", "/packs/ecc", "--add-dir", "/code/shared-ui",
+            "--append-system-prompt", "ctx",
+        ].iter().map(|s| s.to_string()).collect();
+        assert_eq!(args(&base_cfg()), expected);
+        let accept = SessionConfig { permission_mode: "acceptEdits".into(), ..base_cfg() };
+        assert!(args(&accept).windows(2).any(|p| p == ["--permission-mode", "acceptEdits"]));
+        assert!(!args(&accept).iter().any(|a| a.contains("permission-prompt")));
+    }
+
+    #[test]
+    fn approvals_on_runs_default_mode_with_the_stdio_prompt_tool() {
+        let cfg = SessionConfig { approvals: Some(allow_all_gate()), ..base_cfg() };
+        let a = args(&cfg);
+        assert!(a.windows(2).any(|p| p == ["--permission-mode", "default"]));
+        assert!(!a.iter().any(|x| x == "bypassPermissions" || x == "acceptEdits"));
+        assert!(a.windows(2).any(|p| p == ["--permission-prompt-tool", "stdio"]));
+        assert!(a.windows(2).any(|p| p == ["--allowedTools", APPROVAL_ALLOW]));
+        // Everything that can change files or run commands must reach the prompt tool.
+        for risky in ["Bash", "PowerShell", "Edit", "Write", "MultiEdit", "NotebookEdit"] {
+            assert!(!APPROVAL_ALLOW.split(',').any(|t| t == risky), "{risky} must not be pre-allowed");
+        }
+        // Nothing else about the arguments changes.
+        let mut without = a.clone();
+        let at = without.iter().position(|x| x == "--permission-prompt-tool").unwrap();
+        without.drain(at..at + 4);
+        let default_mode = SessionConfig { permission_mode: "default".into(), ..base_cfg() };
+        assert_eq!(without, args(&default_mode));
+    }
+
+    #[test]
+    fn readonly_sessions_ignore_approvals() {
+        let readonly = SessionConfig { readonly: true, ..base_cfg() };
+        let gated = SessionConfig { readonly: true, approvals: Some(allow_all_gate()), ..base_cfg() };
+        assert_eq!(args(&gated), args(&readonly));
+        assert!(!args(&gated).iter().any(|a| a == "--permission-prompt-tool"));
+    }
+
+    #[test]
+    fn permission_requests_parse_from_the_synthetic_stream() {
+        // Synthetic: shaped after the Claude Agent SDK control protocol (can_use_tool), not recorded.
+        let source = include_str!("../../tests/fixtures/claude_can_use_tool_synthetic.jsonl");
+        let found: Vec<PermissionRequest> = source.lines().filter_map(parse_permission_request).collect();
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].request_id, "req-bash-1");
+        assert_eq!(found[0].tool_name, "Bash");
+        assert_eq!(found[0].input["command"], "git push --force origin main");
+        assert_eq!(found[1].tool_name, "Write");
+        assert_eq!(found[1].input["file_path"], r"C:\Temp\notes.txt");
+        // The ordinary parser must not turn control lines into events.
+        let mut parser = ClaudeParser::default();
+        assert!(source.lines().flat_map(|l| parser.parse(l)).all(|e| matches!(e, AgentEvent::Message { .. } | AgentEvent::TextDelta { .. })));
+    }
+
+    #[test]
+    fn permission_responses_match_the_control_protocol() {
+        let req = PermissionRequest { request_id: "req-1".into(), tool_name: "Bash".into(), input: json!({ "command": "echo hi" }) };
+        let allow: Value = serde_json::from_str(&permission_response_line(&req, &ApprovalDecision::Allow)).unwrap();
+        assert_eq!(allow, json!({
+            "type": "control_response",
+            "response": { "subtype": "success", "request_id": "req-1", "response": { "behavior": "allow", "updatedInput": { "command": "echo hi" } } }
+        }));
+        let deny: Value = serde_json::from_str(&permission_response_line(&req, &ApprovalDecision::Deny(None))).unwrap();
+        assert_eq!(deny["response"]["response"], json!({ "behavior": "deny", "message": "The user denied this action" }));
+        let noted: Value = serde_json::from_str(&permission_response_line(&req, &ApprovalDecision::Deny(Some("use a PR instead".into())))).unwrap();
+        assert_eq!(noted["response"]["response"]["message"], "use a PR instead");
+        assert_eq!(noted["response"]["request_id"], "req-1");
+        assert!(parse_permission_request("not json").is_none());
+        assert!(parse_permission_request(&interrupt_line(3)).is_none());
+    }
+
     #[test]
     fn args_include_resume_and_plugins() {
         let cfg = SessionConfig {
@@ -1169,7 +1327,7 @@ mod tests {
             readonly: false,
             permission_mode: "bypassPermissions".into(),
             sandbox: "danger-full-access".into(),
-            mcp_servers: vec![], mcp_config: Some("/mcp/workspace.json".into()), local_url: None,
+            mcp_servers: vec![], mcp_config: Some("/mcp/workspace.json".into()), local_url: None, approvals: None,
         };
         let rw = args(&cfg).join(" ");
         assert!(args(&cfg).windows(2).any(|pair| pair == ["--tools", SESSION_TOOLS]));

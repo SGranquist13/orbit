@@ -1,7 +1,7 @@
 //! Codex adapter: `codex app-server` speaks JSON-RPC over stdio. One process per session,
 //! one thread per workspace. Messages sent mid-turn use `turn/steer`.
 
-use super::{process, push_tail, AgentEvent, AgentKind, Command, EventSink, ImageRef, LimitWindow, RateLimits, SessionConfig};
+use super::{process, push_tail, AgentEvent, AgentKind, ApprovalDecision, ApprovalRequest, Command, EventSink, ImageRef, LimitWindow, RateLimits, SessionConfig};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
@@ -11,7 +11,71 @@ use tokio::sync::mpsc;
 /// Workspaces are isolated worktrees and shipping needs network (git push, gh), so the
 /// agent runs unsandboxed and never asks for approval.
 const APPROVAL_POLICY: &str = "never";
+/// Approvals mode: Codex asks for everything outside its known-safe commands, and Orbit answers
+/// the harmless ones itself (`approvals::classify`). With `on-request` the unsandboxed agent would
+/// almost never ask, so nothing would reach Orbit.
+const APPROVAL_POLICY_ASK: &str = "untrusted";
 const SANDBOX_READONLY: &str = "read-only";
+
+/// The `approvalPolicy` sent in thread/start: `never` (today's behaviour) unless approvals mode gates this session.
+pub fn approval_policy(cfg: &SessionConfig) -> &'static str {
+    if cfg.approvals.is_some() && !cfg.readonly { APPROVAL_POLICY_ASK } else { APPROVAL_POLICY }
+}
+
+/// A server -> client approval request, normalized to what `approvals::classify` reads.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApprovalAsk {
+    /// `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, or the legacy
+    /// `execCommandApproval` / `applyPatchApproval`.
+    pub method: String,
+    pub tool: String,
+    pub input: Value,
+}
+
+/// Maps an approval request to a tool call. `file_items` holds the paths of fileChange items seen
+/// so far (the v2 file-change request only carries the item id). None = not an approval request,
+/// or one that never needs asking (input written to a terminal).
+pub fn parse_approval_request(method: &str, p: &Value, file_items: &HashMap<String, Vec<String>>) -> Option<ApprovalAsk> {
+    let (tool, input) = match method {
+        "item/commandExecution/requestApproval" => {
+            if p["kind"] == "writeStdin" {
+                return None;
+            }
+            ("Bash", json!({ "command": p["command"].as_str().unwrap_or_default(), "cwd": p["cwd"] }))
+        }
+        "item/fileChange/requestApproval" => {
+            let mut files = p["itemId"].as_str().and_then(|id| file_items.get(id)).cloned().unwrap_or_default();
+            if let Some(root) = p["grantRoot"].as_str() {
+                files.push(root.to_string());
+            }
+            ("Edit", json!({ "files": files }))
+        }
+        "execCommandApproval" => {
+            let argv: Vec<&str> = p["command"].as_array()?.iter().filter_map(|a| a.as_str()).collect();
+            ("Bash", json!({ "command": argv.join(" "), "cwd": p["cwd"] }))
+        }
+        "applyPatchApproval" => {
+            let files: Vec<&String> = p["fileChanges"].as_object()?.keys().collect();
+            ("Edit", json!({ "files": files }))
+        }
+        _ => return None,
+    };
+    Some(ApprovalAsk { method: method.to_string(), tool: tool.to_string(), input })
+}
+
+/// The JSON-RPC `result` that answers an approval request. The legacy methods use `ReviewDecision`,
+/// the v2 ones `CommandExecutionApprovalDecision` / `FileChangeApprovalDecision` (`decline` keeps
+/// the turn going, so the agent can try another way).
+pub fn approval_result(method: &str, decision: &ApprovalDecision) -> Value {
+    let legacy = matches!(method, "execCommandApproval" | "applyPatchApproval");
+    let decision = match (legacy, decision) {
+        (false, ApprovalDecision::Allow) => json!("accept"),
+        (false, ApprovalDecision::Deny(_)) => json!("decline"),
+        (true, ApprovalDecision::Allow) => json!("approved"),
+        (true, ApprovalDecision::Deny(note)) => json!({ "denied": { "rejection": ApprovalDecision::deny_message(note) } }),
+    };
+    json!({ "decision": decision })
+}
 
 /// Maps one server notification to normalized events. Pure, so it is fixture-testable.
 pub fn parse_notification(method: &str, p: &Value) -> Vec<AgentEvent> {
@@ -278,6 +342,17 @@ struct State {
     turn_starting: bool,
     queued: Vec<(String, Vec<ImageRef>)>,
     parser: CodexParser,
+    /// Paths of fileChange items by item id: the v2 file-change approval request carries only the id.
+    file_items: HashMap<String, Vec<String>>,
+    /// Approval answers coming back from the user (approvals mode), see `answer_approval`.
+    answers: mpsc::UnboundedSender<Answered>,
+}
+
+/// An approval the user has decided, ready to be written back to Codex.
+struct Answered {
+    id: Value,
+    method: String,
+    decision: ApprovalDecision,
 }
 
 /// `codex app-server`, plus the built-in Ollama provider for a `local:<name>` model.
@@ -313,7 +388,8 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
 
     tokio::spawn(async move {
         let mut rpc = Rpc { stdin, next_id: 0, pending: HashMap::new() };
-        let mut st = State { cfg, thread_id: None, turn_id: None, turn_starting: false, queued: vec![], parser: CodexParser::default() };
+        let (answers, mut answered) = mpsc::unbounded_channel::<Answered>();
+        let mut st = State { cfg, thread_id: None, turn_id: None, turn_starting: false, queued: vec![], parser: CodexParser::default(), file_items: HashMap::new(), answers };
         let mut tail = Vec::new();
         // So an early exit says which binary it was (shows in the error turn and the transcript).
         if let Ok(p) = process::resolve("codex") {
@@ -336,6 +412,7 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
                     let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
                     handle_message(&mut rpc, &mut st, &sink, msg).await;
                 }
+                Some(done) = answered.recv() => answer_approval(&mut rpc, &mut st, done).await,
                 cmd = rx.recv() => match cmd {
                     Some(Command::User { text, images }) => send_user(&mut rpc, &mut st, text, images).await,
                     Some(Command::Compact) => {
@@ -387,9 +464,23 @@ async fn send_user(rpc: &mut Rpc, st: &mut State, text: String, images: Vec<Imag
 async fn handle_message(rpc: &mut Rpc, st: &mut State, sink: &EventSink, msg: Value) {
     let method = msg["method"].as_str();
     match (msg.get("id").filter(|id| !id.is_null()), method) {
-        // Server -> client request (approvals, user input): we run unattended, so accept.
-        (Some(id), Some(_)) => {
-            rpc.write(json!({ "id": id, "result": { "decision": "accept" } })).await;
+        // Server -> client request (approvals, user input). In approvals mode the approval requests
+        // go to the gate; everything else, and every request when unattended, is accepted.
+        (Some(id), Some(method)) => {
+            let ask = st.cfg.approvals.as_ref().filter(|_| !st.cfg.readonly).and_then(|gate| {
+                let ask = parse_approval_request(method, &msg["params"], &st.file_items)?;
+                Some((gate.clone(), ask))
+            });
+            match ask {
+                Some((gate, ask)) => {
+                    let (id, answers) = (id.clone(), st.answers.clone());
+                    tokio::spawn(async move {
+                        let decision = gate(ApprovalRequest { tool: ask.tool, input: ask.input }).await;
+                        let _ = answers.send(Answered { id, method: ask.method, decision });
+                    });
+                }
+                None => rpc.write(json!({ "id": id, "result": { "decision": "accept" } })).await,
+            }
         }
         // Response to one of our requests.
         (Some(id), None) => {
@@ -407,7 +498,7 @@ async fn handle_message(rpc: &mut Rpc, st: &mut State, sink: &EventSink, msg: Va
                     rpc.write(json!({ "method": "initialized" })).await;
                     let mut params = json!({
                         "cwd": st.cfg.cwd.display().to_string(),
-                        "approvalPolicy": APPROVAL_POLICY,
+                        "approvalPolicy": approval_policy(&st.cfg),
                         "sandbox": if st.cfg.readonly { SANDBOX_READONLY } else { st.cfg.sandbox.as_str() },
                         "persistExtendedHistory": false,
                     });
@@ -451,9 +542,19 @@ async fn handle_message(rpc: &mut Rpc, st: &mut State, sink: &EventSink, msg: Va
         // Notification.
         (None, Some(method)) => {
             let params = &msg["params"];
+            if matches!(method, "item/started" | "item/fileChange/patchUpdated") {
+                let item = if method == "item/started" { &params["item"] } else { params };
+                let id = if method == "item/started" { item["id"].as_str() } else { params["itemId"].as_str() };
+                if let (Some(id), true) = (id, method != "item/started" || item["type"] == "fileChange") {
+                    st.file_items.insert(id.to_string(), change_paths(item));
+                }
+            }
             match method {
                 "turn/started" => st.turn_id = params["turn"]["id"].as_str().map(String::from),
-                "turn/completed" => st.turn_id = None,
+                "turn/completed" => {
+                    st.turn_id = None;
+                    st.file_items.clear();
+                }
                 _ => {}
             }
             for ev in st.parser.parse(method, params) {
@@ -464,6 +565,15 @@ async fn handle_message(rpc: &mut Rpc, st: &mut State, sink: &EventSink, msg: Va
             }
         }
         (None, None) => {}
+    }
+}
+
+/// Writes the user's decision back to Codex. A denial with a note also steers the turn with it,
+/// since Codex's `decline` carries no text.
+async fn answer_approval(rpc: &mut Rpc, st: &mut State, done: Answered) {
+    rpc.write(json!({ "id": done.id, "result": approval_result(&done.method, &done.decision) })).await;
+    if let ApprovalDecision::Deny(Some(note)) = done.decision {
+        send_user(rpc, st, format!("The user did not approve that action: {note}"), vec![]).await;
     }
 }
 
@@ -478,6 +588,77 @@ async fn flush_queue(rpc: &mut Rpc, st: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn approval_fixture() -> Vec<(String, Value)> {
+        // Synthetic, built from codex-cli 0.163.0 app-server generate-ts: ServerRequest.ts,
+        // v2/CommandExecutionRequestApprovalParams.ts, v2/FileChangeRequestApprovalParams.ts,
+        // ExecCommandApprovalParams.ts, ApplyPatchApprovalParams.ts.
+        include_str!("../../tests/fixtures/codex_approvals_synthetic.jsonl")
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .map(|v| (v["method"].as_str().unwrap().to_string(), v["params"].clone()))
+            .collect()
+    }
+
+    fn cfg_with(approvals: bool, readonly: bool) -> SessionConfig {
+        SessionConfig {
+            kind: super::super::AgentKind::Codex, cwd: ".".into(), model: None, resume: None,
+            plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly,
+            permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), local_url: None,
+            mcp_servers: vec![], mcp_config: None,
+            approvals: approvals.then(|| -> super::super::ApprovalGate { std::sync::Arc::new(|_| Box::pin(async { ApprovalDecision::Allow })) }),
+        }
+    }
+
+    #[test]
+    fn approval_policy_is_never_unless_approvals_gate_the_session() {
+        assert_eq!(approval_policy(&cfg_with(false, false)), "never");
+        assert_eq!(approval_policy(&cfg_with(false, true)), "never");
+        assert_eq!(approval_policy(&cfg_with(true, false)), "untrusted");
+        // Read-only keeps today's setup even if a gate were present.
+        assert_eq!(approval_policy(&cfg_with(true, true)), "never");
+        // The app-server arguments are the same either way.
+        assert_eq!(app_server_args(&cfg_with(true, false)), app_server_args(&cfg_with(false, false)));
+        assert_eq!(app_server_args(&cfg_with(false, false)), vec!["app-server".to_string()]);
+    }
+
+    #[test]
+    fn approval_requests_normalize_to_tool_calls() {
+        let mut items = HashMap::new();
+        let mut asks = vec![];
+        for (method, params) in approval_fixture() {
+            if method == "item/started" {
+                items.insert(params["item"]["id"].as_str().unwrap().to_string(), change_paths(&params["item"]));
+            } else {
+                let ask = parse_approval_request(&method, &params, &items).map(|a| (a.tool, a.input));
+                asks.push((method, ask));
+            }
+        }
+        assert_eq!(asks[0], ("item/commandExecution/requestApproval".into(), Some(("Bash".into(), json!({ "command": "git push --force origin main", "cwd": r"C:\work\repo" })))));
+        // Input written to an existing terminal is never asked about.
+        assert_eq!(asks[1], ("item/commandExecution/requestApproval".into(), None));
+        // The v2 file-change request has only the item id; the paths come from item/started.
+        assert_eq!(asks[2].1, Some(("Edit".into(), json!({ "files": [r"C:\Temp\out.txt", "src/a.rs"] }))));
+        let legacy_exec = asks[3].1.clone().unwrap();
+        assert_eq!(legacy_exec.0, "Bash");
+        assert_eq!(legacy_exec.1["command"], r"powershell.exe -Command Remove-Item -Recurse -Force C:\Temp\x");
+        assert_eq!(asks[4].1, Some(("Edit".into(), json!({ "files": [r"C:\Temp\patched.txt"] }))));
+        // User-input and other server requests are not approvals.
+        assert_eq!(asks[5], ("item/tool/requestUserInput".into(), None));
+    }
+
+    #[test]
+    fn approval_results_use_each_methods_decision_type() {
+        let deny = ApprovalDecision::Deny(None);
+        assert_eq!(approval_result("item/commandExecution/requestApproval", &ApprovalDecision::Allow), json!({ "decision": "accept" }));
+        assert_eq!(approval_result("item/fileChange/requestApproval", &deny), json!({ "decision": "decline" }));
+        assert_eq!(approval_result("execCommandApproval", &ApprovalDecision::Allow), json!({ "decision": "approved" }));
+        assert_eq!(
+            approval_result("applyPatchApproval", &ApprovalDecision::Deny(Some("no".into()))),
+            json!({ "decision": { "denied": { "rejection": "no" } } })
+        );
+        assert_eq!(approval_result("execCommandApproval", &deny)["decision"]["denied"]["rejection"], "The user denied this action");
+    }
 
     #[test]
     fn user_input_has_local_images() {
@@ -552,7 +733,7 @@ mod tests {
         let cfg = SessionConfig {
             kind: super::super::AgentKind::Codex, cwd: ".".into(), model: None, resume: None,
             plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly: true,
-            permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), local_url: None,
+            permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), local_url: None, approvals: None,
             mcp_servers: vec![server.clone()], mcp_config: None,
         };
         let mut expected = vec!["app-server".to_string()];
@@ -667,7 +848,7 @@ mod tests {
         let dir = std::env::temp_dir().join("orbit_codex_live");
         std::fs::create_dir_all(&dir).unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let cfg = SessionConfig { kind: super::super::AgentKind::Codex, cwd: dir, model: None, resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None };
+        let cfg = SessionConfig { kind: super::super::AgentKind::Codex, cwd: dir, model: None, resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, approvals: None };
         let handle = super::super::spawn(cfg, 0, std::sync::Arc::new(move |ev| { let _ = tx.send(ev); })).unwrap();
         handle.send(Command::User { text: "Reply with the single word: pong".into(), images: vec![] });
         let mut seen = Vec::new();
@@ -698,7 +879,7 @@ mod tests {
         let png = dir.join("red.png");
         std::fs::write(&png, base64::engine::general_purpose::STANDARD.decode(crate::images::RED_PNG_B64).unwrap()).unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let cfg = SessionConfig { kind: super::super::AgentKind::Codex, cwd: dir, model: None, resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None };
+        let cfg = SessionConfig { kind: super::super::AgentKind::Codex, cwd: dir, model: None, resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, approvals: None };
         let handle = super::super::spawn(cfg, 0, std::sync::Arc::new(move |ev| { let _ = tx.send(ev); })).unwrap();
         handle.send(Command::User {
             text: "What colour is this image? One word.".into(),

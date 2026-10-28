@@ -77,6 +77,15 @@ pub fn on_turn_completed(state: &AppState, ws: Option<&Workspace>, is_error: boo
     push::notify_turn_done(devices, ws, is_error, error);
 }
 
+/// An agent is waiting for an approval: the phone gets a notification (no protocol change).
+pub fn on_approval(state: &AppState, ws: &Workspace) {
+    let s = state.settings();
+    if !(s.remote_enabled && s.remote_push) {
+        return;
+    }
+    push::notify_approval(load_devices(state), ws);
+}
+
 // ---- persistence ----
 
 fn load_devices(state: &AppState) -> Vec<Device> {

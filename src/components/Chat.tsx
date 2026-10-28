@@ -1,4 +1,5 @@
 import { OrchestrationCard } from "./OrchestrationCard";
+import { PendingApprovals } from "./ApprovalCard";
 import { GoalCard, GoalFields, goalChecks } from "./Goal";
 import { goalApi } from "../lib/ipc";
 import { fill as fillTemplate, rankTemplates } from "../lib/templates";
@@ -160,6 +161,7 @@ export function Chat({ ws }: { ws: Workspace }) {
         <button className="text-dim underline hover:text-fg" onClick={() => { useMemory.getState().selectScope(ws.repoId); useApp.getState().setView("memory"); }}>Review</button>
         <button className="ml-auto hover:text-fg" aria-label="Dismiss memory suggestions" onClick={() => setDismissed(pending.map((p) => p.id))}>Dismiss</button>
       </div>}
+      <PendingApprovals workspaceId={ws.id} />
       <Composer ws={ws} running={running} />
     </div>
   );

@@ -18,6 +18,11 @@ pub fn body(token: &str, ws_id: &str, ws_name: &str, is_error: bool, error: Opti
     json!({ "to": token, "title": ws_name, "body": text, "sound": "default", "data": { "workspaceId": ws_id } })
 }
 
+/// A held agent action: only that something needs approval leaves the machine, never the command.
+pub fn approval_body(token: &str, ws_id: &str, ws_name: &str) -> Value {
+    json!({ "to": token, "title": ws_name, "body": "Needs your approval", "sound": "default", "data": { "workspaceId": ws_id } })
+}
+
 /// Sends one push per device that has a token. Never blocks the caller: the POSTs run on the async runtime.
 pub fn notify_turn_done(devices: Vec<Device>, ws: &Workspace, is_error: bool, error: Option<&str>) {
     let bodies: Vec<Value> = devices
@@ -25,6 +30,15 @@ pub fn notify_turn_done(devices: Vec<Device>, ws: &Workspace, is_error: bool, er
         .filter_map(|d| d.push_token.as_deref())
         .map(|t| body(t, &ws.id, &ws.name, is_error, error))
         .collect();
+    send(bodies);
+}
+
+/// Pushes "needs your approval" to every device with a token.
+pub fn notify_approval(devices: Vec<Device>, ws: &Workspace) {
+    send(devices.iter().filter_map(|d| d.push_token.as_deref()).map(|t| approval_body(t, &ws.id, &ws.name)).collect());
+}
+
+fn send(bodies: Vec<Value>) {
     if bodies.is_empty() {
         return;
     }
@@ -49,6 +63,13 @@ mod tests {
             b,
             json!({ "to": "ExponentPushToken[x]", "title": "Fix login", "body": "Finished — ready for you", "sound": "default", "data": { "workspaceId": "w1" } })
         );
+    }
+
+    #[test]
+    fn approval_body_names_no_command() {
+        let b = approval_body("ExponentPushToken[x]", "w1", "Fix login");
+        assert_eq!(b["body"], "Needs your approval");
+        assert_eq!(b["data"], json!({ "workspaceId": "w1" }));
     }
 
     #[test]

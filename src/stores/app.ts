@@ -2,7 +2,9 @@ import { startScriptEvents } from "./scripts";
 import { archiveWithWorktree } from "../lib/archive";
 import { create } from "zustand";
 import {
-  api, goalApi, orchestratorApi, templateApi,
+  api, approvalsApi, goalApi, orchestratorApi, templateApi,
+  type Approval,
+  type ApprovalDecision,
   type Template,
   type OrchestrationView,
   type Goal,
@@ -78,6 +80,11 @@ interface AppState {
   /** Saved prompts with blanks (Settings > Templates, the new-workspace dialog, the composer's #). */
   templates: Template[];
   teammates: TeammateView[];
+  /** Agent actions held for your answer (approvals mode), oldest first. */
+  approvals: Approval[];
+  refreshApprovals: () => Promise<void>;
+  /** Answers a held action; false (with the error shown) when it fails. */
+  decideApproval: (id: string, decision: ApprovalDecision, note?: string, pattern?: string) => Promise<boolean>;
   /** Thread open in the Teammate view. */
   selectedTeammate: string | null;
   /** Bumped on every teammate change, so an open thread refetches. */
@@ -306,6 +313,7 @@ export const useApp = create<AppState>((set, get) => ({
   bulkComposer: false,
   templates: [],
   teammates: [],
+  approvals: [],
   selectedTeammate: rememberedTeammate(),
   teammatesTick: 0,
   teammateFocus: 0,
@@ -430,6 +438,8 @@ export const useApp = create<AppState>((set, get) => ({
       await events.onRoutinesChanged(() => void get().refreshRoutines());
       void get().refreshRoutines();
       void get().refreshTemplates();
+      await approvalsApi.onChanged(() => void get().refreshApprovals());
+      void get().refreshApprovals();
       await events.onTeammateChanged(() => void get().refreshTeammates());
       void get().refreshTeammates();
       await events.onSimplify(onSimplify);
@@ -486,6 +496,25 @@ export const useApp = create<AppState>((set, get) => ({
   clearBulk: () => set({ bulk: [], bulkAnchor: null, bulkComposer: false }),
   setBulkComposer: (open) => set({ bulkComposer: open }),
   setView: (view) => set((s) => ({ view, previousView: view === "settings" ? s.previousView : view })),
+
+  refreshApprovals: async () => {
+    try {
+      set({ approvals: await approvalsApi.list() });
+    } catch {
+      // Keep the last known list; the next approval event refetches.
+    }
+  },
+  decideApproval: async (id, decision, note, pattern) => {
+    try {
+      await approvalsApi.decide(id, decision, note, pattern);
+      await get().refreshApprovals();
+      return true;
+    } catch (e) {
+      get().setError(String(e));
+      await get().refreshApprovals();
+      return false;
+    }
+  },
 
   refreshTeammates: async () => {
     try {

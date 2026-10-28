@@ -10,7 +10,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { previewTimes } from "./routines";
 import { LAUNCH, applyLaunchSeed, launchIssueName, launchMerge, launchSetHero, launchTeammates, launchChanges, launchEvents, launchPr, launchSend, launchSuggestions } from "./mock-launch";
 import { fill as fillTemplate } from "./templates";
-import type { BacklogInput, BacklogItem, Template, TemplateInput, Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, HandoffChip, PartState, PlanPart, PlanView, Teammate, TeammateInput, TeammateMessage, TeammateTask, TeammateView, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs, LinearIssue, LinearTeam, LinearFilter, SecretKind, IntegrationsStatus } from "./ipc";
+import type { Approval, ApprovalDecision, ApprovalRule, BacklogInput, BacklogItem, Template, TemplateInput, Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, HandoffChip, PartState, PlanPart, PlanView, Teammate, TeammateInput, TeammateMessage, TeammateTask, TeammateView, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs, LinearIssue, LinearTeam, LinearFilter, SecretKind, IntegrationsStatus } from "./ipc";
 
 const mockReviews = new Map<string, Review>();
 function fakeReview(workspaceId: string): Review {
@@ -477,6 +477,9 @@ let settings: Settings = {
   notifyOnlyUnfocused: true,
   claudePermissionMode: "bypassPermissions",
   codexSandbox: "danger-full-access",
+  approvalsMode: "rules",
+  approvalRules: [{ kind: "gitForce", pattern: "", action: "ask" }, { kind: "outsideWorktree", pattern: "", action: "ask" }, { kind: "command", pattern: String.raw`\b(?:npm|pnpm|yarn|bun)\s+publish\b|\bcargo\s+publish\b`, action: "ask" }],
+  approvalTimeoutMinutes: 0,
   extraModelsClaude: [],
   extraModelsCodex: [],
   mergeMethod: "squash",
@@ -615,6 +618,7 @@ const ENUMS: Record<string, string[]> = {
   localProvider: ["ollama", "openai"],
   claudePermissionMode: ["bypassPermissions", "acceptEdits"],
   codexSandbox: ["danger-full-access", "workspace-write"],
+  approvalsMode: ["off", "rules"],
   mergeMethod: ["squash", "merge", "rebase"],
   suggestionModel: ["haiku", "sonnet"],
   defaultAgent: ["claude", "codex"],
@@ -734,6 +738,41 @@ function mockRunNow(id: string): RoutineRun {
     void emit("routines-changed");
   }, 2000);
   return { ...started };
+}
+
+// ---- Approvals (mirrors src-tauri/src/approvals.rs): one action is waiting on w1 ----
+
+const MOCK_DEFAULT_APPROVAL_RULES: ApprovalRule[] = [
+  { kind: "gitForce", pattern: "", action: "ask" },
+  { kind: "outsideWorktree", pattern: "", action: "ask" },
+  { kind: "command", pattern: String.raw`\b(?:npm|pnpm|yarn|bun)\s+publish\b|\bcargo\s+publish\b`, action: "ask" },
+];
+let mockApprovals: Approval[] = [{
+  id: "ap1", workspaceId: "w1", agent: "claude", kind: "command", summary: "git push --force origin fix/onboarding-crash",
+  detail: { tool: "Bash", why: "git push --force", suggestedPattern: String.raw`^git push --force(\s|$)` },
+  rule: "gitForce", status: "pending", note: null, createdAt: now - 60_000, decidedAt: null,
+}];
+
+function mockApprovalDecide(id: string, decision: ApprovalDecision, note?: string, pattern?: string) {
+  const row = mockApprovals.find((a) => a.id === id);
+  if (!row) throw `approval ${id} not found`;
+  if (row.status !== "pending") throw "This approval was already answered";
+  if (!["allow", "deny", "always"].includes(decision)) throw `invalid decision "${decision}" (expected allow, deny or always)`;
+  if (decision === "always") {
+    const p = (pattern ?? "").trim() || row.detail.suggestedPattern || "";
+    if (!p) throw "a command rule needs a pattern";
+    if (row.kind === "command") {
+      try { new RegExp(p, "i"); } catch { throw `invalid command pattern "${p}"`; }
+    }
+    settings = { ...settings, approvalRules: [...settings.approvalRules, { kind: row.kind === "write" ? "path" : "command", pattern: p, action: "allow" }] };
+  }
+  row.status = decision === "deny" ? "denied" : "allowed";
+  row.note = decision === "deny" ? (note?.trim() || null) : null;
+  row.decidedAt = Date.now();
+  void emit("approval-resolved", { ...row });
+  // The paused agent carries on (or is told no) after the answer.
+  const ws = workspaces.find((w) => w.id === row.workspaceId);
+  if (ws) setTimeout(() => emitAgentEvent(ws.id, { type: "message", text: decision === "deny" ? `Understood, I will not do that. ${row.note ?? ""}`.trim() : "Done: ran it as approved. This is a mock reply." }), 600);
 }
 
 // ---- Templates and backlog (mirrors src-tauri/src/backlog.rs) ----
@@ -1696,7 +1735,7 @@ export function installMockBackend() {
         case "debug_text_guess": {
           const text = (args as { text: string }).text;
           const frames = (text.match(/^\s*at\s+\S.*:\d/gm) ?? []).length + (text.match(/^\s*File ".+", line \d+/gm) ?? []).length;
-          const isTrace = frames >= 2 || (frames >= 1 && /(Error|Exception)/.test(text)) || /panicked at/.test(text);
+          const isTrace = frames >= 2 || (frames >= 1 && /(Error|Exception)/.test(text)) || /panicked at/.test(text);
           // The mock "tracks" a few files per repo, enough to show the guess landing.
           const files: Record<string, string[]> = { r1: ["src/billing/invoice.ts", "src/auth/session.ts", "src/onboarding/org.ts"], r2: ["src/pages/pricing.tsx", "src/components/Hero.tsx"] };
           const hit = Object.entries(files).find(([, list]) => list.some((f) => text.split(String.fromCharCode(92)).join("/").includes(f) || text.includes(f.split("/").pop()!)));
@@ -2164,6 +2203,15 @@ Thanks to everyone who contributed.`;
         case "template_delete":
           mockTemplates = mockTemplates.filter((t) => t.id !== id);
           return null;
+        case "approvals_list":
+          return structuredClone(mockApprovals.filter((a) => a.status === "pending"));
+        case "approval_default_rules":
+          return structuredClone(MOCK_DEFAULT_APPROVAL_RULES);
+        case "approval_decide": {
+          const e = args as { id: string; decision: ApprovalDecision; note?: string; pattern?: string };
+          mockApprovalDecide(e.id, e.decision, e.note, e.pattern);
+          return null;
+        }
         case "backlog_list":
           return structuredClone(mockBacklog.filter((i) => !a.repoId || i.repoId === a.repoId).sort((x, y) => x.priority - y.priority || x.createdAt - y.createdAt));
         case "backlog_add":
