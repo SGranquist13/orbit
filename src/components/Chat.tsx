@@ -1,3 +1,4 @@
+import { useMemory } from "../stores/memory";
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -59,6 +60,10 @@ import { AgentIcon, Button, Kbd, StatusDot, agentLabel, cn } from "./ui";
 
 export function Chat({ ws }: { ws: Workspace }) {
   const keyLabel = useKeybindingLabels();
+  const proposals = useMemory((s) => s.proposals);
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const pending = proposals.filter((p) => p.workspaceId === ws.id);
+  const showMemory = pending.some((p) => !dismissed.includes(p.id));
   const events = useApp((s) => s.transcripts[ws.id]);
   const live = useApp((s) => s.live[ws.id] ?? "");
   const blocks = useMemo(() => fold(events ?? []), [events]);
@@ -122,6 +127,11 @@ export function Chat({ ws }: { ws: Workspace }) {
 
       <PlanCard wsId={ws.id} running={running} />
       <Transcript blocks={blocks} live={live} running={running} loading={!events} wsId={ws.id} />
+      {showMemory && <div className="flex items-center gap-2 border-t-[1.5px] border-line px-6 py-2 text-[12px] text-mute">
+        <span>{pending.length} memory {pending.length === 1 ? "suggestion" : "suggestions"}</span>
+        <button className="text-dim underline hover:text-fg" onClick={() => { useMemory.getState().selectScope(ws.repoId); useApp.getState().setView("memory"); }}>Review</button>
+        <button className="ml-auto hover:text-fg" aria-label="Dismiss memory suggestions" onClick={() => setDismissed(pending.map((p) => p.id))}>Dismiss</button>
+      </div>}
       <Composer ws={ws} running={running} />
     </div>
   );

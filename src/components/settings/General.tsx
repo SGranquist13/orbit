@@ -2,7 +2,7 @@ import { useKeybindingLabels } from "../../lib/useKeybinding";
 import type { AgentKind } from "../../lib/ipc";
 import { defaultModelFor, modelLabelFor, modelsFor } from "../../lib/settings";
 import { useTheme, type ThemeMode } from "../../lib/theme";
-import { Row, Segmented, Select, Toggle, save, useSettings } from "./controls";
+import { Row, Segmented, Select, SubHeading, Toggle, save, useSettings } from "./controls";
 import { useApp } from "../../stores/app";
 
 export function General() {
@@ -65,6 +65,13 @@ export function General() {
       </Row>
       {modelSelect("claude")}
       {modelSelect("codex")}
+      <SubHeading>Memory</SubHeading>
+      <Row label="Give agents your memory" field="memoryEnabled" description="Include your saved notes in agent context.">
+        <Toggle label="Give agents your memory" checked={s.memoryEnabled} onChange={(v) => void save({ memoryEnabled: v })} />
+      </Row>
+      <Row label="Suggestions after a turn" field="memorySuggest">
+        <Select label="Suggestions after a turn" value={s.memorySuggest} options={[{ value: "off", label: "Off" }, { value: "suggest", label: "Suggest (you approve)" }, { value: "auto", label: "Save automatically" }]} onChange={(v) => void save({ memorySuggest: v as typeof s.memorySuggest })} />
+      </Row>
       <Row label="Desktop notifications" field="notifications" description="Notify when an agent finishes a turn or fails.">
         <Toggle label="Desktop notifications" checked={s.notifications} onChange={(v) => void save({ notifications: v })} />
       </Row>

@@ -1,13 +1,14 @@
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { ChevronDown, ChevronRight, Code2, CircleDot, Clock, FolderPlus, GitPullRequest, Inbox, PanelLeft, Plus, Search, Settings, Users } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronRight, Code2, CircleDot, Clock, FolderPlus, GitPullRequest, Inbox, PanelLeft, Plus, Search, Settings, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { attentionReason, isUnread } from "../lib/attention";
 import { archiveWithWorktree } from "../lib/archive";
 import { confirmAction } from "../lib/confirm";
 import { api, type Repo, type Workspace } from "../lib/ipc";
 import { diffTotals, useApp } from "../stores/app";
+import { useMemory } from "../stores/memory";
 import { usePrReview } from "../stores/prReview";
 import { TeammateLabel } from "./TeammateAvatar";
 import { AgentIcon, DiffStat, Kbd, OrbitMark, StatusDot, ThemeToggle, cn } from "./ui";
@@ -34,12 +35,13 @@ export function Sidebar() {
   const reviews = useApp((s) => s.reviews);
   const teammatesNeedYou = useApp((s) => s.teammates.filter((t) => t.status === "needsYou").length);
   const needsYou = workspaces.filter((w) => attentionReason(w, summaries[w.id], prs[w.id], undefined, reviews[w.id]?.review)).length + teammatesNeedYou;
+  const memoryCount = useMemory((s) => s.proposals.length);
   const activeRoutines = useApp((s) => s.routines.filter((r) => r.enabled).length);
   const reviewRequests = usePrReview((s) => s.queue?.filter((q) => q.sources.includes("requested")).length ?? 0);
   // One quiet GitHub search at startup feeds the Review badge; the view refreshes it when opened.
   useEffect(() => void usePrReview.getState().loadQueue(), []);
   const collapsed = useApp((s) => s.sidebarCollapsed);
-  if (collapsed) return <Rail workspaces={workspaces} needsYou={needsYou} activeRoutines={activeRoutines} teammatesNeedYou={teammatesNeedYou} reviewRequests={reviewRequests} />;
+  if (collapsed) return <Rail workspaces={workspaces} needsYou={needsYou} activeRoutines={activeRoutines} memoryCount={memoryCount} teammatesNeedYou={teammatesNeedYou} reviewRequests={reviewRequests} />;
 
   return (
     <aside className="relative flex h-full w-[216px] shrink-0 flex-col border-r-[1.5px] border-line bg-panel">
@@ -83,6 +85,7 @@ export function Sidebar() {
           count={activeRoutines}
           onClick={() => useApp.getState().setView(view === "routines" ? "workspace" : "routines")}
         />
+        <NavItem icon={<BookOpen className="size-3.5" />} label="Memory" kbd={keyLabel("views.memory")} active={view === "memory"} count={memoryCount} onClick={() => useApp.getState().setView(view === "memory" ? "workspace" : "memory")} />
         <NavItem
           icon={<Users className="size-3.5" strokeWidth={2.5} />}
           label="Teammates"
@@ -138,7 +141,7 @@ export function Sidebar() {
 }
 
 /** Icon-only sidebar: nav actions plus one status dot per workspace. */
-function Rail({ workspaces, needsYou, activeRoutines, teammatesNeedYou, reviewRequests }: { workspaces: Workspace[]; needsYou: number; activeRoutines: number; teammatesNeedYou: number; reviewRequests: number }) {
+function Rail({ workspaces, needsYou, activeRoutines, memoryCount, teammatesNeedYou, reviewRequests }: { workspaces: Workspace[]; needsYou: number; activeRoutines: number; memoryCount: number; teammatesNeedYou: number; reviewRequests: number }) {
   const keyLabel = useKeybindingLabels();
   const view = useApp((s) => s.view);
   const selectedId = useApp((s) => s.selectedId);
@@ -177,6 +180,10 @@ function Rail({ workspaces, needsYou, activeRoutines, teammatesNeedYou, reviewRe
               {activeRoutines}
             </span>
           )}
+        </button>
+        <button onClick={() => useApp.getState().setView(view === "memory" ? "workspace" : "memory")} title={"Memory" + (keyLabel("views.memory") ? ` (${keyLabel("views.memory")})` : "")} className={cn(btn, view === "memory" && "bg-raised text-fg")}>
+          <BookOpen className="size-3.5" />
+          {memoryCount > 0 && <span className="absolute right-0.5 top-0.5 rounded-[3px] bg-fg px-1 text-[9px] font-semibold leading-3.5 tabular-nums text-bg">{memoryCount}</span>}
         </button>
         <button
           onClick={() => useApp.getState().setView(view === "teammate" ? "workspace" : "teammate")}

@@ -12,6 +12,7 @@ import { VoiceSetup } from "./components/voice/VoiceSetup";
 import { initVoice } from "./stores/voice";
 import { KeybindingHint } from "./components/KeybindingHint";
 import { useApp } from "./stores/app";
+import { initMemory } from "./stores/memory";
 import { useCode } from "./stores/code";
 
 const CodeView = lazy(() => import("./components/code/CodeView").then((m) => ({ default: m.CodeView })));
@@ -22,6 +23,7 @@ const Issues = lazy(() => import("./components/Issues").then((m) => ({ default: 
 const NewTicket = lazy(() => import("./components/Issues").then((m) => ({ default: m.NewTicket })));
 const Packs = lazy(() => import("./components/Packs").then((m) => ({ default: m.Packs })));
 const Settings = lazy(() => import("./components/Settings").then((m) => ({ default: m.Settings })));
+const Memory = lazy(() => import("./components/Memory").then((m) => ({ default: m.Memory })));
 const Routines = lazy(() => import("./components/Routines").then((m) => ({ default: m.Routines })));
 const Teammates = lazy(() => import("./components/Teammates").then((m) => ({ default: m.Teammates })));
 const TeammateEditor = lazy(() => import("./components/Teammates").then((m) => ({ default: m.TeammateEditor })));
@@ -49,6 +51,7 @@ export default function App() {
   const teammateEditor = useApp((s) => s.teammateEditor);
 
   useEffect(() => {
+    void initMemory();
     void useCode.getState().init();
     useApp.getState().init().catch((e) => useApp.getState().setError(String(e)));
   }, []);
@@ -71,6 +74,8 @@ export default function App() {
         <Lazy><Inbox /></Lazy>
       ) : view === "issues" ? (
         <Lazy><Issues /></Lazy>
+      ) : view === "memory" ? (
+        <Lazy><Memory /></Lazy>
       ) : view === "routines" ? (
         <Lazy><Routines /></Lazy>
       ) : view === "review" ? (
