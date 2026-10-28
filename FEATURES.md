@@ -11,6 +11,9 @@ What Orbit does today and where it's heading. For how features were designed, an
 ## Roadmap
 
 **Next**
+- Memory: repo and personal notes every agent reads, suggested after a turn and approved by you, plus a hand-off brief when a new session starts
+- Goal mode: give a workspace an objective and acceptance checks; it keeps going until they pass, within a budget, and flags itself when stuck
+- Orchestrator: one prompt split into parts that run on Claude and Codex in parallel, cross-reviewed and merged back
 - Linked pull requests across repositories (ship an attached project's changes alongside the main PR)
 - Your installed Claude plugins in `/` autocomplete and as pinnable chips
 - Teammates and archived workspaces mirrored to the phone app

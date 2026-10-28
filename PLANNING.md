@@ -43,21 +43,44 @@ Ideas being considered, unsorted.
 
 Ideas being worked through: the problem, a sketch, open questions.
 
-### Worktree setup, run and env files (in progress)
-A new worktree is bare: no dependencies, no `.env`, no dev server. Per repo: a **setup script** run when a worktree is created (output shown in the chat, timeout, never blocks the first message forever), a **run script** started from a Run button on a free port (`$PORT` / `$ORBIT_PORT`), and **copy globs** for ignored files (`.env*`) copied from the main checkout. Settings > Repos.
+### Velocity: the next set of features (in progress)
+Less watching, more shipping. Built in waves, each on top of the last.
 
-### Open in editor (in progress)
-One button (header, palette) opens the workspace's worktree in VS Code, Cursor, Zed or JetBrains; detected on PATH, overridable as a command in Settings.
-
-### Plan limits (in progress)
-Show the Claude and Codex plan windows (5-hour, weekly) with used share and reset time in Settings > Usage, and a quiet warning near the limit, from the rate-limit information both CLIs already report.
-
-### Next up
-- **MCP servers for both agents:** add a server once, Claude and Codex both get it; per-workspace toggles like skill packs.
-- **Comment on the diff:** comments on lines in the Code view diff and Ship panel go to the agent as one message.
-- **Rewind to any turn:** reset code and conversation to any earlier turn, or branch a new workspace from there.
-- **Automatic review on Ship:** a read-only Reviewer posts inline findings on the PR.
-- **Best of N:** one prompt, several attempts side by side, keep the best.
+```
+Velocity
+│
+├── Wave 1: Memory
+│   ├── repo memory (facts, conventions, traps)
+│   ├── user memory (preferences across repos)
+│   ├── suggested entries after a turn, you approve
+│   ├── shared by Claude and Codex
+│   ├── session hand-off brief (new session starts where the last left off)
+│   └── searchable, editable, tidy-up
+│
+├── Wave 2: Goal mode
+│   ├── checks after every turn, failures fed back
+│   ├── objective + acceptance checks
+│   ├── keeps going until the checks pass
+│   ├── budgets (tokens, time, turns)
+│   ├── stuck detector (loops, same failing test)
+│   └── progress in the inbox; pause, resume, take over
+│
+├── Wave 3: Orchestrator
+│   ├── one prompt, a plan split into parts
+│   ├── routes parts to Claude or Codex (strength, cost, plan limits)
+│   ├── parallel parts in their own worktrees, merged back
+│   ├── cross-review (Claude reviews Codex and the other way round)
+│   ├── fallback when one agent hits its limit
+│   └── one timeline for the whole run
+│
+└── Wave 4: the rest, in small batches
+    ├── feedback: test-first gate, live preview, pair mode
+    ├── shipping: auto-address PR comments, stacked branches, release helper
+    ├── fleet: kanban, idle backlog, conflict forecast, dependencies, bulk actions
+    ├── intake: Slack / Linear, paste a stack trace or screenshot, task templates
+    ├── control: approvals inbox, remote and sandboxed workspaces
+    └── insight: search transcripts, time-travel scrubber, share a run, digest, Orbit as an MCP server
+```
 
 ## Design notes
 
