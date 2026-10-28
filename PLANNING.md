@@ -15,13 +15,8 @@ Ideas being considered, unsorted.
 - **Profiles → Modes?** Profiles work like the "modes" in other agent tools; the name may change to match.
 - **Kanban board.** Workspaces as cards in To do → Running → Review → Done, drag a card to start it.
 - **Start a task from Slack or Linear.** Mention Orbit where the work arrives; a workspace starts and reports back there.
-- **Spec-driven mode.** Requirements → design → tasks documents, then the agent works through the tasks.
 - **Remote and sandboxed workspaces.** Run a workspace on a devbox or in a container, same UI.
 - **Approvals inbox.** Risky actions you define (force push, `rm -rf`, writes outside the worktree, network calls) pause the agent and land in the inbox with Allow, Deny and Always allow.
-- **Budgets.** A token, cost or time cap per workspace or per day; at the cap the agent pauses and the inbox asks whether to continue.
-- **Stuck detector.** Flag a workspace that loops (same tool call, same failing test, no file progress) and offer Interrupt, "try another approach" or Compact.
-- **Repo memory.** A shared notes file per repo that every agent reads; Orbit proposes entries when a turn learns something and you approve them.
-- **Session hand-off summary.** When context runs high or you start a new session, Orbit writes a brief (goal, decisions, files touched, what's left) and seeds the next session with it.
 - **Search all transcripts.** Find which agent touched a file or where a decision was made, across every workspace.
 - **Test-first gate.** The agent writes a failing test before touching source; Orbit checks it failed first and passes after.
 - **Auto-address review comments.** A teammate picks up new PR comments, fixes them, replies and resolves the thread; you see a summary.
@@ -32,7 +27,6 @@ Ideas being considered, unsorted.
 - **Voice and clipboard intake.** Dictate a task, or paste a stack trace or screenshot and start a Debugger on it with the repo guessed.
 - **Task templates and backlog.** Saved prompts with blanks, and a per-repo list of someday tasks that a routine picks up when the fleet is idle.
 - **Live preview per workspace.** The worktree's dev server beside the chat, with a screenshot after each turn.
-- **Checks after every turn.** Run the tests related to changed files after each turn and feed failures straight back to the agent.
 - **Pair mode.** A cheap read-only agent watches another's edits live and leaves short warnings in the margin.
 - **Conflict forecast and workspace dependencies.** Show which files two live workspaces both touch and suggest a merge order; "start B when A merges".
 - **Bulk actions.** Rebase, ship, archive or message several workspaces at once.
@@ -83,6 +77,17 @@ Velocity
 ```
 
 ## Design notes
+
+### 16. Steering and running agents (0.2.1)
+
+A batch of smaller previews that make a running fleet easier to set up, steer and recover.
+
+- **Worktree setup, run and env files.** A new worktree starts bare, so each repo can have a setup script (run when a worktree is created, output in the chat, with a timeout), a run script on a free port (`$PORT` / `$ORBIT_PORT`), and globs for ignored files such as `.env*` that are copied from the main checkout.
+- **Open in editor.** One button opens the worktree in VS Code, Cursor, Zed, Windsurf or JetBrains, detected on PATH and overridable in Settings.
+- **Plan limits.** The Claude and Codex 5-hour and weekly windows, from the rate-limit information both CLIs already report, in Settings > Usage, with a quiet warning in the composer near the limit.
+- **MCP servers once, for both agents.** Stdio or HTTP servers added in Settings reach Claude and Codex alike, with per-workspace toggles like skill packs.
+- **Rewind.** Reset code and conversation to any earlier turn, or branch a new workspace from it.
+- **AI review after Ship and Best of N.** A read-only reviewer's findings shown in Orbit or posted to the PR; one prompt run as several attempts side by side, keep the best.
 
 ### 15. Review: careful review of agent work and pull requests
 
