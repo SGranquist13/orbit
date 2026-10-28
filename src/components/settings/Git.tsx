@@ -197,6 +197,16 @@ export function Git() {
         <Toggle label="Show Apply all low-risk" checked={s.simplifyLowRiskButton} onChange={(v) => void save({ simplifyLowRiskButton: v })} />
       </Row>
 
+      <SubHeading>Stacked PRs</SubHeading>
+      <Row label="Suggest splitting into a stack" field="stackSuggestLines" description="The Ship panel offers Split into stack when a change is bigger than this many changed lines. The palette always offers it.">
+        <Select
+          label="Suggest splitting into a stack"
+          value={String(s.stackSuggestLines)}
+          options={numberOptions(s.stackSuggestLines, [200, 400, 800, 1500], (n) => `${n} lines`)}
+          onChange={(v) => void save({ stackSuggestLines: Number(v) })}
+        />
+      </Row>
+
       <SubHeading>Staying close to base</SubHeading>
       <Row
         label="Keep branches in sync with base"

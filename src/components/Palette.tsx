@@ -6,12 +6,13 @@ import { explorerAction, type ExplorerAction } from "./code/Explorer";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { Command } from "cmdk";
 import { useState } from "react";
-import { Headphones, Mic, Volume2, SquareArrowOutUpRight, AlarmClock, Archive, CalendarClock, Check, Cpu, FolderPlus, FolderSymlink, Gauge, GitBranch, GitMerge, GitPullRequest, History, ListChecks, Minimize2, Package, Paperclip, Play, Plug, Plus, Rocket, RotateCcw, ScanSearch, Shrink, Smartphone, Sparkles, Square, Trash2, Undo2, UserRound, Users, Zap } from "lucide-react";
+import { Headphones, Layers, Mic, Volume2, SquareArrowOutUpRight, AlarmClock, Archive, CalendarClock, Check, Cpu, FolderPlus, FolderSymlink, Gauge, GitBranch, GitMerge, GitPullRequest, History, ListChecks, Minimize2, Package, Paperclip, Play, Plug, Plus, Rocket, RotateCcw, ScanSearch, Shrink, Smartphone, Sparkles, Square, Trash2, Undo2, UserRound, Users, Zap } from "lucide-react";
 import { snoozeOptions } from "../lib/attention";
 import { confirmAction } from "../lib/confirm";
 import { openSelectedInEditor } from "../lib/openEditor";
 import { goalApi, orchestratorApi, api, activeProfile, workspacePackItems } from "../lib/ipc";
 import { useApp } from "../stores/app";
+import { useStacks } from "../stores/stacks";
 import { usePrReview } from "../stores/prReview";
 import { startDevServer, stopDevServer } from "../stores/scripts";
 import { useVoice } from "../stores/voice";
@@ -52,6 +53,7 @@ export function Palette() {
       .catch((e) => useApp.getState().setError(String(e)))
       .finally(() => selectedId && void useApp.getState().refreshPr(selectedId));
   const openPr = pr && pr.state === "OPEN" ? pr : null;
+  const hasStack = useStacks((s) => !!(selectedId && s.stacks[selectedId]));
   const canMerge = !!openPr && !openPr.isDraft && openPr.mergeable !== "CONFLICTING" && openPr.checks.failed === 0 && openPr.checks.pending === 0;
   const run = (fn: () => void) => () => {
     close();
@@ -321,6 +323,16 @@ export function Palette() {
                 {openPr && (
                   <Command.Item className={item} value="Address comments (PR review comments)" onSelect={run(() => void api.addressComments(selectedId).catch(e => useApp.getState().setError(String(e))))}>
                     <Rocket className="size-3.5" /> Address comments
+                  </Command.Item>
+                )}
+                {!hasStack && (
+                  <Command.Item className={item} value="Split into stack (split this change into a stack of small PRs)" onSelect={run(() => { useApp.getState().setShipOpen(true); void useStacks.getState().plan(selectedId); })}>
+                    <Layers className="size-3.5" /> Split into stack
+                  </Command.Item>
+                )}
+                {hasStack && (
+                  <Command.Item className={item} value="Restack now (rebase the stack onto base)" onSelect={run(() => { useApp.getState().setShipOpen(true); void useStacks.getState().restack(selectedId); })}>
+                    <Layers className="size-3.5" /> Restack now
                   </Command.Item>
                 )}
                 {openPr?.isDraft && (

@@ -9,7 +9,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { previewTimes } from "./routines";
 import { LAUNCH, applyLaunchSeed, launchIssueName, launchMerge, launchSetHero, launchTeammates, launchChanges, launchEvents, launchPr, launchSend, launchSuggestions } from "./mock-launch";
-import type { Goal, MemoryProposal, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, HandoffChip, PartState, PlanPart, PlanView, Teammate, TeammateInput, TeammateMessage, TeammateTask, TeammateView, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs } from "./ipc";
+import type { Goal, MemoryProposal, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, HandoffChip, PartState, PlanPart, PlanView, Teammate, TeammateInput, TeammateMessage, TeammateTask, TeammateView, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs } from "./ipc";
 
 const mockReviews = new Map<string, Review>();
 function fakeReview(workspaceId: string): Review {
@@ -63,6 +63,7 @@ const ws = (id: string, repoId: string, name: string, agent: "claude" | "codex",
   teammate: null,
   commentsNew: 0,
   commentsNote: null,
+  stackStuck: false,
 });
 
 const workspaces: Workspace[] = [
@@ -182,6 +183,35 @@ const changes: FileChange[] = [
   { path: "src/onboarding/submit.test.ts", additions: 46, deletions: 0, untracked: true },
   { path: "src/lib/slug.ts", additions: 3, deletions: 1, untracked: false },
 ];
+
+// w3 carries a 600-line change so the Ship panel offers "Split into stack" in the mock.
+const bigChanges: FileChange[] = [
+  { path: "src/types/auth.ts", additions: 60, deletions: 5, untracked: false },
+  { path: "src/types/session.ts", additions: 40, deletions: 0, untracked: true },
+  { path: "src/auth/login.ts", additions: 150, deletions: 40, untracked: false },
+  { path: "src/auth/refresh.ts", additions: 90, deletions: 10, untracked: true },
+  { path: "src/ui/LoginForm.tsx", additions: 120, deletions: 30, untracked: false },
+  { path: "src/ui/LoginForm.test.tsx", additions: 55, deletions: 0, untracked: true },
+];
+const mockStacks: Record<string, Stack> = {};
+let mockStackPr = 200;
+
+function mockStackPlan(id: string): StackPlan {
+  const files = id === "w3" ? bigChanges : changes;
+  const lines = (f: FileChange) => f.additions + f.deletions;
+  const names = files.map((f) => f.path);
+  const take = (re: RegExp) => names.filter((n) => re.test(n));
+  const groups: StackPlanLayer[] = [
+    { title: "Add the shared types", body: "Types and schema the rest builds on.", files: take(/\/types\//) },
+    { title: "Implement the logic", body: "Behaviour on top of the new types.", files: take(/\/(auth|onboarding|lib)\/(?!.*test)/) },
+    { title: "Wire up the UI and tests", body: "Components and the tests that need everything above.", files: names.filter((n) => /\/ui\/|test/.test(n)) },
+  ].filter((g) => g.files.length > 0);
+  const used = new Set(groups.flatMap((g) => g.files));
+  const rest = names.filter((n) => !used.has(n));
+  if (rest.length) groups[groups.length - 1].files.push(...rest);
+  const layers = groups.length >= 2 ? groups : [{ ...groups[0], files: names.slice(0, 1) }, { title: "The rest", body: "", files: names.slice(1) }];
+  return { files: files.map((f) => ({ path: f.path, additions: f.additions, deletions: f.deletions })), totalLines: files.reduce((n, f) => n + lines(f), 0), layers, fallback: false, suggested: files.reduce((n, f) => n + lines(f), 0) > 400 };
+}
 
 const mcpServers: McpServer[] = [
   { id: "mcp-files", name: "files", transport: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "C:/code"], env: {}, url: null, headers: {}, enabled: true },
@@ -479,6 +509,8 @@ let settings: Settings = {
   memorySuggest: "suggest",
   modelMemorySuggest: "default",
   modelGoalJudge: "default",
+  modelStackPlan: "default",
+  stackSuggestLines: 400,
   modelPairReview: "default",
   pairDefault: false,
   pairMaxPerTurn: 4,
@@ -1359,7 +1391,7 @@ export function installMockBackend() {
           return { ...source };
         }
         case "workspace_changes":
-          return LAUNCH ? launchChanges(id) : changes;
+          return LAUNCH ? launchChanges(id) : id === "w3" ? bigChanges : changes;
         case "interrupt": {
           const workspace = workspaces.find((w) => w.id === id);
           if (workspace) { workspace.status = "idle"; void emit("workspace", { ...workspace }); }
@@ -1777,6 +1809,38 @@ export function installMockBackend() {
           }, 600);
           return null;
         }
+        case "stack_plan":
+          return mockStackPlan(a.workspaceId!);
+        case "stack_status":
+          return mockStacks[a.workspaceId!] ?? null;
+        case "stack_create": {
+          const wsId = a.workspaceId!;
+          const { layers } = args as { layers: StackPlanLayer[] };
+          if (mockStacks[wsId]) throw "This workspace already has a stack";
+          const branch = workspaces.find((w) => w.id === wsId)?.branch ?? "feature";
+          const made: StackLayer[] = layers.map((l, i) => {
+            const number = ++mockStackPr;
+            return {
+              branch: `${branch}-stack-${i + 1}-${l.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30)}`,
+              title: l.title, body: l.body, files: l.files, prNumber: number, url: `https://github.com/o/r/pull/${number}`, state: "OPEN", isDraft: false,
+              checksPassed: 3, checksFailed: 0, checksPending: 0, reviewDecision: "", baseBranch: "main", tip: `tip${i}`,
+            };
+          });
+          made.forEach((l, i) => { l.baseBranch = i === 0 ? "main" : made[i - 1].branch; });
+          mockStacks[wsId] = { workspaceId: wsId, base: "main", layers: made, state: "ok", note: null, createdAt: Date.now() };
+          return mockStacks[wsId];
+        }
+        case "stack_restack": {
+          const st = mockStacks[a.workspaceId!];
+          if (!st) return null;
+          const first = st.layers.findIndex((l) => l.state !== "MERGED");
+          if (first > 0 && st.layers[first].state === "OPEN") st.layers[first].baseBranch = st.base;
+          st.state = "ok";
+          st.note = null;
+          return { ...st };
+        }
+        case "stack_resolve":
+          return null;
         case "get_repo_auto_address":
           return repoAutoAddress[a.repoId!] ?? null;
         case "set_repo_auto_address":

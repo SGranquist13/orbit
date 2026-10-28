@@ -136,6 +136,8 @@ pub struct Settings {
     pub memory_suggest: String,
     pub model_memory_suggest: String,
     pub model_goal_judge: String,
+    pub model_stack_plan: String,
+    pub stack_suggest_lines: u32,
     pub model_pair_review: String,
     pub pair_default: bool,
     pub pair_max_per_turn: u32,
@@ -257,6 +259,8 @@ impl Default for Settings {
             memory_suggest: "suggest".into(),
             model_memory_suggest: "default".into(),
             model_goal_judge: "default".into(),
+            model_stack_plan: "default".into(),
+            stack_suggest_lines: 400,
             model_pair_review: "default".into(),
             pair_default: false,
             pair_max_per_turn: 4,
@@ -419,6 +423,10 @@ impl Settings {
         if self.pair_max_per_turn > 20 { return Err("invalid pairMaxPerTurn (expected 0-20)".into()); }
         if self.model_pair_review != "haiku" { check_task_model("modelPairReview", &self.model_pair_review, true)?; }
         check_task_model("modelGoalJudge", &self.model_goal_judge, true)?;
+        check_task_model("modelStackPlan", &self.model_stack_plan, false)?;
+        if !(1..=100_000).contains(&self.stack_suggest_lines) {
+            return Err(format!("invalid stackSuggestLines {} (expected 1-100000)", self.stack_suggest_lines));
+        }
         crate::setup::matcher(std::path::Path::new("."), &self.test_globs).map_err(|e| format!("Invalid test globs: {e}"))?;
         if self.goal_default_turns == 0 || self.goal_default_minutes == 0 { return Err("Goal defaults must be positive".into()); }
         check_task_model("modelMemorySuggest", &self.model_memory_suggest, true)?;
@@ -656,6 +664,15 @@ mod tests {
         assert!(d.patched(&json!({ "modelChiefPlan": "off" })).is_err(), "Chief's plan is required, so it cannot be turned off");
         assert!(d.patched(&json!({ "localProvider": "vllm" })).is_err());
         assert!(d.patched(&json!({ "localTimeoutSecs": 0 })).is_err());
+    }
+
+    #[test]
+    fn stack_settings_defaults_and_validation() {
+        let d = Settings::load(None, None);
+        assert_eq!((d.model_stack_plan.as_str(), d.stack_suggest_lines), ("default", 400));
+        assert_eq!(d.patched(&json!({ "stackSuggestLines": 800, "modelStackPlan": "local:llama3.2:3b" })).unwrap().stack_suggest_lines, 800);
+        assert!(d.patched(&json!({ "stackSuggestLines": 0 })).is_err());
+        assert!(d.patched(&json!({ "modelStackPlan": "off" })).is_err());
     }
 
     #[test]

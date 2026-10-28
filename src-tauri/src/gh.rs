@@ -31,9 +31,11 @@ pub struct PrStatus {
     /// APPROVED | CHANGES_REQUESTED | REVIEW_REQUIRED | ""
     pub review_decision: String,
     pub checks: Checks,
+    /// The branch the PR targets.
+    pub base_ref: String,
 }
 
-const PR_FIELDS: &str = "number,title,url,state,isDraft,mergeable,reviewDecision,statusCheckRollup";
+const PR_FIELDS: &str = "number,title,url,state,isDraft,mergeable,reviewDecision,statusCheckRollup,baseRefName";
 
 /// The PR for `branch`, or None if there isn't one.
 pub fn pr_status(worktree: &Path, branch: &str) -> anyhow::Result<Option<PrStatus>> {
@@ -125,7 +127,32 @@ fn parse_pr(v: &Value) -> PrStatus {
         mergeable: s("mergeable"),
         review_decision: s("reviewDecision"),
         checks: summarize_checks(&v["statusCheckRollup"]),
+        base_ref: s("baseRefName"),
     }
+}
+
+/// Opens a PR for `head` against `base`; returns its number and URL.
+pub fn pr_create(worktree: &Path, base: &str, head: &str, title: &str, body: &str) -> anyhow::Result<(u64, String)> {
+    let url = gh(worktree, &["pr", "create", "--base", base, "--head", head, "--title", title, "--body", body])?;
+    let url = url.lines().rev().find(|l| l.contains("/pull/")).unwrap_or_default().trim().to_string();
+    let number = url.rsplit('/').next().and_then(|n| n.parse().ok()).ok_or_else(|| anyhow::anyhow!("gh pr create returned no PR URL: {url}"))?;
+    Ok((number, url))
+}
+
+/// Retargets an open PR.
+pub fn pr_set_base(worktree: &Path, number: u64, base: &str) -> anyhow::Result<()> {
+    gh(worktree, &["pr", "edit", &number.to_string(), "--base", base])?;
+    Ok(())
+}
+
+pub fn pr_set_body(worktree: &Path, number: u64, body: &str) -> anyhow::Result<()> {
+    gh(worktree, &["pr", "edit", &number.to_string(), "--body", body])?;
+    Ok(())
+}
+
+pub fn pr_close(worktree: &Path, number: u64) -> anyhow::Result<()> {
+    gh(worktree, &["pr", "close", &number.to_string()])?;
+    Ok(())
 }
 
 /// Rollup items are either CheckRuns (`status`/`conclusion`) or StatusContexts (`state`).

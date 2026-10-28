@@ -28,6 +28,7 @@ mod simplify;
 mod review;
 mod pr_review;
 mod pr_comments;
+mod stacks;
 mod skills;
 mod chief;
 mod orchestrator;
@@ -1101,6 +1102,7 @@ async fn pr_status(app: AppHandle, state: State<'_, AppState>, id: String) -> Cm
         .await.map_err(err)?.map_err(err)?;
     if pr.as_ref().is_some_and(|p| p.state == "OPEN") { review::after_ship(&app, &state, &id); }
     if let Some(p) = &pr { pr_comments::observe(&app, &state, &id, p); }
+    stacks::observe(&app, &state, &id);
     Ok(pr)
 }
 
@@ -1773,6 +1775,11 @@ pub fn run() {
             update_settings,
             pair::set_pair,
             pr_comments::address_comments,
+            stacks::stack_plan,
+            stacks::stack_create,
+            stacks::stack_status,
+            stacks::stack_restack,
+            stacks::stack_resolve,
             pr_comments::get_repo_auto_address,
             pr_comments::set_repo_auto_address,
             environment_info,

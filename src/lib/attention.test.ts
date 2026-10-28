@@ -7,7 +7,7 @@ const ws: Workspace = {
   status: "done", agentSessionId: null, issueNumber: null, createdAt: Date.now(), updatedAt: Date.now(),
   seenSeq: 10, dismissedSeq: 0, profile: null, disabledPacks: [], disabledMcpServers: [], snoozedUntil: 0,
   checksFailed: false, checksCommand: null, checksOutput: null, syncConflicts: [], behind: 0, ahead: 0,
-  routineId: null, attemptGroup: null, teammate: null, commentsNew: 0, commentsNote: null,
+  routineId: null, attemptGroup: null, teammate: null, commentsNew: 0, commentsNote: null, stackStuck: false,
 };
 const summary: Summary = { workspaceId: "w", lastSeq: 10, lastActivityTs: 0, lastTurnSeq: 10, lastTurnError: null, lastTurnInterrupted: false, lastAssistantText: "Finished", lastUserText: "Task", routineName: null };
 const context = { contextTokens: 80, contextWindow: 100, suggestAt: 80 };
@@ -68,4 +68,13 @@ test("new review comments surface as their own reason, then the outcome until se
   expect(ruleSuggestions("comments", { hasPr: true, changedFiles: 0 })).toEqual([{ label: "Address comments", kind: "addressComments" }]);
   expect(attentionReason({ ...ws, seenSeq: 5, commentsNote: "Addressed 3 comments, 1 left open" }, summary, pr)).toBe("commentsDone");
   expect(attentionReason({ ...ws, seenSeq: 10, commentsNote: "Addressed 3 comments" }, summary, pr)).not.toBe("commentsDone");
+});
+
+test("a stuck stack restack raises its own inbox row with a resolve action", () => {
+  const stuck = { ...ws, seenSeq: 10, stackStuck: true };
+  expect(attentionReason(stuck, summary, null)).toBe("stackRebase");
+  expect(reasonMeta("stackRebase").label).toBe("Stack needs a rebase");
+  expect(ruleSuggestions("stackRebase", { hasPr: false, changedFiles: 0 })).toEqual([{ label: "Resolve with agent", kind: "stackResolve" }]);
+  expect(attentionReason({ ...stuck, status: "running" }, summary, null)).toBeNull();
+  expect(attentionReason({ ...stuck, syncConflicts: ["a.ts"] }, summary, null)).toBe("needsSync");
 });

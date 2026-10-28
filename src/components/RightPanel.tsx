@@ -1,4 +1,5 @@
 import { PreviewPanel } from "./PreviewPanel";
+import { StackSection } from "./StackPanel";
 import { usePreview } from "../stores/preview";
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { bufferKey, useCode } from "../stores/code";
@@ -75,6 +76,7 @@ export function RightPanel({ ws }: { ws: Workspace }) {
       <div className="dither-rule bg-line-strong" />
       {preview ? <PreviewPanel key={ws.id} ws={ws} /> : <>
       <ShipSection ws={ws} />
+      <StackSection ws={ws} />
       <ReviewSection ws={ws} />
 
       <div className="dither-rule bg-line-strong" />

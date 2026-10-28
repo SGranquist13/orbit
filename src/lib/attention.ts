@@ -1,7 +1,7 @@
 // Pure rules for the attention inbox: which workspaces need the user, and why.
 import type { OrchestrationView, Goal, PrStatus, Review, Summary, Workspace } from "./ipc";
 
-export type Reason = "orchDone" | "orchPartFailed" | "orchConflict" | "goalDone" | "goalStuck" | "goalBudget" | "goalBlocked" | "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "checks" | "changes" | "comments" | "commentsDone" | "review" | "done" | "stale" | "teammate";
+export type Reason = "orchDone" | "orchPartFailed" | "orchConflict" | "goalDone" | "goalStuck" | "goalBudget" | "goalBlocked" | "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "stackRebase" | "checks" | "changes" | "comments" | "commentsDone" | "review" | "done" | "stale" | "teammate";
 
 export type Suggestion =
   | { label: string; kind: "orchRetry" }
@@ -13,6 +13,7 @@ export type Suggestion =
   | { label: string; kind: "skill"; skillId: string }
   /** Hand the new review threads (or all unresolved ones) to the agent, to be replied to and resolved. */
   | { label: string; kind: "addressComments" }
+  | { label: string; kind: "stackResolve" }
   /** Orbit's ship gate (checks + squash) first, then `shipkit:ship`; `anyway` skips the checks. */
   | { label: string; kind: "ship"; anyway: boolean }
   /** Fetch and rebase onto base now. */
@@ -111,6 +112,7 @@ export function attentionReason(
   if (unseen && asksQuestion(summary.lastAssistantText)) return "question";
   if (ws.checksFailed) return "checksFailed";
   if (ws.syncConflicts.length > 0) return "needsSync";
+  if (ws.stackStuck) return "stackRebase";
   if (open && pr.checks.failed > 0) return "checks";
   if (goal?.status === "budget") return "goalBudget";
   if (open && ws.commentsNew > 0) return "comments";
@@ -141,6 +143,7 @@ const meta: Record<Reason, { label: string; tone: string }> = {
   question: { label: "Asked you", tone: "text-info" },
   checksFailed: { label: "Checks failed", tone: "text-bad" },
   needsSync: { label: "Needs sync", tone: "text-warn" },
+  stackRebase: { label: "Stack needs a rebase", tone: "text-warn" },
   checks: { label: "Checks failing", tone: "text-bad" },
   changes: { label: "Changes requested", tone: "text-warn" },
   comments: { label: "New review comments", tone: "text-warn" },
@@ -221,6 +224,8 @@ export function ruleSuggestions(
       return [skill("Fix CI", "shipkit:fix-ci"), text("Explain why CI is failing")];
     case "changes":
       return [skill("Address comments", "shipkit:address-comments")];
+    case "stackRebase":
+      return [{ label: "Resolve with agent", kind: "stackResolve" }];
     case "comments":
       return [{ label: "Address comments", kind: "addressComments" }];
     case "commentsDone":

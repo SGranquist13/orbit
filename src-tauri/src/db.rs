@@ -94,6 +94,8 @@ pub struct Workspace {
     pub comments_new: i64,
     /// "Addressed 3 comments, 1 left open": the last auto-address outcome, cleared on the next run.
     pub comments_note: Option<String>,
+    /// The last restack of this workspace's PR stack hit a conflict and waits for the agent.
+    pub stack_stuck: bool,
 }
 
 /// What the inbox needs to know about a workspace's recent activity.
@@ -318,6 +320,14 @@ CREATE TABLE IF NOT EXISTS teammate_plans (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS teammate_plans_slug ON teammate_plans(slug, created_at);
+CREATE TABLE IF NOT EXISTS stacks (
+  workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+  base TEXT NOT NULL,
+  layers TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'ok',
+  note TEXT,
+  created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS repo_related (
   repo_id TEXT NOT NULL REFERENCES repos(id),
   path TEXT NOT NULL,
@@ -363,6 +373,7 @@ fn workspace_from_row(r: &Row) -> rusqlite::Result<Workspace> {
         teammate: r.get("teammate")?,
         comments_new: r.get("comments_new")?,
         comments_note: r.get("comments_note")?,
+        stack_stuck: r.get::<_, i64>("stack_stuck")? != 0,
     })
 }
 
@@ -497,6 +508,7 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
         ("comments_seen_at", "ALTER TABLE workspaces ADD COLUMN comments_seen_at TEXT"),
         ("comments_new", "ALTER TABLE workspaces ADD COLUMN comments_new INTEGER NOT NULL DEFAULT 0"),
         ("comments_note", "ALTER TABLE workspaces ADD COLUMN comments_note TEXT"),
+        ("stack_stuck", "ALTER TABLE workspaces ADD COLUMN stack_stuck INTEGER NOT NULL DEFAULT 0"),
     ] {
         if !cols.iter().any(|c| c == col) {
             conn.execute(ddl, [])?;
@@ -886,6 +898,36 @@ impl Db {
         if let Some(note) = note {
             self.conn.execute("UPDATE workspaces SET comments_note = ?2 WHERE id = ?1", params![id, note])?;
         }
+        self.workspace(id)
+    }
+
+    pub fn stack(&self, workspace_id: &str) -> anyhow::Result<Option<crate::stacks::Stack>> {
+        let row = self
+            .conn
+            .query_row("SELECT base, layers, state, note, created_at FROM stacks WHERE workspace_id = ?1", [workspace_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, i64>(4)?))
+            })
+            .optional()?;
+        Ok(row.map(|(base, layers, state, note, created_at)| crate::stacks::Stack {
+            workspace_id: workspace_id.to_string(),
+            base,
+            layers: serde_json::from_str(&layers).unwrap_or_default(),
+            state,
+            note,
+            created_at,
+        }))
+    }
+
+    pub fn save_stack(&self, s: &crate::stacks::Stack) -> anyhow::Result<()> {
+        self.conn.execute(
+            "INSERT INTO stacks (workspace_id, base, layers, state, note, created_at) VALUES (?1,?2,?3,?4,?5,?6) ON CONFLICT(workspace_id) DO UPDATE SET base=excluded.base, layers=excluded.layers, state=excluded.state, note=excluded.note",
+            params![s.workspace_id, s.base, serde_json::to_string(&s.layers)?, s.state, s.note, s.created_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_stack_stuck(&self, id: &str, stuck: bool) -> anyhow::Result<Workspace> {
+        self.conn.execute("UPDATE workspaces SET stack_stuck = ?2 WHERE id = ?1", params![id, stuck as i64])?;
         self.workspace(id)
     }
 

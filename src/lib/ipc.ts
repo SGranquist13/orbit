@@ -79,6 +79,46 @@ export interface Workspace {
   commentsNew: number;
   /** "Addressed 3 comments, 1 left open" until the next run. */
   commentsNote: string | null;
+  /** The PR stack's last restack hit a conflict and waits for the agent. */
+  stackStuck: boolean;
+}
+
+/** One changed file in a stack plan. */
+export interface StackFile { path: string; additions: number; deletions: number }
+/** A proposed or edited layer of a stack, before any branch exists. */
+export interface StackPlanLayer { title: string; body: string; files: string[] }
+export interface StackPlan {
+  files: StackFile[];
+  totalLines: number;
+  layers: StackPlanLayer[];
+  /** The model's split was unusable, so layers are one per top-level directory. */
+  fallback: boolean;
+  /** The change is bigger than `stackSuggestLines`. */
+  suggested: boolean;
+}
+export interface StackLayer {
+  branch: string;
+  title: string;
+  body: string;
+  files: string[];
+  prNumber: number | null;
+  url: string | null;
+  state: "OPEN" | "CLOSED" | "MERGED" | "";
+  isDraft: boolean;
+  checksPassed: number;
+  checksFailed: number;
+  checksPending: number;
+  reviewDecision: string;
+  baseBranch: string;
+  tip: string;
+}
+export interface Stack {
+  workspaceId: string;
+  base: string;
+  layers: StackLayer[];
+  state: "ok" | "needsRebase";
+  note: string | null;
+  createdAt: number;
 }
 
 export interface AttemptSummary {
@@ -551,6 +591,8 @@ export interface Settings {
   memorySuggest: "off" | "suggest" | "auto";
   modelMemorySuggest: string;
   modelGoalJudge: string;
+  modelStackPlan: string;
+  stackSuggestLines: number;
   modelPairReview: string;
   pairDefault: boolean;
   pairMaxPerTurn: number;
@@ -969,6 +1011,12 @@ export const api = {
   stopRun: (workspaceId: string) => invoke<void>("stop_run", { workspaceId }),
   runStatus: (workspaceId: string) => invoke<WorkspaceRunStatus>("run_status", { workspaceId }),
   addressComments: (id: string) => invoke<void>("address_comments", { id }),
+  stackPlan: (workspaceId: string) => invoke<StackPlan>("stack_plan", { workspaceId }),
+  /** Rejects with a message starting `dirty:` when the tree has uncommitted changes and `commitFirst` is false. */
+  stackCreate: (workspaceId: string, layers: StackPlanLayer[], commitFirst = false) => invoke<Stack>("stack_create", { workspaceId, layers, commitFirst }),
+  stackStatus: (workspaceId: string) => invoke<Stack | null>("stack_status", { workspaceId }),
+  stackRestack: (workspaceId: string) => invoke<Stack | null>("stack_restack", { workspaceId }),
+  stackResolve: (workspaceId: string) => invoke<void>("stack_resolve", { workspaceId }),
   getRepoAutoAddress: (repoId: string) => invoke<AutoAddressMode | null>("get_repo_auto_address", { repoId }),
   setRepoAutoAddress: (repoId: string, mode: AutoAddressMode | null) => invoke<void>("set_repo_auto_address", { repoId, mode }),
   getCheckCommand: (repoId: string) => invoke<CheckCommandInfo>("get_check_command", { repoId }),

@@ -30,6 +30,7 @@ pub enum Task {
     GoalJudge,
     PairReview,
     HandoffBrief,
+    StackPlan,
 }
 
 impl Task {
@@ -53,6 +54,7 @@ impl Task {
             Task::HandoffBrief => &s.model_handoff_brief,
             Task::PairReview => &s.model_pair_review,
             Task::GoalJudge => &s.model_goal_judge,
+            Task::StackPlan => &s.model_stack_plan,
             Task::MemorySuggest => &s.model_memory_suggest,
         }
     }

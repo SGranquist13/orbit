@@ -450,6 +450,51 @@ await h.step("review-pr", async () => {
   }
 });
 
+await h.step("stacked-branches", async () => {
+  const base = gh(["repo", "view", SANDBOX, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"]);
+  const stackWs = await ui.newWorkspace({
+    model: "haiku",
+    prompt: `Create four files, each containing the single line: hi. They are alpha/one-${stamp}.txt, alpha/two-${stamp}.txt, beta/one-${stamp}.txt and beta/two-${stamp}.txt. Do not commit.`,
+  });
+  await ui.waitTurn(0);
+  const opened = [];
+  try {
+    // The planner needs to see all four files; the layers below are fixed so the step does not depend on the model.
+    const plan = await h.invoke("stack_plan", { workspaceId: stackWs.id });
+    if (plan.files.length !== 4 || plan.layers.length < 2) throw new Error(`unexpected plan ${JSON.stringify(plan)}`);
+    const layers = [
+      { title: `alpha files ${stamp}`, body: "First half of the e2e change.", files: [`alpha/one-${stamp}.txt`, `alpha/two-${stamp}.txt`] },
+      { title: `beta files ${stamp}`, body: "Second half of the e2e change.", files: [`beta/one-${stamp}.txt`, `beta/two-${stamp}.txt`] },
+    ];
+    const stack = await h.invoke("stack_create", { workspaceId: stackWs.id, layers, commitFirst: true });
+    for (const l of stack.layers) opened.push({ number: l.prNumber, branch: l.branch });
+    if (stack.layers.length !== 2 || stack.layers.some((l) => !l.prNumber)) throw new Error(`expected two PRs: ${JSON.stringify(stack)}`);
+    const [first, second] = stack.layers;
+    const baseOf = (l) => gh(["pr", "view", String(l.prNumber), "--json", "baseRefName", "-q", ".baseRefName"]);
+    if (baseOf(first) !== base) throw new Error(`layer 1 should target ${base}, got ${baseOf(first)}`);
+    if (baseOf(second) !== first.branch) throw new Error(`layer 2 should target ${first.branch}, got ${baseOf(second)}`);
+    const body = gh(["pr", "view", String(second.prNumber), "--json", "body", "-q", ".body"]);
+    if (!body.includes("Part 2 of 2") || !body.includes(`#${first.prNumber}`)) throw new Error(`layer 2 body lacks the stack links: ${body}`);
+    await ui.openShip();
+    await h.waitFor("stack view in the Ship panel", `return !!document.querySelector('[data-stack]') && document.querySelectorAll('[data-stack-layer]').length === 2`, 30_000);
+    await h.shot("gh-stack-created");
+
+    // Layer 1 lands; the next refresh retargets layer 2 to the base branch.
+    gh(["pr", "merge", String(first.prNumber), "--squash"]);
+    const after = await h.until("layer 2 retargeted", async () => {
+      const st = await h.invoke("stack_status", { workspaceId: stackWs.id });
+      return st?.layers[0].state === "MERGED" && st.state === "ok" && baseOf(second) === base ? st : null;
+    }, 120_000, 4000);
+    if (after.layers[1].baseBranch !== base) throw new Error(`stored base is ${after.layers[1].baseBranch}`);
+  } finally {
+    for (const { number, branch } of opened) {
+      try {
+        closePr(number, branch);
+      } catch {}
+    }
+  }
+});
+
 // Leave the sandbox tidy: close anything this run left open.
 for (const { number, headRefName } of gh(["pr", "list", "--state", "open", "--json", "number,headRefName"])) closePr(number, headRefName);
 await h.finish();
