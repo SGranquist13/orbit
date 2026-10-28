@@ -2577,4 +2577,42 @@ await step("approvals", async () => {
   }
 });
 
+// Preview: a workspace inside a Docker sandbox. Skipped unless ORBIT_E2E_DOCKER_IMAGE names a local image
+// with git and a signed-in Claude Code (credentials are baked into the image; Orbit never copies them).
+await step("remote-docker", async () => {
+  const image = process.env.ORBIT_E2E_DOCKER_IMAGE;
+  if (!image) return console.log("      (skipped: set ORBIT_E2E_DOCKER_IMAGE to a local image with git and a signed-in claude)");
+  const rows = await invoke("list_repos");
+  const row = rows.find((r) => path.resolve(r.path) === path.resolve(repo));
+  if (!row) throw new Error("the scratch repo is not added");
+  const target = await invoke("save_target", { id: null, input: { kind: "docker", name: "e2e-sandbox", dockerImage: image, remoteRoot: "/work" } });
+  let ws = null;
+  try {
+    const test = await invoke("test_target", { id: target.id });
+    if (!test.ok || !test.tools.claude) throw new Error(`the sandbox image is not usable: ${test.message}`);
+    ws = await invoke("create_workspace", {
+      repoId: row.id, name: "remote file", agent: "claude", model: "haiku", targetId: target.id,
+      prompt: "Create a file named REMOTE.txt containing the word remote. Reply with the single word done.",
+    });
+    if (ws.targetId !== target.id) throw new Error(`the workspace should be placed on the target: ${JSON.stringify(ws)}`);
+    await until("remote turn finishes", async () => (await wsEvents(ws.id)).some((e) => e.type === "turnCompleted"), 240_000, 1000);
+    const events = await wsEvents(ws.id);
+    const done = events.filter((e) => e.type === "turnCompleted").at(-1);
+    if (done.isError) throw new Error(`the remote turn failed: ${done.error}`);
+    const files = await until("changes list shows REMOTE.txt", async () => {
+      const list = await invoke("workspace_changes", { id: ws.id });
+      return list.some((f) => f.path === "REMOTE.txt") ? list : null;
+    }, 30_000, 1000);
+    if (!files.find((f) => f.path === "REMOTE.txt").untracked) throw new Error("REMOTE.txt should be a new file");
+    if (fs.existsSync(path.join(repo, "REMOTE.txt")) || fs.existsSync(path.join(ws.path, "REMOTE.txt"))) throw new Error("the file should exist only inside the sandbox");
+    await waitFor("target badge on the sidebar row", `${DOM} return !!sidebarRow('remote file')?.querySelector('[data-target-badge]')`, 10_000);
+    await js(`${DOM} sidebarRow('remote file').click(); return true`);
+    await waitFor("Code button disabled with a note", `return !!document.querySelector('header button[disabled][title="Not available for remote workspaces yet"]')`, 10_000);
+    await shot("remote-docker");
+  } finally {
+    if (ws) await invoke("archive_workspace", { id: ws.id, removeWorktree: true, force: true }).catch(() => {});
+    await invoke("delete_target", { id: target.id }).catch(() => {});
+  }
+});
+
 await h.finish();

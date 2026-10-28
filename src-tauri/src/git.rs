@@ -1,5 +1,6 @@
 use anyhow::anyhow;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -18,6 +19,12 @@ pub fn exec(program: &str, cwd: &Path, args: &[&str]) -> anyhow::Result<String> 
 }
 
 fn exec_raw(program: &str, cwd: &Path, args: &[&str]) -> anyhow::Result<String> {
+    // A workspace on an ssh host / sandbox: the same git or gh call, run on the target.
+    if let Some(t) = crate::agent::transport::lookup(cwd) {
+        let owned: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        let (wrapper, wrapped) = t.exec_argv(Some(&cwd.to_string_lossy()), program, &owned).expect("registered paths are remote");
+        return crate::agent::transport::run_argv(&wrapper, &wrapped).map_err(|e| anyhow!("{program} {} failed: {e:#}", args.join(" ")));
+    }
     let mut cmd = Command::new(program);
     cmd.args(args).current_dir(cwd);
     #[cfg(windows)]
@@ -281,13 +288,41 @@ pub fn changes(worktree: &Path, base: &str) -> anyhow::Result<Vec<FileChange>> {
         .lines()
         .filter_map(parse_numstat)
         .collect();
+    let remote = crate::agent::transport::is_remote_path(worktree);
+    let remote_counts = if remote { remote_untracked_lines(worktree) } else { HashMap::new() };
     for path in run(worktree, &["ls-files", "--others", "--exclude-standard"])?.lines() {
-        let additions = std::fs::read_to_string(worktree.join(path))
-            .map(|s| s.lines().count() as u32)
-            .unwrap_or(0);
+        let additions = if remote {
+            remote_counts.get(path).copied().unwrap_or(0)
+        } else {
+            std::fs::read_to_string(worktree.join(path)).map(|s| s.lines().count() as u32).unwrap_or(0)
+        };
         out.push(FileChange { path: path.to_string(), additions, deletions: 0, untracked: true });
     }
     Ok(out)
+}
+
+/// Line counts of the untracked files of a remote worktree in one call (`wc -l`); empty when it fails.
+fn remote_untracked_lines(worktree: &Path) -> HashMap<String, u32> {
+    let script = "git ls-files --others --exclude-standard -z | xargs -0 -r wc -l";
+    let counts = exec("sh", worktree, &["-c", script]).unwrap_or_default();
+    parse_wc_lines(&counts)
+}
+
+/// `wc -l` output for several files (`   12 path`, plus a trailing `total` line) as path -> lines.
+pub fn parse_wc_lines(out: &str) -> HashMap<String, u32> {
+    let mut rows: Vec<(String, u32)> = out
+        .lines()
+        .filter_map(|l| {
+            let l = l.trim_start();
+            let (n, path) = l.split_once(' ')?;
+            Some((path.trim_start().to_string(), n.parse().ok()?))
+        })
+        .collect();
+    // With two or more files wc ends with `<sum> total`; a single file has no such line.
+    if rows.len() > 1 && rows.last().is_some_and(|(p, n)| p == "total" && *n == rows[..rows.len() - 1].iter().map(|r| r.1).sum::<u32>()) {
+        rows.pop();
+    }
+    rows.into_iter().collect()
 }
 
 /// Every line of `git diff --numstat --no-renames` output as a (tracked) file change.
@@ -421,6 +456,20 @@ mod tests {
         let e = exec("orbit-no-such-tool-xyz", Path::new("."), &["--version"]).unwrap_err();
         assert!(format!("{e:#}").contains("`orbit-no-such-tool-xyz` is not installed or not on PATH"));
         assert!(not_installed("gh").contains("cli.github.com"));
+    }
+
+    #[test]
+    fn wc_output_for_untracked_files() {
+        let m = parse_wc_lines("  3 a.txt
+ 10 my dir/b c.txt
+ 13 total
+");
+        assert_eq!(m.get("a.txt"), Some(&3));
+        assert_eq!(m.get("my dir/b c.txt"), Some(&10));
+        assert!(!m.contains_key("total"));
+        assert_eq!(parse_wc_lines("5 total
+").get("total"), Some(&5), "a lone file named total is kept");
+        assert!(parse_wc_lines("").is_empty());
     }
 
     #[test]

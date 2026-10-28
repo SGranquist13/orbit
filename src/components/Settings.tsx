@@ -11,6 +11,7 @@ import { Integrations } from "./settings/Integrations";
 import { Models } from "./settings/Models";
 import { Mcp } from "./settings/Mcp";
 import { Mobile } from "./settings/Mobile";
+import { Remote } from "./settings/Remote";
 import { ReviewSettings } from "./settings/Review";
 import { About, Git, GitHub, InboxSettings, Shortcuts } from "./settings/sections";
 import { Skills } from "./settings/Skills";
@@ -33,6 +34,7 @@ const SECTIONS = [
   { id: "inbox", title: "Inbox", body: <InboxSettings /> },
   { id: "models", title: "Models", body: <Models />, description: "Which model runs Orbit's small background tasks, and the optional local server." },
   { id: "voice", title: "Voice", body: <Voice />, description: "Dictate prompts, talk hands-free, and have replies read aloud. Speech is recognised on this computer." },
+  { id: "remote", title: "Remote", body: <Remote />, description: "Preview: SSH hosts and Docker sandboxes where a workspace's agent can run instead of this PC." },
   { id: "mobile", title: "Mobile", body: <Mobile />, description: "Watch and steer your workspaces from the Orbit phone app." },
   { id: "usage", title: "Usage", body: <UsageSection /> },
   { id: "data", title: "Data", body: <Data /> },

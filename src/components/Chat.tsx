@@ -51,6 +51,7 @@ import { activeProfile, api, workspacePackItems, type Attachment, type EditorInf
 import { fold, formatCost, formatDuration, formatTokens, toolSummary, type Block, type ToolCallView } from "../lib/transcript";
 import { editorLabel } from "../lib/openEditor";
 import { useCode } from "../stores/code";
+import { REMOTE_NOTE, TargetBadge } from "./TargetBadge";
 import { useApp } from "../stores/app";
 import { ContextMeter } from "./ContextMeter";
 import { LimitsBadge } from "./LimitsBadge";
@@ -101,6 +102,7 @@ export function Chat({ ws }: { ws: Workspace }) {
           {ws.branch}
         </span>
         {ws.teammate && <TeammateLabel slug={ws.teammate} className="rounded-[3px] border border-line px-1.5 py-px" />}
+        <TargetBadge targetId={ws.targetId} />
         {ws.issueNumber != null && (
           <button
             onClick={() =>
@@ -134,9 +136,9 @@ export function Chat({ ws }: { ws: Workspace }) {
         {running && <span className="dither-sweep bg-run opacity-[0.14]" />}
         <AttachmentBar ws={ws} />
         <span className="flex-1" />
-        <RunButton ws={ws} />
-        <Button title={"Open in Code" + (keyLabel("views.code") ? ` (${keyLabel("views.code")})` : "")} className="relative shrink-0 px-1.5" onClick={() => void useCode.getState().openRoot(ws.path, { workspaceId: ws.id }).then(() => useApp.getState().setView("code"))}><Code2 className="size-3.5" /></Button>
-        <EditorButton ws={ws} />
+        {!ws.targetId && <RunButton ws={ws} />}
+        <Button title={ws.targetId ? REMOTE_NOTE : "Open in Code" + (keyLabel("views.code") ? ` (${keyLabel("views.code")})` : "")} disabled={!!ws.targetId} className="relative shrink-0 px-1.5" onClick={() => void useCode.getState().openRoot(ws.path, { workspaceId: ws.id }).then(() => useApp.getState().setView("code"))}><Code2 className="size-3.5" /></Button>
+        {!ws.targetId && <EditorButton ws={ws} />}
         {focusMode ? (
           <Button onClick={() => useApp.getState().setFocusMode(false)} className="relative shrink-0">
             Exit focus {keyLabel("workbench.focusMode") && <Kbd>{keyLabel("workbench.focusMode")}</Kbd>}

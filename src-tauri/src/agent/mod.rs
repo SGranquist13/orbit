@@ -6,6 +6,7 @@ pub mod codex;
 pub mod job;
 pub mod models;
 pub mod process;
+pub mod transport;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -217,6 +218,8 @@ pub struct SessionConfig {
     pub sandbox: String,
     /// Ollama base URL, used only when `model` is a `local:<name>` model (experimental local agents).
     pub local_url: Option<String>,
+    /// Where the agent runs. `Local` is the unchanged spawn; `cwd` is a path on the target otherwise.
+    pub transport: transport::Transport,
 }
 
 /// Workspace models of the form `local:<name>` run the agent against a local Ollama server.

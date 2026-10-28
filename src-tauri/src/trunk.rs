@@ -351,7 +351,8 @@ fn sync_one(state: &AppState, id: &str, base: &str, mode: &str) -> Option<Worksp
     let mode = if mode == "auto" && orchestration.is_some_and(|o| matches!(o.status.as_str(), "planning" | "proposed" | "running" | "merging")) { "suggest" } else { mode };
     let ws = state.db().workspace(id).ok()?;
     let path = PathBuf::from(&ws.path);
-    if !path.is_dir() {
+    // Auto-sync skips remote workspaces in this Preview (their worktree is not on this disk).
+    if crate::targets::refuses(&ws, crate::agent::transport::Feature::AutoSync) || !path.is_dir() {
         return None;
     }
     let (behind, ahead) = behind_ahead(&path, base).ok()?;
@@ -559,6 +560,9 @@ async fn run_and_record(app: &AppHandle, state: &AppState, ws: &Workspace, cmd: 
 pub async fn run_checks(app: AppHandle, state: State<'_, AppState>, workspace_id: String) -> CmdResult<CheckResult> {
     let state: AppState = state.inner().clone();
     let ws = state.db().workspace(&workspace_id).map_err(err)?;
+    if crate::targets::refuses(&ws, crate::agent::transport::Feature::TurnChecks) {
+        return Err(format!("{}: running checks", crate::agent::transport::NOT_AVAILABLE));
+    }
     let cmd = resolve_command(&state, &ws).ok_or("No check command found for this repo. Set one in Settings > Git.")?;
     run_and_record(&app, &state, &ws, cmd, true).await
 }
@@ -602,7 +606,8 @@ pub(crate) async fn prepare_ship_inner(app: &AppHandle, state: &AppState, worksp
                 emit_workspace(app, &w);
             }
         }
-    } else if settings.checks_mode != "off" {
+    } else if settings.checks_mode != "off" && !crate::targets::refuses(&ws, crate::agent::transport::Feature::TurnChecks) {
+        // (Check commands run on this PC, so a remote workspace goes to Ship without the gate in this Preview.)
         if let Some(cmd) = resolve_command(state, &ws) {
             let r = run_and_record(app, state, &ws, cmd, true).await?;
             let (proceed, _) = gate(&settings.checks_mode, r.ok);

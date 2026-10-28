@@ -248,6 +248,25 @@ pub fn command(bin: &str, args: &[String], cwd: &Path) -> anyhow::Result<Command
     Ok(cmd)
 }
 
+/// Like `command`, but through `transport`: `Local` is exactly `command(bin, args, cwd)`; `Ssh` /
+/// `Docker` run `bin args` on the target in `cwd` (a path there) by wrapping it in `ssh.exe` /
+/// `docker exec -i`. The wrapper is scrubbed of host session vars like any agent; nothing is forwarded.
+/// The binary identity check for remote agents runs on the target (`transport::PROBE_SCRIPT`, Settings > Remote).
+pub fn command_via(transport: &super::transport::Transport, bin: &str, args: &[String], cwd: &Path) -> anyhow::Result<Command> {
+    let Some((program, wrapped)) = transport.exec_argv(Some(&cwd.to_string_lossy()), bin, args) else {
+        return command(bin, args, cwd);
+    };
+    let mut cmd = Command::new(resolve_plain(&program)?);
+    cmd.args(wrapped).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    scrub_env(&mut cmd);
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    Ok(cmd)
+}
+
 /// Spawns a child and ties its process tree to Orbit's lifetime on Windows.
 pub fn spawn(cmd: &mut Command) -> std::io::Result<tokio::process::Child> {
     if let Some(path) = child_path() {
@@ -444,6 +463,41 @@ mod tests {
 
     fn home_for_live() -> std::path::PathBuf {
         std::path::PathBuf::from(std::env::var_os("USERPROFILE").expect("USERPROFILE"))
+    }
+
+    fn snapshot(cmd: &tokio::process::Command) -> (std::ffi::OsString, Vec<std::ffi::OsString>, Option<std::path::PathBuf>, Vec<(std::ffi::OsString, Option<std::ffi::OsString>)>) {
+        let std = cmd.as_std();
+        let mut envs: Vec<_> = std.get_envs().map(|(k, v)| (k.to_os_string(), v.map(|v| v.to_os_string()))).collect();
+        envs.sort();
+        (std.get_program().to_os_string(), std.get_args().map(|a| a.to_os_string()).collect(), std.get_current_dir().map(|d| d.to_path_buf()), envs)
+    }
+
+    #[test]
+    fn local_transport_spawn_is_exactly_the_old_one() {
+        // `git` has no identity check, so this resolves the same way on any machine that has it.
+        let dir = std::env::temp_dir();
+        let args: Vec<String> = ["status".into(), "--short".into(), "a b".into()].to_vec();
+        let old = super::command("git", &args, &dir).unwrap();
+        let via = super::command_via(&super::super::transport::Transport::Local, "git", &args, &dir).unwrap();
+        assert_eq!(snapshot(&old), snapshot(&via), "program, args, cwd and env removals are identical");
+    }
+
+    #[test]
+    fn remote_transports_wrap_the_agent_and_never_forward_host_env() {
+        use super::super::transport::Transport;
+        let args: Vec<String> = vec!["-p".into(), "x y".into()];
+        let scrubbed = snapshot(&super::command("git", &args, &std::env::temp_dir()).unwrap()).3;
+        let ssh = Transport::Ssh { host: "devbox".into(), port: None };
+        let docker = Transport::Docker { container: "orbit-w".into() };
+        for (t, expect) in [(ssh, "ssh"), (docker, "docker")] {
+            // The wrapper binary may be missing on this machine; the argv builder is covered in transport.rs.
+            let Ok(cmd) = super::command_via(&t, "claude", &args, std::path::Path::new("/work/repo")) else { continue };
+            let (program, wrapped, cwd, envs) = snapshot(&cmd);
+            assert!(std::path::Path::new(&program).file_stem().is_some_and(|s| s.eq_ignore_ascii_case(expect)), "{program:?}");
+            assert!(wrapped.iter().any(|a| a.to_string_lossy().contains("claude")));
+            assert_eq!(cwd, None, "the working directory is on the target, not here");
+            assert_eq!(envs, scrubbed, "the same host variables are scrubbed, and none are added");
+        }
     }
 
     #[test]

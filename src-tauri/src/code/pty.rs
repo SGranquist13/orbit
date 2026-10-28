@@ -88,6 +88,7 @@ fn open(
     on_data: impl Fn(PtyData) + Send + 'static,
     on_exit: impl Fn(PtyExit) + Send + 'static,
 ) -> Result<String> {
+    crate::agent::transport::refuse_remote(Path::new(cwd), crate::agent::transport::Feature::Terminal)?;
     let cwd = resolve_inside(Path::new(cwd), "")?;
     let pair = native_pty_system().openpty(size(cols, rows)).map_err(error)?;
     let mut cmd = shell(config)?;

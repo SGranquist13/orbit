@@ -7,6 +7,8 @@ import { IMAGE_INTRO } from "../lib/debugPrompt";
 import { fill, placeholders } from "../lib/templates";
 import { defaultModelFor, modelLabelFor, modelsFor } from "../lib/settings";
 import { useApp } from "../stores/app";
+import { useTargets } from "../stores/targets";
+import { REMOTE_NOTE } from "./TargetBadge";
 import { pickRepo } from "./Sidebar";
 import { AgentIcon, Button, Kbd, agentLabel, cn } from "./ui";
 
@@ -61,6 +63,13 @@ export function NewWorkspace() {
   const candidates = allWorkspaces.filter((w) => w.repoId === repoId);
   const after = candidates.some((w) => w.id === afterId) ? afterId : "";
   const [busy, setBusy] = useState(false);
+  // Where the agent runs: this PC, or an ssh host / Docker sandbox from Settings > Remote (Preview).
+  const targets = useTargets((s) => s.targets);
+  const [targetId, setTargetId] = useState("");
+  useEffect(() => {
+    void useTargets.getState().load();
+  }, []);
+  const remote = targets.some((t) => t.id === targetId) ? targetId : "";
   const ref = useRef<HTMLTextAreaElement>(null);
   // A template fills the prompt from a small form and pre-sets agent, model, role and goal.
   const templates = useApp((s) => s.templates);
@@ -128,6 +137,10 @@ export function NewWorkspace() {
 
   const create = async () => {
     if (!repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || (!!after && !goalMode && !orchestrate && !prompt.trim())) return;
+    if (remote && (orchestrate || goalMode || count > 1 || !!image || !!after)) {
+      useApp.getState().setError(`${REMOTE_NOTE}: goals, orchestration, several attempts, screenshots and "start after" run on this PC only`);
+      return;
+    }
     setBusy(true);
     localStorage.setItem("lastRepo", repoId);
     try {
@@ -160,6 +173,7 @@ export function NewWorkspace() {
         prompt: !goalMode && !withImage && prompt.trim() ? prompt : null,
         profile: profile?.id ?? null,
         ...(waiting ? { afterWorkspaceId: after, afterMode } : {}),
+        ...(remote ? { targetId: remote } : {}),
       });
       if (withImage && image) {
         const ref = await api.saveImage(ws.id, image.data, image.mediaType);
@@ -285,6 +299,26 @@ export function NewWorkspace() {
               ))}
             </div>
             <div className="mt-1.5 truncate text-[11.5px] text-mute">{profile ? profile.description : "No role. Pick one to give the agent a focus; click it again to remove."}</div>
+          </div>
+        )}
+
+        {targets.length > 0 && (
+          <div data-testid="where-control" className="flex items-center gap-2 border-t border-line px-3 py-2.5">
+            <span className="label text-mute">Where</span>
+            <select
+              data-testid="where-select"
+              value={remote}
+              onChange={(e) => setTargetId(e.target.value)}
+              className="h-7 min-w-0 max-w-[260px] flex-1 truncate rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
+            >
+              <option value="">This PC</option>
+              {targets.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({t.kind === "ssh" ? "SSH" : "Docker"})
+                </option>
+              ))}
+            </select>
+            {remote && <span className="text-[11.5px] text-mute">Chat, stop, resume, changes and Ship. Preview.</span>}
           </div>
         )}
 

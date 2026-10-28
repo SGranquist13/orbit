@@ -1,4 +1,5 @@
 import { PreviewPanel } from "./PreviewPanel";
+import { REMOTE_NOTE } from "./TargetBadge";
 import { StackSection } from "./StackPanel";
 import { usePreview } from "../stores/preview";
 import { useKeybindingLabels } from "../lib/useKeybinding";
@@ -67,9 +68,9 @@ export function RightPanel({ ws }: { ws: Workspace }) {
     <aside className={cn("flex h-full shrink-0 flex-col border-l-[1.5px] border-line bg-panel", preview ? "w-[48vw] max-w-[720px]" : "w-[304px]")}>
       <div className="flex h-12 items-center gap-1 px-3" data-tauri-drag-region>
         <button className={cn("label rounded-[3px] px-2 py-1 hover:bg-hover", !preview && "bg-hover text-fg")} aria-pressed={!preview} onClick={() => usePreview.getState().setTab(ws.id, false)}>Ship</button>
-        <button className={cn("label rounded-[3px] px-2 py-1 hover:bg-hover", preview && "bg-hover text-fg")} aria-pressed={preview} onClick={() => usePreview.getState().setTab(ws.id, true)}>Preview</button>
+        <button disabled={!!ws.targetId} title={ws.targetId ? REMOTE_NOTE : undefined} className={cn("label rounded-[3px] px-2 py-1 hover:bg-hover disabled:pointer-events-none disabled:opacity-40", preview && "bg-hover text-fg")} aria-pressed={preview} onClick={() => usePreview.getState().setTab(ws.id, true)}>Preview</button>
         <span className="flex-1" />
-        <Button onClick={() => void revealItemInDir(ws.path)} title="Open worktree folder" className="px-1.5">
+        <Button disabled={!!ws.targetId} onClick={() => void revealItemInDir(ws.path)} title={ws.targetId ? REMOTE_NOTE : "Open worktree folder"} className="px-1.5">
           <FolderOpen className="size-3.5" />
         </Button>
         <Button onClick={() => void archive()} title="Archive workspace" className="px-1.5">
@@ -116,7 +117,8 @@ export function RightPanel({ ws }: { ws: Workspace }) {
         {files?.map((f) => {
           const slash = f.path.lastIndexOf("/");
           return (
-            <li key={f.path}><button className="flex h-7 w-full items-center gap-2 rounded-[3px] px-2 text-left hover:bg-hover" title={f.path} onClick={() => void (async () => {
+            <li key={f.path}><button className="flex h-7 w-full items-center gap-2 rounded-[3px] px-2 text-left hover:bg-hover" title={ws.targetId ? `${f.path} (${REMOTE_NOTE})` : f.path} onClick={() => void (async () => {
+              if (ws.targetId) return;
               await useCode.getState().openRoot(ws.path, { workspaceId: ws.id });
               const root = useCode.getState().activeRoot;
               if (!root) return;

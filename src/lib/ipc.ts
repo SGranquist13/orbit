@@ -89,6 +89,34 @@ export interface Workspace {
   /** Linear issue identifier (ENG-123) and url when the workspace was started from one. */
   linearIssue: string | null;
   linearUrl: string | null;
+  /** The remote target (ssh host or Docker sandbox) this workspace runs on; null = this PC. */
+  targetId: string | null;
+}
+
+/** A place a workspace's agent can run besides this PC (Preview). */
+export interface Target {
+  id: string;
+  kind: "ssh" | "docker";
+  name: string;
+  sshHost: string | null;
+  sshPort: number | null;
+  dockerImage: string | null;
+  /** Where repositories and worktrees live on the target. */
+  remoteRoot: string;
+  createdAt: number;
+}
+export interface TargetInput {
+  kind: "ssh" | "docker";
+  name: string;
+  sshHost?: string | null;
+  sshPort?: number | null;
+  dockerImage?: string | null;
+  remoteRoot?: string | null;
+}
+export interface TargetTest {
+  ok: boolean;
+  message: string;
+  tools: { git: string | null; claude: string | null; codex: string | null };
 }
 
 /** One changed file in a stack plan. */
@@ -621,6 +649,8 @@ export interface CreateWorkspaceArgs {
   /** Hold the prompt until this workspace merges / finishes. */
   afterWorkspaceId?: string | null;
   afterMode?: "merged" | "done" | null;
+  /** Run on this target instead of this PC. */
+  targetId?: string | null;
 }
 
 export type AutoAddressMode = "off" | "suggest" | "auto";
@@ -1072,6 +1102,10 @@ export const api = {
   testLocalModel: (backend: "ollama" | "openaiCompat", model: string) => invoke<LocalTestResult>("test_local_model", { backend, model }),
   remoteStatus: () => invoke<RemoteStatus>("remote_status"),
   remotePairing: () => invoke<RemotePairing>("remote_pairing"),
+  listTargets: () => invoke<Target[]>("list_targets"),
+  saveTarget: (input: TargetInput, id?: string | null) => invoke<Target>("save_target", { id: id ?? null, input }),
+  deleteTarget: (id: string) => invoke<void>("delete_target", { id }),
+  testTarget: (id: string) => invoke<TargetTest>("test_target", { id }),
   remoteDevices: () => invoke<RemoteDevice[]>("remote_devices"),
   remoteRevoke: (id: string) => invoke<void>("remote_revoke", { id }),
   environmentInfo: () => invoke<EnvironmentInfo>("environment_info"),

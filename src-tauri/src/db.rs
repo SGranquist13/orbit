@@ -104,6 +104,8 @@ pub struct Workspace {
     /// Linear issue identifier (ENG-123) this workspace works on, and its url.
     pub linear_issue: Option<String>,
     pub linear_url: Option<String>,
+    /// The remote target (ssh host or docker sandbox) this workspace runs on; None = this PC.
+    pub target_id: Option<String>,
 }
 
 /// What the inbox needs to know about a workspace's recent activity.
@@ -392,6 +394,16 @@ CREATE TABLE IF NOT EXISTS approvals (
   decided_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS approvals_status ON approvals(status, workspace_id);
+CREATE TABLE IF NOT EXISTS targets (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  ssh_host TEXT,
+  ssh_port INTEGER,
+  docker_image TEXT,
+  remote_root TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
 ";
 
 pub fn now() -> i64 {
@@ -438,6 +450,7 @@ fn workspace_from_row(r: &Row) -> rusqlite::Result<Workspace> {
         queued_prompt: r.get("queued_prompt")?,
         linear_issue: r.get("linear_issue")?,
         linear_url: r.get("linear_url")?,
+        target_id: r.get("target_id")?,
     })
 }
 
@@ -578,6 +591,7 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
         ("queued_prompt", "ALTER TABLE workspaces ADD COLUMN queued_prompt TEXT"),
         ("linear_issue", "ALTER TABLE workspaces ADD COLUMN linear_issue TEXT"),
         ("linear_url", "ALTER TABLE workspaces ADD COLUMN linear_url TEXT"),
+        ("target_id", "ALTER TABLE workspaces ADD COLUMN target_id TEXT"),
     ] {
         if !cols.iter().any(|c| c == col) {
             conn.execute(ddl, [])?;
@@ -823,15 +837,49 @@ impl Db {
 
     pub fn insert_workspace(&self, ws: &Workspace) -> anyhow::Result<()> {
         self.conn.execute(
-            "INSERT INTO workspaces (id, repo_id, name, branch, path, agent, model, status, issue_number, created_at, updated_at, profile, routine_id, teammate, disabled_packs, disabled_mcp_servers, attempt_group)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+            "INSERT INTO workspaces (id, repo_id, name, branch, path, agent, model, status, issue_number, created_at, updated_at, profile, routine_id, teammate, disabled_packs, disabled_mcp_servers, attempt_group, target_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
             params![
                 ws.id, ws.repo_id, ws.name, ws.branch, ws.path, ws.agent, ws.model, ws.status,
                 ws.issue_number, ws.created_at, ws.updated_at, ws.profile, ws.routine_id, ws.teammate,
-                serde_json::to_string(&ws.disabled_packs)?, serde_json::to_string(&ws.disabled_mcp_servers)?, ws.attempt_group
+                serde_json::to_string(&ws.disabled_packs)?, serde_json::to_string(&ws.disabled_mcp_servers)?, ws.attempt_group, ws.target_id
             ],
         )?;
         Ok(())
+    }
+
+    // ---- remote targets
+    pub fn targets(&self) -> anyhow::Result<Vec<crate::targets::Target>> {
+        let mut stmt = self.conn.prepare("SELECT id, kind, name, ssh_host, ssh_port, docker_image, remote_root, created_at FROM targets ORDER BY name")?;
+        let rows = stmt.query_map([], crate::targets::target_from_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn target(&self, id: &str) -> anyhow::Result<crate::targets::Target> {
+        Ok(self.conn.query_row(
+            "SELECT id, kind, name, ssh_host, ssh_port, docker_image, remote_root, created_at FROM targets WHERE id = ?1",
+            [id],
+            crate::targets::target_from_row,
+        )?)
+    }
+
+    pub fn save_target(&self, t: &crate::targets::Target) -> anyhow::Result<()> {
+        self.conn.execute(
+            "INSERT INTO targets (id, kind, name, ssh_host, ssh_port, docker_image, remote_root, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(id) DO UPDATE SET kind = ?2, name = ?3, ssh_host = ?4, ssh_port = ?5, docker_image = ?6, remote_root = ?7",
+            params![t.id, t.kind, t.name, t.ssh_host, t.ssh_port, t.docker_image, t.remote_root, t.created_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_target(&self, id: &str) -> anyhow::Result<()> {
+        self.conn.execute("DELETE FROM targets WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Workspaces (live or archived) still placed on a target.
+    pub fn target_workspace_count(&self, id: &str) -> anyhow::Result<i64> {
+        Ok(self.conn.query_row("SELECT COUNT(*) FROM workspaces WHERE target_id = ?1 AND archived = 0", [id], |r| r.get(0))?)
     }
 
     pub fn set_linear(&self, id: &str, identifier: &str, url: &str) -> anyhow::Result<Workspace> {
@@ -1644,6 +1692,23 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn targets_round_trip_and_workspaces_remember_theirs() {
+        let db = Db::memory();
+        let t = crate::targets::Target { id: "t1".into(), kind: "ssh".into(), name: "devbox".into(), ssh_host: Some("me@devbox".into()), ssh_port: Some(2222), docker_image: None, remote_root: "~/orbit".into(), created_at: 5 };
+        db.insert_repo(&Repo { id: "r".into(), name: "r".into(), path: "/r".into(), base_branch: "main".into() }).unwrap();
+        db.save_target(&t).unwrap();
+        db.save_target(&crate::targets::Target { name: "renamed".into(), ..t.clone() }).unwrap();
+        assert_eq!(db.targets().unwrap(), vec![crate::targets::Target { name: "renamed".into(), ..t.clone() }]);
+        db.insert_workspace(&Workspace { id: "w".into(), repo_id: "r".into(), target_id: Some("t1".into()), ..Default::default() }).unwrap();
+        db.insert_workspace(&Workspace { id: "local".into(), repo_id: "r".into(), ..Default::default() }).unwrap();
+        assert_eq!(db.workspace("w").unwrap().target_id.as_deref(), Some("t1"));
+        assert_eq!(db.workspace("local").unwrap().target_id, None);
+        assert_eq!(db.target_workspace_count("t1").unwrap(), 1);
+        db.delete_target("t1").unwrap();
+        assert!(db.target("t1").is_err());
+    }
 
     #[test]
     fn memory_proposals_insert_list_and_decide() {

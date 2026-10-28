@@ -44,6 +44,7 @@ mod handoff;
 mod handoff_brief;
 mod teammates;
 mod trunk;
+mod targets;
 mod forecast;
 mod deps;
 mod usage;
@@ -375,12 +376,30 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace) -> anyhow::
     }
     let kind = AgentKind::parse(&ws.agent).ok_or_else(|| anyhow::anyhow!("unknown agent {}", ws.agent))?;
     let repo = state.db().repo(&ws.repo_id)?;
+    // A workspace on an ssh host / sandbox: bring the sandbox up and note where the agent runs.
+    let target = match ws.target_id.as_deref() {
+        Some(id) => {
+            let found = state.db().target(id);
+            Some(found.map_err(|_| anyhow::anyhow!("This workspace's target was removed"))?)
+        }
+        None => None,
+    };
+    let transport = match &target {
+        Some(t) => {
+            targets::ensure_ready(t, ws)?;
+            let transport = t.transport_for(&ws.id);
+            agent::transport::register(&ws.path, transport.clone());
+            transport
+        }
+        None => agent::transport::Transport::Local,
+    };
     // Only Claude loads plugins; Codex gets skills expanded inline by `run_skill`.
     let plugin_dirs = match kind {
         AgentKind::Claude => skills::effective_packs(&state.packs()?, &ws.disabled_packs).into_iter().map(|p| PathBuf::from(p.path)).collect(),
         AgentKind::Codex => vec![],
     };
-    let attachments = state.live_attachments(&ws.id);
+    // Attached folders are paths on this PC, so a remote workspace has none.
+    let attachments = if target.is_some() { vec![] } else { state.live_attachments(&ws.id) };
     // Editable attachments point at their own worktree so edits stay isolated from the original.
     let add_dirs = match kind {
         AgentKind::Claude => attachments
@@ -421,7 +440,8 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace) -> anyhow::
     let mcp_config = if kind == AgentKind::Claude {
         Some(mcp::write_claude_config(&state.home, &ws.id, &mcp_servers)?)
     } else { None };
-    let cfg = SessionConfig {
+    let mut cfg = SessionConfig {
+        transport,
         mcp_servers,
         mcp_config,
         kind,
@@ -438,6 +458,22 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace) -> anyhow::
         // Read-only roles keep their enforced setup; only editing sessions are gated.
         approvals: (!readonly && settings.approvals_mode == "rules").then(|| approvals::gate(app.clone(), state.clone(), ws.id.clone(), kind)),
     };
+    if cfg.transport.is_remote() {
+        // Local folders, local MCP servers and local models mean nothing on the target; the agent there uses its own setup.
+        let (local_model, packs, mcp) = (agent::transport::Feature::LocalModels, agent::transport::Feature::SkillPacks, agent::transport::Feature::McpServers);
+        if ws.model.as_deref().and_then(agent::local_model).is_some() && targets::refuses(ws, local_model) {
+            anyhow::bail!("{}: local models", agent::transport::NOT_AVAILABLE);
+        }
+        if targets::refuses(ws, packs) {
+            cfg.plugin_dirs.clear();
+            cfg.add_dirs.clear();
+        }
+        if targets::refuses(ws, mcp) {
+            cfg.mcp_servers.clear();
+            cfg.mcp_config = None;
+        }
+        cfg.local_url = None;
+    }
     let (app2, state2, id) = (app.clone(), state.clone(), ws.id.clone());
     let generation = agent::next_generation();
     let handle = agent::spawn(
@@ -522,9 +558,22 @@ pub(crate) struct NewWorkspaceArgs {
 
 /// Worktree + branch + DB row + attachments; shared by `create_workspace` and routine runs.
 pub(crate) async fn create_workspace_inner(app: &AppHandle, state: &AppState, args: NewWorkspaceArgs) -> CmdResult<Workspace> {
+    create_workspace_on(app, state, args, None).await
+}
+
+/// `create_workspace_inner` with an optional remote target (ssh host or sandbox container).
+pub(crate) async fn create_workspace_on(app: &AppHandle, state: &AppState, args: NewWorkspaceArgs, target_id: Option<String>) -> CmdResult<Workspace> {
     let NewWorkspaceArgs { repo_id, name, agent, model, issue_number, profile, routine_id, branch_prefix, teammate, start_ref, attempt_group, branch_suffix, branch, existing_branch } = args;
     AgentKind::parse(&agent).ok_or("unknown agent")?;
     let repo = state.db().repo(&repo_id).map_err(err)?;
+    let target = match target_id.as_deref().filter(|t| !t.is_empty()) {
+        Some(id) => Some(state.db().target(id).map_err(|_| "That target no longer exists".to_string())?),
+        None => None,
+    };
+    if target.is_some() && model.as_deref().and_then(agent::local_model).is_some() && !agent::transport::Transport::remote_allows(agent::transport::Feature::LocalModels) {
+        return Err(format!("{}: local models", agent::transport::NOT_AVAILABLE));
+    }
+    let ws_id = uuid::Uuid::new_v4().to_string();
     let slug = match issue_number {
         Some(n) => format!("{n}-{}", git::slugify(&name)),
         None => git::slugify(&name),
@@ -537,28 +586,43 @@ pub(crate) async fn create_workspace_inner(app: &AppHandle, state: &AppState, ar
     let path = state.home.join("worktrees").join(&repo.name).join(&dir_name);
 
     let (repo_path, base, wt_path, br) = (PathBuf::from(&repo.path), repo.base_branch.clone(), path.clone(), branch.clone());
-    tauri::async_runtime::spawn_blocking(move || {
-        let _git = trunk::lock();
-        if existing_branch {
-            git::create_worktree_existing(&repo_path, &wt_path, &br)
-        } else {
-            match start_ref {
-                Some(start) => git::create_worktree_from(&repo_path, &wt_path, &br, &start),
-                None => git::create_worktree(&repo_path, &wt_path, &br, &base),
-            }
-        }
-    })
+    // On a target the worktree is made there and `path` is a path on the target.
+    let mut remote_path: Option<String> = None;
+    if let Some(t) = target.clone() {
+        let (repo2, ws_id2, dir2, br2, start2) = (repo.clone(), ws_id.clone(), dir_name.clone(), branch.clone(), start_ref.clone());
+        let made = tauri::async_runtime::spawn_blocking(move || {
+            let p = targets::Placement { ws_id: &ws_id2, repo: &repo2, dir_name: &dir2, branch: &br2, existing_branch, start_ref: start2.as_deref() };
+            targets::provision(&t, &p, &repo2.base_branch)
+        })
         .await
         .map_err(err)?
         .map_err(err)?;
+        remote_path = Some(made);
+    } else {
+        tauri::async_runtime::spawn_blocking(move || {
+            let _git = trunk::lock();
+            if existing_branch {
+                git::create_worktree_existing(&repo_path, &wt_path, &br)
+            } else {
+                match start_ref {
+                    Some(start) => git::create_worktree_from(&repo_path, &wt_path, &br, &start),
+                    None => git::create_worktree(&repo_path, &wt_path, &br, &base),
+                }
+            }
+        })
+            .await
+            .map_err(err)?
+            .map_err(err)?;
+    }
 
     let ts = db::now();
     let ws = Workspace {
-        id: uuid::Uuid::new_v4().to_string(),
+        id: ws_id,
         repo_id,
         name,
         branch,
-        path: path.to_string_lossy().to_string(),
+        path: remote_path.clone().unwrap_or_else(|| path.to_string_lossy().to_string()),
+        target_id: target.as_ref().map(|t| t.id.clone()),
         agent,
         model: model.filter(|m| !m.is_empty()),
         status: "idle".into(),
@@ -576,6 +640,14 @@ pub(crate) async fn create_workspace_inner(app: &AppHandle, state: &AppState, ar
         ..Default::default()
     };
     state.db().insert_workspace(&ws).map_err(err)?;
+    if let Some(t) = &target {
+        agent::transport::register(&ws.path, t.transport_for(&ws.id));
+        // Remote workspaces have no attachments, setup scripts or local preview in this Preview.
+        if !agent::transport::Transport::remote_allows(agent::transport::Feature::SetupScripts) {
+            emit_workspace(app, &ws);
+            return Ok(ws);
+        }
+    }
     // The repo's "always attach" folders (read-only); skip ones that have since disappeared.
     {
         let db = state.db();
@@ -605,6 +677,7 @@ async fn create_workspace(
     profile: Option<String>,
     after_workspace_id: Option<String>,
     after_mode: Option<String>,
+    target_id: Option<String>,
 ) -> CmdResult<Workspace> {
     // "Start after": validate first, branch from A's tip for "finishes", and hold the prompt back.
     let after = match (after_workspace_id.filter(|a| !a.is_empty()), prompt.as_deref().filter(|p| !p.trim().is_empty())) {
@@ -617,7 +690,7 @@ async fn create_workspace(
         _ => None,
     };
     let start_ref = after.as_ref().and_then(|(t, m)| deps::start_ref_for(&state, m, t));
-    let ws = create_workspace_inner(&app, &state, NewWorkspaceArgs { repo_id, name, agent, model, issue_number, profile, routine_id: None, branch_prefix: None, teammate: None, start_ref, attempt_group: None, branch_suffix: None, branch: None, existing_branch: false }).await?;
+    let ws = create_workspace_on(&app, &state, NewWorkspaceArgs { repo_id, name, agent, model, issue_number, profile, routine_id: None, branch_prefix: None, teammate: None, start_ref, attempt_group: None, branch_suffix: None, branch: None, existing_branch: false }, target_id).await?;
     if let (Some((target, mode)), Some(p)) = (after, prompt.as_deref()) {
         if issue_number.is_none() && is_derived_name(&ws.name, p) {
             tauri::async_runtime::spawn(name_workspace(app.clone(), state.inner().clone(), ws.id.clone(), ws.name.clone(), p.to_string()));
@@ -689,7 +762,7 @@ async fn start_issue(
     agent: String,
     model: Option<String>,
 ) -> CmdResult<Workspace> {
-    let ws = create_workspace(app.clone(), state.clone(), repo_id, title, agent, model, None, Some(number), profile, None, None).await?;
+    let ws = create_workspace(app.clone(), state.clone(), repo_id, title, agent, model, None, Some(number), profile, None, None, None).await?;
     // start-issue implements; a read-only role (e.g. Planner) is asked for a plan instead.
     if resolve_profile(&state, &ws).is_some_and(|p| p.readonly) {
         let text = format!(
@@ -1384,10 +1457,12 @@ pub(crate) fn dirty_error(paths: &[String]) -> String {
 pub(crate) async fn archive_inner(state: &AppState, id: &str, remove_worktree: bool, force: bool) -> CmdResult<()> {
     let id = id.to_string();
     let ws = state.db().workspace(&id).map_err(err)?;
+    let remote = ws.target_id.is_some();
     if remove_worktree && !force {
         let wt = PathBuf::from(&ws.path);
         let dirty = tauri::async_runtime::spawn_blocking(move || {
-            if wt.exists() { git::dirty_paths(&wt, 6) } else { Vec::new() }
+            // A remote worktree is not on this disk; `dirty_paths` asks the target (an unreachable one reads as clean).
+            if remote || wt.exists() { git::dirty_paths(&wt, 6) } else { Vec::new() }
         })
         .await
         .map_err(err)?;
@@ -1399,7 +1474,20 @@ pub(crate) async fn archive_inner(state: &AppState, id: &str, remove_worktree: b
     if let Some(h) = taken {
         h.send(Command::Shutdown);
     }
-    if remove_worktree {
+    if remote {
+        let found = ws.target_id.as_deref().map(|t| state.db().target(t));
+        let repo = state.db().repo(&ws.repo_id).map_err(err)?;
+        if let Some(Ok(target)) = found {
+            let ws2 = ws.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                if remove_worktree { targets::remove_workspace(&target, &ws2, &repo) } else { targets::stop_sandbox(&ws2.id); Ok(()) }
+            })
+            .await
+            .map_err(err)?
+            .map_err(err)?;
+        }
+        agent::transport::unregister(&ws.path);
+    } else if remove_worktree {
         let repo = state.db().repo(&ws.repo_id).map_err(err)?;
         let (repo_path, wt) = (PathBuf::from(repo.path), PathBuf::from(&ws.path));
         tauri::async_runtime::spawn_blocking(move || git::remove_worktree(&repo_path, &wt))
@@ -1552,6 +1640,9 @@ fn list_archived_workspaces(state: State<AppState>) -> CmdResult<Vec<Workspace>>
 #[tauri::command]
 async fn restore_workspace(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<Workspace> {
     let ws = state.db().workspace(&id).map_err(err)?;
+    if ws.target_id.is_some() {
+        return Err(format!("{}: restoring an archived remote workspace", agent::transport::NOT_AVAILABLE));
+    }
     if !Path::new(&ws.path).is_dir() {
         let repo = state.db().repo(&ws.repo_id).map_err(err)?;
         let (repo_path, wt, branch) = (PathBuf::from(repo.path), PathBuf::from(&ws.path), ws.branch.clone());
@@ -1723,6 +1814,8 @@ pub fn run() {
             let rate_limits = Mutex::new(usage::RateLimitStore::load(&db));
             let state: AppState = Arc::new(Inner { db: Mutex::new(db), rate_limits, sessions: Mutex::default(), role_notices: Mutex::default(), home });
             approvals::expire_stale(&state);
+            // Workspaces on ssh hosts / sandboxes: route their git and gh calls through the target.
+            targets::register_all(&state);
             app.manage::<AppState>(state.clone());
             // Phone bridge: listens only while Settings > Mobile allows it.
             let handle = app.handle().clone();
@@ -1737,6 +1830,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            targets::list_targets, targets::save_target, targets::delete_target, targets::test_target,
             approvals::approvals_list, approvals::approval_decide, approvals::approval_default_rules,
             goals::goal_start, goals::goal_pause, goals::goal_resume, goals::goal_stop, goals::goal_get, goals::goals_list,
             memory::memory_get,

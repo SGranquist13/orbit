@@ -160,6 +160,9 @@ pub fn after_turn(
     routine: bool,
 ) {
     if crate::goals::active(state, id) || crate::orchestrator::active_workspace(state, id) { return; }
+    // Turn checks run on this PC; skipped for remote workspaces in this Preview.
+    let remote = state.db().workspace(id).map(|w| crate::targets::refuses(&w, crate::agent::transport::Feature::TurnChecks)).unwrap_or(false);
+    if remote { return; }
     let mut all = WORKSPACES.lock().unwrap();
     let entry = all.entry(id.into()).or_default();
     if entry.generation != generation {

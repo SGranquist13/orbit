@@ -366,7 +366,7 @@ pub fn app_server_args(cfg: &SessionConfig) -> Vec<String> {
 }
 
 pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceiver<Command>) -> anyhow::Result<()> {
-    let mut cmd = process::command("codex", &app_server_args(&cfg), &cfg.cwd)?;
+    let mut cmd = process::command_via(&cfg.transport, "codex", &app_server_args(&cfg), &cfg.cwd)?;
     if let (Some(url), true) = (&cfg.local_url, cfg.model.as_deref().and_then(super::local_model).is_some()) {
         // Codex's built-in `ollama` provider defaults to localhost:11434; a custom URL goes via its env override.
         if url.trim_end_matches('/') != "http://localhost:11434" {
@@ -604,7 +604,7 @@ mod tests {
         SessionConfig {
             kind: super::super::AgentKind::Codex, cwd: ".".into(), model: None, resume: None,
             plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly,
-            permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), local_url: None,
+            permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), local_url: None, transport: Default::default(),
             mcp_servers: vec![], mcp_config: None,
             approvals: approvals.then(|| -> super::super::ApprovalGate { std::sync::Arc::new(|_| Box::pin(async { ApprovalDecision::Allow })) }),
         }
@@ -733,7 +733,7 @@ mod tests {
         let cfg = SessionConfig {
             kind: super::super::AgentKind::Codex, cwd: ".".into(), model: None, resume: None,
             plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly: true,
-            permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), local_url: None, approvals: None,
+            permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), local_url: None, transport: Default::default(), approvals: None,
             mcp_servers: vec![server.clone()], mcp_config: None,
         };
         let mut expected = vec!["app-server".to_string()];
@@ -848,7 +848,7 @@ mod tests {
         let dir = std::env::temp_dir().join("orbit_codex_live");
         std::fs::create_dir_all(&dir).unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let cfg = SessionConfig { kind: super::super::AgentKind::Codex, cwd: dir, model: None, resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, approvals: None };
+        let cfg = SessionConfig { kind: super::super::AgentKind::Codex, cwd: dir, model: None, resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None };
         let handle = super::super::spawn(cfg, 0, std::sync::Arc::new(move |ev| { let _ = tx.send(ev); })).unwrap();
         handle.send(Command::User { text: "Reply with the single word: pong".into(), images: vec![] });
         let mut seen = Vec::new();
@@ -879,7 +879,7 @@ mod tests {
         let png = dir.join("red.png");
         std::fs::write(&png, base64::engine::general_purpose::STANDARD.decode(crate::images::RED_PNG_B64).unwrap()).unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let cfg = SessionConfig { kind: super::super::AgentKind::Codex, cwd: dir, model: None, resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, approvals: None };
+        let cfg = SessionConfig { kind: super::super::AgentKind::Codex, cwd: dir, model: None, resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None };
         let handle = super::super::spawn(cfg, 0, std::sync::Arc::new(move |ev| { let _ = tx.send(ev); })).unwrap();
         handle.send(Command::User {
             text: "What colour is this image? One word.".into(),

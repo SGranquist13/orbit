@@ -13,6 +13,7 @@ import { useMemory } from "../stores/memory";
 import { usePrReview } from "../stores/prReview";
 import { useRelease } from "../stores/release";
 import { TeammateLabel } from "./TeammateAvatar";
+import { TargetBadge } from "./TargetBadge";
 import { AgentIcon, DiffStat, Kbd, OrbitMark, StatusDot, ThemeToggle, cn } from "./ui";
 
 export async function pickRepo() {
@@ -566,6 +567,7 @@ function WorkspaceRow({ ws, label, suffix }: { ws: Workspace; label?: string; su
           </span>
         )}
         {ws.teammate && <TeammateLabel slug={ws.teammate} className="relative max-w-[72px] truncate" />}
+        <TargetBadge targetId={ws.targetId} compact />
         {ws.routineId && (
           <span title="Started by a routine" className="relative shrink-0 text-mute">
             <Clock className="size-3" />

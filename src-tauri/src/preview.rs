@@ -175,6 +175,8 @@ pub fn after_turn(
     turn_seq: Option<i64>,
 ) {
     let settings = state.settings();
+    let remote = state.db().workspace(id).map(|w| crate::targets::refuses(&w, crate::agent::transport::Feature::Preview)).unwrap_or(false);
+    if remote { return; }
     let run = crate::setup::run_status(id.into());
     if !should_screenshot(
         &settings.preview_screenshots,

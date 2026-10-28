@@ -10,7 +10,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { previewTimes } from "./routines";
 import { LAUNCH, applyLaunchSeed, launchIssueName, launchMerge, launchSetHero, launchTeammates, launchChanges, launchEvents, launchPr, launchSend, launchSuggestions } from "./mock-launch";
 import { fill as fillTemplate } from "./templates";
-import type { Approval, ApprovalDecision, ApprovalRule, BacklogInput, BacklogItem, Template, TemplateInput, Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, HandoffChip, PartState, PlanPart, PlanView, Teammate, TeammateInput, TeammateMessage, TeammateTask, TeammateView, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs, LinearIssue, LinearTeam, LinearFilter, SecretKind, IntegrationsStatus } from "./ipc";
+import type { Target, TargetInput, Approval, ApprovalDecision, ApprovalRule, BacklogInput, BacklogItem, Template, TemplateInput, Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, HandoffChip, PartState, PlanPart, PlanView, Teammate, TeammateInput, TeammateMessage, TeammateTask, TeammateView, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs, LinearIssue, LinearTeam, LinearFilter, SecretKind, IntegrationsStatus } from "./ipc";
 
 const mockReviews = new Map<string, Review>();
 function fakeReview(workspaceId: string): Review {
@@ -70,6 +70,7 @@ const ws = (id: string, repoId: string, name: string, agent: "claude" | "codex",
   queuedPrompt: null,
   linearIssue: null,
   linearUrl: null,
+  targetId: null,
 });
 
 const workspaces: Workspace[] = [
@@ -79,7 +80,14 @@ const workspaces: Workspace[] = [
   ws("w4", "r2", "Refresh homepage hero", "claude", "error"),
   ws("w5", "r1", "Migrate billing schema", "claude", "idle"),
   ws("w6", "r2", "Try new pricing layout", "codex", "idle"),
+  ws("w7", "r1", "Profile the sync worker", "claude", "idle"),
 ];
+// Remote targets (Preview): one ssh host and one Docker sandbox; w7 runs on the ssh host.
+let mockTargets: Target[] = [
+  { id: "t-ssh", kind: "ssh", name: "devbox", sshHost: "devbox", sshPort: null, dockerImage: null, remoteRoot: "~/orbit", createdAt: now },
+  { id: "t-docker", kind: "docker", name: "sandbox", sshHost: null, sshPort: null, dockerImage: "node:22", remoteRoot: "/work", createdAt: now },
+];
+Object.assign(workspaces.find((w) => w.id === "w7")!, { targetId: "t-ssh", path: "~/orbit/.orbit-worktrees/relay/profile-the-sync-worker-3f2a" });
 // w2's PR has two unresolved reviewer threads that Orbit has not handed to the agent yet.
 const mockCommentsPr: PrStatus = { number: 118, title: "feat(billing): webhook retries", url: "https://github.com/o/r/pull/118", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "", checks: { passed: 4, failed: 0, pending: 0, failing: [] } };
 workspaces.find((w) => w.id === "w2")!.commentsNew = 2;
@@ -1477,6 +1485,31 @@ export function installMockBackend() {
         }
         case "list_repos":
           return repos;
+        case "list_targets":
+          return [...mockTargets];
+        case "save_target": {
+          const n = args as { id: string | null; input: TargetInput };
+          const t: Target = {
+            id: n.id ?? `t-${mockTargets.length + 1}-${Date.now()}`, kind: n.input.kind, name: n.input.name.trim(),
+            sshHost: n.input.kind === "ssh" ? n.input.sshHost ?? null : null, sshPort: n.input.kind === "ssh" ? n.input.sshPort ?? null : null,
+            dockerImage: n.input.kind === "docker" ? n.input.dockerImage ?? null : null,
+            remoteRoot: n.input.remoteRoot?.trim() || (n.input.kind === "docker" ? "/work" : ""), createdAt: Date.now(),
+          };
+          mockTargets = n.id ? mockTargets.map((x) => (x.id === n.id ? { ...t, createdAt: x.createdAt } : x)) : [...mockTargets, t];
+          return t;
+        }
+        case "delete_target": {
+          const tid = (args as { id: string }).id;
+          const used = workspaces.filter((w) => w.targetId === tid).length;
+          if (used > 0) throw new Error(`${used} workspace(s) still run on this target; archive them first`);
+          mockTargets = mockTargets.filter((x) => x.id !== tid);
+          return null;
+        }
+        case "test_target": {
+          const t = mockTargets.find((x) => x.id === (args as { id: string }).id);
+          const tools = { git: "git version 2.43.0", claude: t?.kind === "ssh" ? "2.1.295 (Claude Code)" : null, codex: t?.kind === "docker" ? "codex-cli 0.160.0" : null };
+          return { ok: true, message: `Connected to ${t?.name}: ${t?.kind === "ssh" ? "Claude Code" : "Codex"} found. Sign in to the CLI on the target yourself; Orbit never copies credentials`, tools };
+        }
         case "list_workspaces":
           return [...workspaces];
         case "load_events":
@@ -1751,6 +1784,11 @@ export function installMockBackend() {
           if (LAUNCH && cmd === "start_issue") launchSetHero(w.id);
           w.issueNumber = n.number ?? n.issueNumber ?? null;
           w.profile = n.profile ?? null;
+          const placed = (args as { targetId?: string | null }).targetId;
+          if (placed) {
+            w.targetId = placed;
+            w.path = `~/orbit/.orbit-worktrees/${repos.find((r) => r.id === n.repoId)?.name ?? "repo"}/${w.id}`;
+          }
           const dep = args as { afterWorkspaceId?: string | null; afterMode?: "merged" | "done" | null; prompt?: string | null };
           if (dep.afterWorkspaceId && dep.prompt?.trim()) {
             w.afterWorkspaceId = dep.afterWorkspaceId;

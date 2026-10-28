@@ -617,7 +617,7 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
         std::fs::create_dir_all(&scratch)
             .map_err(|e| anyhow::anyhow!("could not create Claude scratch folder {}: {e}", scratch.display()))?;
     }
-    let mut cmd = process::command("claude", &args(&cfg), &cfg.cwd)?;
+    let mut cmd = process::command_via(&cfg.transport, "claude", &args(&cfg), &cfg.cwd)?;
     for (k, v) in local_env(&cfg) {
         cmd.env(k, v);
     }
@@ -1073,7 +1073,7 @@ mod tests {
             readonly: false,
             permission_mode: "bypassPermissions".into(),
             sandbox: "danger-full-access".into(),
-            mcp_servers: vec![], mcp_config: None, local_url: None, approvals: None,
+            mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None,
         };
         let handle = super::super::spawn(cfg, 0, std::sync::Arc::new(move |ev| {
             let _ = tx.send(ev);
@@ -1108,7 +1108,7 @@ mod tests {
         let png = dir.join("red.png");
         std::fs::write(&png, base64::engine::general_purpose::STANDARD.decode(crate::images::RED_PNG_B64).unwrap()).unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let cfg = SessionConfig { kind: super::super::AgentKind::Claude, cwd: dir, model: Some("haiku".into()), resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, approvals: None };
+        let cfg = SessionConfig { kind: super::super::AgentKind::Claude, cwd: dir, model: Some("haiku".into()), resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None };
         let handle = super::super::spawn(cfg, 0, std::sync::Arc::new(move |ev| { let _ = tx.send(ev); })).unwrap();
         handle.send(Command::User {
             text: "What colour is this image? One word.".into(),
@@ -1230,7 +1230,7 @@ mod tests {
             readonly: false,
             permission_mode: "bypassPermissions".into(),
             sandbox: "danger-full-access".into(),
-            mcp_servers: vec![], mcp_config: Some("/mcp/workspace.json".into()), local_url: None, approvals: None,
+            mcp_servers: vec![], mcp_config: Some("/mcp/workspace.json".into()), local_url: None, transport: Default::default(), approvals: None,
         }
     }
 
@@ -1327,7 +1327,7 @@ mod tests {
             readonly: false,
             permission_mode: "bypassPermissions".into(),
             sandbox: "danger-full-access".into(),
-            mcp_servers: vec![], mcp_config: Some("/mcp/workspace.json".into()), local_url: None, approvals: None,
+            mcp_servers: vec![], mcp_config: Some("/mcp/workspace.json".into()), local_url: None, transport: Default::default(), approvals: None,
         };
         let rw = args(&cfg).join(" ");
         assert!(args(&cfg).windows(2).any(|pair| pair == ["--tools", SESSION_TOOLS]));
