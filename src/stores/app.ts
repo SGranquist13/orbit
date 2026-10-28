@@ -39,7 +39,7 @@ import { rememberTeammate, rememberedTeammate } from "../lib/lastTeammate";
 import { applyUsage } from "../lib/usage";
 
 export type RoutinesTab = "routines" | "backlog";
-export type View = "memory" | "code" | "workspace" | "inbox" | "issues" | "settings" | "routines" | "teammate" | "attempts" | "review";
+export type View = "memory" | "code" | "workspace" | "inbox" | "issues" | "settings" | "routines" | "teammate" | "attempts" | "review" | "board";
 
 interface AppState {
   orchestrations: Record<string, OrchestrationView>;
@@ -155,6 +155,15 @@ interface AppState {
   /** Confirm, then archive a workspace and delete its worktree (the branch is kept). */
   archiveWorkspace: (id: string) => Promise<void>;
   setView: (view: View) => void;
+  /** Workspaces picked for a bulk action (Ctrl/Shift-click on board cards, Ctrl-click in the sidebar). */
+  bulk: string[];
+  bulkAnchor: string | null;
+  toggleBulk: (id: string) => void;
+  setBulk: (ids: string[], anchor?: string | null) => void;
+  clearBulk: () => void;
+  /** The bulk bar's "Message all" composer is open. */
+  bulkComposer: boolean;
+  setBulkComposer: (open: boolean) => void;
   refreshTeammates: () => Promise<void>;
   /** Opens a teammate's thread and focuses its composer. */
   openTeammate: (slug: string) => void;
@@ -292,6 +301,9 @@ export const useApp = create<AppState>((set, get) => ({
   routinesTick: 0,
   routinesTab: "routines",
   backlogRepo: null,
+  bulk: [],
+  bulkAnchor: null,
+  bulkComposer: false,
   templates: [],
   teammates: [],
   selectedTeammate: rememberedTeammate(),
@@ -469,6 +481,10 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 
+  toggleBulk: (id) => set((s) => ({ bulk: s.bulk.includes(id) ? s.bulk.filter((x) => x !== id) : [...s.bulk, id], bulkAnchor: id })),
+  setBulk: (ids, anchor) => set((s) => ({ bulk: ids, bulkAnchor: anchor === undefined ? s.bulkAnchor : anchor })),
+  clearBulk: () => set({ bulk: [], bulkAnchor: null, bulkComposer: false }),
+  setBulkComposer: (open) => set({ bulkComposer: open }),
   setView: (view) => set((s) => ({ view, previousView: view === "settings" ? s.previousView : view })),
 
   refreshTeammates: async () => {
@@ -860,6 +876,7 @@ Uncommitted work is saved as a commit first.`, "Rewind");
   removeWorkspace: (id) =>
     set((s) => ({
       workspaces: s.workspaces.filter((w) => w.id !== id),
+      bulk: s.bulk.filter((x) => x !== id),
       selectedId: s.selectedId === id ? null : s.selectedId,
     })),
 }));

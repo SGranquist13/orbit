@@ -24,7 +24,7 @@ export const commands: Command[] = [
   command("code.toggleActivity", "Toggle Activity column", "Code", "global", "ctrl+alt+b"),
   command("workbench.togglePreview", "Toggle preview", "General", "global", "ctrl+k p"),
   command("workbench.toggleShip", "Toggle Ship panel", "General", "global", "ctrl+shift+g"),
-  ...["inbox", "code", "routines", "teammates", "issues", "review", "memory"].map((v, i) =>
+  ...["inbox", "code", "routines", "teammates", "issues", "review", "memory", "board"].map((v, i) =>
     command(`views.${v}`, `Open ${v}`, "Views", "global", `alt+${i + 1}`),
   ),
   command("workbench.newWorkspace", "New workspace", "General", "notEditor", "ctrl+n"),

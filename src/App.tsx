@@ -3,6 +3,7 @@ import { Suspense, lazy, useEffect, useState } from "react";
 import { Chat } from "./components/Chat";
 import { NewWorkspace } from "./components/NewWorkspace";
 import { Palette } from "./components/Palette";
+import { BulkBar } from "./components/BulkBar";
 import { ReleasePanel } from "./components/ReleasePanel";
 import { RightPanel } from "./components/RightPanel";
 import { Sidebar, pickRepo } from "./components/Sidebar";
@@ -29,6 +30,7 @@ const Routines = lazy(() => import("./components/Routines").then((m) => ({ defau
 const Teammates = lazy(() => import("./components/Teammates").then((m) => ({ default: m.Teammates })));
 const TeammateEditor = lazy(() => import("./components/Teammates").then((m) => ({ default: m.TeammateEditor })));
 const ReviewView = lazy(() => import("./components/review/ReviewView").then((m) => ({ default: m.ReviewView })));
+const Board = lazy(() => import("./components/Board").then((m) => ({ default: m.Board })));
 const Attempts = lazy(() => import("./components/Attempts").then((m) => ({ default: m.Attempts })));
 const SimplifyPanel = lazy(() => import("./components/SimplifyPanel").then((m) => ({ default: m.SimplifyPanel })));
 
@@ -81,6 +83,8 @@ export default function App() {
         <Lazy><Routines /></Lazy>
       ) : view === "review" ? (
         <Lazy><ReviewView /></Lazy>
+      ) : view === "board" ? (
+        <Lazy><Board /></Lazy>
       ) : view === "attempts" ? (
         <Lazy><Attempts /></Lazy>
       ) : view === "teammate" ? (
@@ -105,6 +109,7 @@ export default function App() {
       {ticketOpen && <Lazy fallback={null}><NewTicket /></Lazy>}
       {chordHint && <div role="status" className="fixed bottom-2 left-2 z-[70] rounded-[4px] border border-line bg-raised px-3 py-2 font-sans text-[12px] text-mute">{chordHint}</div>}
       <VoiceSetup />
+      <BulkBar />
       <ErrorToast />
     </div>
   );

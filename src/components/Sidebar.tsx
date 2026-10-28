@@ -1,7 +1,7 @@
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { Target, BookOpen, ChevronDown, ChevronRight, Code2, CircleDot, Clock, FolderPlus, GitPullRequest, Inbox, PanelLeft, Plus, Search, Settings, Users } from "lucide-react";
+import { Target, BookOpen, ChevronDown, ChevronRight, Code2, CircleDot, Clock, FolderPlus, GitPullRequest, Inbox, KanbanSquare, PanelLeft, Plus, Search, Settings, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { attentionReason, isUnread } from "../lib/attention";
 import { archiveWithWorktree } from "../lib/archive";
@@ -115,6 +115,7 @@ export function Sidebar() {
           count={reviewRequests}
           onClick={() => useApp.getState().setView(view === "review" ? "workspace" : "review")}
         />
+        <NavItem icon={<KanbanSquare className="size-3.5" strokeWidth={2.5} />} label="Board" kbd={keyLabel("views.board")} active={view === "board"} onClick={() => useApp.getState().setView(view === "board" ? "workspace" : "board")} />
         <NavItem icon={<Plus className="size-3.5" strokeWidth={2.5} />} label="New workspace" kbd={keyLabel("workbench.newWorkspace")} onClick={() => useApp.getState().setNewWorkspaceOpen(true)} />
         <NavItem icon={<Search className="size-3.5" strokeWidth={2.5} />} label="Command palette" kbd={keyLabel("workbench.commandPalette")} onClick={() => useApp.getState().setPaletteOpen(true)} />
       </nav>
@@ -221,6 +222,9 @@ function Rail({ workspaces, needsYou, activeRoutines, memoryCount, teammatesNeed
               {reviewRequests}
             </span>
           )}
+        </button>
+        <button onClick={() => useApp.getState().setView(view === "board" ? "workspace" : "board")} title={"Board" + (keyLabel("views.board") ? ` (${keyLabel("views.board")})` : "")} className={cn(btn, view === "board" && "bg-raised text-fg")}>
+          <KanbanSquare className="size-3.5" strokeWidth={2.5} />
         </button>
         <button onClick={() => useApp.getState().setNewWorkspaceOpen(true)} title={"New workspace" + (keyLabel("workbench.newWorkspace") ? ` (${keyLabel("workbench.newWorkspace")})` : "")} className={btn}>
           <Plus className="size-3.5" strokeWidth={2.5} />
@@ -491,6 +495,7 @@ function WorkspaceRow({ ws, label, suffix }: { ws: Workspace; label?: string; su
     if (name && name !== ws.name) void api.renameWorkspace(ws.id, name).catch((e) => useApp.getState().setError(String(e)));
   };
   const selected = useApp((s) => s.view === "workspace" && s.selectedId === ws.id);
+  const picked = useApp((s) => s.bulk.includes(ws.id));
   const unread = useApp((s) => isUnread(ws, s.summaries[ws.id]));
   const totals = diffTotals(useApp((s) => s.changes[ws.id]));
   const running = ws.status === "running";
@@ -530,7 +535,7 @@ function WorkspaceRow({ ws, label, suffix }: { ws: Workspace; label?: string; su
         />
       )}
       <button
-        onClick={() => useApp.getState().select(ws.id)}
+        onClick={(e) => (e.ctrlKey || e.metaKey ? useApp.getState().toggleBulk(ws.id) : useApp.getState().select(ws.id))}
         onContextMenu={(e) => {
           e.preventDefault();
           setMenu({ x: e.clientX, y: e.clientY });
@@ -539,6 +544,7 @@ function WorkspaceRow({ ws, label, suffix }: { ws: Workspace; label?: string; su
           renaming && "hidden",
           "group relative flex h-8 w-full items-center gap-2.5 overflow-hidden rounded-[4px] px-2 text-left text-[12px] font-medium transition-colors",
           selected ? "bg-raised text-fg" : "text-dim hover:bg-hover/70 hover:text-fg",
+          picked && "bg-hover text-fg ring-[1.5px] ring-inset ring-fg",
         )}
       >
         {selected && (

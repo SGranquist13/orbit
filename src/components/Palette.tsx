@@ -12,6 +12,8 @@ import { confirmAction } from "../lib/confirm";
 import { openSelectedInEditor } from "../lib/openEditor";
 import { goalApi, orchestratorApi, api, activeProfile, workspacePackItems } from "../lib/ipc";
 import { useApp } from "../stores/app";
+import { BULK_LABEL, type BulkAction } from "../lib/board";
+import { runBulk } from "../stores/bulk";
 import { useStacks } from "../stores/stacks";
 import { useRelease } from "../stores/release";
 import { usePrReview } from "../stores/prReview";
@@ -36,6 +38,7 @@ export function Palette() {
   const orchestrations = useApp(s => s.orchestrations);
   const orchestration = Object.values(orchestrations).find(o => o.leadWorkspaceId === useApp.getState().selectedId);
   const attemptGroups = useApp((s) => s.attemptGroups);
+  const bulkCount = useApp((s) => s.bulk.length);
   // "Ask a teammate" narrows the palette to teammates; the scope can come from the store (openPalette("teammates")) or the entry.
   const [scope, setScope] = useState(useApp.getState().paletteScope);
   const [search, setSearch] = useState("");
@@ -129,6 +132,16 @@ export function Palette() {
             <Command.Item className={item} value="Manage templates" onSelect={run(() => useApp.getState().openSettingsAt("templates"))}>Manage templates</Command.Item>
             <Command.Item className={item} value="Open backlog" onSelect={run(() => useApp.getState().openBacklog(selected?.repoId))}>Open backlog</Command.Item>
           </Command.Group>
+          {bulkCount > 0 && (
+            <Command.Group heading={`Selected workspaces (${bulkCount})`} className={heading}>
+              {(["message", "sync", "ship", "archive", "dismiss"] as BulkAction[]).map((a) => (
+                <Command.Item key={a} className={item} value={`${BULK_LABEL[a]} selected workspaces (bulk)`} onSelect={run(() => (a === "message" ? useApp.getState().setBulkComposer(true) : void runBulk(a)))}>
+                  {BULK_LABEL[a]}
+                </Command.Item>
+              ))}
+              <Command.Item className={item} value="Clear selection (bulk)" onSelect={run(() => useApp.getState().clearBulk())}>Clear selection</Command.Item>
+            </Command.Group>
+          )}
           <Command.Group heading="Orchestration" className={heading}>
             <Command.Item className={item} onSelect={run(() => useApp.getState().openNewOrchestration())}>Orchestrate a task...</Command.Item>
             {orchestration?.status === "proposed" && <Command.Item className={item} onSelect={run(() => prAct(() => orchestratorApi.start(orchestration.id)))}>Start orchestration</Command.Item>}

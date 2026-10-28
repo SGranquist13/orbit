@@ -81,6 +81,10 @@ const workspaces: Workspace[] = [
 // w2's PR has two unresolved reviewer threads that Orbit has not handed to the agent yet.
 const mockCommentsPr: PrStatus = { number: 118, title: "feat(billing): webhook retries", url: "https://github.com/o/r/pull/118", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "", checks: { passed: 4, failed: 0, pending: 0, failing: [] } };
 workspaces.find((w) => w.id === "w2")!.commentsNew = 2;
+// w6 has a green PR you have already looked at, so the board shows it under Review.
+const mockReadyPr: PrStatus = { number: 790, title: "feat(pricing): three-column layout", url: "https://github.com/o/r/pull/790", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "REVIEW_REQUIRED", checks: { passed: 6, failed: 0, pending: 0, failing: [] } };
+workspaces.find((w) => w.id === "w6")!.seenSeq = 21;
+workspaces.find((w) => w.id === "w3")!.behind = 2;
 // w5 waits for w2's PR to merge before it starts.
 Object.assign(workspaces.find((w) => w.id === "w5")!, { afterWorkspaceId: "w2", afterMode: "merged", queuedPrompt: "Migrate the billing schema to the new invoices table." });
 const repoAutoAddress: Record<string, "off" | "suggest" | "auto" | null> = {};
@@ -2018,7 +2022,7 @@ Thanks to everyone who contributed.`;
           return { archived: settings.archiveOnMerge };
         case "pr_status":
           if (LAUNCH) return launchPr(id);
-          return id === "w1" ? pr : id === "w2" ? mockCommentsPr : null;
+          return id === "w1" ? pr : id === "w2" ? mockCommentsPr : id === "w6" ? mockReadyPr : null;
         case "workspace_summaries":
           return summaries;
         case "workspace_summary":
