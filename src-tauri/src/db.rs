@@ -8,7 +8,8 @@ use serde::Serialize;
 use std::path::Path;
 
 pub struct Db {
-    conn: Connection,
+    pub(crate) conn: Connection,
+    pub(crate) transcript_fts: bool,
 }
 
 /// One-line text for a user message: `/skill args`, with `[image]` / `[file] name` / `[2 files]`
@@ -759,7 +760,8 @@ impl Db {
         conn.execute("UPDATE workspaces SET status = 'idle' WHERE status = 'running'", [])?;
         // Same for teammate tasks: the workspace can be resumed, so the task waits for the next message.
         conn.execute("UPDATE teammate_tasks SET status = 'waiting' WHERE status = 'running'", [])?;
-        Ok(Self { conn })
+        let transcript_fts = crate::transcript_search::initialize(&conn)?;
+        Ok(Self { conn, transcript_fts })
     }
 
     #[cfg(test)]
@@ -767,7 +769,8 @@ impl Db {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(SCHEMA).unwrap();
         migrate(&conn).unwrap();
-        Self { conn }
+        let transcript_fts = crate::transcript_search::initialize(&conn).unwrap();
+        Self { conn, transcript_fts }
     }
 
     pub fn memory_insert(&self, p: &crate::memory::MemoryProposal) -> anyhow::Result<()> {
@@ -1576,11 +1579,15 @@ impl Db {
 
     pub fn append_event(&self, workspace_id: &str, ev: &AgentEvent) -> anyhow::Result<StoredEvent> {
         let ts = now();
+        let tx = self.conn.unchecked_transaction()?;
         self.conn.execute(
             "INSERT INTO events (workspace_id, ts, payload) VALUES (?1, ?2, ?3)",
             params![workspace_id, ts, serde_json::to_string(ev)?],
         )?;
-        Ok(StoredEvent { seq: self.conn.last_insert_rowid(), ts, event: ev.clone(), commit_sha: None })
+        let seq = self.conn.last_insert_rowid();
+        self.index_transcript(seq, workspace_id, ev)?;
+        tx.commit()?;
+        Ok(StoredEvent { seq, ts, event: ev.clone(), commit_sha: None })
     }
 
     pub fn set_turn_commit(&self, workspace_id: &str, seq: i64, sha: &str) -> anyhow::Result<()> {
@@ -1742,7 +1749,8 @@ mod tests {
         conn.execute("INSERT INTO goals (id,workspace_id,objective,status,started_at,updated_at) VALUES ('g','w','sum adds','paused',1,1)", []).unwrap();
         migrate(&conn).unwrap();
         migrate(&conn).unwrap();
-        let db = Db { conn };
+        let transcript_fts = crate::transcript_search::initialize(&conn).unwrap();
+        let db = Db { conn, transcript_fts };
         let mut g = db.goal("g").unwrap().unwrap();
         assert!(!g.test_first);
         assert_eq!(g.phase, "implement");
@@ -1778,7 +1786,8 @@ mod tests {
         conn.execute("INSERT INTO repos VALUES ('r', 'repo', '/repo', 'main', 0)", []).unwrap();
         conn.execute("INSERT INTO workspaces (id, repo_id, name, branch, path, agent, created_at, updated_at) VALUES ('w', 'r', 'task', 'b', '/w', 'claude', 0, 0)", []).unwrap();
         migrate(&conn).unwrap();
-        let db = Db { conn };
+        let transcript_fts = crate::transcript_search::initialize(&conn).unwrap();
+        let db = Db { conn, transcript_fts };
         assert!(db.workspace("w").unwrap().disabled_packs.is_empty());
         db.set_agent_session("w", "conversation").unwrap();
         db.set_workspace_packs("w", &["shipkit".into(), "pack-with-different-plugin".into()]).unwrap();
@@ -1800,7 +1809,8 @@ mod tests {
         conn.execute("INSERT INTO repos VALUES ('r', 'repo', '/repo', 'main', 0)", []).unwrap();
         conn.execute("INSERT INTO workspaces (id, repo_id, name, branch, path, agent, created_at, updated_at) VALUES ('w', 'r', 'task', 'b', '/w', 'claude', 0, 0)", []).unwrap();
         migrate(&conn).unwrap();
-        let db = Db { conn };
+        let transcript_fts = crate::transcript_search::initialize(&conn).unwrap();
+        let db = Db { conn, transcript_fts };
         assert!(db.workspace("w").unwrap().disabled_mcp_servers.is_empty());
         db.set_agent_session("w", "conversation").unwrap();
         db.set_workspace_mcp_servers("w", &["mcp-one".into(), "mcp-two".into()]).unwrap();

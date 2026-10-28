@@ -1,3 +1,4 @@
+import { ShareRun } from "./components/ShareRun";
 import { FolderPlus, Plus, X } from "lucide-react";
 import { Suspense, lazy, useEffect, useState } from "react";
 import { Chat } from "./components/Chat";
@@ -106,6 +107,7 @@ export default function App() {
         </Suspense>
       )}
       {paletteOpen && <Palette />}
+      <ShareRun />
       <ReleasePanel />
       {packsOpen && <Lazy fallback={null}><Packs /></Lazy>}
       {ticketOpen && <Lazy fallback={null}><NewTicket /></Lazy>}

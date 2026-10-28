@@ -9,6 +9,8 @@ mod turn_checks;
 mod goals;
 mod code;
 mod db;
+mod transcript_search;
+mod run_export;
 mod debug_paste;
 mod integrations;
 mod linear;
@@ -1813,6 +1815,7 @@ pub fn run() {
             }
             let rate_limits = Mutex::new(usage::RateLimitStore::load(&db));
             let state: AppState = Arc::new(Inner { db: Mutex::new(db), rate_limits, sessions: Mutex::default(), role_notices: Mutex::default(), home });
+            transcript_search::start(state.clone());
             approvals::expire_stale(&state);
             // Workspaces on ssh hosts / sandboxes: route their git and gh calls through the target.
             targets::register_all(&state);
@@ -1851,6 +1854,10 @@ pub fn run() {
             code::fs::code_delete,
             code::fs::code_list_files,
             code::fs::code_file_at,
+            code::fs::code_file_at_commit,
+            code::fs::code_turn_changes,
+            transcript_search::search_transcripts,
+            run_export::export_run,
             code::watch::code_watch,
             code::watch::code_unwatch,
             code::search::code_search,

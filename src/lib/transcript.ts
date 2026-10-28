@@ -202,3 +202,21 @@ export function formatDuration(ms: number) {
   if (s < 60) return `${s}s`;
   return `${Math.floor(s / 60)}m ${s % 60}s`;
 }
+
+export interface SavedTurn { turn: number; seq: number; message: string; sha: string | null; previous: string | null; saved: boolean }
+/** Completed turns retain the nearest preceding save point when a turn changed no files. */
+export function turns_with_commits(events: StoredEvent[]): SavedTurn[] {
+  const turns: SavedTurn[] = [];
+  let message = "", nearest: string | null = null;
+  for (const e of events) {
+    if (e.event.type === "userMessage") message = e.event.text.split("\n")[0];
+    if (e.event.type !== "turnCompleted") continue;
+    const sha: string | null = e.commitSha ?? nearest;
+    turns.push({ turn: turns.length + 1, seq: e.seq, message, sha, previous: nearest, saved: !!e.commitSha });
+    nearest = sha;
+  }
+  return turns;
+}
+export function nearest_sha_for_turn(turns: SavedTurn[], turn: number): string | null {
+  return turns.findLast(t => t.turn <= turn && t.sha !== null)?.sha ?? null;
+}

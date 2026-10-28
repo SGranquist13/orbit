@@ -1,3 +1,5 @@
+import { TimeTravelBar, HistoricalFile } from "./TimeTravel";
+import { useTimeTravel } from "../../stores/timeTravel";
 import { commands, registerHandler } from "../../lib/keybindings";
 import { runEditorCommand } from "../../lib/code/keymap";
 import { useEffect } from "react";
@@ -15,6 +17,7 @@ import { KeybindingHint } from "../KeybindingHint";
 import { QuickOpen } from "./QuickOpen";
 
 export function CodeView() {
+  const historical = useTimeTravel(s => s.root === useCode.getState().activeRoot && !!s.turn);
   const explorerHidden = useCode((s) => s.explorerHidden);
   const explorerFocus = useCode((s) => s.explorerFocus);
   const active = useApp((s) => s.view === "code");
@@ -106,7 +109,8 @@ export function CodeView() {
         />
         <section className="flex min-w-0 flex-1 flex-col">
           <EditorTabs />
-          <EditorPane />
+          <TimeTravelBar />
+          {historical ? <HistoricalFile /> : <EditorPane />}
           <BottomPanel />
         </section>
         <aside

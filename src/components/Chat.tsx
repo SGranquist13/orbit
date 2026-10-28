@@ -1,3 +1,5 @@
+import { shareRun } from "./ShareRun";
+import { useTranscriptNavigation } from "../stores/transcriptNavigation";
 import { OrchestrationCard } from "./OrchestrationCard";
 import { PendingApprovals } from "./ApprovalCard";
 import { GoalCard, GoalFields, goalChecks } from "./Goal";
@@ -41,7 +43,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { Fragment, Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 const MarkdownText = lazy(() => import("./MarkdownText"));
 import { defaultSchedule, describeShort, textToAction } from "../lib/routines";
@@ -72,6 +74,7 @@ import { AgentIcon, Button, Kbd, StatusDot, agentLabel, cn } from "./ui";
 export function Chat({ ws }: { ws: Workspace }) {
   const keyLabel = useKeybindingLabels();
   const proposals = useMemory((s) => s.proposals);
+  const [overflow, setOverflow] = useState(false);
   const [dismissed, setDismissed] = useState<string[]>([]);
   const pending = proposals.filter((p) => p.workspaceId === ws.id);
   const showMemory = pending.some((p) => !dismissed.includes(p.id));
@@ -94,7 +97,7 @@ export function Chat({ ws }: { ws: Workspace }) {
         window.dispatchEvent(new CustomEvent("orbit-attach-files", { detail: { workspaceId: ws.id, files } }));
       }}
     >
-      <header className="relative flex h-12 shrink-0 items-center gap-3 overflow-hidden px-6" data-tauri-drag-region>
+      <header className="relative flex h-12 shrink-0 items-center gap-3 px-6" data-tauri-drag-region>
         <StatusDot status={ws.status} />
         <h1 className="truncate text-[15px] font-semibold tracking-[-0.02em]">{ws.name}</h1>
         <span className="flex items-center gap-1 truncate rounded-[3px] border border-line px-1.5 py-px text-[10.5px] font-medium text-mute">
@@ -136,6 +139,10 @@ export function Chat({ ws }: { ws: Workspace }) {
         {running && <span className="dither-sweep bg-run opacity-[0.14]" />}
         <AttachmentBar ws={ws} />
         <span className="flex-1" />
+        <div className="relative shrink-0">
+          <Button aria-label="Workspace actions" aria-expanded={overflow} onClick={() => setOverflow(!overflow)}>...</Button>
+          {overflow && <div role="menu" className="absolute right-0 top-full z-30 mt-1 w-48 rounded-[4px] border-[1.5px] border-line-strong bg-panel p-1 shadow-hard-sm" onKeyDown={e => { if (e.key === "Escape") setOverflow(false); }}><button autoFocus role="menuitem" className="w-full px-2 py-2 text-left text-[12px] hover:bg-hover" onClick={() => { setOverflow(false); shareRun(ws.id); }}>Share run as HTML...</button></div>}
+        </div>
         {!ws.targetId && <RunButton ws={ws} />}
         <Button title={ws.targetId ? REMOTE_NOTE : "Open in Code" + (keyLabel("views.code") ? ` (${keyLabel("views.code")})` : "")} disabled={!!ws.targetId} className="relative shrink-0 px-1.5" onClick={() => void useCode.getState().openRoot(ws.path, { workspaceId: ws.id }).then(() => useApp.getState().setView("code"))}><Code2 className="size-3.5" /></Button>
         {!ws.targetId && <EditorButton ws={ws} />}
@@ -389,6 +396,17 @@ function PrHint({ pr }: { pr: PrStatus }) {
   );
 }
 
+/** Folded tool groups anchor to their first event; use the nearest preceding block. */
+export function scrollToSeq(container: HTMLElement, seq: number): boolean {
+  const rows = [...container.querySelectorAll<HTMLElement>("[data-event-seq]")];
+  const row = rows.find(el => Number(el.dataset.eventSeq) === seq) ?? rows.filter(el => Number(el.dataset.eventSeq) < seq).sort((a, b) => Number(b.dataset.eventSeq) - Number(a.dataset.eventSeq))[0] ?? rows[0];
+  if (!row) return false;
+  row.querySelector<HTMLButtonElement>('[data-tool-group-toggle][aria-expanded="false"]')?.click();
+  row.scrollIntoView({ block: "center" });
+  row.animate([{ backgroundColor: "var(--color-hover)" }, { backgroundColor: "transparent" }], { duration: 1600 });
+  return true;
+}
+
 /** Asks the open chat's composer to show its image picker (palette entry). */
 export function requestAttachImage() {
   window.dispatchEvent(new CustomEvent("orbit-attach-image"));
@@ -399,11 +417,19 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
   const rewound = useApp((s) => s.rewound[wsId]);
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const target = useTranscriptNavigation(s => s.target);
+  useLayoutEffect(() => {
+    if (!target || target.workspaceId !== wsId || loading || !ref.current) return;
+    if (scrollToSeq(ref.current, target.seq)) {
+      stick.current = false;
+      useTranscriptNavigation.setState({ target: null });
+    }
+  }, [target, wsId, blocks, loading]);
 
   // Follow the stream only while the user is already at the bottom.
   useLayoutEffect(() => {
     const el = ref.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    if (el && stick.current && target?.workspaceId !== wsId) el.scrollTop = el.scrollHeight;
   }, [blocks, live, running]);
 
   const onScroll = () => {
@@ -431,7 +457,7 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
           </div>
         )}
         {blocks.map((b, i) => (
-          <Fragment key={b.key}>
+          <div key={b.key} data-event-seq={b.key}>
             <BlockView block={b} wsId={wsId} active={running && i === lastTools && i === blocks.length - 1} />
             {rewound && b.key === String(rewound.seq) && (
               <div data-rewind-divider className="flex items-center gap-3 text-[11px] font-medium text-mute">
@@ -440,7 +466,7 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
                 <span className="dither-rule flex-1 bg-line-strong" />
               </div>
             )}
-          </Fragment>
+          </div>
         ))}
         {live && (
           <div className="prose-chat streaming-caret selectable whitespace-pre-wrap text-fg">{live}</div>
@@ -667,7 +693,7 @@ function ToolGroup({ calls, active, wsId }: { calls: ToolCallView[]; active: boo
   const images = calls.flatMap((c) => c.images ?? []);
   return (
     <div className="text-[12.5px]">
-      <button onClick={() => setOpen((o) => !o)} className="group flex max-w-full items-center gap-2 text-mute hover:text-fg">
+      <button data-tool-group-toggle aria-expanded={open} onClick={() => setOpen((o) => !o)} className="group flex max-w-full items-center gap-2 text-mute hover:text-fg">
         <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} strokeWidth={2.75} />
         <span className="label shrink-0">
           {calls.length} tool call{calls.length === 1 ? "" : "s"}

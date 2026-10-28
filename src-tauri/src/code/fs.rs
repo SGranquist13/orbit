@@ -186,6 +186,36 @@ pub fn code_file_at(root: String, rel: String, rev: String) -> Result<Option<Str
     };
     Ok(crate::git::run_raw(&top, &["show", &format!("{revision}:{rel}")]).ok())
 }
+// Accept only object IDs, never arbitrary git revisions or options.
+fn commit_sha(sha: &str) -> Result<()> {
+    if !(7..=64).contains(&sha.len()) || !sha.bytes().all(|b| b.is_ascii_hexdigit()) { return Err("invalid commit SHA".into()); }
+    Ok(())
+}
+#[tauri::command]
+pub fn code_file_at_commit(root: String, rel: String, sha: String) -> Result<Option<String>> {
+    commit_sha(&sha)?;
+    let base = resolve_inside(Path::new(&root), "")?;
+    let file = resolve_inside(&base, &rel)?;
+    let top = crate::git::run(&base, &["rev-parse", "--show-toplevel"]).map_err(error)?;
+    let top = dunce::canonicalize(top.trim()).map_err(error)?;
+    let rel = file.strip_prefix(&top).map_err(error)?.to_string_lossy().replace('\\', "/");
+    // A missing file is distinct from an unavailable/pruned checkpoint.
+    crate::git::run(&top, &["cat-file", "-e", &format!("{sha}^{{commit}}")]).map_err(error)?;
+    Ok(crate::git::run_raw(&top, &["show", &format!("{sha}:{rel}")]).ok())
+}
+#[derive(Serialize)]
+pub struct TurnChanges { pub files: Vec<String>, pub diff: String }
+#[tauri::command]
+pub fn code_turn_changes(root: String, sha: String, previous: Option<String>, rel: Option<String>) -> Result<TurnChanges> {
+    commit_sha(&sha)?;
+    let base = resolve_inside(Path::new(&root), "")?;
+    let previous = match previous { Some(s) => { commit_sha(&s)?; s }, None => format!("{sha}^") };
+    let files = crate::git::run(&base, &["diff", "--name-only", &previous, &sha, "--"]).map_err(error)?;
+    let mut args = vec!["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color", &previous, &sha, "--"];
+    if let Some(r) = rel.as_deref() { resolve_inside(&base, r)?; args.push(r); }
+    let diff = crate::git::run_raw(&base, &args).map_err(error)?;
+    Ok(TurnChanges { files: files.lines().map(str::to_owned).collect(), diff })
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,4 +310,27 @@ mod tests {
         assert_eq!(code_file_at(sub.clone(), "a".into(), "base".into()).unwrap().as_deref(), Some("base\n\n"));
         assert!(code_file_at(sub, "missing".into(), "HEAD".into()).unwrap().is_none());
     }
+    #[test]
+    fn historical_files_are_guarded_and_do_not_change_worktree() {
+        let t=tempfile::tempdir().unwrap(); let r=root(&t);
+        let git=|args:&[&str]|crate::git::run(t.path(),args).unwrap();
+        git(&["init","-q","-b","main"]);
+        fs::write(t.path().join("a.txt"),"before\n").unwrap(); git(&["add","."]);
+        git(&["-c","user.name=t","-c","user.email=t@e.x","commit","-qm","first"]);
+        let first=git(&["rev-parse","HEAD"]);
+        fs::write(t.path().join("a.txt"),"after\n").unwrap(); git(&["add","."]);
+        git(&["-c","user.name=t","-c","user.email=t@e.x","commit","-qm","second"]);
+        let second=git(&["rev-parse","HEAD"]);
+        fs::write(t.path().join("a.txt"),"unsaved on disk\n").unwrap();
+        assert_eq!(code_file_at_commit(r.clone(),"a.txt".into(),first.clone()).unwrap().as_deref(),Some("before\n"));
+        assert!(code_file_at_commit(r.clone(),"missing.txt".into(),first.clone()).unwrap().is_none());
+        assert!(code_file_at_commit(r.clone(),"../escape".into(),first.clone()).is_err());
+        for sha in ["HEAD", "--help", "abc:foo", "123456g"] { assert!(code_file_at_commit(r.clone(),"a.txt".into(),sha.into()).is_err()); }
+        let changes=code_turn_changes(r.clone(),second.clone(),Some(first),Some("a.txt".into())).unwrap();
+        assert_eq!(changes.files,vec!["a.txt"]); assert!(changes.diff.contains("+after")); assert!(changes.diff.contains("-before"));
+        assert!(code_turn_changes(r.clone(),second.clone(),Some(second.clone()),None).unwrap().files.is_empty());
+        assert!(code_turn_changes(r,second,None,Some("../escape".into())).is_err());
+        assert_eq!(fs::read_to_string(t.path().join("a.txt")).unwrap(),"unsaved on disk\n");
+    }
+
 }

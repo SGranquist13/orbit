@@ -2615,4 +2615,34 @@ await step("remote-docker", async () => {
   }
 });
 
+await step("search-scrubber-share", async () => {
+  const ws = await needClaudeWs("search-scrubber-share");
+  const stored = await invoke("load_events", { id: ws.id });
+  const prompt = stored.find(e => e.event.type === "userMessage" && e.event.text.trim())?.event.text;
+  if (!prompt) throw new Error("needs a prompt from an earlier step");
+  const word = prompt.match(/[A-Za-z]{4,}/)?.[0];
+  if (!word) throw new Error("earlier prompt has no searchable word");
+  const hits = await invoke("search_transcripts", { query: word, filters: {} });
+  if (!hits.some(hit => hit.workspaceId === ws.id)) throw new Error(`Search did not find ${word}`);
+  // Exercise the palette search and Enter navigation as well as the command.
+  await key("p", { ctrl: true, shift: true });
+  await type("?" + word);
+  await waitFor("transcript hit", `return !!document.querySelector('[data-transcript-hit]')`, 10_000);
+  await key("Enter");
+  const saved = stored.find(e => e.commitSha);
+  if (saved) {
+    await js(`const buttons = [...document.querySelectorAll('header button')]; buttons.find(b => b.title.startsWith('Open in Code'))?.click()`);
+    await waitFor("turn scrubber", `return !!document.querySelector('[data-time-travel] input')`, 10_000);
+    await js(`const slider = document.querySelector('[data-time-travel] input'); slider.focus()`);
+    await key("Home");
+    await waitFor("historical file view", `return !!document.querySelector('[data-historical-file]')`, 5000);
+  }
+  const exported = await invoke("export_run", { workspaceId: ws.id, options: { includeDiffs: true, includeToolOutput: true, redactPaths: false } });
+  if (!fs.existsSync(exported)) throw new Error("exported HTML file is missing");
+  const html = fs.readFileSync(exported, "utf8");
+  const escaped = prompt.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+  if (!html.includes(escaped)) throw new Error("export did not contain the earlier prompt");
+  if (/<script\s+src/i.test(html)) throw new Error("export contains an external script");
+});
+
 await h.finish();

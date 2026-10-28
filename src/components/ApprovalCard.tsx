@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { Approval } from "../lib/ipc";
 import { useApp } from "../stores/app";
 import { Button, cn } from "./ui";
@@ -56,7 +56,8 @@ export function ApprovalCard({ approval, className }: { approval: Approval; clas
 
 /** The oldest pending approval of a workspace, as a pinned card above its composer. */
 export function PendingApprovals({ workspaceId }: { workspaceId: string }) {
-  const list = useApp((s) => s.approvals.filter((a) => a.workspaceId === workspaceId));
+  const all = useApp((s) => s.approvals);
+  const list = useMemo(() => all.filter((a) => a.workspaceId === workspaceId), [all, workspaceId]);
   if (!list.length) return null;
   return (
     <div className="space-y-2 border-t-[1.5px] border-line px-6 pt-3">

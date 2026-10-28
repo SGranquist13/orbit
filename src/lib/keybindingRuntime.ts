@@ -1,3 +1,5 @@
+import { openTranscriptSearch } from "../stores/transcriptNavigation";
+import { shareRun } from "../components/ShareRun";
 import { usePreview } from "../stores/preview";
 import { openSelectedInEditor } from "./openEditor";
 import { useApp } from "../stores/app";
@@ -35,6 +37,8 @@ export function voiceTarget(): string | null {
 export function installKeybindings(hint: (message: string) => void) {
   const off: (() => void)[] = [];
   const add = (id: string, fn: () => unknown) => off.push(registerHandler(id, fn));
+  add("workbench.searchTranscripts", openTranscriptSearch);
+  add("workbench.shareRun", () => { const id = useApp.getState().selectedId; if (id) shareRun(id); });
   add("workbench.commandPalette", () => useApp.getState().setPaletteOpen(true));
   add("workbench.openInEditor", () => openSelectedInEditor());
   add("code.quickOpen", () => void showCode(false, true));

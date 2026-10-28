@@ -16,6 +16,8 @@ const command = (id: string, title: string, group: Command["group"], when: When,
   defaults,
 });
 export const commands: Command[] = [
+  command("workbench.searchTranscripts", "Search all transcripts", "General", "global", "ctrl+k ctrl+f"),
+  command("workbench.shareRun", "Share run as HTML...", "General", "global"),
   command("workbench.commandPalette", "Command palette", "General", "global", "ctrl+shift+p", "f1"),
   command("code.quickOpen", "Quick open file", "Code", "global", "ctrl+p"),
   command("code.focusExplorer", "Code view + focus explorer", "Code", "global", "ctrl+shift+e"),

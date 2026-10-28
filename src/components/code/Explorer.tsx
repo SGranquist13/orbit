@@ -1,3 +1,4 @@
+import { useTimeTravel } from "../../stores/timeTravel";
 import { AgentDot } from "./AgentActivity";
 import { ChevronDown, ChevronRight, File, Folder } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -7,6 +8,7 @@ import { useApp } from "../../stores/app";
 import type { DirEntry } from "../../lib/ipc";
 import { cn } from "../ui";
 
+const NO_HISTORY_FILES: string[] = [];
 export type ExplorerAction = "new-file" | "new-folder" | "rename" | "delete" | "copy-path" | "reveal";
 export function explorerAction(action: ExplorerAction) {
   window.dispatchEvent(new CustomEvent("orbit-code-explorer", { detail: action }));
@@ -24,6 +26,7 @@ export function Explorer() {
   const root = useCode((s) => s.roots.find((r) => r.path === s.activeRoot)),
     dirs = useCode((s) => s.dirs),
     buffers = useCode((s) => s.buffers);
+  const historicalFiles = useTimeTravel(s => s.root === root?.path ? s.files : NO_HISTORY_FILES);
   const [focused, setFocused] = useState(""),
     [menu, setMenu] = useState<{ x: number; y: number; rel: string } | null>(null);
   const [editing, setEditing] = useState<{ from?: string; parent: string; dir: boolean; value: string } | null>(null);
@@ -226,6 +229,7 @@ export function Explorer() {
             ) : (
               <span className="truncate">{entry.name}</span>
             )}
+            {historicalFiles.some(p => p === entry.rel || (entry.dir && p.startsWith(`${entry.rel}/`))) && <span title="Changed in selected turn" aria-label="Changed in selected turn" className="ml-auto text-[10px] text-info">M</span>}
             {root && <AgentDot path={root.path} rel={entry.rel} dir={entry.dir} />}
             {root && buffers[bufferKey(root.path, entry.rel)]?.dirty ? (
               <span aria-label="Unsaved" className="ml-auto size-1.5 shrink-0 rounded-full bg-fg" />

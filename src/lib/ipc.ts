@@ -1781,3 +1781,13 @@ export const backlogApi = {
   startNow: (id: string) => invoke<Workspace>("backlog_start_now", { id }),
   onChanged: (cb: () => void): Promise<UnlistenFn> => listen("backlog-changed", () => cb()),
 };
+
+export interface TranscriptFilters { repo?: string; agent?: string; kind?: string; since?: number }
+export interface TranscriptHit { workspaceId: string; workspaceName: string; archived: boolean; seq: number; kind: string; snippet: string; ts: number }
+export interface ExportRunOptions { includeDiffs: boolean; includeToolOutput: boolean; redactPaths: boolean; destination?: string }
+export const historyApi = {
+  search: (query: string, filters: TranscriptFilters = {}) => invoke<TranscriptHit[]>("search_transcripts", { query, filters }),
+  fileAtCommit: (root: string, rel: string, sha: string) => invoke<string | null>("code_file_at_commit", { root, rel, sha }),
+  changes: (root: string, sha: string, previous?: string, rel?: string) => invoke<{ files: string[]; diff: string }>("code_turn_changes", { root, sha, previous: previous ?? null, rel: rel ?? null }),
+  exportRun: (workspaceId: string, options: ExportRunOptions) => invoke<string>("export_run", { workspaceId, options }),
+};

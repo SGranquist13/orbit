@@ -1,3 +1,6 @@
+import { TranscriptSearch } from "./TranscriptSearch";
+import { shareRun } from "./ShareRun";
+import { useTranscriptNavigation } from "../stores/transcriptNavigation";
 import { commands, executeCommand } from "../lib/keybindings";
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { isTauri } from "../lib/env";
@@ -5,7 +8,7 @@ import { useCode } from "../stores/code";
 import { explorerAction, type ExplorerAction } from "./code/Explorer";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { Command } from "cmdk";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Headphones, Layers, Mic, Volume2, SquareArrowOutUpRight, AlarmClock, Archive, CalendarClock, Check, Cpu, FolderPlus, FolderSymlink, Gauge, GitBranch, GitMerge, GitPullRequest, History, ListChecks, Minimize2, Package, Paperclip, Play, Plug, Plus, Rocket, Server, RotateCcw, ScanSearch, Shrink, Smartphone, Sparkles, Square, Tag, Trash2, Undo2, UserRound, Users, Zap } from "lucide-react";
 import { snoozeOptions } from "../lib/attention";
 import { confirmAction } from "../lib/confirm";
@@ -44,7 +47,9 @@ export function Palette() {
   const pendingApproval = useApp((s) => s.approvals.find((a) => a.workspaceId === s.selectedId) ?? s.approvals[0]);
   // "Ask a teammate" narrows the palette to teammates; the scope can come from the store (openPalette("teammates")) or the entry.
   const [scope, setScope] = useState(useApp.getState().paletteScope);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => useTranscriptNavigation.getState().searchRequested ? "?" : "");
+  const searchRequested = useTranscriptNavigation(s => s.searchRequested);
+  useEffect(() => { if (searchRequested) { setSearch("?"); useTranscriptNavigation.setState({ searchRequested: false }); } }, [searchRequested]);
   const selectedId = useApp((s) => s.selectedId);
   const goal = useApp(s => selectedId ? s.goals[selectedId] : undefined);
   const selected = workspaces.find((w) => w.id === selectedId);
@@ -71,6 +76,7 @@ export function Palette() {
     "flex h-9 cursor-default items-center gap-2.5 rounded-[3px] px-2.5 text-[12.5px] font-medium text-dim data-[selected=true]:bg-accent data-[selected=true]:text-accent-fg data-[selected=true]:[&_*]:text-accent-fg";
   const heading =
     "[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-[10.5px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-mute";
+  if (search.startsWith("?")) return <TranscriptSearch initialQuery={search.slice(1).trimStart()} close={close} />;
   return (
     <div className="fixed inset-0 z-50 grid place-items-start justify-center bg-overlay pt-[14vh]" onMouseDown={close}>
       <Command
@@ -103,11 +109,13 @@ export function Palette() {
           {scope !== "teammates" && (
           <>
           <Command.Group heading="Commands" className={heading}>
+            <Command.Item className={item} onSelect={() => setSearch("?")}>Search all transcripts (?)</Command.Item>
+            {selectedId && <Command.Item className={item} onSelect={run(() => shareRun(selectedId))}>Share run as HTML...</Command.Item>}
             {selected && selected.status !== "running" && goal?.status !== "running" && <Command.Item className={item} onSelect={run(() => { useApp.getState().select(selected.id); window.setTimeout(() => window.dispatchEvent(new Event("orbit-start-goal")), 50); })}>Start goal in this workspace</Command.Item>}
             {goal?.status === "running" && <Command.Item className={item} onSelect={run(() => prAct(() => goalApi.pause(goal.id)))}>Pause goal</Command.Item>}
             {goal && ["paused", "stuck"].includes(goal.status) && <Command.Item className={item} onSelect={run(() => prAct(() => goalApi.resume(goal.id)))}>Resume goal</Command.Item>}
             {goal && !["done", "failed", "stopped"].includes(goal.status) && <Command.Item className={item} onSelect={run(() => prAct(() => goalApi.stop(goal.id)))}>Stop goal</Command.Item>}
-            {commands.filter((c) => !c.id.startsWith("voice.")).map((c) => <Command.Item key={c.id} value={`${c.title} ${c.id} Open ${c.title} Toggle ${c.title}`} className={item} onSelect={run(() => {
+            {commands.filter((c) => !c.id.startsWith("voice.") && !["workbench.searchTranscripts", "workbench.shareRun"].includes(c.id)).map((c) => <Command.Item key={c.id} value={`${c.title} ${c.id} Open ${c.title} Toggle ${c.title}`} className={item} onSelect={run(() => {
               // Restore the editor after the palette unmounts before invoking editor commands.
               window.setTimeout(() => executeCommand(c.id), 0);
             })}><span className="min-w-0 flex-1">{c.title}</span><span className="text-[11px] text-mute">{keyLabel(c.id)}</span></Command.Item>)}
