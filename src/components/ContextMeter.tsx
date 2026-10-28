@@ -13,6 +13,7 @@ const levelBar = { ok: "bg-mute", warn: "bg-warn", bad: "bg-bad" } as const;
  *  the two ways to free context. Hidden until the first usage arrives. */
 export function ContextMeter({ ws, running }: { ws: Workspace; running: boolean }) {
   const usage = useApp((s) => s.usage[ws.id]);
+  const writing = useApp((s) => s.handoffWriting[ws.id]);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
 
@@ -29,6 +30,7 @@ export function ContextMeter({ ws, running }: { ws: Workspace; running: boolean 
     };
   }, [open]);
 
+  if (writing) return <span role="status" className="text-[11px] text-mute">Writing hand-off brief...</span>;
   const pct = contextPercent(usage);
   if (!usage || pct === null || usage.contextTokens === null || !usage.contextWindow) return null;
   const level = contextLevel(pct);

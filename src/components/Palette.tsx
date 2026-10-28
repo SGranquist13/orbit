@@ -341,7 +341,7 @@ export function Palette() {
                 </Command.Item>
                 <Command.Item
                   className={item}
-                  value="New session (clear context)"
+                  value="New session (with hand-off brief when enabled)"
                   onSelect={run(() => void useApp.getState().newSession(selectedId))}
                 >
                   <RotateCcw className="size-3.5" /> New session

@@ -72,6 +72,12 @@ export function General() {
       <Row label="Suggestions after a turn" field="memorySuggest">
         <Select label="Suggestions after a turn" value={s.memorySuggest} options={[{ value: "off", label: "Off" }, { value: "suggest", label: "Suggest (you approve)" }, { value: "auto", label: "Save automatically" }]} onChange={(v) => void save({ memorySuggest: v as typeof s.memorySuggest })} />
       </Row>
+      <Row label="Brief when starting a new session" field="handoffBrief" description="Carry the goal, decisions and remaining work into the next session.">
+        <Toggle label="Brief when starting a new session" checked={s.handoffBrief} onChange={(v) => void save({ handoffBrief: v })} />
+      </Row>
+      <Row label="Suggest a fresh session at" field="handoffSuggestAt" description="Percent of the context window. Set to 0 to turn suggestions off.">
+        <input aria-label="Suggest a fresh session at" type="number" min={0} max={100} value={s.handoffSuggestAt} className="w-20 rounded-[4px] border border-line bg-panel px-2 py-1 text-sm" onChange={(e) => { const v = e.target.valueAsNumber; if (Number.isInteger(v) && v >= 0 && v <= 100) void save({ handoffSuggestAt: v }); }} />
+      </Row>
       <Row label="Desktop notifications" field="notifications" description="Notify when an agent finishes a turn or fails.">
         <Toggle label="Desktop notifications" checked={s.notifications} onChange={(v) => void save({ notifications: v })} />
       </Row>

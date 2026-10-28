@@ -110,6 +110,9 @@ pub struct Settings {
     pub model_pr_description: String,
     pub model_teammate_report: String,
     pub model_chief_plan: String,
+    pub handoff_brief: bool,
+    pub handoff_suggest_at: u8,
+    pub model_handoff_brief: String,
     pub memory_enabled: bool,
     pub memory_suggest: String,
     pub model_memory_suggest: String,
@@ -203,6 +206,9 @@ impl Default for Settings {
             model_pr_description: "default".into(),
             model_teammate_report: "default".into(),
             model_chief_plan: "default".into(),
+            handoff_brief: true,
+            handoff_suggest_at: 80,
+            model_handoff_brief: "default".into(),
             memory_enabled: true,
             memory_suggest: "suggest".into(),
             model_memory_suggest: "default".into(),
@@ -341,6 +347,8 @@ impl Settings {
         check_task_model("modelPrDescription", &self.model_pr_description, false)?;
         check_task_model("modelTeammateReport", &self.model_teammate_report, false)?;
         check_task_model("modelChiefPlan", &self.model_chief_plan, false)?;
+        check_task_model("modelHandoffBrief", &self.model_handoff_brief, false)?;
+        if self.handoff_suggest_at > 100 { return Err("invalid handoffSuggestAt (expected 0-100)".into()); }
         check_task_model("modelMemorySuggest", &self.model_memory_suggest, true)?;
         check("memorySuggest", &self.memory_suggest, MEMORY_SUGGEST_MODES)?;
         if !(1..=600).contains(&self.local_timeout_secs) {
@@ -421,6 +429,17 @@ impl Settings {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn handoff_defaults_and_validation() {
+        let s = Settings::load(None, None);
+        assert!(s.handoff_brief);
+        assert_eq!(s.handoff_suggest_at, 80);
+        assert_eq!(s.model_handoff_brief, "default");
+        assert!(s.patched(&json!({"handoffSuggestAt": 101})).is_err());
+        assert!(s.patched(&json!({"modelHandoffBrief": "off"})).is_err());
+        assert_eq!(s.patched(&json!({"handoffSuggestAt": 0, "handoffBrief": false})).unwrap().handoff_suggest_at, 0);
+    }
 
     #[test]
     fn voice_settings_patch() {

@@ -26,6 +26,7 @@ pub enum Task {
     ChiefPlan,
     VoiceTidy,
     MemorySuggest,
+    HandoffBrief,
 }
 
 impl Task {
@@ -45,6 +46,7 @@ impl Task {
             Task::TeammateReport => &s.model_teammate_report,
             Task::ChiefPlan => &s.model_chief_plan,
             Task::VoiceTidy => &s.model_voice_tidy,
+            Task::HandoffBrief => &s.model_handoff_brief,
             Task::MemorySuggest => &s.model_memory_suggest,
         }
     }
@@ -442,6 +444,15 @@ mod tests {
 
     fn schema() -> Value {
         json!({ "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] })
+    }
+
+    #[test]
+    fn handoff_is_required_and_local_failures_fall_back() {
+        let mut s = Settings::load(None, None);
+        assert!(!Task::HandoffBrief.optional());
+        assert!(matches!(plan(&s, Task::HandoffBrief).unwrap().primary, Backend::Claude { .. }));
+        s.model_handoff_brief = "local:test".into();
+        assert!(matches!(plan(&s, Task::HandoffBrief).unwrap().fallback, Some(Backend::Claude { .. })));
     }
 
     #[test]

@@ -258,6 +258,8 @@ export type AgentEvent =
       costUsd: number | null;
       model: string | null;
     }
+  | { type: "handoffBrief"; text: string; fallback: boolean }
+  | { type: "handoffProgress"; active: boolean }
   | { type: "sessionReset" }
   | { type: "error"; message: string }
   | { type: "exited"; code: number | null; stderr: string };
@@ -509,6 +511,9 @@ export interface Settings {
   modelPrDescription: string;
   modelTeammateReport: string;
   modelChiefPlan: string;
+  handoffBrief: boolean;
+  handoffSuggestAt: number;
+  modelHandoffBrief: string;
   memoryEnabled: boolean;
   memorySuggest: "off" | "suggest" | "auto";
   modelMemorySuggest: string;
@@ -880,6 +885,7 @@ export const api = {
   /** Summarise the conversation to free context (`/compact`). */
   compactSession: (id: string) => invoke<void>("compact_session", { id }),
   /** Fresh agent session in the same worktree; the old context is dropped. */
+  newSessionWithBrief: (id: string) => invoke<void>("new_session_with_brief", { id }),
   newSession: (id: string) => invoke<void>("new_session", { id }),
   allWorkspaceUsage: () => invoke<WorkspaceUsage[]>("all_workspace_usage"),
   getRateLimits: () => invoke<RateLimits[]>("get_rate_limits"),

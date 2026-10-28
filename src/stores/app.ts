@@ -157,7 +157,8 @@ interface AppState {
   /** Summarise the conversation to free context. */
   compactSession: (id: string) => Promise<void>;
   /** Start a fresh agent session (same worktree); the old context is dropped. */
-  newSession: (id: string) => Promise<void>;
+  handoffWriting: Record<string, boolean>;
+  newSession: (id: string, withBrief?: boolean) => Promise<void>;
   addRepo: (path: string) => Promise<Repo>;
   refreshChanges: (id: string) => Promise<void>;
   refreshPr: (id: string) => Promise<void>;
@@ -247,6 +248,7 @@ export const useApp = create<AppState>((set, get) => ({
   changes: {},
   summaries: {},
   usage: {},
+  handoffWriting: {},
   rateLimits: {},
   view: "workspace",
   routines: [],
@@ -482,9 +484,10 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 
-  newSession: async (id) => {
+  newSession: async (id, withBrief) => {
     try {
-      await api.newSession(id);
+      if (withBrief ?? get().settings?.handoffBrief ?? true) await api.newSessionWithBrief(id);
+      else await api.newSession(id);
     } catch (e) {
       get().setError(String(e));
     }
@@ -852,6 +855,10 @@ function onAgentEvent({ workspaceId: id, seq, ts, event }: AgentEventPayload) {
   if (event.type === "plan" || event.type === "turnStarted" || event.type === "sessionReset") planLoads.delete(id);
   // Live tool-input previews are for the Code view's Watch mode (its own listener), not the chat or inbox.
   if (event.type === "toolDraft") return;
+  if (event.type === "handoffProgress") {
+    set((s) => ({ handoffWriting: { ...s.handoffWriting, [id]: event.active } }));
+    return;
+  }
   if (event.type === "textDelta") {
     set((s) => ({ live: { ...s.live, [id]: (s.live[id] ?? "") + event.text } }));
     return;

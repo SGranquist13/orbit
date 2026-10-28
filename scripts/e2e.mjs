@@ -900,6 +900,9 @@ await step("context-meter-and-compact", async () => {
   console.log(`      context tokens: ${before} -> ${after}`);
   if (after === before) throw new Error(`compact did not change the context size (${before})`);
 
+  const sessionSettings = await invoke("get_settings");
+  // Explicit opt-out preserves the original clear-context path.
+  await invoke("update_settings", { patch: { handoffBrief: false } });
   // New session: divider, and the agent no longer knows the word.
   await js(`document.querySelector('[data-context-meter]')?.click()`);
   await waitFor("context popover", `return !!document.querySelector('[data-context-popover]')`, 5000);
@@ -910,6 +913,28 @@ await step("context-meter-and-compact", async () => {
   await waitFor("post-reset turn ended", `${turnEnds} > ${ends}`, 120_000);
   const msg = await js(`return [...document.querySelectorAll('.prose-chat')].at(-1)?.innerText ?? ''`);
   if (/pineapple/i.test(msg)) throw new Error(`the agent still remembers the word after New session: ${msg.slice(0, 120)}`);
+  await invoke("update_settings", { patch: { handoffBrief: sessionSettings.handoffBrief } });
+});
+
+await step("session-handoff-brief", async () => {
+  const ws = await mkWs("handoff task");
+  await selectWsInSidebar("handoff task");
+  const before = await invoke("get_settings");
+  try {
+    await invoke("update_settings", { patch: { handoffBrief: true, modelHandoffBrief: "default", suggestionModel: "haiku" } });
+    const ends = await js(turnEnds);
+    await composerSend("The goal is to remember the task code CEDAR-47. Reply with only the code. Do not use tools.");
+    await waitFor("handoff source turn", `${turnEnds} > ${ends}`, 120_000);
+    await invoke("new_session_with_brief", { id: ws.id });
+    await waitFor("collapsed hand-off brief", `return [...document.querySelectorAll('details > summary')].some(e => e.innerText.includes('Hand-off brief') && !e.parentElement.open)`, 15_000);
+    const next = await js(turnEnds);
+    await composerSend("What is the task code from the hand-off? Reply with only the code. Do not use tools.");
+    await waitFor("handoff continuation", `${turnEnds} > ${next}`, 120_000);
+    const text = await js(`return [...document.querySelectorAll('.prose-chat')].at(-1)?.innerText ?? ''`);
+    if (!text.includes("CEDAR-47")) throw new Error(`hand-off lost original task: ${text}`);
+  } finally {
+    await invoke("update_settings", { patch: { handoffBrief: before.handoffBrief, modelHandoffBrief: before.modelHandoffBrief, suggestionModel: before.suggestionModel } });
+  }
 });
 
 await step("archive-and-restore", async () => {

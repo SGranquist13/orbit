@@ -34,7 +34,9 @@ export function Sidebar() {
   const prs = useApp((s) => s.prs);
   const reviews = useApp((s) => s.reviews);
   const teammatesNeedYou = useApp((s) => s.teammates.filter((t) => t.status === "needsYou").length);
-  const needsYou = workspaces.filter((w) => attentionReason(w, summaries[w.id], prs[w.id], undefined, reviews[w.id]?.review)).length + teammatesNeedYou;
+  const usage = useApp((s) => s.usage);
+  const handoffSuggestAt = useApp((s) => s.settings?.handoffSuggestAt ?? 80);
+  const needsYou = workspaces.filter((w) => attentionReason(w, summaries[w.id], prs[w.id], undefined, reviews[w.id]?.review, { contextTokens: usage[w.id]?.contextTokens ?? null, contextWindow: usage[w.id]?.contextWindow ?? null, suggestAt: handoffSuggestAt })).length + teammatesNeedYou;
   const memoryCount = useMemory((s) => s.proposals.length);
   const activeRoutines = useApp((s) => s.routines.filter((r) => r.enabled).length);
   const reviewRequests = usePrReview((s) => s.queue?.filter((q) => q.sources.includes("requested")).length ?? 0);

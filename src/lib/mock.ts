@@ -423,6 +423,9 @@ let settings: Settings = {
   modelPrDescription: "default",
   modelTeammateReport: "default",
   modelChiefPlan: "default",
+  handoffBrief: true,
+  handoffSuggestAt: 80,
+  modelHandoffBrief: "default",
   memoryEnabled: true,
   memorySuggest: "suggest",
   modelMemorySuggest: "default",
@@ -1438,13 +1441,20 @@ export function installMockBackend() {
         case "compact_session":
           mockCompact(id);
           return null;
+        case "new_session_with_brief":
         case "new_session": {
+          const withBrief = cmd === "new_session_with_brief";
+          if (withBrief) emitAgentEvent(id, { type: "handoffProgress", active: true });
           const u = usageByWs[id];
           if (u) {
             u.session = totals(0, 0, 0, 0, 0, 0);
             u.contextTokens = null;
           }
           emitAgentEvent(id, { type: "sessionReset" });
+          if (withBrief) {
+            emitAgentEvent(id, { type: "handoffBrief", fallback: false, text: "## Where the last session left off\n\n### Goal\nFinish the workspace task.\n\n### Decisions\n- Keep the existing architecture.\n\n### Done\n- Implemented the first pass.\n\n### Files touched\n- src/app.ts\n\n### Left to do\n- Run checks and review the changes.\n\n### Watch out for\n- Preserve existing behavior.\n" });
+            emitAgentEvent(id, { type: "handoffProgress", active: false });
+          }
           return null;
         }
         case "get_pins":
@@ -1538,6 +1548,8 @@ export function installMockBackend() {
           for (const [k, v] of Object.entries(patch)) {
             if (ENUMS[k] && !ENUMS[k].includes(v as string)) throw `invalid ${k} "${v}"`;
           }
+          if (patch.handoffSuggestAt !== undefined && (!Number.isInteger(patch.handoffSuggestAt) || patch.handoffSuggestAt < 0 || patch.handoffSuggestAt > 100)) throw "invalid handoffSuggestAt";
+          if (patch.modelHandoffBrief === "off" || patch.modelHandoffBrief === "local:") throw "invalid modelHandoffBrief";
           settings = { ...settings, ...patch };
           if (patch.branchPrefix !== undefined) {
             const p = patch.branchPrefix.trim().replace(/[^A-Za-z0-9/_-]/g, "-").replace(/^[/-]+|[/-]+$/g, "");

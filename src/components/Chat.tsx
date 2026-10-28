@@ -468,6 +468,13 @@ const BlockView = memo(function BlockView({ block, active, wsId }: { block: Bloc
           Updated plan ({block.done}/{block.total})
         </div>
       );
+    case "handoffBrief":
+      return (
+        <details className="selectable rounded-[4px] border-[1.5px] border-line px-3 py-2 text-[12px] text-dim">
+          <summary className="cursor-pointer text-mute">Hand-off brief{block.fallback ? " (generation failed; original task and files only)" : ""}</summary>
+          <Suspense fallback={<div>{block.text}</div>}><MarkdownText text={block.text} workspaceId={wsId} /></Suspense>
+        </details>
+      );
     case "sessionReset":
       return (
         <div className="flex items-center gap-3 text-[11px] font-medium text-mute">

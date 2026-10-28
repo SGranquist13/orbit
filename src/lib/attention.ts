@@ -1,9 +1,10 @@
 // Pure rules for the attention inbox: which workspaces need the user, and why.
 import type { PrStatus, Review, Summary, Workspace } from "./ipc";
 
-export type Reason = "error" | "question" | "checksFailed" | "needsSync" | "checks" | "changes" | "review" | "done" | "stale" | "teammate";
+export type Reason = "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "checks" | "changes" | "review" | "done" | "stale" | "teammate";
 
 export type Suggestion =
+  | { label: string; kind: "freshSession" }
   | { label: string; kind: "skill"; skillId: string }
   /** Orbit's ship gate (checks + squash) first, then `shipkit:ship`; `anyway` skips the checks. */
   | { label: string; kind: "ship"; anyway: boolean }
@@ -79,6 +80,7 @@ export function attentionReason(
   pr: PrStatus | null | undefined,
   staleLimits?: { days: number; behind: number },
   review?: Pick<Review, "findings"> | null,
+  context?: { contextTokens: number | null; contextWindow: number | null; suggestAt: number },
 ): Reason | null {
   if (!summary || ws.status === "running") return null;
   if (isSnoozed(ws)) return null;
@@ -87,7 +89,7 @@ export function attentionReason(
   const failed = ws.status === "error" || (!!summary.lastTurnError && !summary.lastTurnInterrupted);
   // PR signals stay until dismissed or new activity, even once the workspace has been seen.
   const open = pr?.state === "OPEN";
-  // Priority: error > question > Orbit's checks > needs sync > PR checks > changes > done > stale.
+  // Priority: error > question > Orbit's checks > needs sync > PR checks > changes > review > context full > done > stale.
   if (unseen && failed) return "error";
   if (unseen && asksQuestion(summary.lastAssistantText)) return "question";
   if (ws.checksFailed) return "checksFailed";
@@ -95,12 +97,18 @@ export function attentionReason(
   if (open && pr.checks.failed > 0) return "checks";
   if (open && pr.reviewDecision === "CHANGES_REQUESTED") return "changes";
   if (reviewBugCount(review) > 0) return "review";
+  if (summary.lastTurnSeq > 0 && contextAlmostFull(context)) return "contextFull";
   if (unseen && summary.lastTurnSeq > ws.seenSeq) return "done";
   if (isStale(ws, staleLimits)) return "stale";
   return null;
 }
 
+export function contextAlmostFull(context?: { contextTokens: number | null; contextWindow: number | null; suggestAt: number }) {
+  return !!context && context.suggestAt > 0 && context.suggestAt <= 100 && context.contextTokens !== null && !!context.contextWindow && context.contextWindow > 0 && context.contextTokens / context.contextWindow * 100 >= context.suggestAt;
+}
+
 const meta: Record<Reason, { label: string; tone: string }> = {
+  contextFull: { label: "Context almost full", tone: "text-warn" },
   error: { label: "Failed", tone: "text-bad" },
   question: { label: "Asked you", tone: "text-info" },
   checksFailed: { label: "Checks failed", tone: "text-bad" },
@@ -149,6 +157,8 @@ export function ruleSuggestions(
   const skill = (label: string, skillId: string): Suggestion => ({ label, kind: "skill", skillId });
   const ship = (label: string, anyway = false): Suggestion => ({ label, kind: "ship", anyway });
   switch (reason) {
+    case "contextFull":
+      return [{ label: "Fresh session with brief", kind: "freshSession" }];
     case "checksFailed":
       return [
         { label: "Fix checks", kind: "text", text: ctx.ws ? fixChecksPrompt(ctx.ws) : "Fix the failing checks" },

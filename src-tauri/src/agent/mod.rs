@@ -137,6 +137,8 @@ pub enum AgentEvent {
     },
     /// The user started a fresh agent session in this workspace; earlier context is gone.
     SessionReset,
+    HandoffBrief { text: String, fallback: bool },
+    HandoffProgress { active: bool },
     Error { message: String },
     Exited { code: Option<i32>, stderr: String },
 }
@@ -144,7 +146,7 @@ pub enum AgentEvent {
 impl AgentEvent {
     /// Drafts/deltas are live only; account rate limits are persisted globally in settings.
     pub fn is_persistent(&self) -> bool {
-        !matches!(self, AgentEvent::TextDelta { .. } | AgentEvent::ToolDraft { .. } | AgentEvent::RateLimits(_))
+        !matches!(self, AgentEvent::HandoffProgress { .. } | AgentEvent::TextDelta { .. } | AgentEvent::ToolDraft { .. } | AgentEvent::RateLimits(_))
     }
 }
 

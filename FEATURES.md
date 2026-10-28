@@ -69,6 +69,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Model lists from the agent CLIs | ✅ | Codex catalog, Claude aliases, custom model ids; refresh in Settings > Agents or the palette |
 | Workspace context in the agent's system prompt (branch, base, linked issue) | ✅ | |
 | **Memory**: personal and per-repository notes that every Claude and Codex agent reads; after a substantial turn Orbit suggests new notes for you to approve | 🧪 | Plain Markdown you can edit; suggestions can be off, approved by you, or saved automatically |
+| **Hand-off brief** on New session: the next session starts with the goal, decisions, what's done, files touched and what's left | 🧪 | Works for Claude and Codex; shown collapsed in the chat. The inbox suggests a fresh session when context is almost full (Settings > General) |
 | **Profiles**: Builder, Debugger, Planner, Reviewer, Shipper, Ticket writer | ✅ | Switch mid-session; the agent is told its new role |
 | Roles are optional: no role by default, "+ Add role" in New workspace, a default role in Settings > General, "No role" in the chat footer | 🧪 | |
 | Read-only profiles enforced by the agent's sandbox and tool allowlist, not just by the prompt | ✅ | |

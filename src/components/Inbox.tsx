@@ -30,6 +30,7 @@ export function Inbox() {
   const summaries = useApp((s) => s.summaries);
   const prs = useApp((s) => s.prs);
   const reviews = useApp((s) => s.reviews);
+  const usage = useApp((s) => s.usage);
   const changes = useApp((s) => s.changes);
   const settings = useApp((s) => s.settings);
   const staleLimits = useMemo(
@@ -63,9 +64,9 @@ export function Inbox() {
     () =>
       workspaces
         .filter((ws) => !(ws.attemptGroup && attemptGroups[ws.attemptGroup]?.status === "running"))
-        .map((ws) => ({ ws, summary: summaries[ws.id], reason: attentionReason(ws, summaries[ws.id], prs[ws.id], staleLimits, reviews[ws.id]?.review) }))
+        .map((ws) => ({ ws, summary: summaries[ws.id], reason: attentionReason(ws, summaries[ws.id], prs[ws.id], staleLimits, reviews[ws.id]?.review, { contextTokens: usage[ws.id]?.contextTokens ?? null, contextWindow: usage[ws.id]?.contextWindow ?? null, suggestAt: settings?.handoffSuggestAt ?? 80 }) }))
         .sort((a, b) => (b.summary?.lastActivityTs ?? 0) - (a.summary?.lastActivityTs ?? 0)),
-    [workspaces, summaries, prs, staleLimits, reviews, attemptGroups],
+    [workspaces, summaries, prs, staleLimits, reviews, attemptGroups, usage, settings?.handoffSuggestAt],
   );
   // Best of N groups whose attempts all finished and have their check results: ready to compare.
   const readyGroups = useMemo(
@@ -119,6 +120,7 @@ export function Inbox() {
         if (typeof chip === "string") await api.sendMessage(id, chip);
         else if (chip.kind === "skill") await api.runSkill(id, chip.skillId, "");
         else if (chip.kind === "ship") await useApp.getState().ship(id, chip.anyway);
+        else if (chip.kind === "freshSession") await useApp.getState().newSession(id, true);
         else if (chip.kind === "sync") await useApp.getState().syncNow(id);
         else if (chip.kind === "simplify") {
           const s = useApp.getState();

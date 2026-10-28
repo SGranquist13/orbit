@@ -25,6 +25,7 @@ export type Block =
       interrupted: boolean;
     }
   | { kind: "plan"; key: string; done: number; total: number }
+  | { kind: "handoffBrief"; key: string; text: string; fallback: boolean }
   | { kind: "sessionReset"; key: string }
   | { kind: "error"; key: string; message: string };
 
@@ -66,6 +67,9 @@ export function fold(events: StoredEvent[]): Block[] {
       }
       case "usage":
         turnTokens = turnUsageTokens(ev);
+        break;
+      case "handoffBrief":
+        blocks.push({ kind: "handoffBrief", key, text: ev.text, fallback: ev.fallback });
         break;
       case "sessionReset":
         blocks.push({ kind: "sessionReset", key });
