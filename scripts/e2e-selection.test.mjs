@@ -21,7 +21,8 @@ test('single step keeps legacy prerequisites-only behavior, paths and --from wor
   assert.deepEqual([...single.selected].sort(), ['add-repo', 'boots-real-backend', 'worktree-on-disk']);
   assert.equal(selectSteps(appSteps, ['C:\\temp\\orbit', 'settings-pages']).scratchArg, 'C:\\temp\\orbit');
   const resume = selectSteps(appSteps, ['--from', 'memory-view']);
-  assert.deepEqual([...resume.selected], ['memory-view', 'memory-in-context', 'memory-suggest-auto', 'boots-real-backend', 'add-repo']);
+  const names = Object.keys(appSteps);
+  assert.deepEqual([...resume.selected], [...names.slice(names.indexOf('memory-view')), 'boots-real-backend', 'add-repo']);
   const github = selectSteps(githubSteps, ['--group', 'intake']);
   assert.ok(github.selected.has('fix-ci-from-inbox'));
 });
@@ -47,7 +48,7 @@ test('list and help exit before resolving scratch or touching an app', () => {
 });
 
 test('catalog order and coverage match every registered scenario', () => {
-  for (const [catalog, files] of [[appSteps, ['e2e.mjs', 'e2e-batch-a.mjs']], [githubSteps, ['e2e-github.mjs']]]) {
+  for (const [catalog, files] of [[appSteps, ['e2e.mjs', 'e2e-batch-a.mjs', 'e2e-batch-b.mjs']], [githubSteps, ['e2e-github.mjs']]]) {
     const names = files.flatMap(file => [...fs.readFileSync(new URL(file, import.meta.url), 'utf8').matchAll(/await (?:h\.)?step\(['"]([^'"]+)['"]/g)].map(m => m[1]));
     if (catalog === appSteps) names.splice(names.indexOf('attachments-file'), 0, 'attachments-image', 'attachments-codex-image');
     assert.deepEqual(Object.keys(catalog), names);
