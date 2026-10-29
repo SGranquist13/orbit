@@ -1663,6 +1663,8 @@ async fn update_settings(app: AppHandle, state: State<'_, AppState>, patch: serd
     let before = state.settings();
     let after = before.patched(&patch)?;
     state.db().set_setting(settings::KEY, &serde_json::to_string(&after).map_err(err)?).map_err(err)?;
+    // Changes can come from the phone, the MCP server or tests, so every window reloads its copy.
+    let _ = app.emit("settings-changed", &after);
     if before.claude_permission_mode != after.claude_permission_mode || before.codex_sandbox != after.codex_sandbox || before.approvals_mode != after.approvals_mode || before.memory_enabled != after.memory_enabled {
         state.restart_idle_sessions();
     }

@@ -159,7 +159,9 @@ pub(crate) fn shell(worktree: &Path, cmd: &str) -> Command {
     let mut c = {
         use std::os::windows::process::CommandExt;
         let mut c = Command::new("cmd");
-        c.args(["/C", cmd]).creation_flags(0x0800_0000);
+        // Raw, like setup.rs: Rust would escape inner quotes as \" which cmd.exe doesn't understand,
+        // breaking any check command that quotes an argument. /S strips only the outer quotes.
+        c.args(["/D", "/S", "/C"]).raw_arg(format!("\"{cmd}\"")).creation_flags(0x0800_0000);
         c
     };
     #[cfg(not(windows))]
@@ -328,6 +330,14 @@ mod tests {
         assert!(ok.ok && ok.kind == CheckKind::Pass && ok.output_tail.contains("hello"));
         let bad = run(&d, "echo boom 1>&2 && exit 3", opts);
         assert!(!bad.ok && bad.kind == CheckKind::Fail && bad.output_tail.contains("boom"));
+    }
+
+    #[test]
+    fn quoted_arguments_reach_the_shell_intact() {
+        let d = tmp("quotes");
+        let opts = RunOptions { timeout: Duration::from_secs(60), install: false };
+        let r = run(&d, r#"node -e "process.stdout.write('a b'); process.exit(require('fs').existsSync('x') ? 1 : 0)""#, opts);
+        assert!(r.ok && r.output_tail.contains("a b"), "{r:?}");
     }
 
     #[test]

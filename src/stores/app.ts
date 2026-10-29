@@ -430,6 +430,7 @@ export const useApp = create<AppState>((set, get) => ({
       await orchestratorApi.onChanged(o => { get().upsertOrchestration(o); void api.listWorkspaces().then(workspaces => set({ workspaces })); });
       for (const o of await orchestratorApi.list()) get().upsertOrchestration(o);
       await events.onGoalChanged(() => void get().refreshGoals());
+      await events.onSettingsChanged((settings) => set({ settings, settingsError: null }));
       await get().refreshGoals();
       await events.onWorkspace((ws) => get().upsertWorkspace(ws));
       await events.onForecast((forecast) => set({ forecast }));
