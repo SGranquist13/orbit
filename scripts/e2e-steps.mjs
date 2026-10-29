@@ -119,4 +119,11 @@ export const appSteps = {
   "os-notification-hook": {"tags": ["notifications"], "needs": []},
   "push-notification-body": {"tags": ["notifications", "remote"], "needs": []},
   "confirm-dialog-paths": {"tags": ["fleet", "ship", "skills"], "needs": []},
+  "linear-fake": {"tags": ["fake", "external", "linear"], "needs": []},
+  "slack-fake": {"tags": ["fake", "external", "slack"], "needs": []},
+  "local-models-fake": {"tags": ["fake", "external", "models"], "needs": []},
+  "remote-ssh-fake": {"tags": ["fake", "remote"], "needs": []},
+  "remote-docker-fake": {"tags": ["fake", "remote"], "needs": []},
+  "orchestrator-limit-fallback": {"tags": ["fake", "orchestrator"], "needs": []},
+  "phone-bridge-fake": {"tags": ["fake", "mobile"], "needs": []},
 };

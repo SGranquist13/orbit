@@ -90,7 +90,7 @@ impl Transport {
                     cmd.push(' ');
                     cmd.push_str(&sh_quote(a));
                 }
-                Some(("ssh".into(), ssh_args(host, *port, &cmd)))
+                Some(test_shim("ssh", ssh_args(host, *port, &cmd)))
             }
             Transport::Docker { container } => {
                 let mut a: Vec<String> = vec!["exec".into(), "-i".into()];
@@ -100,7 +100,7 @@ impl Transport {
                 a.push(container.clone());
                 a.push(program.to_string());
                 a.extend(args.iter().cloned());
-                Some(("docker".into(), a))
+                Some(test_shim("docker", a))
             }
         }
     }
@@ -109,12 +109,35 @@ impl Transport {
     pub fn shell_argv(&self, script: &str) -> Option<(String, Vec<String>)> {
         match self {
             Transport::Local => None,
-            Transport::Ssh { host, port } => Some(("ssh".into(), ssh_args(host, *port, &format!("{REMOTE_PATH_PREFIX}; {script}")))),
-            Transport::Docker { container } => Some((
-                "docker".into(),
+            Transport::Ssh { host, port } => Some(test_shim("ssh", ssh_args(host, *port, &format!("{REMOTE_PATH_PREFIX}; {script}")))),
+            Transport::Docker { container } => Some(test_shim(
+                "docker",
                 vec!["exec".into(), "-i".into(), container.clone(), "sh".into(), "-c".into(), script.to_string()],
             )),
         }
+    }
+}
+
+/// Test hook, inert unless the harness sets it: `ORBIT_TEST_REMOTE_SHIM` (a Node script) stands in for
+/// `ssh` / `docker` and `ORBIT_TEST_GH_SHIM` for `gh`, so e2e can run remote workspaces and PR status
+/// against local fakes. The command becomes `node <script> <program> <args...>`.
+pub fn test_shim(program: &str, args: Vec<String>) -> (String, Vec<String>) {
+    let var = match program {
+        "ssh" | "docker" => "ORBIT_TEST_REMOTE_SHIM",
+        "gh" => "ORBIT_TEST_GH_SHIM",
+        _ => return (program.to_string(), args),
+    };
+    shim_with(program, args, std::env::var(var).ok().as_deref())
+}
+
+fn shim_with(program: &str, args: Vec<String>, shim: Option<&str>) -> (String, Vec<String>) {
+    match shim.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(script) => {
+            let mut wrapped = vec![script.to_string(), program.to_string()];
+            wrapped.extend(args);
+            ("node".to_string(), wrapped)
+        }
+        None => (program.to_string(), args),
     }
 }
 
@@ -216,6 +239,8 @@ pub fn refuse_remote(path: &Path, feature: Feature) -> Result<(), String> {
 /// Runs `program args` on this PC (windowless, stdin closed) and returns stdout. Used for the ssh /
 /// docker wrappers `exec_argv` builds. Errors carry stderr.
 pub fn run_argv(program: &str, args: &[String]) -> anyhow::Result<String> {
+    let (program, args) = test_shim(program, args.to_vec());
+    let (program, args) = (program.as_str(), args.as_slice());
     let mut cmd = std::process::Command::new(program);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     for key in super::process::host_env_keys() {
@@ -350,6 +375,17 @@ mod tests {
 
     fn ssh() -> Transport {
         Transport::Ssh { host: "devbox".into(), port: None }
+    }
+
+    #[test]
+    fn test_shim_wraps_only_when_a_script_is_set() {
+        let args = vec!["-T".to_string(), "host".to_string()];
+        assert_eq!(shim_with("ssh", args.clone(), None), ("ssh".to_string(), args.clone()));
+        assert_eq!(shim_with("ssh", args.clone(), Some("  ")), ("ssh".to_string(), args.clone()));
+        let (prog, wrapped) = shim_with("docker", args.clone(), Some("shim.mjs"));
+        assert_eq!(prog, "node");
+        assert_eq!(wrapped, vec!["shim.mjs".to_string(), "docker".into(), "-T".into(), "host".into()]);
+        assert_eq!(test_shim("git", args.clone()), ("git".to_string(), args));
     }
 
     #[test]

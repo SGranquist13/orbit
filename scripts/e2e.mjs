@@ -13,6 +13,12 @@
 // "needs the full suite". --group includes explicit earlier dependencies; --list prints tags without
 // launching; --from resumes the full suite using the existing scratch state. A fresh run gets a fresh `home/` (ORBIT_HOME) and `repo/` (a local git repo, no remote),
 // so the user's real ~/.orbit state is never touched. Screenshots land in <scratch-dir>/shots.
+//
+// Steps tagged `fake` (--group fake: linear-fake, slack-fake, local-models-fake, remote-ssh-fake, remote-docker-fake,
+// orchestrator-limit-fallback, phone-bridge-fake) run against local fake services from scripts/fakes/ and need no
+// accounts, Docker, Ollama or phone. The runner starts the fakes before the app launches and passes them to the app
+// through ORBIT_TEST_* environment variables (documented in scripts/e2e-batch-d.mjs; inert unless set). Only the
+// phone step may skip: it needs tweetnacl (npm install in ../ide_mobile, or ORBIT_IDE_MOBILE=<checkout>).
 
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -23,6 +29,7 @@ import { appSteps } from "./e2e-steps.mjs";
 import { batchA } from "./e2e-batch-a.mjs";
 import { batchB } from "./e2e-batch-b.mjs";
 import { batchC } from "./e2e-batch-c.mjs";
+import { batchD, startFakes } from "./e2e-batch-d.mjs";
 import { selectSteps } from "./e2e-selection.mjs";
 import { TURN_ENDS, createHarness, killLeftovers, resolveScratch, sleep, uiHelpers } from "./e2e-harness.mjs";
 
@@ -95,6 +102,7 @@ process.env.GIT_CONFIG_KEY_0 = `url.${path.join(scratch, "packsrc").split("\\").
 process.env.GIT_CONFIG_VALUE_0 = "https://orbit-e2e.test/";
 
 console.log(`Real-app e2e — scratch: ${scratch}`);
+const fakes = await startFakes({ scratch, catalog: appSteps, selected: selection.selected });
 await launch();
 await cdp("Runtime.enable");
 
@@ -2695,4 +2703,5 @@ await step("orbit-mcp-server", async () => {
 await batchA({ h, ui, mkWs, selectWsInSidebar, withSettings, openSettingsView, closeSettingsView, ensureInbox, ensureTeammates, reloadUi, throwaway, repo });
 await batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, openSettingsView, closeSettingsView, ensureInbox, reloadUi, scratch, solidPng });
 await batchC({ h, ui, mkWs, selectWsInSidebar, withSettings, ensureInbox, ensureTeammates, reloadUi, withPack, openPacksDialog, closePacksDialog, scratch });
+await batchD({ h, mkWs, selectWsInSidebar, withSettings, openSettingsView, closeSettingsView, reloadUi, scratch, repo, fakes });
 await h.finish();
