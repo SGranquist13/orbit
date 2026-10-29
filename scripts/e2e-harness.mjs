@@ -72,12 +72,13 @@ export function createHarness({ scratch, port = 9333, only, selected, catalog })
   let nextId = 0;
 
   // ── App process ─────────────────────────────────────────────
-  async function launch() {
+  async function launch(testEnv = {}) {
     app = spawn(exe, [], {
       // Own WebView2 profile: otherwise a running Orbit (the user's own window) owns the shared browser
       // process, the test window joins it, and the debugging port never opens.
       env: {
         ...process.env,
+        ...testEnv,
         ORBIT_HOME: home,
         // Enables inert, debug-build-only memory proposal and pipeline-observation hooks.
         ORBIT_TEST_COUNTERS: "1",
@@ -255,7 +256,7 @@ export function createHarness({ scratch, port = 9333, only, selected, catalog })
     process.exit(failed.length ? 1 : 0);
   }
 
-  return { home, launch, quit, cdp, js, waitFor, until, key, chord, type, shot, invoke, setFileInputFiles, autoConfirm, step, finish, results, consoleErrors: () => [...pageErrors] };
+  return { home, launch, quit, processId: () => app?.pid, cdp, js, waitFor, until, key, chord, type, shot, invoke, setFileInputFiles, autoConfirm, step, finish, results, consoleErrors: () => [...pageErrors] };
 }
 
 // ── UI helpers shared by scenarios ───────────────────────────

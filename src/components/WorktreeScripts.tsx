@@ -27,7 +27,7 @@ export function SetupRow({ wsId }: { wsId: string }) {
   const running = log.status === "running";
   const title = running ? "Setting up worktree…" : failed ? (log.status === "timedOut" ? "Worktree setup timed out" : "Worktree setup failed") : "Worktree ready";
   return (
-    <div className={cn("relative overflow-hidden rounded-[4px] border-[1.5px] px-3 py-2", failed ? "border-bad" : "border-line")}>
+    <div data-setup-failure={failed ? wsId : undefined} className={cn("relative overflow-hidden rounded-[4px] border-[1.5px] px-3 py-2", failed ? "border-bad" : "border-line")}>
       {running && <span className="dither-sweep bg-run opacity-[0.14]" />}
       <button onClick={() => setOpen(!open)} aria-expanded={open} className="relative flex w-full items-center gap-2 text-left">
         <ChevronRight className={cn("size-3 shrink-0 text-mute transition-transform", open && "rotate-90")} strokeWidth={2.5} />

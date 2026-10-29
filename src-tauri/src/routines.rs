@@ -728,6 +728,11 @@ async fn ship_refactors(app: &AppHandle, state: &AppState, ws_id: &str, name: &s
         notes = format!("{notes}\n\n{draft}");
     }
     set_stage(ws_id, Some(Stage::Shipping));
+    // E2E budget guard: prove the real ship gate was reached without a third agent turn.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("ORBIT_TEST_SIMPLIFY_SKIP_SHIP").is_some() {
+        return Ok(Some("E2E: reached ship stage; shipping skipped.".into()));
+    }
     if let Err(e) = run_skill_with(app, state, ws_id, "shipkit:ship", "", &format!("{notes}\n\n{}", routine_note(name))) {
         set_stage(ws_id, Some(Stage::Simplifying));
         return Err(e);

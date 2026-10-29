@@ -14,4 +14,8 @@ export const githubSteps = {
   "preflight-flags-consumer": {"tags": ["ship"], "needs": []},
   "review-pr": {"tags": ["review"], "needs": []},
   "stacked-branches": {"tags": ["git", "ship"], "needs": []},
+  "pr-auto-refresh": {"tags": ["ship", "github"], "needs": []},
+  "review-post-to-pr": {"tags": ["review", "ship", "github"], "needs": []},
+  "merge-settings": {"tags": ["git", "settings", "ship", "github"], "needs": []},
+  "linked-prs": {"tags": ["ship", "external", "github"], "needs": []},
 };

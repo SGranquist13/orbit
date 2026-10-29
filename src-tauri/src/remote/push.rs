@@ -45,7 +45,12 @@ fn send(bodies: Vec<Value>) {
     tauri::async_runtime::spawn(async move {
         let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(10)).build() else { return };
         for b in bodies {
-            if let Err(e) = client.post(EXPO_URL).json(&b).send().await {
+            // E2E routes the real POST to a local collector; release builds always use Expo.
+            #[cfg(debug_assertions)]
+            let url = std::env::var("ORBIT_TEST_EXPO_URL").unwrap_or_else(|_| EXPO_URL.into());
+            #[cfg(not(debug_assertions))]
+            let url = EXPO_URL;
+            if let Err(e) = client.post(url).json(&b).send().await {
                 eprintln!("push failed: {e}");
             }
         }

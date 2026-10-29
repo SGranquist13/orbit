@@ -402,6 +402,14 @@ pub async fn sync_repo(app: &AppHandle, state: &AppState, repo_id: &str, priorit
     list.retain(|w| w.repo_id == repo_id && only.is_none_or(|o| o == w.id));
     list.sort_by_key(|w| priority.iter().position(|p| *p == w.id).unwrap_or(usize::MAX));
     for w in list {
+        // E2E trace proves overlap priority without replacing any sync operations.
+        #[cfg(debug_assertions)]
+        if let Some(file) = std::env::var_os("ORBIT_TEST_SYNC_TRACE") {
+            use std::io::Write;
+            if let Ok(mut out) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+                let _ = writeln!(out, "{}", w.id);
+            }
+        }
         let (st, id, base, mode) = (state.clone(), w.id.clone(), repo.base_branch.clone(), mode.clone());
         if let Ok(Some(updated)) = tauri::async_runtime::spawn_blocking(move || sync_one(&st, &id, &base, &mode)).await {
             emit_workspace(app, &updated);
@@ -527,6 +535,14 @@ async fn archive_merged(state: &AppState, ws: &Workspace, repo: &crate::db::Repo
 }
 
 // ---- commands ----
+
+// E2E only: the harness fast-forwards its scratch base locally instead of merging a real PR.
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub async fn test_after_local_merge(app: AppHandle, state: State<'_, AppState>, workspace_id: String) -> CmdResult<MergeOutcome> {
+    if std::env::var_os("ORBIT_TEST_SYNC_TRACE").is_none() { return Err("E2E sync trace is disabled".into()); }
+    Ok(after_merge(&app, state.inner(), &workspace_id).await)
+}
 
 #[tauri::command]
 pub fn get_check_command(state: State<AppState>, repo_id: String) -> CmdResult<CheckCommandInfo> {

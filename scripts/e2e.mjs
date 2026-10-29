@@ -22,6 +22,7 @@ import path from "node:path";
 import { appSteps } from "./e2e-steps.mjs";
 import { batchA } from "./e2e-batch-a.mjs";
 import { batchB } from "./e2e-batch-b.mjs";
+import { batchC } from "./e2e-batch-c.mjs";
 import { selectSteps } from "./e2e-selection.mjs";
 import { TURN_ENDS, createHarness, killLeftovers, resolveScratch, sleep, uiHelpers } from "./e2e-harness.mjs";
 
@@ -2693,4 +2694,5 @@ await step("orbit-mcp-server", async () => {
 
 await batchA({ h, ui, mkWs, selectWsInSidebar, withSettings, openSettingsView, closeSettingsView, ensureInbox, ensureTeammates, reloadUi, throwaway, repo });
 await batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, openSettingsView, closeSettingsView, ensureInbox, reloadUi, scratch, solidPng });
+await batchC({ h, ui, mkWs, selectWsInSidebar, withSettings, ensureInbox, ensureTeammates, reloadUi, withPack, openPacksDialog, closePacksDialog, scratch });
 await h.finish();

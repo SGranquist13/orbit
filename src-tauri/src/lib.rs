@@ -320,6 +320,14 @@ pub(crate) fn notify_turn_done(app: &AppHandle, settings: &settings::Settings, w
     let focused = app.get_webview_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false);
     let Some(ws) = ws.filter(|_| !(focused && settings.notify_only_unfocused)) else { return };
     let body = if is_error { error.unwrap_or("Turn failed").to_string() } else { "Finished — ready for you".into() };
+    // E2E sink observes the real unfocused notification path; native delivery still runs.
+    #[cfg(debug_assertions)]
+    if let Some(file) = std::env::var_os("ORBIT_TEST_NOTIFICATIONS") {
+        use std::io::Write;
+        if let Ok(mut out) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+            let _ = writeln!(out, "{}", serde_json::json!({ "title": ws.name, "body": body }));
+        }
+    }
     let _ = app.notification().builder().title(&ws.name).body(body).show();
 }
 
@@ -2082,8 +2090,8 @@ pub fn run() {
             move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
                 // Test commands are registered only in debug builds; each also requires the E2E env gate.
                 #[cfg(debug_assertions)]
-                if matches!(invoke.message.command(), "memory_test_propose" | "test_counters") {
-                    let debug: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![memory::memory_test_propose, memory::test_counters];
+                if matches!(invoke.message.command(), "memory_test_propose" | "test_counters" | "test_after_local_merge") {
+                    let debug: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![memory::memory_test_propose, memory::test_counters, trunk::test_after_local_merge];
                     return debug(invoke);
                 }
                 normal(invoke)

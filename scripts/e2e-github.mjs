@@ -510,6 +510,141 @@ await h.step("stacked-branches", async () => {
   }
 });
 
+// Batch C extras own their fixtures and settings, so positional and --from runs are independent.
+const batchCGit = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const batchCCommit = (cwd, subject) => {
+  batchCGit(cwd, 'add', '-A');
+  batchCGit(cwd, '-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', 'commit', '-qm', subject);
+  return batchCGit(cwd, 'rev-parse', 'HEAD');
+};
+const batchCSettings = async (patch, fn) => {
+  const before = await h.invoke('get_settings');
+  const desired = { defaultAgent: 'claude', defaultModelClaude: 'haiku', suggestionModel: 'haiku', aiSuggestions: false, modelWorkspaceName: 'off', memorySuggest: 'off', pairDefault: false, turnChecks: 'off', installBeforeChecks: false, syncMode: 'off', reviewOnShip: 'off', autoAddressComments: 'suggest', ...patch };
+  await h.invoke('update_settings', { patch: desired });
+  try { await h.js('location.reload()'); await sleep(1500); return await fn(); }
+  finally {
+    await h.invoke('update_settings', { patch: Object.fromEntries(Object.keys(desired).map(k => [k, before[k]])) });
+    await h.autoConfirm(false); await h.js('location.reload()'); await sleep(1500);
+  }
+};
+const batchCWorkspace = async name => h.invoke('create_workspace', { repoId: (await h.invoke('list_repos')).find(r => path.resolve(r.path) === path.resolve(repo)).id, name: `${name} ${stamp}`, agent: 'claude', model: 'haiku', prompt: null, profile: null });
+const batchCOpen = async ws => {
+  await h.waitFor('fixture sidebar row', `return !!document.querySelector('[data-workspace="${ws.id}"]')`, 15_000);
+  await h.js(`document.querySelector('[data-workspace="${ws.id}"]').click()`);
+  await h.waitFor('fixture selected', `return document.querySelector('header h1')?.textContent === ${JSON.stringify(ws.name)}`, 10_000);
+  await ui.openShip();
+};
+const batchCCreatePr = ws => {
+  batchCGit(ws.path, 'push', '-u', 'origin', 'HEAD');
+  const bodyFile = path.join(scratch, `pr-body-${ws.id}.md`);
+  fs.writeFileSync(bodyFile, 'Throwaway Orbit batch C fixture.\n');
+  gh(['pr', 'create', '--head', ws.branch, '--title', ws.name, '--body-file', bodyFile], ws.path);
+  return prOf(ws.branch);
+};
+
+await h.step('pr-auto-refresh', async () => batchCSettings({}, async () => {
+  const ws = await batchCWorkspace('E2E auto refresh'); let pr;
+  try {
+    fs.writeFileSync(path.join(ws.path, 'FAIL'), ''); batchCCommit(ws.path, 'chore: failing check fixture');
+    pr = batchCCreatePr(ws);
+    await h.until('initial check fails', async () => checksRed(prOf(ws.branch)), 240_000, 5000);
+    await batchCOpen(ws);
+    await h.waitFor('initial red checks dot', `return !!document.querySelector('header button .bg-bad')`, 70_000);
+    // No manual refresh, reload, selection change or pr_status invoke after the push.
+    fs.rmSync(path.join(ws.path, 'FAIL')); const head = batchCCommit(ws.path, 'fix: remove failing check marker'); batchCGit(ws.path, 'push');
+    await h.until('new head CI green', async () => {
+      const current = gh(['pr', 'view', ws.branch, '--json', 'headRefOid,statusCheckRollup']);
+      return current.headRefOid === head && checksGreen(current);
+    }, 240_000, 3000);
+    await h.waitFor('polling changes checks dot to green', `return !!document.querySelector('header button .bg-ok') && !document.querySelector('header button .bg-bad')`, 70_000);
+    await h.shot('gh-pr-auto-refresh');
+  } finally { if (pr) closePr(pr.number, ws.branch); }
+}));
+
+await h.step('review-post-to-pr', async () => batchCSettings({ reviewOnShip: 'post', reviewModel: 'haiku', reviewMaxFindings: 1 }, async () => {
+  const ws = await batchCWorkspace('E2E posted review'); let pr;
+  try {
+    fs.writeFileSync(path.join(ws.path, `review-post-${stamp}.txt`), 'ready\n'); batchCCommit(ws.path, 'docs: add review fixture');
+    await batchCOpen(ws); await ui.clickChip('ship'); await waitIdle(ws.id);
+    pr = await h.until('shipped PR', () => prOf(ws.branch), 60_000);
+    // The panel observes the new PR and invokes review::after_ship in Post mode.
+    const review = await h.until('review posted on PR', async () => {
+      const stored = await h.invoke('latest_review', { workspaceId: ws.id });
+      if (!stored?.summary?.trim()) return null;
+      const reviews = gh(['api', `repos/${SANDBOX}/pulls/${pr.number}/reviews`]);
+      return reviews.find(r => r.state === 'COMMENTED' && r.commit_id === stored.headSha && r.body.includes(stored.summary));
+    }, 180_000, 2000);
+    if (!review.id) throw Error('Posted review has no GitHub id');
+    await h.waitFor('posted review summary in Ship panel', `return (${shipPanel})?.innerText.includes('Review')`, 15_000);
+  } finally { if (pr) closePr(pr.number, ws.branch); }
+}));
+
+await h.step('merge-settings', async () => batchCSettings({ mergeMethod: 'rebase', deleteBranchOnMerge: true, archiveOnMerge: false }, async () => {
+  const ws = await batchCWorkspace('E2E rebase merge'); let pr;
+  const subjects = [`docs: rebase first ${stamp}`, `docs: rebase second ${stamp}`];
+  try {
+    for (const [i, subject] of subjects.entries()) { fs.writeFileSync(path.join(ws.path, `rebase-${i}-${stamp}.txt`), 'ready\n'); batchCCommit(ws.path, subject); }
+    pr = batchCCreatePr(ws);
+    await h.until('merge fixture checks green', async () => checksGreen(prOf(ws.branch)), 240_000, 5000);
+    await batchCOpen(ws); await h.autoConfirm(true); await h.js('window.__ORBIT_CONFIRMS__ = []');
+    await h.waitFor('merge panel enabled', `const b = ${panelButton('Squash & merge')}; return b && !b.disabled`, 70_000);
+    await h.js(`(${panelButton('Squash & merge')}).click()`);
+    await h.waitFor('merge confirmation recorded', `return window.__ORBIT_CONFIRMS__?.some(p => p.message === 'Squash-merge #${pr.number} into the base branch?' && p.okLabel === 'Merge')`, 5000);
+    const merged = await h.until('rebase PR merged', async () => {
+      const current = gh(['pr', 'view', ws.branch, '--json', 'state,mergeCommit']); return current.state === 'MERGED' ? current : null;
+    }, 60_000, 1000);
+    batchCGit(repo, 'fetch', 'origin');
+    const sha = merged.mergeCommit?.oid;
+    if (!sha) throw Error('Merged PR lacks merge SHA');
+    const chain = batchCGit(repo, 'log', '-2', '--format=%s', sha).split('\n');
+    if (chain[0] !== subjects[1] || chain[1] !== subjects[0] || batchCGit(repo, 'rev-list', '--parents', '-n', '1', sha).split(/\s+/).length !== 2) throw Error('Expected both original commit subjects on a linear rebase merge: ' + chain);
+    await h.until('remote branch deleted', async () => batchCGit(repo, 'ls-remote', '--heads', 'origin', 'refs/heads/' + ws.branch) === '', 30_000, 1000);
+  } finally {
+    if (pr && prOf(ws.branch).state !== 'MERGED') closePr(pr.number, ws.branch);
+  }
+}));
+
+await h.step('linked-prs', async () => {
+  const sandbox2 = process.env.ORBIT_GH_SANDBOX2;
+  if (!sandbox2) return console.log('      skipped: ORBIT_GH_SANDBOX2 is unset');
+  if (sandbox2.toLowerCase() === SANDBOX.toLowerCase()) throw Error('ORBIT_GH_SANDBOX2 must be a different sandbox repo');
+  await batchCSettings({}, async () => {
+    const clone = path.join(scratch, `sandbox2-${Date.now()}`);
+    execFileSync('gh', ['repo', 'clone', sandbox2, clone, '--', '-q'], { stdio: 'pipe' });
+    const ws = await batchCWorkspace('E2E linked PRs'); let primary, secondary, attachment;
+    const secondPr = branch => gh(['pr', 'view', branch, '--repo', sandbox2, '--json', 'number,url,body,state'], clone);
+    try {
+      attachment = await h.invoke('attach_folder', { workspaceId: ws.id, path: clone });
+      attachment = await h.invoke('set_attachment_editable', { id: attachment.id, editable: true });
+      if (!attachment.worktreePath || !attachment.branch) throw Error('Second repo has no editable worktree');
+      await batchCOpen(ws);
+      const file = `LINKED-${stamp}.txt`;
+      await h.invoke('send_message', { id: ws.id, text: `Write ${file} containing linked in this workspace and in the editable attached worktree ${JSON.stringify(attachment.worktreePath)}; do not commit or ship; reply DONE.` });
+      await waitIdle(ws.id);
+      for (const dir of [ws.path, attachment.worktreePath]) if (fs.readFileSync(path.join(dir, file), 'utf8').trim() !== 'linked') throw Error('One turn did not edit both repos');
+      const before = (await h.invoke('workspace_summary', { id: ws.id })).lastTurnSeq;
+      await ui.clickChip('ship');
+      await waitIdle(ws.id, before, 300_000);
+      primary = await h.until('primary PR', () => gh(['pr', 'view', ws.branch, '--json', 'number,url,body']), 60_000);
+      secondary = await h.until('attached repo PR', () => secondPr(attachment.branch), 60_000);
+      await h.until('reciprocal PR body links', async () => {
+        primary = gh(['pr', 'view', ws.branch, '--json', 'number,url,body']); secondary = secondPr(attachment.branch);
+        return primary.body.includes(secondary.url) && secondary.body.includes(primary.url);
+      }, 30_000, 1000);
+    } finally {
+      // Discover partial shipping results too, so assertion/turn failures do not leave open PRs.
+      try { primary ??= prOf(ws.branch); } catch {}
+      try { if (attachment?.branch) secondary ??= secondPr(attachment.branch); } catch {}
+      if (primary) closePr(primary.number, ws.branch);
+      if (secondary) {
+        gh(['pr', 'close', String(secondary.number), '--repo', sandbox2], clone);
+        gh(['api', '-X', 'DELETE', `repos/${sandbox2}/git/refs/heads/${attachment.branch}`], clone);
+      }
+      if (attachment) await h.invoke('detach_folder', { id: attachment.id }).catch(() => {});
+    }
+  });
+});
+
 // Leave the sandbox tidy: close anything this run left open.
 for (const { number, headRefName } of gh(["pr", "list", "--state", "open", "--json", "number,headRefName"])) closePr(number, headRefName);
 await h.finish();

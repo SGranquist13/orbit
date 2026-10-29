@@ -73,7 +73,14 @@ pub fn on_turn_completed(state: &AppState, ws: Option<&Workspace>, is_error: boo
     if !(s.remote_enabled && s.remote_push) {
         return;
     }
-    let devices = load_devices(state);
+    #[allow(unused_mut)]
+    let mut devices = load_devices(state);
+    // E2E supplies an ephemeral token to its fake Expo endpoint, avoiding real phone pairing.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("ORBIT_TEST_EXPO_URL").is_some() {
+        devices.push(Device { id: "e2e".into(), name: "E2E".into(), public_key: String::new(),
+            push_token: Some("ExponentPushToken[e2e]".into()), paired_at: 0, last_seen_at: 0 });
+    }
     push::notify_turn_done(devices, ws, is_error, error);
 }
 
