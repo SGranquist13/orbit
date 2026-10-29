@@ -1018,8 +1018,37 @@ fn send_mcp(app: &AppHandle, state: &AppState, id: &str, text: String) -> anyhow
     result
 }
 
+/// Test hook, inert unless the e2e harness sets `ORBIT_TEST_FAIL_NEXT_TURN=<name substring>:<message>`:
+/// the first turn of a workspace whose name contains the substring ends as an error with that message
+/// (used to exercise the plan-limit fallback and other error paths without burning a real quota). Fires once.
+fn test_fail_next_turn(ws_name: &str) -> Option<String> {
+    static FIRED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let spec = std::env::var("ORBIT_TEST_FAIL_NEXT_TURN").ok()?;
+    let message = fail_spec_match(&spec, ws_name)?;
+    (!FIRED.swap(true, std::sync::atomic::Ordering::SeqCst)).then_some(message)
+}
+
+/// The message of a `<substring>:<message>` spec when `ws_name` contains the substring.
+fn fail_spec_match(spec: &str, ws_name: &str) -> Option<String> {
+    let (needle, message) = spec.split_once(':')?;
+    let (needle, message) = (needle.trim(), message.trim());
+    (!needle.is_empty() && !message.is_empty() && ws_name.to_lowercase().contains(&needle.to_lowercase())).then(|| message.to_string())
+}
+
 fn deliver_message(app: &AppHandle, state: &AppState, ws: &Workspace, payload: String, images: Vec<ImageRef>) -> anyhow::Result<()> {
     let id = &ws.id;
+    // The turn "runs" and then ends as an error from the agent's side, the way a real usage-limit error arrives
+    // (asynchronously, after the send succeeded), so callers' failure handling sees the same sequence.
+    if let Some(message) = test_fail_next_turn(&ws.name) {
+        let running = state.db().set_status(id, "running")?;
+        emit_workspace(app, &running);
+        let (app, state, id) = (app.clone(), state.clone(), id.clone());
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            on_agent_event(&app, &state, &id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: true, error: Some(message), interrupted: false });
+        });
+        return Ok(());
+    }
     // A session that cannot start (binary missing, bad cwd) must end the turn visibly: the message is
     // already in the transcript, and callers waiting for TurnCompleted (Simplify, routines) would hang.
     let fail = |e: anyhow::Error| {
@@ -2099,6 +2128,16 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fail_spec_matches_by_name_substring() {
+        let spec = "orbfail:You've hit your usage limit";
+        assert_eq!(fail_spec_match(spec, "Part ORBFAIL one"), Some("You've hit your usage limit".into()));
+        assert_eq!(fail_spec_match(spec, "Another task"), None);
+        assert_eq!(fail_spec_match("no-colon", "no-colon"), None);
+        assert_eq!(fail_spec_match(":message", "anything"), None);
+        assert_eq!(fail_spec_match("name:", "name"), None);
+    }
 
     #[test]
     fn corrupt_db_is_moved_aside_and_recreated() {

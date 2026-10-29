@@ -15,6 +15,16 @@ use tauri::AppHandle;
 use tokio_tungstenite::tungstenite::Message;
 
 const API: &str = "https://slack.com/api";
+
+/// Test hook (e2e harness only): `ORBIT_TEST_SLACK_API_URL` replaces the Web API base, and when it is set a
+/// plain `ws://` socket URL from `apps.connections.open` is accepted so a local fake can stand in for Slack.
+fn api_base() -> String {
+    test_api_url().unwrap_or_else(|| API.to_string())
+}
+
+fn test_api_url() -> Option<String> {
+    std::env::var("ORBIT_TEST_SLACK_API_URL").ok().map(|u| u.trim().trim_end_matches('/').to_string()).filter(|u| !u.is_empty())
+}
 /// Slack accepts far more, but long messages are unreadable in a thread.
 const CHUNK: usize = 3000;
 const REPORT_CHARS: usize = 600;
@@ -316,7 +326,7 @@ pub struct AuthInfo {
 async fn call(token: &str, method: &str, body: Value) -> Result<Value, String> {
     let client = reqwest::Client::builder().timeout(Duration::from_secs(20)).build().map_err(err)?;
     let reply = client
-        .post(format!("{API}/{method}"))
+        .post(format!("{}/{method}", api_base()))
         .bearer_auth(token)
         .json(&body)
         .send()
@@ -431,11 +441,31 @@ async fn session(app: &AppHandle, state: &AppState, bot: &str, appt: &str, backo
     let me = auth_test(bot).await?;
     let opened = call(appt, "apps.connections.open", json!({})).await.map_err(|e| format!("apps.connections.open: {e}"))?;
     let url = opened["url"].as_str().ok_or("Slack gave no socket url")?.to_string();
+    if url.starts_with("ws://") && test_api_url().is_some() {
+        let authority = plain_authority(&url).ok_or("unexpected socket url")?;
+        let tcp = tokio::net::TcpStream::connect(authority.as_str()).await.map_err(|e| format!("could not connect: {e}"))?;
+        let (ws, _) = tokio_tungstenite::client_async(url.as_str(), tcp).await.map_err(|e| format!("WebSocket failed: {e}"))?;
+        return pump(app, state, bot, &me, ws, backoff).await;
+    }
     let (host, port) = host_of(&url).ok_or("unexpected socket url")?;
     let tcp = tokio::net::TcpStream::connect((host.as_str(), port)).await.map_err(|e| format!("could not connect: {e}"))?;
     let name = tokio_rustls::rustls::pki_types::ServerName::try_from(host.clone()).map_err(|_| "bad socket host".to_string())?;
     let stream = tls().connect(name, tcp).await.map_err(|e| format!("TLS failed: {e}"))?;
-    let (mut ws, _) = tokio_tungstenite::client_async(url.as_str(), stream).await.map_err(|e| format!("WebSocket failed: {e}"))?;
+    let (ws, _) = tokio_tungstenite::client_async(url.as_str(), stream).await.map_err(|e| format!("WebSocket failed: {e}"))?;
+    pump(app, state, bot, &me, ws, backoff).await
+}
+
+/// `host:port` of a plain `ws://` URL (test hook only).
+fn plain_authority(url: &str) -> Option<String> {
+    let authority = url.strip_prefix("ws://")?.split(['/', '?']).next()?;
+    (!authority.is_empty()).then(|| authority.to_string())
+}
+
+/// Reads envelopes until the socket ends; shared by the TLS socket and the test hook's plain one.
+async fn pump<S>(app: &AppHandle, state: &AppState, bot: &str, me: &AuthInfo, mut ws: tokio_tungstenite::WebSocketStream<S>, backoff: &mut u64) -> Result<(), String>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
     let mut seen = Seen::default();
     loop {
         let next = tokio::time::timeout(Duration::from_secs(120), ws.next()).await;
@@ -590,6 +620,13 @@ mod tests {
 
     fn event(ev: Value) -> Value {
         json!({ "type": "events_api", "envelope_id": "env-1", "payload": { "event": ev } })
+    }
+
+    #[test]
+    fn plain_socket_urls_split_into_host_and_port() {
+        assert_eq!(plain_authority("ws://127.0.0.1:4555/link?ticket=t"), Some("127.0.0.1:4555".into()));
+        assert_eq!(plain_authority("wss://slack.com/link"), None);
+        assert_eq!(plain_authority("ws:///x"), None);
     }
 
     #[test]

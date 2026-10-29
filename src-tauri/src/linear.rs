@@ -15,6 +15,11 @@ use tauri::{AppHandle, State};
 
 const ENDPOINT: &str = "https://api.linear.app/graphql";
 
+/// `ORBIT_TEST_LINEAR_URL` (set only by the e2e harness) points the GraphQL calls at a local fake.
+fn endpoint() -> String {
+    std::env::var("ORBIT_TEST_LINEAR_URL").ok().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| ENDPOINT.to_string())
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LinearIssue {
@@ -236,7 +241,7 @@ pub fn comment_body(pr_url: &str, merged: bool) -> String {
 async fn graphql(token: &str, query: &str, variables: Value) -> Result<Value, String> {
     let client = reqwest::Client::builder().timeout(Duration::from_secs(20)).build().map_err(err)?;
     let reply = client
-        .post(ENDPOINT)
+        .post(endpoint())
         // Personal API keys go in the header as they are, without a Bearer prefix.
         .header("Authorization", token)
         .json(&json!({ "query": query, "variables": variables }))

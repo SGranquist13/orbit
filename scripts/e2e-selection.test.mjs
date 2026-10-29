@@ -48,7 +48,7 @@ test('list and help exit before resolving scratch or touching an app', () => {
 });
 
 test('catalog order and coverage match every registered scenario', () => {
-  for (const [catalog, files] of [[appSteps, ['e2e.mjs', 'e2e-batch-a.mjs', 'e2e-batch-b.mjs']], [githubSteps, ['e2e-github.mjs']]]) {
+  for (const [catalog, files] of [[appSteps, ['e2e.mjs', 'e2e-batch-a.mjs', 'e2e-batch-b.mjs', 'e2e-batch-d.mjs']], [githubSteps, ['e2e-github.mjs']]]) {
     const names = files.flatMap(file => [...fs.readFileSync(new URL(file, import.meta.url), 'utf8').matchAll(/await (?:h\.)?step\(['"]([^'"]+)['"]/g)].map(m => m[1]));
     if (catalog === appSteps) names.splice(names.indexOf('attachments-file'), 0, 'attachments-image', 'attachments-codex-image');
     assert.deepEqual(Object.keys(catalog), names);

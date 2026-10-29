@@ -25,8 +25,10 @@ fn exec_raw(program: &str, cwd: &Path, args: &[&str]) -> anyhow::Result<String> 
         let (wrapper, wrapped) = t.exec_argv(Some(&cwd.to_string_lossy()), program, &owned).expect("registered paths are remote");
         return crate::agent::transport::run_argv(&wrapper, &wrapped).map_err(|e| anyhow!("{program} {} failed: {e:#}", args.join(" ")));
     }
-    let mut cmd = Command::new(program);
-    cmd.args(args).current_dir(cwd);
+    // Test hook (ORBIT_TEST_GH_SHIM): `gh` runs a local fake; unchanged for everything else.
+    let (shimmed, shimmed_args) = crate::agent::transport::test_shim(program, args.iter().map(|a| a.to_string()).collect());
+    let mut cmd = Command::new(shimmed);
+    cmd.args(shimmed_args).current_dir(cwd);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

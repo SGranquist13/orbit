@@ -20,7 +20,7 @@ function PairingPanel({ pairing, onRefresh, onClose }: { pairing: RemotePairing;
   const left = useCountdown(pairing.expiresAt);
   const expired = left <= 0;
   return (
-    <div className="flex flex-wrap items-start gap-5 border-b border-line py-4">
+    <div data-pairing-uri={pairing.uri} className="flex flex-wrap items-start gap-5 border-b border-line py-4">
       {/* Functional exception to the greyscale rule: a QR code needs dark-on-light contrast to scan. */}
       <div
         aria-label="Pairing QR code"

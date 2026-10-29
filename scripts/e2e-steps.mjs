@@ -106,4 +106,11 @@ export const appSteps = {
   "codex-image-view": {"tags": ["codex", "agents", "external"], "needs": []},
   "codex-teammate-memory": {"tags": ["codex", "memory", "teammates"], "needs": []},
   "inbox-snooze-menu": {"tags": ["inbox"], "needs": []},
+  "linear-fake": {"tags": ["fake", "external", "linear"], "needs": []},
+  "slack-fake": {"tags": ["fake", "external", "slack"], "needs": []},
+  "local-models-fake": {"tags": ["fake", "external", "models"], "needs": []},
+  "remote-ssh-fake": {"tags": ["fake", "remote"], "needs": []},
+  "remote-docker-fake": {"tags": ["fake", "remote"], "needs": []},
+  "orchestrator-limit-fallback": {"tags": ["fake", "orchestrator"], "needs": []},
+  "phone-bridge-fake": {"tags": ["fake", "mobile"], "needs": []},
 };
