@@ -40,12 +40,12 @@ export function Memory() {
   const visible = proposals.filter((p) => scope === null ? p.scope === "user" : p.scope === "repo" && p.repoId === scope);
   const rows = [{ id: null, name: "You" }, ...repos.map((r) => ({ id: r.id, name: r.name }))];
   const lines = draft?.text.split("\n").filter((line) => query && line.toLowerCase().includes(query.toLowerCase())) ?? [];
-  return <div className="flex min-w-0 flex-1 flex-col bg-bg">
+  return <div data-memory className="flex min-w-0 flex-1 flex-col bg-bg">
     <header className="flex h-12 shrink-0 items-center px-6"><h1 className="text-[15px] font-semibold">Memory</h1></header>
     <div className="border-t-[1.5px] border-line" />
     <div className="flex min-h-0 flex-1">
       <div className="w-[300px] shrink-0 overflow-y-auto border-r-[1.5px] border-line p-2">
-        {rows.map((row) => { const count = proposals.filter((p) => row.id === null ? p.scope === "user" : p.scope === "repo" && p.repoId === row.id).length; return <button key={row.id ?? "user"} onClick={() => useMemory.getState().selectScope(row.id)} className={cn("flex w-full items-center rounded-[4px] px-3 py-2 text-left text-[12.5px] text-dim hover:bg-hover", scope === row.id && "bg-raised text-fg")}><span className="min-w-0 flex-1 truncate">{row.name}</span>{count > 0 && <span className="tabular-nums text-mute">{count}</span>}</button>; })}
+        {rows.map((row) => { const count = proposals.filter((p) => row.id === null ? p.scope === "user" : p.scope === "repo" && p.repoId === row.id).length; return <button data-memory-scope={row.id ?? "user"} key={row.id ?? "user"} onClick={() => useMemory.getState().selectScope(row.id)} className={cn("flex w-full items-center rounded-[4px] px-3 py-2 text-left text-[12.5px] text-dim hover:bg-hover", scope === row.id && "bg-raised text-fg")}><span className="min-w-0 flex-1 truncate">{row.name}</span>{count > 0 && <span className="tabular-nums text-mute">{count}</span>}</button>; })}
       </div>
       <div className="min-w-0 flex-1 overflow-y-auto px-6 py-5">
         <div className="flex items-center gap-4"><h2 className="flex-1 text-[15px] font-semibold">{rows.find((r) => r.id === scope)?.name ?? "You"}</h2><input aria-label="Search notes" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search notes" className="w-56 rounded-[4px] border-[1.5px] border-line bg-bg px-2 py-1.5 text-[12px] outline-none focus:border-line-strong" /></div>
@@ -69,7 +69,7 @@ function Proposal({ proposal: p }: { proposal: MemoryProposal }) {
   const workspace = useApp((s) => s.workspaces.find((w) => w.id === p.workspaceId));
   const [editing, setEditing] = useState(false); const [text, setText] = useState(p.text); const [busy, setBusy] = useState(false);
   const decide = async (accept: boolean) => { setBusy(true); try { if (accept) await useMemory.getState().accept(p.id, editing ? text : undefined); else await useMemory.getState().reject(p.id); } catch { setBusy(false); } };
-  return <div className="rounded-[4px] border-[1.5px] border-line bg-panel p-3 text-[12.5px]">
+  return <div data-memory-proposal={p.id} className="rounded-[4px] border-[1.5px] border-line bg-panel p-3 text-[12.5px]">
     {editing ? <input autoFocus aria-label="Edit suggestion" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) void decide(true); if (e.key === "Escape") { setText(p.text); setEditing(false); } }} className="w-full rounded-[3px] border-[1.5px] border-line bg-bg px-2 py-1 outline-none" /> : <p>{p.text}</p>}
     <p className="mt-1 text-mute">{p.reason}</p>
     {workspace && <button className="mt-1 text-mute underline hover:text-fg" onClick={() => useApp.getState().select(workspace.id)}>{workspace.name}</button>}

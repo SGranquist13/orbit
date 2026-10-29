@@ -244,7 +244,7 @@ export function TeammateAvatar({
   const id = `av${useId().replace(/:/g, "")}`;
   if (spec.portrait) {
     return (
-      <span aria-hidden className={cn("relative inline-block shrink-0 overflow-hidden align-middle", className)} style={{ width: size, height: size }}>
+      <span data-avatar={avatar} aria-hidden className={cn("relative inline-block shrink-0 overflow-hidden align-middle", className)} style={{ width: size, height: size }}>
         <img src={portraitUrl(spec.portrait)} alt="" draggable={false} className="absolute max-w-none object-contain" style={spec.portrait === "support" ? { width: "100%", height: "100%" } : { width: "150%", height: "150%", left: "-25%", top: "-25%" }} />
       </span>
     );
@@ -252,7 +252,7 @@ export function TeammateAvatar({
   const c = `var(--avatar-${spec.color})`;
   const Badge = spec.badge && size >= 20 ? BADGE_ICONS[spec.badge] : null;
   return (
-    <svg viewBox="0 0 40 40" width={size} height={size} className={cn("inline-block shrink-0", blink && "avatar-blink", className)} aria-hidden focusable="false">
+    <svg data-avatar={avatar} viewBox="0 0 40 40" width={size} height={size} className={cn("inline-block shrink-0", blink && "avatar-blink", className)} aria-hidden focusable="false">
       <defs>
         <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" style={{ stopColor: `color-mix(in srgb, ${c}, white 32%)` }} />

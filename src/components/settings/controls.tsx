@@ -64,7 +64,7 @@ export function Row({
 }) {
   const saved = useSaved((s) => (field ? s.at[field] !== undefined : false));
   return (
-    <div className={cn("border-b border-line py-3", stacked ? "space-y-2.5" : "flex items-start justify-between gap-6")}>
+    <div data-setting={field} className={cn("border-b border-line py-3", stacked ? "space-y-2.5" : "flex items-start justify-between gap-6")}>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2 text-[12.5px] font-medium">
           {label}

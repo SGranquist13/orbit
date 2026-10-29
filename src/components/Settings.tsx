@@ -107,6 +107,7 @@ export function Settings() {
           {SECTIONS.map((s) => (
             <button
               key={s.id}
+              data-settings-nav={s.id}
               onClick={() => jump(s.id)}
               aria-current={active === s.id ? "true" : undefined}
               className={cn(

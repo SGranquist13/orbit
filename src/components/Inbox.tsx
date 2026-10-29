@@ -405,6 +405,8 @@ function InboxRow({
 
   return (
     <li
+      data-inbox-workspace={ws.id}
+      data-focused={focused}
       onMouseEnter={onFocus}
       className={cn(
         "relative rounded-[5px] border-[1.5px] px-4 py-3 transition-colors",

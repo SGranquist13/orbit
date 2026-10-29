@@ -5,12 +5,13 @@
 //
 //   1. `bun run dev` (Vite on :1420; the debug build loads the UI from it)
 //   2. build once: cmd //c "scripts\\cargo.cmd build"
-//   3. node scripts/e2e.mjs [scratch-dir] [step]
+//   3. node scripts/e2e.mjs [scratch-dir] [step | --group tag[,tag] | --from step | --list | --help]
 //
 // Single step: `node scripts/e2e.mjs trunk-save-points`. <scratch-dir> defaults to <os tmpdir>/orbit-e2e and must be OUTSIDE any git repo (checked: git would
 // resolve plain folders in it to the enclosing repo). A single step runs after the cheap prerequisites
 // (boots-real-backend, add-repo); steps needing workspaces from earlier steps fail fast with
-// "needs the full suite". It gets a fresh `home/` (ORBIT_HOME) and `repo/` (a local git repo, no remote),
+// "needs the full suite". --group includes explicit earlier dependencies; --list prints tags without
+// launching; --from resumes the full suite using the existing scratch state. A fresh run gets a fresh `home/` (ORBIT_HOME) and `repo/` (a local git repo, no remote),
 // so the user's real ~/.orbit state is never touched. Screenshots land in <scratch-dir>/shots.
 
 import { execFileSync, spawn } from "node:child_process";
@@ -18,14 +19,15 @@ import fs from "node:fs";
 import os from "node:os";
 import zlib from "node:zlib";
 import path from "node:path";
+import { appSteps } from "./e2e-steps.mjs";
+import { batchA } from "./e2e-batch-a.mjs";
+import { selectSteps } from "./e2e-selection.mjs";
 import { TURN_ENDS, createHarness, killLeftovers, resolveScratch, sleep, uiHelpers } from "./e2e-harness.mjs";
 
-// `node scripts/e2e.mjs [scratch-dir] [step]`; a lone argument without path characters is a step name.
-const args = process.argv.slice(2);
-const stepOnly = args.length === 1 && !/[\\/:.]/.test(args[0]);
-const scratch = resolveScratch(stepOnly ? undefined : args[0], "orbit-e2e");
-const only = stepOnly ? args[0] : args[1]; // optional: run a single step by name
-const h = createHarness({ scratch, only });
+const selection = selectSteps(appSteps);
+const { only, from } = selection;
+const scratch = resolveScratch(selection.scratchArg, "orbit-e2e");
+const h = createHarness({ scratch, ...selection });
 const ui = uiHelpers(h);
 const { home, launch, quit, cdp, js, waitFor, until, key, chord, type, shot, invoke, step } = h;
 const repo = path.join(scratch, "repo");
@@ -66,21 +68,24 @@ const focusInboxRow = async (name) => {
 
 // ── Scenario ──────────────────────────────────────────────────
 killLeftovers(scratch);
-fs.rmSync(scratch, { recursive: true, force: true });
-fs.mkdirSync(home, { recursive: true });
-fs.mkdirSync(repo, { recursive: true });
-const git = (...a) => new Promise((res, rej) => spawn("git", a, { cwd: repo, stdio: "ignore" }).on("exit", (c) => (c ? rej(new Error(`git ${a.join(" ")}`)) : res())));
-fs.writeFileSync(path.join(repo, "README.md"), "# Demo\n\nScratch repo for Orbit e2e.\n");
-fs.writeFileSync(path.join(repo, "package.json"), JSON.stringify({ name: "repo-lib" }, null, 2) + "\n");
-fs.writeFileSync(path.join(repo, "math.ts"), "export function add(a: number, b: number) {\n  return a + b;\n}\n");
-// A sibling project that consumes `repo`, for the attached-folders step.
+if (from && !fs.existsSync(path.join(home, "state.db"))) throw new Error("--from needs an existing scratch run");
 const consumer = path.join(scratch, "consumer");
-fs.mkdirSync(consumer, { recursive: true });
-fs.writeFileSync(path.join(consumer, "package.json"), JSON.stringify({ name: "consumer", dependencies: { "repo-lib": "file:../repo" } }, null, 2) + "\n");
-fs.writeFileSync(path.join(consumer, "README.md"), "# Consumer\n\nThe unique marker word is ZEBRA-42.\n");
-await git("init", "-q", "-b", "main");
-await git("add", "-A");
-await git("-c", "user.name=e2e", "-c", "user.email=e2e@example.com", "commit", "-qm", "init");
+const git = (...a) => new Promise((res, rej) => spawn("git", a, { cwd: repo, stdio: "ignore" }).on("exit", (c) => (c ? rej(new Error(`git ${a.join(" ")}`)) : res())));
+if (!from) {
+  fs.rmSync(scratch, { recursive: true, force: true });
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(repo, { recursive: true });
+  fs.writeFileSync(path.join(repo, "README.md"), "# Demo\n\nScratch repo for Orbit e2e.\n");
+  fs.writeFileSync(path.join(repo, "package.json"), JSON.stringify({ name: "repo-lib" }, null, 2) + "\n");
+  fs.writeFileSync(path.join(repo, "math.ts"), "export function add(a: number, b: number) {\n  return a + b;\n}\n");
+  // A sibling project that consumes `repo`, for the attached-folders step.
+  fs.mkdirSync(consumer, { recursive: true });
+  fs.writeFileSync(path.join(consumer, "package.json"), JSON.stringify({ name: "consumer", dependencies: { "repo-lib": "file:../repo" } }, null, 2) + "\n");
+  fs.writeFileSync(path.join(consumer, "README.md"), "# Consumer\n\nThe unique marker word is ZEBRA-42.\n");
+  await git("init", "-q", "-b", "main");
+  await git("add", "-A");
+  await git("-c", "user.name=e2e", "-c", "user.email=e2e@example.com", "commit", "-qm", "init");
+}
 
 // Pack installs only accept https:// or git@ URLs; git itself rewrites this fake host to the local pack source (packs steps).
 process.env.GIT_CONFIG_COUNT = "1";
@@ -109,7 +114,7 @@ await step("boots-real-backend", async () => {
   if (!info.tauri) throw new Error(`not running inside Tauri (mock?): ${JSON.stringify(info)}`);
   const packs = await invoke("list_packs");
   if (!packs.some((p) => p.name === "shipkit" && p.builtin)) throw new Error("shipkit not installed into ORBIT_HOME");
-  if (packs.length !== 1) throw new Error(`expected only shipkit, got ${packs.map((p) => p.name)}`);
+  if (!from && packs.length !== 1) throw new Error(`expected only shipkit, got ${packs.map((p) => p.name)}`);
   await shot("01-empty");
 }, { always: true });
 
@@ -2685,4 +2690,5 @@ await step("orbit-mcp-server", async () => {
   }
 });
 
+await batchA({ h, ui, mkWs, selectWsInSidebar, withSettings, openSettingsView, closeSettingsView, ensureInbox, ensureTeammates, reloadUi, throwaway, repo });
 await h.finish();

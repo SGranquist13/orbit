@@ -92,7 +92,7 @@ pub struct Plan {
 }
 
 pub fn plan(s: &Settings, task: Task) -> Option<Plan> {
-    let claude = Backend::Claude { model: if task == Task::PairReview { "haiku".into() } else { s.suggestion_model.clone() } };
+    let claude = Backend::Claude { model: if task == Task::PairReview || (task == Task::MemorySuggest && s.model_memory_suggest == "haiku") { "haiku".into() } else { s.suggestion_model.clone() } };
     match task.setting(s) {
         "off" if task.optional() => None,
         v if v.starts_with("local:") => {
@@ -501,6 +501,9 @@ mod tests {
     fn memory_suggestions_are_optional() {
         let mut s = Settings::default();
         assert!(matches!(plan(&s, Task::MemorySuggest).unwrap().primary, Backend::Claude { .. }));
+        s.suggestion_model = "sonnet".into();
+        s.model_memory_suggest = "haiku".into();
+        assert_eq!(plan(&s, Task::MemorySuggest).unwrap().primary, Backend::Claude { model: "haiku".into() });
         s.model_memory_suggest = "off".into();
         assert_eq!(plan(&s, Task::MemorySuggest), None);
         s.model_memory_suggest = "local:small".into();

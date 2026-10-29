@@ -60,7 +60,7 @@ export function killLeftovers(scratch) {
 const FATAL_PAGE_ERROR = /Warning: |same key|Maximum update depth|Cannot update a component/;
 const HARMLESS_PAGE_ERRORS = [];
 
-export function createHarness({ scratch, port = 9333, only }) {
+export function createHarness({ scratch, port = 9333, only, selected, catalog }) {
   const exe = path.join(root, "src-tauri", "target", "debug", "orbit.exe");
   const home = path.join(scratch, "home");
   const shots = path.join(scratch, "shots");
@@ -79,6 +79,8 @@ export function createHarness({ scratch, port = 9333, only }) {
       env: {
         ...process.env,
         ORBIT_HOME: home,
+        // Enables inert, debug-build-only memory proposal and pipeline-observation hooks.
+        ORBIT_TEST_COUNTERS: "1",
         WEBVIEW2_USER_DATA_FOLDER: path.join(scratch, "webview2"),
         // The fake microphone plays this recording once per capture ("Reply with the word pong."), and
         // getUserMedia is granted without a prompt.
@@ -222,10 +224,16 @@ export function createHarness({ scratch, port = 9333, only }) {
 
   /** opts.always: runs even when a single step is selected (cheap prerequisites). */
   async function step(name, fn, opts = {}) {
-    if (only && only !== name && !opts.always) return;
+    if (catalog && !catalog[name]) throw new Error(`Missing step metadata: ${name}`);
+    if (selected ? !selected.has(name) : only && only !== name && !opts.always) return;
     const t0 = Date.now();
     const errorsBefore = pageErrors.length;
     try {
+      for (const dep of catalog?.[name]?.needs ?? []) {
+        if (only && !selected?.has(dep)) throw new Error(`step "${name}" needs the full suite or --group (missing ${dep})`);
+        const result = results.find(r => r.name === dep);
+        if (result && !result.ok) throw new Error(`prerequisite failed: ${dep}`);
+      }
       await fn();
       const bad = pageErrors.slice(errorsBefore).map(String).filter((e) => FATAL_PAGE_ERROR.test(e) && !HARMLESS_PAGE_ERRORS.some((h) => h.test(e)));
       if (bad.length) throw new Error(`page error during the step: ${bad[0].split(/\r?\n/)[0].slice(0, 300)}`);
@@ -247,7 +255,7 @@ export function createHarness({ scratch, port = 9333, only }) {
     process.exit(failed.length ? 1 : 0);
   }
 
-  return { home, launch, quit, cdp, js, waitFor, until, key, chord, type, shot, invoke, setFileInputFiles, autoConfirm, step, finish, results };
+  return { home, launch, quit, cdp, js, waitFor, until, key, chord, type, shot, invoke, setFileInputFiles, autoConfirm, step, finish, results, consoleErrors: () => [...pageErrors] };
 }
 
 // ── UI helpers shared by scenarios ───────────────────────────
@@ -259,7 +267,7 @@ export function uiHelpers(h) {
    * Creates a workspace through the dialog and resolves once it exists and is the one on screen
    * (worktree creation takes a few seconds; until then the previous workspace is still showing).
    */
-  async function newWorkspace({ prompt, agent = "claude", model, profile }) {
+  async function newWorkspace({ prompt, name, agent = "claude", model, profile }) {
     const known = new Set((await h.invoke("list_workspaces")).map((w) => w.id));
     const dialog = `return !!document.querySelector('textarea[placeholder^="Describe the task"]')`;
     // Use the global New workspace action: Ctrl+N creates a file while Code is visible.
@@ -274,6 +282,10 @@ export function uiHelpers(h) {
     });
     await h.js(`document.querySelector('textarea[placeholder^="Describe the task"]').focus()`);
     await h.type(prompt);
+    if (name) {
+      await h.js(`document.querySelector('input[placeholder="Name (optional)"]').focus()`);
+      await h.type(name);
+    }
     await h.js(`[...document.querySelectorAll('button')].find(b => b.innerText.trim() === ${JSON.stringify(agent === "codex" ? "Codex" : "Claude")})?.click()`);
     if (profile) await h.js(`document.querySelector('[data-testid=profile-change]')?.click()`);
     if (profile) await h.js(`document.querySelector('button[data-profile=${JSON.stringify(profile)}]')?.click()`);
@@ -283,7 +295,8 @@ export function uiHelpers(h) {
         Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, ${JSON.stringify(model)});
         sel.dispatchEvent(new Event('change', { bubbles: true }));`);
     }
-    await h.key("Enter", { ctrl: true });
+    if (!prompt && name) await h.js(`[...document.querySelectorAll('[data-testid=new-workspace] button')].find(b => b.innerText.trim() === 'Create').click()`);
+    else await h.key("Enter", { ctrl: true });
     const ws = await h.until("new workspace created", async () => (await h.invoke("list_workspaces")).find((w) => !known.has(w.id)), 60_000, 500);
     await h.waitFor("new workspace on screen", `return document.querySelector('header h1')?.innerText === ${JSON.stringify(ws.name)}`, 15_000);
     return ws;

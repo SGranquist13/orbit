@@ -48,7 +48,7 @@ export function OrbitHero({ size }: { size: number }) {
 
   const p = PLANET * size;
   return (
-    <div className="pointer-events-none relative" style={{ width: size, height: size }} aria-hidden>
+    <div data-orbit-hero className="pointer-events-none relative" style={{ width: size, height: size }} aria-hidden>
       {/* Faint dotted orbit path. */}
       <svg className="absolute inset-0 z-0 text-line-strong" width={size} height={size}>
         <ellipse

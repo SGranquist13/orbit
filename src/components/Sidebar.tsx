@@ -290,6 +290,7 @@ function NavItem({
   return (
     <button
       onClick={onClick}
+      data-nav={label}
       title={kbd ? `${label} (${kbd})` : undefined}
       className={cn(
         "flex h-7 w-full items-center gap-2.5 rounded-[4px] px-2 text-[12.5px] font-medium transition-colors",
@@ -299,7 +300,7 @@ function NavItem({
       {icon}
       <span className="min-w-0 flex-1 truncate text-left">{label}</span>
       {!!count && (
-        <span className="rounded-[3px] bg-fg px-1.5 text-[10px] font-semibold leading-4 tabular-nums text-bg">{count}</span>
+        <span data-nav-count className="rounded-[3px] bg-fg px-1.5 text-[10px] font-semibold leading-4 tabular-nums text-bg">{count}</span>
       )}
       {/* With a count badge there is no room for the shortcut too; it moves to the tooltip. */}
       {kbd && !count && <Kbd>{kbd}</Kbd>}
@@ -406,7 +407,7 @@ function WorkspaceMenu({ ws, x, y, onRename, onClose }: { ws: Workspace; x: numb
   const fail = (e: unknown) => useApp.getState().setError(String(e));
   const items: MenuItem[] = [
     { label: "Rename", run: onRename },
-    { label: "Open worktree folder", run: () => void revealItemInDir(ws.path).catch(fail) },
+    { label: "Reveal in Explorer", run: () => void revealItemInDir(ws.path).catch(fail) },
     { label: "Copy branch name", run: () => void navigator.clipboard.writeText(ws.branch).catch(fail) },
     "sep",
     { label: "New session", run: () => void useApp.getState().newSession(ws.id) },
@@ -537,6 +538,7 @@ function WorkspaceRow({ ws, label, suffix }: { ws: Workspace; label?: string; su
         />
       )}
       <button
+        data-workspace={ws.id}
         onClick={(e) => (e.ctrlKey || e.metaKey ? useApp.getState().toggleBulk(ws.id) : useApp.getState().select(ws.id))}
         onContextMenu={(e) => {
           e.preventDefault();

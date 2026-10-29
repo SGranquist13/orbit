@@ -493,7 +493,7 @@ impl Settings {
         }
         crate::setup::matcher(std::path::Path::new("."), &self.test_globs).map_err(|e| format!("Invalid test globs: {e}"))?;
         if self.goal_default_turns == 0 || self.goal_default_minutes == 0 { return Err("Goal defaults must be positive".into()); }
-        check_task_model("modelMemorySuggest", &self.model_memory_suggest, true)?;
+        if self.model_memory_suggest != "haiku" { check_task_model("modelMemorySuggest", &self.model_memory_suggest, true)?; }
         check("memorySuggest", &self.memory_suggest, MEMORY_SUGGEST_MODES)?;
         if !(1..=600).contains(&self.local_timeout_secs) {
             return Err(format!("invalid localTimeoutSecs {} (expected 1-600)", self.local_timeout_secs));
@@ -763,6 +763,7 @@ mod tests {
         assert!(d.memory_enabled);
         assert_eq!(d.memory_suggest, "suggest");
         assert_eq!(d.model_memory_suggest, "default");
+        assert_eq!(d.patched(&json!({"modelMemorySuggest":"haiku"})).unwrap().model_memory_suggest, "haiku");
         let s = d.patched(&json!({"memoryEnabled":false,"memorySuggest":"auto","modelMemorySuggest":"off"})).unwrap();
         assert!(!s.memory_enabled);
         assert_eq!(s.memory_suggest, "auto");

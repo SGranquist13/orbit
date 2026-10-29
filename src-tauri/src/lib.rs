@@ -1852,7 +1852,8 @@ pub fn run() {
             routines::start(app.handle().clone(), state);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler({
+            let normal: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
             insights::insights_report, insights::run_postmortem, insights::postmortem_save, insights::weekly_digest_get, insights::weekly_digest_dismiss,
             mcp_server::mcp_server_status, mcp_server::mcp_server_regenerate,
             targets::list_targets, targets::save_target, targets::delete_target, targets::test_target,
@@ -2077,7 +2078,17 @@ pub fn run() {
             routines::run_routine_now,
             routines::routine_runs,
             routines::preview_schedule,
-        ])
+            ];
+            move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
+                // Test commands are registered only in debug builds; each also requires the E2E env gate.
+                #[cfg(debug_assertions)]
+                if matches!(invoke.message.command(), "memory_test_propose" | "test_counters") {
+                    let debug: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![memory::memory_test_propose, memory::test_counters];
+                    return debug(invoke);
+                }
+                normal(invoke)
+            }
+        })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_, event| {

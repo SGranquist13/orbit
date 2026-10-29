@@ -17,9 +17,9 @@ const statusColor: Record<WorkspaceStatus, string> = {
 /** Square "pixel" status marker. */
 export function StatusDot({ status, unread }: { status: WorkspaceStatus; unread?: boolean }) {
   return (
-    <span className="relative inline-flex size-2 shrink-0">
+    <span data-status={status} className="relative inline-flex size-2 shrink-0">
       <span className={cn("size-2", statusColor[status])} />
-      {unread && <span className="absolute -right-1 -top-1 size-1.5 bg-info ring-2 ring-panel" />}
+      {unread && <span data-unread className="absolute -right-1 -top-1 size-1.5 bg-info ring-2 ring-panel" />}
     </span>
   );
 }

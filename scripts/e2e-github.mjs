@@ -4,11 +4,17 @@
 // to the maintainer's gh login). The sandbox's CI fails whenever a file named FAIL exists.
 //
 //   1. `bun run dev` running, debug build present (see scripts/e2e.mjs)
-//   2. node scripts/e2e-github.mjs <scratch-dir> [step]
+//   2. node scripts/e2e-github.mjs [scratch-dir] [step | --group tag[,tag] | --from step | --list | --help]
+// --group includes earlier dependencies; --from preserves the prior scratch run; --list never launches.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { githubSteps } from "./e2e-github-steps.mjs";
+import { selectSteps } from "./e2e-selection.mjs";
 import { TURN_ENDS, createHarness, killLeftovers, resolveScratch, sleep, uiHelpers } from "./e2e-harness.mjs";
+
+const selection = selectSteps(githubSteps);
+const { only, from } = selection;
 
 // The maintainer's sandbox is the default only for the maintainer's own gh login; everyone else must
 // bring their own private repo.
@@ -33,8 +39,7 @@ e2e:github creates and closes real PRs and issues, so it needs a throwaway PRIVA
 Requires gh to be logged in with the repo scope.`);
   process.exit(1);
 }
-const scratch = resolveScratch(process.argv[2], "orbit-e2e-github"); // must be outside any git repo
-const only = process.argv[3];
+const scratch = resolveScratch(selection.scratchArg, "orbit-e2e-github"); // must be outside any git repo
 const repo = path.join(scratch, "repo");
 const consumer = path.join(scratch, "consumer");
 const stamp = Date.now().toString(36);
@@ -61,19 +66,22 @@ const closePr = (number, branch) => {
 
 // ── Scenario setup ────────────────────────────────────────────
 killLeftovers(scratch);
-fs.rmSync(scratch, { recursive: true, force: true });
-fs.mkdirSync(scratch, { recursive: true });
-execFileSync("gh", ["repo", "clone", SANDBOX, repo, "--", "-q"], { stdio: "ignore" });
-// Leftovers from earlier runs would confuse PR lookups.
-for (const { number, headRefName } of gh(["pr", "list", "--state", "open", "--json", "number,headRefName"])) closePr(number, headRefName);
-fs.mkdirSync(consumer, { recursive: true });
-fs.writeFileSync(path.join(consumer, "package.json"), JSON.stringify({ name: "sandbox-app", type: "module", dependencies: { "sandbox-lib": "file:../repo" } }, null, 2) + "\n");
-fs.writeFileSync(path.join(consumer, "index.js"), 'import { greet } from "sandbox-lib";\n\nconsole.log(greet("Orbit"));\n');
+if (from && !fs.existsSync(path.join(scratch, "home", "state.db"))) throw new Error("--from needs an existing scratch run");
+if (!from) {
+  fs.rmSync(scratch, { recursive: true, force: true });
+  fs.mkdirSync(scratch, { recursive: true });
+  execFileSync("gh", ["repo", "clone", SANDBOX, repo, "--", "-q"], { stdio: "ignore" });
+  // Leftovers from earlier runs would confuse PR lookups.
+  for (const { number, headRefName } of gh(["pr", "list", "--state", "open", "--json", "number,headRefName"])) closePr(number, headRefName);
+  fs.mkdirSync(consumer, { recursive: true });
+  fs.writeFileSync(path.join(consumer, "package.json"), JSON.stringify({ name: "sandbox-app", type: "module", dependencies: { "sandbox-lib": "file:../repo" } }, null, 2) + "\n");
+  fs.writeFileSync(path.join(consumer, "index.js"), 'import { greet } from "sandbox-lib";\n\nconsole.log(greet("Orbit"));\n');
+}
 
 // The sandbox comments below are posted as the maintainer, whom Orbit's review-comment detection ignores
 // (it is the signed-in "viewer"). This makes Orbit treat another login as the viewer, so they count as a reviewer's.
 process.env.ORBIT_GH_VIEWER = "e2e-not-the-maintainer";
-const h = createHarness({ scratch, only });
+const h = createHarness({ scratch, ...selection });
 const ui = uiHelpers(h);
 const shipPanel = `[...document.querySelectorAll('aside')].find(a => /CHANGES/i.test(a.innerText))`;
 const panelButton = (label) => `[...(${shipPanel})?.querySelectorAll('button') ?? []].find(b => b.innerText.trim() === ${JSON.stringify(label)})`;
@@ -84,9 +92,15 @@ await h.invoke("add_repo", { path: repo });
 await h.js(`location.reload()`);
 await sleep(1500);
 
-let shipWs;
+// Resume cross-step workspace references by id; model-generated names may change.
+const stateFile = path.join(scratch, "scenario-state.json");
+const scenario = from && fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, "utf8")) : {};
+const saveScenario = (key, ws) => { scenario[key] = ws.id; fs.writeFileSync(stateFile, JSON.stringify(scenario)); };
+const previous = from ? await h.invoke("list_workspaces") : [];
+let shipWs = previous.find(w => w.id === scenario.shipWs);
 await h.step("ship-opens-draft-pr", async () => {
   shipWs = await ui.newWorkspace({ model: "haiku", prompt: `Create a file notes/hello-${stamp}.txt containing the single line: hi. Do not commit.` });
+  saveScenario("shipWs", shipWs);
   await ui.waitTurn(0);
   await ui.clickChip("ship");
   await ui.waitTurn(1, 300_000);
@@ -133,9 +147,10 @@ await h.step("ready-and-merge", async () => {
   await h.shot("gh-02-merged");
 });
 
-let failWs;
+let failWs = previous.find(w => w.id === scenario.failWs);
 await h.step("fix-ci-from-inbox", async () => {
   failWs = await ui.newWorkspace({ model: "haiku", prompt: "Add a file notes/todo.md with a short three-item todo list. Do not commit." });
+  saveScenario("failWs", failWs);
   await ui.waitTurn(0);
   await ui.clickChip("ship");
   await ui.waitTurn(1, 300_000);
