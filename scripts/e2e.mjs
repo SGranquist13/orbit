@@ -31,7 +31,7 @@ import { batchB } from "./e2e-batch-b.mjs";
 import { batchC } from "./e2e-batch-c.mjs";
 import { batchD, startFakes } from "./e2e-batch-d.mjs";
 import { selectSteps } from "./e2e-selection.mjs";
-import { TURN_ENDS, createHarness, killLeftovers, resolveScratch, sleep, uiHelpers } from "./e2e-harness.mjs";
+import { E2E_CODEX_MODEL, TURN_ENDS, createHarness, killLeftovers, resolveScratch, sleep, uiHelpers } from "./e2e-harness.mjs";
 
 const selection = selectSteps(appSteps);
 const { only, from } = selection;
@@ -122,6 +122,8 @@ await step("boots-real-backend", async () => {
     info = await js(probe);
   }
   if (!info.tauri) throw new Error(`not running inside Tauri (mock?): ${JSON.stringify(info)}`);
+  // The run has its own ORBIT_HOME, so these cheap defaults never touch your real settings.
+  await invoke("update_settings", { patch: { defaultModelCodex: E2E_CODEX_MODEL, orchestratorCodexModel: E2E_CODEX_MODEL, orchestratorReviewCodexModel: E2E_CODEX_MODEL, orchestratorClaudeModel: "haiku", orchestratorReviewClaudeModel: "haiku", simplifyModel: "haiku", reviewModel: "haiku", suggestionModel: "haiku" } });
   const packs = await invoke("list_packs");
   if (!packs.some((p) => p.name === "shipkit" && p.builtin)) throw new Error("shipkit not installed into ORBIT_HOME");
   if (!from && packs.length !== 1) throw new Error(`expected only shipkit, got ${packs.map((p) => p.name)}`);
@@ -1289,7 +1291,7 @@ await step("packs-install-lifecycle", async () => {
 await step("workspace-pack-toggles", async () => {
   await withPack(async () => {
     const ws = await mkWs("pack switch claude");
-    const other = await mkWs("pack switch codex", { agent: "codex", model: null });
+    const other = await mkWs("pack switch codex", { agent: "codex", model: E2E_CODEX_MODEL });
     const pins = await invoke("get_pins");
     try {
       await invoke("set_pins", { pins: [...pins, "e2epack:hello"] });
@@ -1381,7 +1383,7 @@ await step("pins-and-palette-skill", async () => {
 
 await step("codex-inlined-skill", async () => {
   await withPack(async () => {
-    const ws = await mkWs("codex skill ws", { agent: "codex", model: null });
+    const ws = await mkWs("codex skill ws", { agent: "codex", model: E2E_CODEX_MODEL });
     await waitFor("sidebar row", `${DOM} return !!sidebarRow("codex skill ws")`, 10_000);
     await selectWsInSidebar("codex skill ws");
     await paletteRun("/e2epack:hello", "/e2epack:hello");
@@ -2099,7 +2101,7 @@ for (const [name, agent] of [["attachments-image", "claude"], ["attachments-code
   await step(name, async () => {
     const png = path.join(attachDir, "red.png");
     fs.writeFileSync(png, solidPng(RED));
-    const ws = await attachWs(`${name} ws`, agent === "codex" ? { agent: "codex", model: null } : {});
+    const ws = await attachWs(`${name} ws`, agent === "codex" ? { agent: "codex", model: E2E_CODEX_MODEL } : {});
     await h.setFileInputFiles("[data-attach-input]", [png]);
     await waitFor("thumbnail in the strip", `return !!document.querySelector('[data-pending-strip] [data-pending-image] img')`, 10_000);
     await waitFor("thumbnail uploaded", STRIP_READY, 20_000);

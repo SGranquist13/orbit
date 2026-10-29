@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { sleep } from './e2e-harness.mjs';
+import { E2E_CODEX_MODEL, sleep } from './e2e-harness.mjs';
 
 export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, openSettingsView, closeSettingsView, ensureInbox, reloadUi, scratch, solidPng }) {
   const { step, invoke, js, waitFor, until, key, type } = h;
@@ -331,7 +331,7 @@ export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
   await step('codex-rewind', async () => scenario(async () => {
     await configured({ saveCommits: true, commitMessages: 'prompt' }, async () => {
       // Match the existing Codex steps: null selects the installed CLI's default model.
-      const ws = await openWs('E2E Codex rewind', { agent: 'codex', model: null });
+      const ws = await openWs('E2E Codex rewind', { agent: 'codex', model: E2E_CODEX_MODEL });
       try {
         for (const [i, file, word] of [[1, 'ONE.txt', 'one'], [2, 'TWO.txt', 'two']]) {
           await send(`Write ${file} containing ${word}; do not commit; reply done.`);
@@ -369,7 +369,7 @@ export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
     try {
       const probe = await invoke('test_mcp_server', { server });
       if (probe.name !== 'echo-word') throw new Error('MCP probe failed');
-      ws = await openWs('E2E Codex MCP', { agent: 'codex', model: null });
+      ws = await openWs('E2E Codex MCP', { agent: 'codex', model: E2E_CODEX_MODEL });
       await invoke('set_workspace_mcp_servers', { id: ws.id, disabled: (await invoke('list_mcp_servers')).filter(s => s.id !== server.id).map(s => s.id) });
       await send('Call echo_word with word PING; reply only with the tool result.');
       await finished(ws.id);
@@ -381,7 +381,7 @@ export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
   }));
 
   await step('codex-image-view', async () => scenario(async () => {
-    const ws = await openWs('E2E Codex image view', { agent: 'codex', model: null });
+    const ws = await openWs('E2E Codex image view', { agent: 'codex', model: E2E_CODEX_MODEL });
     fs.writeFileSync(path.join(ws.path, 'red.png'), solidPng([255, 0, 0], 8));
     try {
       await send('Use view_image on red.png and say its main colour in one word.');
@@ -398,7 +398,7 @@ export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
   }));
 
   await step('codex-teammate-memory', async () => scenario(async () => {
-    const t = await invoke('save_teammate', { input: { name: 'E2E Codex Notes', avatar: '', description: 'Keeps personal notes.', agent: 'codex', model: null, profile: null, repos: [], readonly: false, instructions: 'Only edit your own notes file. Answer in one word.' } });
+    const t = await invoke('save_teammate', { input: { name: 'E2E Codex Notes', avatar: '', description: 'Keeps personal notes.', agent: 'codex', model: E2E_CODEX_MODEL, profile: null, repos: [], readonly: false, instructions: 'Only edit your own notes file. Answer in one word.' } });
     let id;
     try {
       const sent = await invoke('teammate_send', { slug: t.slug, text: 'Append the word ORBIT-NOTE to your notes file, then reply done', repoId: null, newTask: null });

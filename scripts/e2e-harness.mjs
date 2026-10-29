@@ -8,6 +8,9 @@ import os from "node:os";
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Every Codex turn in e2e uses the cheapest Codex model; a null model would fall back to the
+// Codex CLI default (gpt-6-astra on this machine), the most expensive one. Override with ORBIT_E2E_CODEX_MODEL.
+export const E2E_CODEX_MODEL = process.env.ORBIT_E2E_CODEX_MODEL || "gpt-6-luna";
 
 /**
  * Resolves the scratch dir. Default: <tmpdir>/<name> (outside any git repo); an explicit CLI arg
@@ -269,6 +272,7 @@ export function uiHelpers(h) {
    * (worktree creation takes a few seconds; until then the previous workspace is still showing).
    */
   async function newWorkspace({ prompt, name, agent = "claude", model, profile }) {
+    if (agent === "codex" && !model) model = E2E_CODEX_MODEL;
     const known = new Set((await h.invoke("list_workspaces")).map((w) => w.id));
     const dialog = `return !!document.querySelector('textarea[placeholder^="Describe the task"]')`;
     // Use the global New workspace action: Ctrl+N creates a file while Code is visible.
