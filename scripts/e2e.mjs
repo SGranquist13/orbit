@@ -1612,7 +1612,7 @@ await step("goal-mode", async () => {
   } finally {
     await invoke("set_check_command", { repoId, cmd: previous.override });
   }
-});
+}, { failFast: false }); // the budget part expects a budget goal
 
 // Written for Wave 4.1A; intentionally not run as part of implementation.
 await step("goal-test-first", async () => {

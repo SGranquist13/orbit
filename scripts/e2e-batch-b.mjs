@@ -181,7 +181,7 @@ export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
       await goalButton(impossible, 'Stop');
       await goalStatus(impossible, 'stopped');
     } finally { await stopGoal(ws); }
-  }));
+  }), { failFast: false }); // expects a budget goal
 
   await step('goal-ui-pause-resume', async () => scenario(async () => {
     const ws = await openWs('E2E goal pause');
@@ -200,7 +200,7 @@ export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
       await goalButton(objective, 'Stop');
       await goalStatus(objective, 'stopped');
     } finally { await stopGoal(ws); }
-  }));
+  }), { failFast: false }); // always-failing check with a small turn budget
 
   await step('orchestrator-ui', async () => scenario(async () => {
     // Task overrides accept default/local only; default routes through suggestionModel=haiku above.

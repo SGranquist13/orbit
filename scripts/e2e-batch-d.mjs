@@ -364,7 +364,7 @@ export async function batchD({ h, mkWs, selectWsInSidebar, withSettings, openSet
         for (const o of plans) if (!["done", "cancelled"].includes(o.status)) await invoke("orchestrate_cancel", { id: o.id }).catch(() => {});
       }
     });
-  });
+  }, { failFast: false }); // a part is meant to fail (plan-limit fallback)
 
   // ---------------------------------------------------------------- phone bridge
   await step("phone-bridge-fake", async () => {

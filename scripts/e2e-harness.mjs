@@ -226,36 +226,195 @@ export function createHarness({ scratch, port = 9333, only, selected, catalog })
     await js(`window.__ORBIT_AUTOCONFIRM__ = ${answer}; return true;`);
   }
 
-  /** opts.always: runs even when a single step is selected (cheap prerequisites). */
+  // ── Progress, heartbeat and stall handling ───────────────────
+  const runStart = Date.now();
+  const HEARTBEAT_MS = 60_000;
+  const FAILFAST_MS = 10_000;
+  const DEFAULT_STEP_TIMEOUT_MS = (Number(process.env.ORBIT_E2E_STEP_TIMEOUT_MIN) || 8) * 60_000;
+  let current = null; // { name, t0 }
+  let lastActivity = "";
+  const clock = (d = new Date()) => d.toTimeString().slice(0, 8);
+  const fmtDur = (ms) => `${Math.floor(ms / 60_000)}m${String(Math.floor((ms % 60_000) / 1000)).padStart(2, "0")}s`;
+  const withLimit = (p, ms) => Promise.race([p, sleep(ms).then(() => { throw new Error("slow call"); })]);
+  const counts = () => ({
+    passed: results.filter((r) => r.ok).length,
+    failed: results.filter((r) => !r.ok).length,
+    skipped: results.filter((r) => r.skipped).length,
+  });
+
+  function writeProgress() {
+    try {
+      fs.mkdirSync(scratch, { recursive: true });
+      const doc = {
+        startedAt: new Date(runStart).toISOString(),
+        updatedAt: new Date().toISOString(),
+        current: current && { step: current.name, startedAt: new Date(current.t0).toISOString() },
+        ...counts(),
+        lastActivity,
+        last: results.slice(-20).map((r) => ({ name: r.name, ok: r.ok, ms: r.ms, error: r.error, skipped: r.skipped })),
+      };
+      fs.writeFileSync(path.join(scratch, "e2e-progress.json"), JSON.stringify(doc, null, 2));
+    } catch {}
+  }
+
+  /** Short summary of the newest app event (most recently updated workspace). Never throws. */
+  async function activity() {
+    try {
+      const list = await withLimit(invoke("list_workspaces"), 5000);
+      const ws = [...(list ?? [])].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))[0];
+      if (!ws) return "no workspaces";
+      const evs = await withLimit(invoke("load_events", { id: ws.id }), 5000);
+      const e = (evs?.[evs.length - 1] ?? {}).event;
+      if (!e) return `${ws.name}: no events`;
+      const { type, ...rest } = e;
+      const text = typeof rest.text === "string" ? rest.text : typeof rest.message === "string" ? rest.message : JSON.stringify(rest);
+      return `${ws.name}: ${type} ${text.replace(/\s+/g, " ").slice(0, 60)}`;
+    } catch {
+      return "";
+    }
+  }
+
+  /** Returns a failure message when a goal or orchestration touched since t0 has failed. */
+  async function failFastCheck(t0) {
+    const goals = (await withLimit(invoke("goals_list"), 5000)) ?? [];
+    for (const g of goals) {
+      if (g.updatedAt >= t0 && ["failed", "budget", "stuck"].includes(g.status)) return `fail-fast: goal ${g.status}: ${g.reason ?? g.objective ?? g.id}`;
+    }
+    const orchs = (await withLimit(invoke("orchestrations_list"), 5000)) ?? [];
+    for (const o of orchs) {
+      if (o.updatedAt >= t0 && o.status === "failed") {
+        const p = (o.parts ?? []).find((x) => x.status === "failed");
+        return `fail-fast: orchestration failed: ${p ? p.title : o.summary ?? o.id}: ${(p?.reason ?? o.error ?? "no detail").toString().slice(0, 200)}`;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * opts.always: runs even when a single step is selected (cheap prerequisites).
+   * opts.failFast (default true): fail at once when a goal fails / hits a budget / gets stuck, or an
+   *   orchestration fails, during the step. Set false for steps that expect those states.
+   * opts.timeoutMs (default 8 min, env ORBIT_E2E_STEP_TIMEOUT_MIN): hard per-step limit.
+   */
   async function step(name, fn, opts = {}) {
     if (catalog && !catalog[name]) throw new Error(`Missing step metadata: ${name}`);
     if (selected ? !selected.has(name) : only && only !== name && !opts.always) return;
     const t0 = Date.now();
+    const timeoutMs = opts.timeoutMs ?? DEFAULT_STEP_TIMEOUT_MS;
     const errorsBefore = pageErrors.length;
+    current = { name, t0 };
+    console.log(`▶ ${name} (${clock()})`);
+    writeProgress();
+    const skips = [];
+    const realLog = console.log;
+    console.log = (...a) => {
+      const line = a.join(" ");
+      if (/\bskipped\b/i.test(line)) skips.push(line.trim().replace(/^[()\s]+|[()\s]+$/g, ""));
+      realLog(...a);
+    };
+    const timers = [];
+    let abort;
+    const watchdog = new Promise((_, reject) => { abort = reject; });
+    watchdog.catch(() => {});
+    let beating = false;
+    timers.push(setInterval(async () => {
+      if (beating) return;
+      beating = true;
+      try {
+        const act = await activity();
+        if (act) lastActivity = act;
+        realLog(`… ${name} still running ${fmtDur(Date.now() - t0)} | ${lastActivity || "no activity yet"}`);
+        writeProgress();
+      } catch {} finally { beating = false; }
+    }, HEARTBEAT_MS));
+    if (opts.failFast !== false) {
+      let checking = false;
+      timers.push(setInterval(async () => {
+        if (checking) return;
+        checking = true;
+        try {
+          const msg = await failFastCheck(t0);
+          if (msg) abort(new Error(msg));
+        } catch {} finally { checking = false; }
+      }, FAILFAST_MS));
+    }
+    timers.push(setTimeout(() => abort(new Error(`step timed out after ${Math.round((timeoutMs / 60_000) * 10) / 10}m`)), timeoutMs));
+    let body;
+    let aborted = false;
     try {
       for (const dep of catalog?.[name]?.needs ?? []) {
         if (only && !selected?.has(dep)) throw new Error(`step "${name}" needs the full suite or --group (missing ${dep})`);
         const result = results.find(r => r.name === dep);
         if (result && !result.ok) throw new Error(`prerequisite failed: ${dep}`);
       }
-      await fn();
+      body = Promise.resolve().then(fn);
+      body.catch(() => {});
+      try {
+        await Promise.race([body, watchdog]);
+      } catch (e) {
+        aborted = /^(fail-fast: |step timed out)/.test(e.message);
+        throw e;
+      }
       const bad = pageErrors.slice(errorsBefore).map(String).filter((e) => FATAL_PAGE_ERROR.test(e) && !HARMLESS_PAGE_ERRORS.some((h) => h.test(e)));
       if (bad.length) throw new Error(`page error during the step: ${bad[0].split(/\r?\n/)[0].slice(0, 300)}`);
-      results.push({ name, ok: true, ms: Date.now() - t0 });
-      console.log(`  ✓ ${name} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+      const entry = { name, ok: true, ms: Date.now() - t0 };
+      if (skips.length) entry.skipped = skips[0];
+      results.push(entry);
+      realLog(`  ✓ ${name} (${((Date.now() - t0) / 1000).toFixed(1)}s)${entry.skipped ? ` [skipped: ${entry.skipped}]` : ""}`);
     } catch (e) {
-      results.push({ name, ok: false, error: e.message, pageErrors: pageErrors.slice(-5) });
-      console.log(`  ✗ ${name}: ${e.message}`);
-      for (const err of pageErrors.splice(0)) console.log(`      page error: ${String(err).split("\n").slice(0, 4).join(" | ")}`);
+      results.push({ name, ok: false, ms: Date.now() - t0, error: e.message, pageErrors: pageErrors.slice(-5) });
+      realLog(`  ✗ ${name}: ${e.message}`);
+      for (const err of pageErrors.splice(0)) realLog(`      page error: ${String(err).split("\n").slice(0, 4).join(" | ")}`);
       await shot(`FAIL-${name}`).catch(() => {});
+      if (aborted && body) {
+        // The body cannot be cancelled: give its finally blocks (settings restore) up to 20s to run.
+        const settled = await Promise.race([body.then(() => true, () => true), sleep(20_000).then(() => false)]);
+        if (!settled) realLog("      (step body still running after 20s; continuing)");
+      }
+    } finally {
+      for (const t of timers) { clearInterval(t); clearTimeout(t); }
+      console.log = realLog;
+      current = null;
+      writeProgress();
     }
+  }
+
+  function writeReport(totalMs) {
+    const c = counts();
+    const failed = results.filter((r) => !r.ok);
+    const skipped = results.filter((r) => r.skipped);
+    const esc = (t) => String(t ?? "").replace(/\|/g, "\\|").replace(/\s+/g, " ");
+    const lines = [
+      "# Orbit e2e report", "",
+      `- Started: ${new Date(runStart).toISOString()}`,
+      `- Total time: ${fmtDur(totalMs)}`,
+      `- Steps: ${results.length} (passed ${c.passed}, failed ${c.failed}, skipped ${c.skipped})`, "",
+      "## Failed steps", "",
+    ];
+    if (failed.length) {
+      lines.push("| Step | Duration | Reason |", "| --- | --- | --- |");
+      for (const r of failed) lines.push(`| ${r.name} | ${fmtDur(r.ms ?? 0)} | ${esc(r.error).slice(0, 400)} |`);
+    } else lines.push("None.");
+    lines.push("", "## Skipped steps", "");
+    if (skipped.length) for (const r of skipped) lines.push(`- ${r.name}: ${esc(r.skipped)}`);
+    else lines.push("None.");
+    const file = path.join(scratch, "e2e-report.md");
+    try { fs.mkdirSync(scratch, { recursive: true }); fs.writeFileSync(file, lines.join("\n") + "\n"); } catch {}
+    return file;
   }
 
   async function finish() {
     await quit();
     const failed = results.filter((r) => !r.ok);
-    console.log(`\n${results.length - failed.length}/${results.length} steps passed`);
     fs.writeFileSync(path.join(scratch, "results.json"), JSON.stringify(results, null, 2));
+    const report = writeReport(Date.now() - runStart);
+    writeProgress();
+    console.log(`\nReport: ${report}`);
+    if (failed.length) {
+      console.log("Failed steps:");
+      for (const r of failed) console.log(`  ✗ ${r.name}: ${String(r.error).split(/\r?\n/)[0].slice(0, 160)}`);
+    }
+    console.log(`\n${results.length - failed.length}/${results.length} steps passed`);
     process.exit(failed.length ? 1 : 0);
   }
 
