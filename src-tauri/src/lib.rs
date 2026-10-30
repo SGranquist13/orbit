@@ -1501,6 +1501,31 @@ async fn archive_workspace(
     archive_inner(&state, &id, remove_worktree, force.unwrap_or(false)).await
 }
 
+/// E2E only: removes a scratch repo the suite added, so later steps see only the main one.
+/// Archives its live workspaces (worktrees removed, forced, branches kept), then deletes its rows.
+#[cfg(debug_assertions)]
+#[tauri::command]
+async fn test_remove_repo(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    if std::env::var("ORBIT_TEST_COUNTERS").as_deref() != Ok("1") {
+        return Err("E2E hooks disabled".into());
+    }
+    let live: Vec<String> = {
+        let all = state.db().workspaces().map_err(err)?;
+        all.into_iter().filter(|w| w.repo_id == id).map(|w| w.id).collect()
+    };
+    for ws in &live {
+        if let Some(h) = state.sessions_lock().get(ws) {
+            h.send(Command::Interrupt);
+        }
+        archive_inner(&state, ws, true, true).await?;
+    }
+    let removed = state.db().delete_repo_cascade(&id).map_err(err)?;
+    for ws in live.iter().chain(removed.iter()) {
+        let _ = app.emit("workspace-archived", ws);
+    }
+    Ok(())
+}
+
 /// The refusal for archiving a worktree that has unsaved work (the UI keys on the prefix).
 pub(crate) fn dirty_error(paths: &[String]) -> String {
     format!("Uncommitted changes: {}", paths.join(", "))
@@ -2121,8 +2146,8 @@ pub fn run() {
             move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
                 // Test commands are registered only in debug builds; each also requires the E2E env gate.
                 #[cfg(debug_assertions)]
-                if matches!(invoke.message.command(), "memory_test_propose" | "test_counters" | "test_after_local_merge") {
-                    let debug: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![memory::memory_test_propose, memory::test_counters, trunk::test_after_local_merge];
+                if matches!(invoke.message.command(), "memory_test_propose" | "test_counters" | "test_after_local_merge" | "test_remove_repo") {
+                    let debug: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![memory::memory_test_propose, memory::test_counters, trunk::test_after_local_merge, test_remove_repo];
                     return debug(invoke);
                 }
                 normal(invoke)

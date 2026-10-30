@@ -218,6 +218,34 @@ export function createHarness({ scratch, port = 9333, only, selected, catalog })
     return r?.ok;
   }
 
+  // ── Repo isolation ───────────────────────────────────────────
+  // Steps that add an extra repo must remove it again, or later steps that assume "the" scratch repo
+  // (list_repos()[0], teammate sends that need exactly one repo) pick the wrong one.
+  let mainRepoPath = null;
+  const norm = (p) => path.resolve(p).split("\\").join("/").toLowerCase();
+  const samePath = (a, b) => norm(a) === norm(b);
+  /** Tells the harness which path is the suite's main scratch repo (added by the `add-repo` step). */
+  const setMainRepo = (p) => { mainRepoPath = p; };
+  /** The row of the main scratch repo; never one of the temporary repos other steps add. */
+  async function mainRepo() {
+    if (!mainRepoPath) throw new Error("mainRepo() called before the suite set the main scratch repo path");
+    const row = (await invoke("list_repos")).find((r) => samePath(r.path, mainRepoPath));
+    if (!row) throw new Error(`the main scratch repo ${mainRepoPath} is not registered`);
+    return row;
+  }
+  /** Archives the repo's workspaces, deletes its rows (debug-only hook) and waits until list_repos drops it. */
+  async function removeRepo(id) {
+    await invoke("test_remove_repo", { id });
+    await until("temp repo removed", async () => !(await invoke("list_repos")).some((r) => r.id === id), 15_000, 200);
+  }
+  /** Adds `dir` as a repo, runs fn(repoRow), and always removes the repo again (unless it was already registered). */
+  async function withTempRepo(dir, fn) {
+    const existing = (await invoke("list_repos")).some((r) => samePath(r.path, dir));
+    const row = await invoke("add_repo", { path: dir });
+    try { return await fn(row); }
+    finally { if (!existing) await removeRepo(row.id); }
+  }
+
   /**
    * Native confirm dialogs can't be clicked over CDP, and Tauri's `invoke` is non-writable, so
    * `confirmAction` (src/lib/confirm.ts) honours this page global instead. Survives until reload.
@@ -418,7 +446,7 @@ export function createHarness({ scratch, port = 9333, only, selected, catalog })
     process.exit(failed.length ? 1 : 0);
   }
 
-  return { home, launch, quit, processId: () => app?.pid, cdp, js, waitFor, until, key, chord, type, shot, invoke, setFileInputFiles, autoConfirm, step, finish, results, consoleErrors: () => [...pageErrors] };
+  return { home, launch, quit, processId: () => app?.pid, cdp, js, waitFor, until, key, chord, type, shot, invoke, setFileInputFiles, autoConfirm, setMainRepo, mainRepo, withTempRepo, removeRepo, step, finish, results, consoleErrors: () => [...pageErrors] };
 }
 
 // ── UI helpers shared by scenarios ───────────────────────────

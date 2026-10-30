@@ -308,6 +308,8 @@ export async function batchD({ h, mkWs, selectWsInSidebar, withSettings, openSet
     } finally {
       if (ws) await archive(ws.id);
       await invoke("delete_target", { id: target.id }).catch(() => {});
+      // The shared fake repo is added per step and removed again, so it never lingers as a second repo.
+      await h.removeRepo(row.id).catch((e) => console.log(`      (could not remove the fake remote repo: ${e.message})`));
     }
   };
 

@@ -89,6 +89,7 @@ const panelButton = (label) => `[...(${shipPanel})?.querySelectorAll('button') ?
 console.log(`GitHub e2e — sandbox ${SANDBOX}, scratch ${scratch}`);
 await h.launch();
 await h.invoke("add_repo", { path: repo });
+h.setMainRepo(repo);
 await h.js(`location.reload()`);
 await sleep(1500);
 
@@ -281,7 +282,7 @@ await h.step("issue-chip", async () => {
   // A workspace linked to an issue shows #n in its header; the chip's command resolves the issue URL.
   const n = Number(gh(["issue", "create", "--title", `Chip check (${stamp})`, "--body", "Throwaway issue for the e2e."]).split("/").pop());
   try {
-    const repoId = (await h.invoke("list_repos"))[0].id;
+    const repoId = (await h.mainRepo()).id;
     const ws = await h.invoke("create_workspace", { repoId, name: `chip ws ${stamp}`, agent: "claude", model: "haiku", prompt: null, issueNumber: n, profile: null });
     await h.waitFor("sidebar row", `return [...document.querySelectorAll('aside li button')].some((b) => b.innerText.includes(${JSON.stringify(ws.name)}))`, 10_000);
     await h.js(`[...document.querySelectorAll('aside li button')].find((b) => b.innerText.includes(${JSON.stringify(ws.name)})).click()`);

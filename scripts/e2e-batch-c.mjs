@@ -7,7 +7,13 @@ import { randomUUID } from 'node:crypto';
 import { sleep } from './e2e-harness.mjs';
 
 export async function batchC({ h, ui, mkWs, selectWsInSidebar, withSettings, ensureInbox, ensureTeammates, reloadUi, withPack, openPacksDialog, closePacksDialog, scratch }) {
-  const { step, invoke, js, waitFor, until, key, type } = h;
+  const { invoke, js, waitFor, until, key, type } = h;
+  // Every fixture adds a repo; each step removes the ones it made so later steps see only the main scratch repo.
+  const made = [];
+  const step = (name, fn, opts) => h.step(name, async () => {
+    try { return await fn(); }
+    finally { for (const id of made.splice(0)) await h.removeRepo(id).catch((e) => console.log(`      (could not remove temp repo ${id}: ${e.message})`)); }
+  }, opts);
   const q = JSON.stringify;
   const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const commit = (cwd, text) => { git(cwd, 'add', '-A'); git(cwd, '-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', 'commit', '-qm', text); return git(cwd, 'rev-parse', 'HEAD'); };
@@ -39,6 +45,7 @@ export async function batchC({ h, ui, mkWs, selectWsInSidebar, withSettings, ens
     fs.writeFileSync(path.join(dir, 'shared.txt'), 'first\n' + 'unchanged\n'.repeat(20) + 'last\n');
     commit(dir, 'Initial fixture');
     const row = await invoke('add_repo', { path: dir });
+    made.push(row.id);
     return { dir, repoId: row.id };
   };
   const open = async ws => { await reloadUi(); await waitFor('workspace row', `return !!document.querySelector('[data-workspace="${ws.id}"]')`, 10_000); await selectWsInSidebar(ws.name); };

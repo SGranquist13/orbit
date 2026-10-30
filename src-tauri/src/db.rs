@@ -1577,6 +1577,50 @@ impl Db {
         Ok(())
     }
 
+    /// E2E cleanup: removes a repo and everything that points at it or at its workspaces (archived
+    /// ones included) in one transaction. Child tables are found by their `workspace_id` / `repo_id`
+    /// columns so tables added later are covered. Returns the deleted workspace ids.
+    pub fn delete_repo_cascade(&self, repo_id: &str) -> anyhow::Result<Vec<String>> {
+        let tx = self.conn.unchecked_transaction()?;
+        let ws_ids: Vec<String> = {
+            let mut stmt = tx.prepare("SELECT id FROM workspaces WHERE repo_id = ?1")?;
+            let rows = stmt.query_map([repo_id], |r| r.get(0))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        let tables: Vec<String> = {
+            let mut stmt = tx.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('repos', 'workspaces')")?;
+            let rows = stmt.query_map([], |r| r.get(0))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        tx.execute("DELETE FROM orchestration_parts WHERE orchestration_id IN (SELECT id FROM orchestrations WHERE repo_id = ?1)", [repo_id])?;
+        for table in &tables {
+            let cols: Vec<String> = {
+                let mut stmt = tx.prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))?;
+                let rows = stmt.query_map([], |r| r.get(0))?;
+                rows.collect::<Result<_, _>>()?
+            };
+            if cols.iter().any(|c| c == "workspace_id") {
+                for id in &ws_ids {
+                    tx.execute(&format!("DELETE FROM \"{table}\" WHERE workspace_id = ?1"), [id])?;
+                }
+            }
+        }
+        for table in &tables {
+            let has_repo = {
+                let mut stmt = tx.prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))?;
+                let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+                rows.collect::<Result<Vec<_>, _>>()?.iter().any(|c| c == "repo_id")
+            };
+            if has_repo {
+                tx.execute(&format!("DELETE FROM \"{table}\" WHERE repo_id = ?1"), [repo_id])?;
+            }
+        }
+        tx.execute("DELETE FROM workspaces WHERE repo_id = ?1", [repo_id])?;
+        tx.execute("DELETE FROM repos WHERE id = ?1", [repo_id])?;
+        tx.commit()?;
+        Ok(ws_ids)
+    }
+
     pub fn append_event(&self, workspace_id: &str, ev: &AgentEvent) -> anyhow::Result<StoredEvent> {
         let ts = now();
         let tx = self.conn.unchecked_transaction()?;
@@ -2060,6 +2104,30 @@ mod tests {
         assert_eq!(db.related_defaults("r").unwrap(), vec!["/code/api".to_string()]);
         db.set_related_default("r", "/code/api", false).unwrap();
         assert!(db.related_defaults("r").unwrap().is_empty());
+    }
+
+    #[test]
+    fn delete_repo_cascade_removes_repo_and_its_rows_only() {
+        let db = Db::memory();
+        for (r, w) in [("r1", "w1"), ("r2", "w2")] {
+            db.conn.execute("INSERT INTO repos (id, name, path, base_branch, created_at) VALUES (?1, ?1, ?1, 'main', 0)", [r]).unwrap();
+            db.conn.execute("INSERT INTO workspaces (id, repo_id, name, branch, path, agent, created_at, updated_at) VALUES (?1, ?2, 't', 'b', '/w', 'claude', 0, 0)", [w, r]).unwrap();
+            db.conn.execute("INSERT INTO events (workspace_id, ts, payload) VALUES (?1, 0, '{}')", [w]).unwrap();
+            db.conn.execute("INSERT INTO attachments (id, workspace_id, path, created_at) VALUES (?1, ?1, '/a', 0)", [w]).unwrap();
+            db.conn.execute("INSERT INTO routines (id, repo_id, name, schedule, action, agent, created_at) VALUES (?1, ?2, 'n', '{}', '{}', 'claude', 0)", [w, r]).unwrap();
+            db.conn.execute("INSERT INTO backlog (id, repo_id, text, created_at) VALUES (?1, ?2, 't', 0)", [w, r]).unwrap();
+        }
+        db.conn.execute("UPDATE workspaces SET archived = 1 WHERE id = 'w1'", []).unwrap();
+        let ids = db.delete_repo_cascade("r1").unwrap();
+        assert_eq!(ids, vec!["w1".to_string()]);
+        let count = |sql: &str| db.conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("SELECT COUNT(*) FROM repos"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM workspaces"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM events"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM attachments"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM routines"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM backlog"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM repos WHERE id = 'r2'"), 1);
     }
 }
 

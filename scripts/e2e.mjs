@@ -132,6 +132,7 @@ await step("boots-real-backend", async () => {
 
 await step("add-repo", async () => {
   await invoke("add_repo", { path: repo }); // the UI path uses a native folder picker
+  h.setMainRepo(repo);
   await js(`location.reload()`);
   await sleep(1500);
   await waitFor("repo in sidebar", `return document.body.innerText.toUpperCase().includes('REPO')`, 10_000);
@@ -145,7 +146,7 @@ await step("code-shell", async () => {
     if (!(await js(`return !!document.querySelector('[data-code-view]')`))) await key("2", { alt: true });
     await waitFor("Code view", `return !!document.querySelector('[data-code-view]')`, 10_000);
     await js(`document.querySelector('[data-code-view] header button[aria-haspopup="menu"]').click()`);
-    const repoName = (await invoke("list_repos"))[0].name;
+    const repoName = (await h.mainRepo()).name;
     await js(`[...document.querySelectorAll('[role="menuitem"]')].find(b => b.innerText.includes(${JSON.stringify(repoName)})).click()`);
     await waitFor("Code explorer", `return !!document.getElementById('file-${filename}')`, 10_000);
     await js(`document.getElementById('file-${filename}').click()`);
@@ -184,7 +185,7 @@ await step("keybindings", async () => {
     await key("2", { alt: true });
     await waitFor("Code view", `return !!document.querySelector('[data-code-view]')`, 10000);
     await js(`document.querySelector('[data-code-view] header button[aria-haspopup="menu"]').click()`);
-    const repoName = (await invoke("list_repos"))[0].name;
+    const repoName = (await h.mainRepo()).name;
     await js(`[...document.querySelectorAll('[role="menuitem"]')].find(b => b.innerText.includes(${JSON.stringify(repoName)})).click()`);
     await waitFor("keybinding fixtures", `return !!document.getElementById('file-${filenames[0]}')`, 10000);
     for (const name of filenames) {
@@ -247,7 +248,7 @@ await step("code-panels", async () => {
     if (!(await js(`return !!document.querySelector('[data-code-view]')`))) await key("2", { alt: true });
     await waitFor("Code view", `return !!document.querySelector('[data-code-view]')`, 10_000);
     await js(`document.querySelector('[data-code-view] header button[aria-haspopup="menu"]').click()`);
-    const repoName = (await invoke("list_repos"))[0].name;
+    const repoName = (await h.mainRepo()).name;
     await js(`[...document.querySelectorAll('[role="menuitem"]')].find(b => b.innerText.includes(${JSON.stringify(repoName)})).click()`);
     await waitFor("panel fixture", `return !!document.getElementById('file-${filename}')`, 10_000);
     await js(`document.getElementById('file-${filename}').click()`);
@@ -527,7 +528,7 @@ await step("trunk-save-points", async () => {
     g("-c", "user.name=e2e", "-c", "user.email=e2e@example.com", "commit", "-qm", "wip: simulated turn");
   };
   wip();
-  const repoRow = (await invoke("list_repos"))[0];
+  const repoRow = (await h.mainRepo());
   await invoke("set_check_command", { repoId: repoRow.id, cmd: "exit 1" });
   const blocked = await invoke("prepare_ship", { workspaceId: ws.id, skipChecks: false });
   if (blocked.ok || blocked.checks?.ok !== false) throw new Error(`failing check did not block: ${JSON.stringify(blocked)}`);
@@ -542,7 +543,7 @@ await step("trunk-save-points", async () => {
 });
 
 await step("routines", async () => {
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   const input = {
     repoId, name: "", schedule: { kind: "daily", time: "03:00" }, action: { kind: "prompt", text: "Reply with exactly one word: ping" },
     agent: "claude", model: "haiku", mode: "fresh", enabled: true,
@@ -658,7 +659,7 @@ await step("simplify", async () => {
   commit("feat: shipping cost");
   const featureHead = g("rev-parse", "HEAD");
 
-  const repoRow = (await invoke("list_repos"))[0];
+  const repoRow = (await h.mainRepo());
   await invoke("set_check_command", { repoId: repoRow.id, cmd: "node shipping.test.js" });
   await invoke("update_settings", { patch: { simplifyModel: "haiku", simplifyMaxCandidates: 3 } });
 
@@ -709,7 +710,7 @@ await step("simplify", async () => {
 // ── Settings, data and sessions ───────────────────────────────
 /** Creates a workspace through the backend without a prompt (no agent turn), for steps that only need a worktree. */
 const mkWs = async (name, extra = {}) =>
-  invoke("create_workspace", { repoId: (await invoke("list_repos"))[0].id, name, agent: "claude", model: "haiku", prompt: null, issueNumber: null, profile: null, ...extra });
+  invoke("create_workspace", { repoId: (await h.mainRepo()).id, name, agent: "claude", model: "haiku", prompt: null, issueNumber: null, profile: null, ...extra });
 const gitIn = (cwd, ...a) => execFileSync("git", a, { cwd, encoding: "utf8" }).trim();
 const gitCommit = (cwd, msg) => gitIn(cwd, "-c", "user.name=e2e", "-c", "user.email=e2e@example.com", "commit", "-qm", msg);
 const wsStatus = async (id) => (await invoke("list_workspaces")).find((w) => w.id === id)?.status;
@@ -848,7 +849,7 @@ await step("agent-plan", async () => {
 
 await step("best-of-n", async () => {
   // One prompt, two Claude attempts side by side; both finish, summaries land, picking A archives B.
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   await h.autoConfirm(true);
   const started = await invoke("start_attempts", {
     repoId,
@@ -1397,7 +1398,7 @@ await step("codex-inlined-skill", async () => {
 });
 
 await step("always-attach", async () => {
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   const norm = (p) => p.split("\\").join("/").replace(/^\/\/\?\//, "").toLowerCase();
   await invoke("set_related_default", { repoId, path: consumer, enabled: true });
   try {
@@ -1417,7 +1418,7 @@ await step("always-attach", async () => {
 
 await step("routine-scheduler-tick", async () => {
   // A one-off ~30-90 s out; the 30 s tick picks it up and runs it without any "Run now".
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   const t = new Date(Math.ceil((Date.now() + 30_000) / 60_000) * 60_000);
   const p2 = (n) => String(n).padStart(2, "0");
   const at = `${t.getFullYear()}-${p2(t.getMonth() + 1)}-${p2(t.getDate())}T${p2(t.getHours())}:${p2(t.getMinutes())}`;
@@ -1440,7 +1441,7 @@ await step("routine-scheduler-tick", async () => {
 });
 
 await step("routine-standing-workspace", async () => {
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   const routine = await invoke("save_routine", {
     input: { repoId, name: "e2e standing", schedule: { kind: "daily", time: "03:00" }, action: { kind: "prompt", text: "Reply with exactly one word: stand" }, agent: "claude", model: "haiku", mode: "standing", enabled: true },
   });
@@ -1466,7 +1467,7 @@ await step("routine-standing-workspace", async () => {
 });
 
 await step("routine-owned-by-teammate", async () => {
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   const t = await throwaway("E2E Owner");
   const routine = await invoke("save_routine", {
     input: {
@@ -1497,7 +1498,7 @@ await step("routine-owned-by-teammate", async () => {
 
 await step("trunk-warn-and-ship-anyway", async () => {
   // Warn mode: a failing check does not stop Ship, but flags the workspace and the inbox offers Ship anyway.
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   // One real (cheap) turn: the inbox only lists workspaces that have had activity.
   const ws = await newWorkspace({ agent: "claude", model: "haiku", prompt: "Reply with the single word warn. Do not use tools. Do not edit files." });
   await waitFor("turn completed", `${turnEnds} >= 1`, 120_000);
@@ -1525,7 +1526,7 @@ await step("trunk-warn-and-ship-anyway", async () => {
 });
 
 await step("turn-checks", async () => {
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   const previous = await invoke("get_check_command", { repoId });
   try {
     await invoke("set_check_command", { repoId, cmd: `node -e "process.exit(require('fs').existsSync('BROKEN')?1:0)"` });
@@ -1555,37 +1556,38 @@ await step("orchestrator", async () => {
   runGit("config", "user.name", "Orbit E2E"); runGit("config", "user.email", "orbit-e2e@example.com");
   fs.writeFileSync(path.join(dir, "a.txt"), ""); fs.writeFileSync(path.join(dir, "b.txt"), "");
   runGit("add", "-A"); runGit("commit", "-qm", "fixture");
-  const added = await invoke("add_repo", { path: dir });
-  const repoId = added.id;
-  let orchestration;
-  await withSettings({ orchestratorAgents: "claude", orchestratorClaudeModel: "haiku", orchestratorCrossReview: true, orchestratorReviewRounds: 1, orchestratorReviewClaudeModel: "haiku", modelOrchestratePlan: "default", suggestionModel: "haiku", orchestratorLimitShare: 100, orchestratorPartTurns: 3, turnChecks: "off", modelGoalJudge: "off", installBeforeChecks: false }, async () => {
-    try {
-      orchestration = await invoke("orchestrate_plan", { repoId, prompt: "Create a.txt containing A and b.txt containing B, as two separate parts" });
-      if (orchestration.status !== "proposed" || orchestration.parts.length !== 2) throw new Error(`Expected two proposed parts: ${JSON.stringify(orchestration)}`);
-      // Claude haiku on both sides keeps the real review step cheap.
-      await invoke("orchestrate_edit", { id: orchestration.id, parts: orchestration.parts.map((p, i) => ({ ...p, agent: "claude", model: "haiku", dependsOn: [], checks: [`node -e "const f=require('fs');process.exit(f.readFileSync('${i ? "b" : "a"}.txt','utf8').trim()==='${i ? "B" : "A"}'?0:1)"`], brief: `Write ${i ? "b.txt containing B" : "a.txt containing A"}. Only edit that file. Do not push or ship.` })) });
-      await invoke("orchestrate_start", { id: orchestration.id });
-      const done = await until("orchestration merged", async () => {
-        const o = await invoke("orchestration_get", { id: orchestration.id });
-        if (o.status === "failed" || o.parts.some(p => p.status === "failed")) throw new Error(`Orchestration failed: ${JSON.stringify(o)}`);
-        return o.status === "done" ? o : null;
-      }, 420_000, 1000);
-      if (!done.parts.every(p => p.status === "merged" && p.mergedSha)) throw new Error("Both parts must be merged");
-      const lead = (await invoke("list_workspaces")).find(w => w.id === done.leadWorkspaceId);
-      for (const [file, expected] of [["a.txt", "A"], ["b.txt", "B"]]) if (fs.readFileSync(path.join(lead.path, file), "utf8").trim() !== expected) throw new Error(`Missing ${file} in lead worktree`);
-      for (const p of done.parts) execFileSync("git", ["merge-base", "--is-ancestor", p.mergedSha, "HEAD"], { cwd: lead.path });
-      const events = await invoke("load_events", { id: lead.id });
-      if (!events.some(e => e.event.type === "orchestration" && e.event.status === "reviewed" && /reviewed by/i.test(e.event.detail ?? ""))) throw new Error("Persistent reviewed event missing");
-      if (!done.parts.every(p => p.reviewRounds >= 1 && p.reviewVerdict)) throw new Error("Parts were not reviewed");
-      if (!events.some(e => e.event.type === "orchestration" && e.event.status === "done")) throw new Error("Persistent lead completion event missing");
-    } finally {
-      if (orchestration) { const o = await invoke("orchestration_get", { id: orchestration.id }); if (!["done", "cancelled"].includes(o.status)) await invoke("orchestrate_cancel", { id: o.id }); }
-    }
+  await h.withTempRepo(dir, async (added) => {
+    const repoId = added.id;
+    let orchestration;
+    await withSettings({ orchestratorAgents: "claude", orchestratorClaudeModel: "haiku", orchestratorCrossReview: true, orchestratorReviewRounds: 1, orchestratorReviewClaudeModel: "haiku", modelOrchestratePlan: "default", suggestionModel: "haiku", orchestratorLimitShare: 100, orchestratorPartTurns: 3, turnChecks: "off", modelGoalJudge: "off", installBeforeChecks: false }, async () => {
+      try {
+        orchestration = await invoke("orchestrate_plan", { repoId, prompt: "Create a.txt containing A and b.txt containing B, as two separate parts" });
+        if (orchestration.status !== "proposed" || orchestration.parts.length !== 2) throw new Error(`Expected two proposed parts: ${JSON.stringify(orchestration)}`);
+        // Claude haiku on both sides keeps the real review step cheap.
+        await invoke("orchestrate_edit", { id: orchestration.id, parts: orchestration.parts.map((p, i) => ({ ...p, agent: "claude", model: "haiku", dependsOn: [], checks: [`node -e "const f=require('fs');process.exit(f.readFileSync('${i ? "b" : "a"}.txt','utf8').trim()==='${i ? "B" : "A"}'?0:1)"`], brief: `Write ${i ? "b.txt containing B" : "a.txt containing A"}. Only edit that file. Do not push or ship.` })) });
+        await invoke("orchestrate_start", { id: orchestration.id });
+        const done = await until("orchestration merged", async () => {
+          const o = await invoke("orchestration_get", { id: orchestration.id });
+          if (o.status === "failed" || o.parts.some(p => p.status === "failed")) throw new Error(`Orchestration failed: ${JSON.stringify(o)}`);
+          return o.status === "done" ? o : null;
+        }, 420_000, 1000);
+        if (!done.parts.every(p => p.status === "merged" && p.mergedSha)) throw new Error("Both parts must be merged");
+        const lead = (await invoke("list_workspaces")).find(w => w.id === done.leadWorkspaceId);
+        for (const [file, expected] of [["a.txt", "A"], ["b.txt", "B"]]) if (fs.readFileSync(path.join(lead.path, file), "utf8").trim() !== expected) throw new Error(`Missing ${file} in lead worktree`);
+        for (const p of done.parts) execFileSync("git", ["merge-base", "--is-ancestor", p.mergedSha, "HEAD"], { cwd: lead.path });
+        const events = await invoke("load_events", { id: lead.id });
+        if (!events.some(e => e.event.type === "orchestration" && e.event.status === "reviewed" && /reviewed by/i.test(e.event.detail ?? ""))) throw new Error("Persistent reviewed event missing");
+        if (!done.parts.every(p => p.reviewRounds >= 1 && p.reviewVerdict)) throw new Error("Parts were not reviewed");
+        if (!events.some(e => e.event.type === "orchestration" && e.event.status === "done")) throw new Error("Persistent lead completion event missing");
+      } finally {
+        if (orchestration) { const o = await invoke("orchestration_get", { id: orchestration.id }); if (!["done", "cancelled"].includes(o.status)) await invoke("orchestrate_cancel", { id: o.id }); }
+      }
+    });
   });
 });
 
 await step("goal-mode", async () => {
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   const previous = await invoke("get_check_command", { repoId });
   try {
     await invoke("set_check_command", { repoId, cmd: `node -e "const fs=require('fs');process.exit(fs.existsSync('answer.txt')&&fs.readFileSync('answer.txt','utf8').trim()==='42'?0:1)"` });
@@ -1622,36 +1624,38 @@ await step("goal-test-first", async () => {
   fs.writeFileSync(path.join(dir, "sum.js"), "exports.sum = (a, b) => 0;\n");
   gitIn(dir, "add", "-A");
   gitCommit(dir, "test-first fixture");
-  const repoId = (await invoke("add_repo", { path: dir })).id;
-  await withSettings({ saveCommits: true, commitMessages: "prompt", suggestionModel: "haiku", modelGoalJudge: "off", turnChecks: "off", installBeforeChecks: false, testGlobs: ["**/*test*", "**/*spec*", "**/tests/**", "**/__tests__/**", "**/test/**"] }, async () => {
-    const ws = await mkWs("sum test first", { repoId });
-    let goal;
-    try {
-      goal = await invoke("goal_start", { workspaceId: ws.id, objective: "sum must add two numbers", checks: ["node test.js"], testFirst: true, maxTurns: 5, maxTokens: null, maxMinutes: 5 });
-      if (goal.phase !== "test" || goal.redSha) throw new Error("Goal did not start in test phase");
-      const done = await until("test-first goal done", async () => {
-        const g = await invoke("goal_get", { workspaceId: ws.id });
-        if (["failed", "stuck", "budget", "blocked"].includes(g?.status)) throw new Error(`Test-first goal ended early: ${JSON.stringify(g)}`);
-        return g?.status === "done" ? g : null;
-      }, 240_000, 500);
-      if (done.phase !== "implement" || !done.redSha || !done.redTail || !done.redFiles.includes("test.js")) throw new Error(`Missing red evidence: ${JSON.stringify(done)}`);
-      if (gitIn(ws.path, "show", `${done.redSha}:sum.js`) !== "exports.sum = (a, b) => 0;") throw new Error("Source changed before red");
-      if (!gitIn(ws.path, "show", `${done.redSha}:test.js`).trim()) throw new Error("Red commit has no test");
-      if (!done.lastCheck?.every(c => c.ok)) throw new Error("Final checks did not pass");
-      const events = (await invoke("load_events", { id: ws.id })).map(e => e.event);
-      const test = events.findIndex(e => e.type === "goal" && /Writing a failing test/.test(e.reason ?? ""));
-      const implement = events.findIndex(e => e.type === "goal" && /Implementing/.test(e.reason ?? ""));
-      if (test < 0 || implement <= test || !events.some(e => e.type === "goal" && e.status === "done")) throw new Error("Missing ordered phase transitions");
-      execFileSync("node", ["test.js"], { cwd: ws.path });
-    } finally {
-      const g = goal && await invoke("goal_get", { workspaceId: ws.id });
-      if (g && !["done", "failed", "stopped"].includes(g.status)) await invoke("goal_stop", { id: g.id });
-    }
+  await h.withTempRepo(dir, async (added) => {
+    const repoId = added.id;
+    await withSettings({ saveCommits: true, commitMessages: "prompt", suggestionModel: "haiku", modelGoalJudge: "off", turnChecks: "off", installBeforeChecks: false, testGlobs: ["**/*test*", "**/*spec*", "**/tests/**", "**/__tests__/**", "**/test/**"] }, async () => {
+      const ws = await mkWs("sum test first", { repoId });
+      let goal;
+      try {
+        goal = await invoke("goal_start", { workspaceId: ws.id, objective: "sum must add two numbers", checks: ["node test.js"], testFirst: true, maxTurns: 5, maxTokens: null, maxMinutes: 5 });
+        if (goal.phase !== "test" || goal.redSha) throw new Error("Goal did not start in test phase");
+        const done = await until("test-first goal done", async () => {
+          const g = await invoke("goal_get", { workspaceId: ws.id });
+          if (["failed", "stuck", "budget", "blocked"].includes(g?.status)) throw new Error(`Test-first goal ended early: ${JSON.stringify(g)}`);
+          return g?.status === "done" ? g : null;
+        }, 240_000, 500);
+        if (done.phase !== "implement" || !done.redSha || !done.redTail || !done.redFiles.includes("test.js")) throw new Error(`Missing red evidence: ${JSON.stringify(done)}`);
+        if (gitIn(ws.path, "show", `${done.redSha}:sum.js`) !== "exports.sum = (a, b) => 0;") throw new Error("Source changed before red");
+        if (!gitIn(ws.path, "show", `${done.redSha}:test.js`).trim()) throw new Error("Red commit has no test");
+        if (!done.lastCheck?.every(c => c.ok)) throw new Error("Final checks did not pass");
+        const events = (await invoke("load_events", { id: ws.id })).map(e => e.event);
+        const test = events.findIndex(e => e.type === "goal" && /Writing a failing test/.test(e.reason ?? ""));
+        const implement = events.findIndex(e => e.type === "goal" && /Implementing/.test(e.reason ?? ""));
+        if (test < 0 || implement <= test || !events.some(e => e.type === "goal" && e.status === "done")) throw new Error("Missing ordered phase transitions");
+        execFileSync("node", ["test.js"], { cwd: ws.path });
+      } finally {
+        const g = goal && await invoke("goal_get", { workspaceId: ws.id });
+        if (g && !["done", "failed", "stopped"].includes(g.status)) await invoke("goal_stop", { id: g.id });
+      }
+    });
   });
 });
 
 await step("checks-autodetect", async () => {
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   const ws = await mkWs("autodetect checks");
   if ((await invoke("get_check_command", { repoId })).override) throw new Error("a check override is set; this step needs none");
   const pkgPath = path.join(ws.path, "package.json");
@@ -2174,7 +2178,7 @@ await step("attachments-tool-image", async () => {
 
 // Standalone: node scripts/e2e.mjs worktree-setup (no agent turn).
 await step("worktree-setup", async () => {
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   const giPath = path.join(repo, ".gitignore");
   const giOrig = fs.existsSync(giPath) ? fs.readFileSync(giPath, "utf8") : null;
   fs.writeFileSync(giPath, (giOrig ?? "") + "\n.env.local\n");
@@ -2202,7 +2206,7 @@ await step("worktree-setup", async () => {
 
 // Standalone: node scripts/e2e.mjs live-preview (one cheap real Haiku turn).
 await step("live-preview", async () => {
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   const scripts = await invoke("get_repo_scripts", { repoId });
   let ws;
   try {
@@ -2408,31 +2412,32 @@ await step("release-helper", async () => {
   fs.writeFileSync(path.join(dir, "feature.txt"), "feature\n");
   gitIn(dir, "add", "-A");
   gitCommit(dir, "feat: add the feature");
-  const repo = await invoke("add_repo", { path: dir });
-  await h.autoConfirm(true);
-  try {
-    await paletteRun(`Release ${repo.name}`, `Release ${repo.name}`);
-    await waitFor("release panel", `return !!document.querySelector('[data-release-version]')`, 15_000);
-    const proposed = await js(`return document.querySelector('[data-release-version]').value`);
-    if (proposed !== "0.2.0") throw new Error(`expected a proposed 0.2.0, got ${proposed}`);
-    const notes = await js(`return document.querySelector('[data-release-notes]').value`);
-    if (!/add the feature/.test(notes)) throw new Error(`draft notes miss the feat commit: ${notes}`);
-    // Push and GitHub release stay unticked: the release is local only.
-    const ticked = await js(`return [...document.querySelectorAll('[data-release-option]')].filter((c) => c.checked && c.dataset.releaseOption !== 'draft').length`);
-    if (ticked !== 0) throw new Error("outward options must not be ticked by default");
-    await shot("release-panel");
-    await js(`document.querySelector('[data-release-apply]').click()`);
-    await waitFor("release done", `return !!document.querySelector('[data-release-done]')`, 30_000);
-    if ((await js(`return document.querySelector('[data-release-tag]').innerText`)) !== "v0.2.0") throw new Error("the panel does not report v0.2.0");
-    if (gitIn(dir, "cat-file", "-t", "refs/tags/v0.2.0") !== "tag") throw new Error("v0.2.0 is not an annotated tag");
-    if (JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")).version !== "0.2.0") throw new Error("package.json was not bumped");
-    if (gitIn(dir, "log", "-1", "--format=%s") !== "chore(release): v0.2.0") throw new Error("missing the release commit");
-    if (!/## 0\.2\.0/.test(fs.readFileSync(path.join(dir, "CHANGELOG.md"), "utf8"))) throw new Error("CHANGELOG.md has no 0.2.0 section");
-    await shot("release-done");
-  } finally {
-    await h.autoConfirm(false);
-    await js(`document.querySelector('[data-release] button[title="Close"]')?.click()`);
-  }
+  await h.withTempRepo(dir, async (repo) => {
+    await h.autoConfirm(true);
+    try {
+      await paletteRun(`Release ${repo.name}`, `Release ${repo.name}`);
+      await waitFor("release panel", `return !!document.querySelector('[data-release-version]')`, 15_000);
+      const proposed = await js(`return document.querySelector('[data-release-version]').value`);
+      if (proposed !== "0.2.0") throw new Error(`expected a proposed 0.2.0, got ${proposed}`);
+      const notes = await js(`return document.querySelector('[data-release-notes]').value`);
+      if (!/add the feature/.test(notes)) throw new Error(`draft notes miss the feat commit: ${notes}`);
+      // Push and GitHub release stay unticked: the release is local only.
+      const ticked = await js(`return [...document.querySelectorAll('[data-release-option]')].filter((c) => c.checked && c.dataset.releaseOption !== 'draft').length`);
+      if (ticked !== 0) throw new Error("outward options must not be ticked by default");
+      await shot("release-panel");
+      await js(`document.querySelector('[data-release-apply]').click()`);
+      await waitFor("release done", `return !!document.querySelector('[data-release-done]')`, 30_000);
+      if ((await js(`return document.querySelector('[data-release-tag]').innerText`)) !== "v0.2.0") throw new Error("the panel does not report v0.2.0");
+      if (gitIn(dir, "cat-file", "-t", "refs/tags/v0.2.0") !== "tag") throw new Error("v0.2.0 is not an annotated tag");
+      if (JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")).version !== "0.2.0") throw new Error("package.json was not bumped");
+      if (gitIn(dir, "log", "-1", "--format=%s") !== "chore(release): v0.2.0") throw new Error("missing the release commit");
+      if (!/## 0\.2\.0/.test(fs.readFileSync(path.join(dir, "CHANGELOG.md"), "utf8"))) throw new Error("CHANGELOG.md has no 0.2.0 section");
+      await shot("release-done");
+    } finally {
+      await h.autoConfirm(false);
+      await js(`document.querySelector('[data-release] button[title="Close"]')?.click()`);
+    }
+  });
 });
 
 await step("backlog-templates", async () => {
@@ -2490,7 +2495,7 @@ await step("backlog-templates", async () => {
 });
 
 await step("conflict-forecast-and-deps", async () => {
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   const make = (name, prompt, extra = {}) => invoke("create_workspace", { repoId, name, agent: "claude", model: "haiku", prompt, ...extra });
   const finished = (id, label) => until(label, async () => (await invoke("list_workspaces")).find((w) => w.id === id && w.status === "done"), 240_000, 1000);
   // Two workspaces write a different word to the same line of the same new file.
