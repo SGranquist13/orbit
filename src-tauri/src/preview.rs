@@ -103,6 +103,27 @@ impl Drop for Temp {
     }
 }
 
+/// Stops browser processes that outlived their launcher (they were started with this profile folder).
+fn kill_profile_processes(profile: &Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let needle = profile.display().to_string().replace('\'', "''");
+        let script = format!(
+            "Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -and $_.CommandLine.Contains('{needle}') }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}"
+        );
+        let mut cmd = std::process::Command::new("powershell");
+        cmd.args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(0x08000000);
+        let _ = cmd.status();
+    }
+    #[cfg(not(windows))]
+    let _ = profile;
+}
+
 /// Returns a temporary PNG; the caller stores it through images::store and removes its temp parent.
 pub fn screenshot(url: &str, width: u32, height: u32) -> Result<PathBuf, String> {
     if !(url.starts_with("http://localhost:") || url.starts_with("http://127.0.0.1:")) {
@@ -125,25 +146,30 @@ pub fn screenshot(url: &str, width: u32, height: u32) -> Result<PathBuf, String>
     }
     let mut child = process::spawn_std(&mut cmd).map_err(|e| e.to_string())?;
     let start = Instant::now();
+    // Edge's launcher process can exit with success after a few milliseconds while the real headless
+    // browser keeps running and writes the PNG about a second later, so the exit is not the signal:
+    // wait for the file itself, and for it to stop growing.
+    let mut last_size = 0u64;
     let result = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                break if status.success() && png.is_file() {
-                    Ok(())
-                } else {
-                    Err("Browser did not produce a screenshot".into())
-                }
-            }
-            Ok(None) if start.elapsed() < Duration::from_secs(20) => {
-                std::thread::sleep(Duration::from_millis(100))
-            }
-            Ok(None) => break Err("Preview screenshot timed out".into()),
-            Err(e) => break Err(e.to_string()),
+        let size = std::fs::metadata(&png).map(|m| m.len()).unwrap_or(0);
+        if size > 0 && size == last_size {
+            break Ok(());
         }
+        last_size = size;
+        match child.try_wait() {
+            Ok(Some(status)) if !status.success() => break Err("Browser did not produce a screenshot".into()),
+            Err(e) => break Err(e.to_string()),
+            _ => {}
+        }
+        if start.elapsed() >= Duration::from_secs(20) {
+            break Err("Preview screenshot timed out".into());
+        }
+        std::thread::sleep(Duration::from_millis(150));
     };
     crate::checks::kill_tree(child.id());
     let _ = child.kill();
     let _ = child.wait();
+    kill_profile_processes(&profile);
     result?;
     // The caller now owns this temporary directory, including its disposable browser profile.
     dir.0.clear();
@@ -267,6 +293,25 @@ mod tests {
         assert_eq!(args.last().unwrap(), "http://localhost:123/a?q=1");
         assert!(args.contains(&"--headless=new".into()));
         assert!(args.contains(&"--user-data-dir=a b/profile".into()));
+    }
+    /// Live: needs Edge or Chrome. `cargo test live_screenshot -- --ignored`.
+    #[test]
+    #[ignore]
+    fn live_screenshot_of_a_local_page() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut buf = [0u8; 2048];
+                let _ = stream.read(&mut buf);
+                let body = "<h1>Preview ok</h1>";
+                let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        let png = screenshot(&format!("http://localhost:{port}/"), 1280, 900).unwrap();
+        assert!(std::fs::metadata(&png).unwrap().len() > 500);
+        let _ = std::fs::remove_dir_all(png.parent().unwrap());
     }
     #[test]
     fn decision_matrix() {

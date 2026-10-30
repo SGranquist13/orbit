@@ -293,7 +293,8 @@ export async function batchD({ h, mkWs, selectWsInSidebar, withSettings, openSet
         const list = await invoke("workspace_changes", { id: ws.id });
         return list.some((f) => f.path === "REMOTE.txt") ? list : null;
       }, 30_000, 1000);
-      if (!files.find((f) => f.path === "REMOTE.txt").untracked) throw new Error("REMOTE.txt should be a new file");
+      // Not asserted as untracked: the save point after the turn commits it as a `wip:` commit, so it is listed as a branch change.
+      if (!(files.find((f) => f.path === "REMOTE.txt").additions >= 1)) throw new Error("REMOTE.txt should show at least one added line");
       if (fs.existsSync(path.join(repo, "REMOTE.txt"))) throw new Error("the file leaked into the local scratch repo");
       const onDisk = walk(fakes.remoteDir, "REMOTE.txt");
       if (!onDisk) throw new Error("REMOTE.txt should exist inside the fake remote root");

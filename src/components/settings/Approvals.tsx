@@ -38,7 +38,7 @@ export function Approvals() {
         stacked
         field="approvalsMode"
         label="Risky actions"
-        description="Pause an agent when it tries something your rules flag, and ask you in the inbox. Everything else keeps running unattended. Read-only profiles are not affected. Applies to new and restarted sessions."
+        description="Pause an agent when it tries something your rules flag, and ask you in the inbox. Everything else keeps running unattended. Read-only profiles are not affected. Claude never asks about read-only commands such as echo or ls, so rules only catch actions that change something. Applies to new and restarted sessions."
       >
         <Cards
           label="Approvals mode"

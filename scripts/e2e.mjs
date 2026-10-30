@@ -2220,7 +2220,7 @@ await step("live-preview", async () => {
       await until("static preview responds", async () => { try { return (await (await fetch(`http://localhost:${port}/`)).text()).includes("Before preview"); } catch { return false; } }, 15000);
       await selectWsInSidebar(ws.name);
       await chord(["k", { ctrl: true }], ["p", {}]);
-      await waitFor("preview iframe loads", `const f = document.querySelector('iframe[data-preview-frame]'); return f?.src === 'http://localhost:${port}/' && f?.dataset.previewLoaded === 'true'`, 15000);
+      await waitFor("preview iframe loads", `const f = document.querySelector('iframe[data-preview-frame]'); return f?.src === 'http://localhost:${port}/' && f?.dataset.previewLoaded === 'true' && f.hasAttribute('credentialless')`, 15000);
       await invoke("send_message", { id: ws.id, text: "Edit preview.html to contain only <h1>After preview</h1>. Reply done.", images: [], files: [] });
       await until("persistent preview event with image", async () => (await invoke("load_events", { id: ws.id })).some(e => e.event.type === "preview" && e.event.image.path.endsWith(".png") && e.event.url === `http://localhost:${port}/`), 150000);
       await waitFor("preview thumbnail in transcript", `return !!document.querySelector('[data-preview-image] [data-chat-image] img')`, 15000);
@@ -2560,14 +2560,14 @@ await step("approvals", async () => {
   try {
     await invoke("update_settings", { patch: {
       approvalsMode: "rules", approvalTimeoutMinutes: 0, turnChecks: "off",
-      approvalRules: [{ kind: "command", pattern: "echo APPROVE_ME", action: "ask" }, { kind: "command", pattern: "echo DENY_ME", action: "ask" }],
+      approvalRules: [{ kind: "command", pattern: "touch approve_me", action: "ask" }, { kind: "command", pattern: "touch deny_me", action: "ask" }],
     } });
     // The session is spawned after the mode change, so it runs with the permission prompt tool.
     const ws = await newWorkspace({ agent: "claude", model: "haiku", prompt: "" });
 
     // Allow path.
-    await invoke("send_message", { id: ws.id, text: "Run exactly this shell command with the Bash tool, then reply with the one word it printed: echo APPROVE_ME" });
-    const held = await until("approval row for echo APPROVE_ME", pendingFor(ws.id, "echo APPROVE_ME"), 120_000, 500);
+    await invoke("send_message", { id: ws.id, text: "Run exactly this shell command with the Bash tool, then reply with the one word it printed: touch approve_me.txt && echo APPROVE_ME" });
+    const held = await until("approval row for touch approve_me", pendingFor(ws.id, "touch approve_me"), 120_000, 500);
     if (held.status !== "pending" || held.kind !== "command" || held.agent !== "claude") throw new Error(`unexpected approval row: ${JSON.stringify(held)}`);
     await waitFor("approval card above the composer", `return !!document.querySelector('[data-approval=${JSON.stringify(held.id)}]')`, 10_000);
     await shot("approval-pending");
@@ -2585,8 +2585,8 @@ await step("approvals", async () => {
     await waitFor("approval card gone", `return !document.querySelector('[data-approval=${JSON.stringify(held.id)}]')`, 10_000);
 
     // Deny path, with a note the agent can read.
-    await invoke("send_message", { id: ws.id, text: "Now run exactly this shell command with the Bash tool: echo DENY_ME. If it is refused, say the word denied in your reply and do not retry." });
-    const second = await until("approval row for echo DENY_ME", pendingFor(ws.id, "echo DENY_ME"), 120_000, 500);
+    await invoke("send_message", { id: ws.id, text: "Now run exactly this shell command with the Bash tool: touch deny_me.txt && echo DENY_ME. If it is refused, say the word denied in your reply and do not retry." });
+    const second = await until("approval row for touch deny_me", pendingFor(ws.id, "touch deny_me"), 120_000, 500);
     await invoke("approval_decide", { id: second.id, decision: "deny", note: "Not allowed in this task" });
     await until("denied turn finishes", async () => (await turns(ws.id)) >= 2, 180_000, 500);
     const afterDeny = await wsEvents(ws.id);

@@ -1282,6 +1282,24 @@ mod tests {
     }
 
     #[test]
+    fn permission_requests_parse_from_the_real_stream() {
+        // Recorded from Claude Code 2.1.295 (`--permission-prompt-tool stdio`, default mode, haiku): `touch`
+        // asks, while read-only commands such as `echo` are allowed by Claude itself and never reach Orbit.
+        let source = include_str!("../../tests/fixtures/claude_can_use_tool.jsonl");
+        let found: Vec<PermissionRequest> = source.lines().filter_map(parse_permission_request).collect();
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].tool_name, "Bash");
+        assert_eq!(found[0].input["command"], "touch approve_me.txt");
+        assert_eq!(found[0].request_id, "6c2547bb-ddd9-4359-b841-ff56b5408f2b");
+        // Real allow and deny round trips were accepted by Claude in exactly this response shape.
+        let allow: Value = serde_json::from_str(&permission_response_line(&found[0], &ApprovalDecision::Allow)).unwrap();
+        assert_eq!(allow["response"]["response"]["behavior"], "allow");
+        assert_eq!(allow["response"]["response"]["updatedInput"], found[0].input);
+        let mut parser = ClaudeParser::default();
+        assert!(source.lines().flat_map(|l| parser.parse(l)).all(|e| !matches!(e, AgentEvent::TurnCompleted { .. })));
+    }
+
+    #[test]
     fn permission_requests_parse_from_the_synthetic_stream() {
         // Synthetic: shaped after the Claude Agent SDK control protocol (can_use_tool), not recorded.
         let source = include_str!("../../tests/fixtures/claude_can_use_tool_synthetic.jsonl");
