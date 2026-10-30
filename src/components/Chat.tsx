@@ -30,6 +30,7 @@ import {
   LoaderCircle,
   Lock,
   PenLine,
+  MoreHorizontal,
   Plus,
   Rocket,
   Search,
@@ -97,14 +98,14 @@ export function Chat({ ws }: { ws: Workspace }) {
         window.dispatchEvent(new CustomEvent("orbit-attach-files", { detail: { workspaceId: ws.id, files } }));
       }}
     >
-      <header className="relative flex h-12 shrink-0 items-center gap-3 px-6" data-tauri-drag-region>
+      <header className="@container relative flex h-12 shrink-0 items-center gap-3 px-6" data-tauri-drag-region>
         <StatusDot status={ws.status} />
-        <h1 className="truncate text-[15px] font-semibold tracking-[-0.02em]">{ws.name}</h1>
-        <span className="flex items-center gap-1 truncate rounded-[3px] border border-line px-1.5 py-px text-[10.5px] font-medium text-mute">
+        <h1 className="min-w-[72px] truncate text-[15px] font-semibold tracking-[-0.02em]">{ws.name}</h1>
+        <span className="flex min-w-0 shrink-[3] items-center gap-1 truncate rounded-[3px] border border-line px-1.5 py-px text-[10.5px] font-medium text-mute @max-[640px]:hidden">
           <GitBranch className="size-3" strokeWidth={2.5} />
           {ws.branch}
         </span>
-        {ws.teammate && <TeammateLabel slug={ws.teammate} className="rounded-[3px] border border-line px-1.5 py-px" />}
+        {ws.teammate && <TeammateLabel slug={ws.teammate} className="rounded-[3px] border border-line px-1.5 py-px @max-[560px]:hidden" />}
         <TargetBadge targetId={ws.targetId} />
         {ws.issueNumber != null && (
           <button
@@ -137,10 +138,10 @@ export function Chat({ ws }: { ws: Workspace }) {
           </button>
         )}
         {running && <span className="dither-sweep bg-run opacity-[0.14]" />}
-        <AttachmentBar ws={ws} />
+        <div className="min-w-0 @max-[720px]:hidden"><AttachmentBar ws={ws} /></div>
         <span className="flex-1" />
         <div className="relative shrink-0">
-          <Button aria-label="Workspace actions" aria-expanded={overflow} onClick={() => setOverflow(!overflow)}>...</Button>
+          <Button aria-label="Workspace actions" title="More actions" aria-expanded={overflow} onClick={() => setOverflow(!overflow)} className="px-1.5"><MoreHorizontal className="size-3.5" /></Button>
           {overflow && <div role="menu" className="absolute right-0 top-full z-30 mt-1 w-48 rounded-[4px] border-[1.5px] border-line-strong bg-panel p-1 shadow-hard-sm" onKeyDown={e => { if (e.key === "Escape") setOverflow(false); }}><button autoFocus role="menuitem" className="w-full px-2 py-2 text-left text-[12px] hover:bg-hover" onClick={() => { setOverflow(false); shareRun(ws.id); }}>Share run as HTML...</button></div>}
         </div>
         {!ws.targetId && <RunButton ws={ws} />}
@@ -353,7 +354,7 @@ function SimplifyButton({ ws }: { ws: Workspace }) {
       className={cn("relative shrink-0 overflow-hidden", open && "bg-raised text-fg")}
     >
       {working && <span className="dither-sweep bg-run opacity-[0.14]" />}
-      <Shrink className="size-3.5" /> Simplify
+      <Shrink className="size-3.5" /> <span className="@max-[760px]:hidden">Simplify</span>
     </Button>
   );
 }
@@ -375,7 +376,7 @@ function ShipButton({ ws }: { ws: Workspace }) {
         <PrHint pr={pr} />
       ) : (
         fileCount > 0 && (
-          <span className="tabular-nums text-mute">
+          <span className="tabular-nums text-mute @max-[700px]:hidden">
             {fileCount} {fileCount === 1 ? "file" : "files"}
           </span>
         )

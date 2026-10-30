@@ -79,7 +79,7 @@ export function RunButton({ ws }: { ws: Workspace }) {
         <button
           onClick={() => void openUrl(`http://localhost:${run.port}`).catch((e) => setError(String(e)))}
           title={`Open http://localhost:${run.port}`}
-          className="text-[11.5px] font-medium tabular-nums text-dim underline decoration-line-strong underline-offset-2 hover:text-fg"
+          className="text-[11.5px] font-medium tabular-nums text-dim underline decoration-line-strong underline-offset-2 hover:text-fg @max-[680px]:hidden"
         >
           :{run.port}
         </button>
