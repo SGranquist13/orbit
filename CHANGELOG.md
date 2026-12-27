@@ -29,6 +29,7 @@ Track active agents in What's cooking, start tasks from New chat and decide what
 - Preview: Linear issues, Slack mentions that start workspaces, and paste a stack trace or screenshot to start a Debugger.
 - Preview: an approvals inbox for risky agent actions (off by default) and remote workspaces on an SSH host or in a Docker container.
 - Preview: search all transcripts, time travel through a workspace's turns, share a run as HTML, outcome analytics, postmortems, a weekly digest, and Orbit as a local MCP server.
+- Preview: menus and dialogs hand keyboard focus back to where you were, including ones opened from search or another menu, and the dev server log is no longer cut off inside the workspace menu. The `/` list follows the arrow keys, Reply and Fix checks use the message box while goal settings are open, commands such as New from template work while New chat is already open, and placeholder text is easier to read in Paper.
 
 ## 0.4.0 - 2026-10-26
 
