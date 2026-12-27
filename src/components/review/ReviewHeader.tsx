@@ -22,7 +22,7 @@ function Checks({ pr }: { pr: PrDetail }) {
   if (!total) return null;
   const [dot, text] = c.failed ? ["bg-bad", `${c.failed} failing`] : c.pending ? ["bg-run", `${c.pending} running`] : ["bg-ok", "Checks pass"];
   return (
-    <span className="flex items-center gap-1.5 text-[11.5px] text-dim" title={c.failing.length ? `Failing: ${c.failing.join(", ")}` : `${c.passed}/${total} passed`}>
+    <span className="flex items-center gap-1.5 text-[12px] text-dim" title={c.failing.length ? `Failing: ${c.failing.join(", ")}` : `${c.passed}/${total} passed`}>
       <span className={cn("size-1.5 rounded-full", dot)} />
       {text}
     </span>
@@ -30,7 +30,7 @@ function Checks({ pr }: { pr: PrDetail }) {
 }
 
 const Branch = ({ head, base }: { head: string; base: string }) => (
-  <span className="flex min-w-0 items-center gap-1 text-[11.5px] text-mute">
+  <span className="flex min-w-0 items-center gap-1 text-[12px] text-mute">
     <GitBranch className="size-3 shrink-0" />
     <code className="truncate font-mono text-[11px] text-dim">{head}</code>
     <span>→</span>
@@ -42,15 +42,14 @@ export function ReviewHeader({ opened }: { opened: Opened }) {
   const loading = usePrReview((s) => s.loading);
   const reload = () => void usePrReview.getState().reload();
   const refresh = (
-    <button onClick={reload} title="Reload" className="grid size-7 place-items-center rounded-[4px] text-mute hover:bg-hover hover:text-fg">
+    <button onClick={reload} aria-label="Reload" title="Reload" className="grid size-7 place-items-center rounded-[4px] text-mute hover:bg-hover hover:text-fg">
       <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
     </button>
   );
   return (
-    <header className="flex min-h-12 shrink-0 items-center gap-3 border-b-[1.5px] border-line px-5 py-2" data-tauri-drag-region>
+    <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 py-2" data-tauri-drag-region>
       {opened.pr ? <PrTitle pr={opened.pr} /> : <LocalTitle opened={opened} />}
-      <span className="flex-1" />
-      <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+      <div className="ml-auto flex flex-wrap items-center gap-1">
       {refresh}
       {opened.pr ? (
         <>
@@ -70,22 +69,22 @@ export function ReviewHeader({ opened }: { opened: Opened }) {
 
 function PrTitle({ pr }: { pr: PrDetail }) {
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 flex-1 basis-[340px]">
       <div className="flex items-center gap-2">
         <StateBadge pr={pr} />
-        <h1 className="selectable truncate text-[14.5px] font-semibold tracking-[-0.015em]">{pr.title}</h1>
+        <h1 className="selectable break-words text-[15px] font-semibold tracking-[-0.015em]">{pr.title}</h1>
         <span className="shrink-0 text-[14px] text-mute tabular-nums">#{pr.number}</span>
       </div>
-      <div className="mt-0.5 flex min-w-0 items-center gap-3 whitespace-nowrap">
-        <span className="flex items-center gap-1.5 text-[11.5px] text-dim">
+      <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="flex items-center gap-1.5 text-[12px] text-dim">
           <Avatar login={pr.author} url={pr.authorAvatarUrl} size={16} />
           {pr.author}
         </span>
-        <span className="text-[11.5px] text-mute">{pr.repo}</span>
+        <span className="text-[12px] text-mute">{pr.repo}</span>
         <Branch head={pr.headRef} base={pr.baseRef} />
         <Checks pr={pr} />
-        {pr.reviewDecision === "APPROVED" && <span className="text-[11.5px] font-medium text-ok">Approved</span>}
-        {pr.reviewDecision === "CHANGES_REQUESTED" && <span className="text-[11.5px] font-medium text-warn">Changes requested</span>}
+        {pr.reviewDecision === "APPROVED" && <span className="text-[12px] font-medium text-ok">Approved</span>}
+        {pr.reviewDecision === "CHANGES_REQUESTED" && <span className="text-[12px] font-medium text-warn">Changes requested</span>}
       </div>
     </div>
   );
@@ -94,14 +93,14 @@ function PrTitle({ pr }: { pr: PrDetail }) {
 function LocalTitle({ opened }: { opened: Opened }) {
   const ws = useApp((s) => s.workspaces.find((w) => w.id === opened.local!.workspaceId));
   const repo = useApp((s) => s.repos.find((r) => r.id === ws?.repoId));
-  if (!ws) return <h1 className="text-[14.5px] font-semibold">Workspace</h1>;
+  if (!ws) return <h1 className="text-[15px] font-semibold">Workspace</h1>;
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 flex-1 basis-[340px]">
       <div className="flex items-center gap-2">
         <span className="rounded-[3px] border-[1.5px] border-line-strong px-1.5 text-[11px] font-medium leading-[18px] text-dim">Local</span>
-        <h1 className="truncate text-[14.5px] font-semibold tracking-[-0.015em]">{ws.name}</h1>
+        <h1 className="break-words text-[15px] font-semibold tracking-[-0.015em]">{ws.name}</h1>
       </div>
-      <div className="mt-0.5 flex min-w-0 items-center gap-3 whitespace-nowrap text-[11.5px] text-dim">
+      <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-dim">
         <span className="flex items-center gap-1.5"><AgentIcon agent={ws.agent} className="size-3" />{repo?.name}</span>
         <Branch head={ws.branch} base={repo?.baseBranch ?? "main"} />
         {opened.local!.dirty && <span className="text-mute">includes uncommitted changes</span>}
@@ -182,7 +181,7 @@ function SubmitReview({ pr }: { opened: Opened; pr: PrDetail }) {
         <Popover onDismiss={() => setOpen(false)} className="absolute right-0 top-9 z-30 w-[420px] rounded-[6px] border-[1.5px] border-line-strong bg-panel p-3 shadow-pop">
           <div className="mb-2 flex items-baseline justify-between">
             <span className="text-[13px] font-semibold">Finish your review</span>
-            <span className="text-[11.5px] text-mute tabular-nums">
+            <span className="text-[12px] text-mute tabular-nums">
               {drafts.length} pending comment{drafts.length === 1 ? "" : "s"}
               {pr.pendingReview && (
                 <button className="ml-2 underline underline-offset-2 hover:text-bad" onClick={async () => (await usePrReview.getState().discardPending()) && setOpen(false)} data-testid="review-discard-pending">
@@ -212,14 +211,14 @@ function SubmitReview({ pr }: { opened: Opened; pr: PrDetail }) {
                   <input type="radio" name="verdict" checked={verdict === v} disabled={disabled} onChange={() => setVerdict(v)} className="mt-[3px] accent-[var(--fg)]" />
                   <span>
                     <span className={cn("block text-[12.5px] font-medium", v === "APPROVE" && "text-ok", v === "REQUEST_CHANGES" && "text-warn")}>{label}</span>
-                    <span className="block text-[11.5px] text-mute">{disabled ? "You can't do this on your own pull request." : hint}</span>
+                    <span className="block text-[12px] text-mute">{disabled ? "You can't do this on your own pull request." : hint}</span>
                   </span>
                 </label>
               );
             })}
           </div>
           {error && (
-            <div className="mt-2 rounded-[4px] border border-bad/50 px-2.5 py-1.5 text-[11.5px] text-bad">
+            <div className="mt-2 rounded-[4px] border border-bad/50 px-2.5 py-1.5 text-[12px] text-bad">
               {stale ? "New commits were pushed since you loaded this PR. Reload to see them; your pending comments are kept." : error}
               {stale && (
                 <button className="ml-2 font-medium underline underline-offset-2" onClick={() => (usePrReview.setState({ error: null }), void usePrReview.getState().reload())}>

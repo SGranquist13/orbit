@@ -43,7 +43,7 @@ export function FileTree({ opened, files, selected }: { opened: Opened; files: R
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-2 px-3 pb-2 pt-3">
-        <span className="label text-mute">Files</span>
+        <span className="text-[12px] font-medium text-dim">Files</span>
         <span className="text-[11px] tabular-nums text-mute">{files.length}</span>
         <span className="ml-auto text-[11px] tabular-nums text-mute">{viewed}/{files.length} viewed</span>
       </div>
@@ -60,16 +60,14 @@ export function FileTree({ opened, files, selected }: { opened: Opened; files: R
               return (
                 <div
                   key={f.path}
-                  role="button"
-                  tabIndex={-1}
-                  onClick={() => selectFile(f.path)}
-                  data-review-file={f.path}
                   className={cn(
                     "group mx-1.5 flex h-7 cursor-pointer items-center gap-1.5 rounded-[4px] pl-2 pr-1.5 text-[12px]",
                     selected === f.path ? "bg-raised text-fg" : "text-dim hover:bg-hover hover:text-fg",
                   )}
                   title={f.previousPath ? `${f.previousPath} → ${f.path}` : f.path}
                 >
+                  <button data-review-file={f.path} aria-label={f.path} aria-pressed={selected === f.path}
+                    className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left" onClick={() => selectFile(f.path)}>
                   <StatusLetter status={f.status} />
                   <span className={cn("min-w-0 flex-1 truncate font-mono text-[11.5px]", f.viewed && "text-mute line-through decoration-line-strong", f.status === "removed" && "text-mute")}>{name}</span>
                   {n > 0 && (
@@ -79,8 +77,9 @@ export function FileTree({ opened, files, selected }: { opened: Opened; files: R
                     </span>
                   )}
                   <DiffStat additions={f.additions} deletions={f.deletions} className="text-[10.5px]" />
+                  </button>
                   <button
-                    onClick={(e) => (e.stopPropagation(), setViewed(f.path, !f.viewed))}
+                    onClick={() => setViewed(f.path, !f.viewed)}
                     title={f.viewed ? "Viewed (click to unmark)" : "Mark viewed"}
                     aria-label={`${f.viewed ? "Unmark" : "Mark"} ${f.path} viewed`}
                     className={cn(

@@ -1,10 +1,10 @@
 import { ChevronLeft, ChevronRight, Code2, Columns2, Eye, LoaderCircle, Rows2, Space, WrapText } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useApp } from "../../stores/app";
 import { rangeShas, usePrReview, type Range } from "../../stores/prReview";
 import type { PrDetail } from "../../lib/ipc";
 import { isImage, isRich } from "./RichDiff";
-import { Kbd, cn } from "../ui";
+import { Button, EmptyState, ErrorState, IconButton, cn } from "../ui";
 import { Conversation } from "./Conversation";
 import { FileTree, StatusLetter } from "./FileTree";
 import { ReviewDiff } from "./ReviewDiff";
@@ -17,6 +17,9 @@ const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isConte
 /** The Review view: a queue of local workspaces and GitHub PRs, and a careful file-by-file review of one. */
 export function ReviewView() {
   const { opened, loading, error, file, tab } = usePrReview();
+  const [showQueue, setShowQueue] = useState(false);
+  const [showFiles, setShowFiles] = useState(true);
+  useEffect(() => { setShowQueue(false); }, [opened]);
   const settings = useApp((s) => s.settings);
   const layout = usePrReview((s) => s.layout) ?? settings?.reviewDiffLayout ?? "unified";
   const wrap = usePrReview((s) => s.wrap) ?? settings?.reviewWrapLines ?? false;
@@ -31,7 +34,7 @@ export function ReviewView() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (useApp.getState().paletteOpen || e.defaultPrevented || typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
       const s = usePrReview.getState();
       if (!s.opened) return;
       if (e.key === "]") s.step(1);
@@ -47,13 +50,22 @@ export function ReviewView() {
   }, []);
 
   return (
-    <div className="flex min-w-0 flex-1 bg-bg" data-view="review">
-      <ReviewQueue />
-      <main className="flex min-w-0 flex-1 flex-col">
+    <div className="@container/review flex min-w-0 flex-1 bg-bg" data-view="review">
+      <div className={cn("flex shrink-0 flex-col", opened && (showQueue ? "@max-[1060px]/review:flex-1" : "@max-[1060px]/review:hidden"))}>
+        {opened && <Button className="m-2 self-start @min-[1060px]/review:hidden" onClick={() => setShowQueue(false)}>Back to changes</Button>}
+        <ReviewQueue />
+      </div>
+      <main className={cn("@container/detail flex min-w-0 flex-1 flex-col", opened && showQueue && "@max-[1060px]/review:hidden")}>
         {!opened ? (
           <Empty loading={loading} error={error} />
         ) : (
           <>
+            <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-1">
+              <Button className="@min-[1060px]/review:hidden" onClick={() => setShowQueue(true)}>Review queue</Button>
+              {tab === "files" && <Button aria-pressed={showFiles} onClick={() => setShowFiles(!showFiles)}>
+                {showFiles ? "Hide file list" : "Show file list"}
+              </Button>}
+            </div>
             <ReviewHeader opened={opened} />
             {error && <div className="selectable border-b border-bad/40 px-5 py-1.5 text-[12px] text-bad">{error.startsWith("stale:") ? "New commits were pushed since you loaded this PR. Reload to see them." : error}</div>}
             {opened.pr && (
@@ -72,7 +84,7 @@ export function ReviewView() {
               <div className="grid flex-1 place-items-center text-[12.5px] text-mute">No changes to review.</div>
             ) : (
               <div className="flex min-h-0 flex-1">
-                <div className="flex w-[300px] shrink-0 flex-col border-r-[1.5px] border-line">
+                <div className={cn("flex w-[216px] shrink-0 flex-col border-r border-line @min-[900px]/detail:w-[272px]", !showFiles && "hidden")}>
                   {opened.pr && opened.pr.commits.length > 0 && <RangePicker pr={opened.pr} range={range} />}
                   <div className="min-h-0 flex-1">
                     <FileTree opened={opened} files={files} selected={file} />
@@ -80,19 +92,18 @@ export function ReviewView() {
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col">
                   {current && (
-                    <div className="flex h-9 shrink-0 items-center gap-2 border-b-[1.5px] border-line px-3">
+                    <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-1 border-b border-line px-3 py-1">
                       <StatusLetter status={current.status} />
-                      <code className="selectable min-w-0 truncate font-mono text-[11.5px] text-fg" title={current.path}>
+                      <code className="selectable min-w-0 flex-1 basis-32 break-all font-mono text-[12px] text-fg" title={current.path}>
                         {current.previousPath && <span className="text-mute">{current.previousPath} → </span>}
                         {current.path}
                       </code>
                       <DiffStat additions={current.additions} deletions={current.deletions} />
-                      <span className="flex-1" />
                       <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px] text-dim hover:text-fg" title="Toggle viewed (V)">
                         <input type="checkbox" checked={current.viewed} onChange={(e) => usePrReview.getState().setViewed(current.path, e.target.checked)} className="accent-[var(--fg)]" data-testid="review-viewed" />
                         Viewed
                       </label>
-                      <span className="mx-1 h-4 w-[1.5px] bg-line" />
+                      <div className="ml-auto flex flex-wrap items-center gap-1">
                       {isRich(current.path) && (
                         <Seg active={preview} onClick={() => usePrReview.getState().setPreview(!preview)} title={preview ? "Show the source diff" : "Show it rendered"}><Eye className="size-3.5" /></Seg>
                       )}
@@ -108,6 +119,7 @@ export function ReviewView() {
                       </Seg>
                       <Seg onClick={() => usePrReview.getState().step(-1)} title="Previous file ([)"><ChevronLeft className="size-3.5" /></Seg>
                       <Seg onClick={() => usePrReview.getState().step(1)} title="Next file (])"><ChevronRight className="size-3.5" /></Seg>
+                      </div>
                     </div>
                   )}
                   <div className="min-h-0 flex-1 overflow-auto">
@@ -125,7 +137,7 @@ export function ReviewView() {
 
 function Tab({ active, onClick, count, children }: { active: boolean; onClick: () => void; count: number; children: React.ReactNode }) {
   return (
-    <button onClick={onClick} className={cn("-mb-[1.5px] flex h-9 items-center gap-1.5 border-b-[1.5px] px-0.5 text-[12.5px] font-medium", active ? "border-fg text-fg" : "border-transparent text-mute hover:text-fg")}>
+    <button aria-pressed={active} onClick={onClick} className={cn("-mb-[1.5px] flex h-9 items-center gap-1.5 border-b-[1.5px] px-0.5 text-[12.5px] font-medium", active ? "border-fg text-fg" : "border-transparent text-mute hover:text-fg")}>
       {children}
       <span className="rounded-[3px] bg-raised px-1 text-[10.5px] tabular-nums text-mute">{count}</span>
     </button>
@@ -134,9 +146,9 @@ function Tab({ active, onClick, count, children }: { active: boolean; onClick: (
 
 function Seg({ active, onClick, title, disabled, children }: { active?: boolean; onClick: () => void; title: string; disabled?: boolean; children: React.ReactNode }) {
   return (
-    <button onClick={onClick} title={title} aria-label={title} aria-pressed={active} disabled={disabled} className={cn("grid size-7 place-items-center rounded-[4px] disabled:opacity-40", active ? "bg-raised text-fg" : "text-mute hover:bg-hover hover:text-fg")}>
+    <IconButton onClick={onClick} label={title} title={title} aria-pressed={active} disabled={disabled} className={cn("grid size-7 place-items-center rounded-[4px] disabled:opacity-40", active ? "bg-raised text-fg" : "text-mute hover:bg-hover hover:text-fg")}>
       {children}
-    </button>
+    </IconButton>
   );
 }
 
@@ -176,18 +188,10 @@ function Empty({ loading, error }: { loading: boolean; error: string | null }) {
       {loading ? (
         <LoaderCircle className="size-4 animate-spin text-mute" />
       ) : (
-        <div className="max-w-[380px] text-center">
-          <p className="label text-mute">Review</p>
-          <p className="mt-2 text-[13px] text-dim">Pick a workspace to read what its agent changed, or a pull request to review it here instead of on GitHub.</p>
-          {error && <p className="selectable mt-3 text-[12px] text-bad">{error}</p>}
-          <div className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1.5 text-[11.5px] text-mute">
-            <span className="flex items-center gap-1.5"><Kbd>[</Kbd><Kbd>]</Kbd> files</span>
-            <span className="flex items-center gap-1.5"><Kbd>V</Kbd> viewed</span>
-            <span className="flex items-center gap-1.5"><Kbd>W</Kbd> whitespace</span>
-            <span className="flex items-center gap-1.5"><Kbd>O</Kbd> open in Code</span>
-            <span className="flex items-center gap-1.5"><Kbd>Shift</Kbd> click for a range</span>
-          </div>
-        </div>
+        <EmptyState>
+          <p>Choose local changes or a pull request to review.</p>
+          {error && <ErrorState>{error}</ErrorState>}
+        </EmptyState>
       )}
     </div>
   );
