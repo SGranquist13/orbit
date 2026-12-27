@@ -39,6 +39,7 @@ Module-by-module notes for people and coding agents. Start with [AGENTS.md](../A
 - `src/lib/ipc.ts` mirrors the Rust types; keep them in sync (serde uses camelCase).
 - Attention inbox: `db.rs` keeps per-workspace `seen_seq`/`dismissed_seq` and builds `Summary` rows; `src/lib/attention.ts` (pure) decides why a workspace needs you and the rule suggestions; `suggest_prompts` in `lib.rs` adds AI suggestions via a one-shot `claude -p --model haiku --tools "" --json-schema …`.
 - `src/lib/transcript.ts` folds events into render blocks (consecutive tool calls → one collapsible group).
+- `src/lib/transcriptLoad.ts` keeps the events that arrive while a saved transcript is still loading.
 
 ## Velocity modules (added 2026-10-28, all Preview)
 
@@ -54,7 +55,7 @@ Each file opens with a `//!` header; read it before editing. Settings live in `s
 - `goals.rs`: objective + acceptance checks, budgets, stuck detection, test-first phase. UI `Goal.tsx`.
 - `orchestrator.rs`: plan, route parts to Claude or Codex in parallel worktrees, cross-review, merge into a lead workspace, fall back when an agent hits its limit. Reuses goals and the scheduling in `parts.rs`. UI `OrchestrationCard.tsx`.
 - `pair.rs`: read-only watcher; one serial worker per workspace owns batching and model calls.
-- `preview.rs`: per-workspace browser preview and a screenshot after a turn. UI `PreviewPanel.tsx` (a sandboxed frame).
+- `preview.rs`: per-workspace browser preview and a screenshot after a turn. UI `PreviewPanel.tsx` (a sandboxed frame, loaded again once `setup.rs` `wait_for_run` sees the run script's port listening).
 - Window and links: `open_main_window` (`lib.rs`) builds the `create: false` window with navigation and new-window guards. The webview opens links only through `lib/openExternal.ts` (http/https; the opener capability matches) and reveals files instead of opening them. `add_repo` / `attach_folder` take a new path only in debug builds with `ORBIT_HOME`; the UI uses `pick_repo` / `pick_attach_folder`.
 - `approvals.rs`: opt-in rules that hold risky tool calls. Order: deny, then allow, then ask. Read-only roles never reach it. UI `ApprovalCard.tsx`.
 - `agent/transport.rs` + `targets.rs`: run the agent and Orbit's git/gh calls over SSH or in Docker. Code view, terminal, preview and setup scripts stay local. Orbit never copies credentials.
