@@ -9,7 +9,8 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
-use tauri::{AppHandle, Emitter, State};
+use crate::AppHandle;
+use tauri::{Emitter, State};
 
 /// One pair of live workspaces that touch at least one common file.
 #[derive(Debug, Clone, Serialize, PartialEq)]

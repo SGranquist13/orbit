@@ -16,7 +16,8 @@ use std::{
     path::{Path, PathBuf},
     sync::{LazyLock, Mutex},
 };
-use tauri::{AppHandle, Emitter, State};
+use crate::AppHandle;
+use tauri::{Emitter, State};
 
 /// Commits listed (and scanned for the bump) when the repo has no release tag yet.
 const MAX_COMMITS: usize = 500;

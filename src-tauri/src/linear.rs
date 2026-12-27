@@ -11,7 +11,8 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
-use tauri::{AppHandle, State};
+use crate::AppHandle;
+use tauri::State;
 
 const ENDPOINT: &str = "https://api.linear.app/graphql";
 

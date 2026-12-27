@@ -10,7 +10,8 @@ use crate::{archive_inner, create_workspace_inner, err, git, run_skill_with, App
 use chrono::{DateTime, Datelike, Duration, Local, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use tauri::{AppHandle, Emitter, State};
+use crate::AppHandle;
+use tauri::{Emitter, State};
 
 const TICK_SECS: u64 = 30;
 const SUMMARY_CHARS: usize = 500;

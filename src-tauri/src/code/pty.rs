@@ -7,7 +7,8 @@ use std::{
     path::Path,
     sync::{Mutex, OnceLock},
 };
-use tauri::{AppHandle, Emitter, State};
+use crate::AppHandle;
+use tauri::{Emitter, State};
 struct Terminal {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,

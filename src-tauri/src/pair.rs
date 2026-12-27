@@ -11,7 +11,8 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, State};
+use crate::AppHandle;
+use tauri::State;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PairNote {

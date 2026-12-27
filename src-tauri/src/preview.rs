@@ -9,7 +9,8 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Manager, State};
+use crate::AppHandle;
+use tauri::{Manager, State};
 
 #[derive(Clone)]
 struct Target {

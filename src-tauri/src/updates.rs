@@ -14,7 +14,8 @@ use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, State};
+use crate::AppHandle;
+use tauri::{Emitter, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 const ENDPOINT: &str = "https://github.com/SGranquist13/orbit/releases/latest/download/latest.json";
@@ -187,7 +188,7 @@ fn plugin_config(key: &str) -> serde_json::Value {
 }
 
 /// Registers the plugin, only in builds that have a key.
-pub(crate) fn register(builder: tauri::Builder<tauri::Wry>, context: &mut tauri::Context<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+pub(crate) fn register(builder: tauri::Builder<crate::Runtime>, context: &mut tauri::Context<crate::Runtime>) -> tauri::Builder<crate::Runtime> {
     let Some(key) = public_key() else { return builder };
     context.config_mut().plugins.0.insert("updater".into(), plugin_config(key));
     builder.plugin(tauri_plugin_updater::Builder::new().build())

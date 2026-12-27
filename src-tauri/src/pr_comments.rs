@@ -9,7 +9,8 @@ use std::{
     sync::{LazyLock, Mutex},
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, State};
+use crate::AppHandle;
+use tauri::State;
 
 /// Skill marker on the message Orbit sends, shown as "Sent by Orbit".
 pub const ORBIT_SKILL: &str = "orbit:address-comments";

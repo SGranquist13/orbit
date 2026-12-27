@@ -18,7 +18,8 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, State};
+use crate::AppHandle;
+use tauri::{Emitter, State};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{oneshot, Notify};
 
@@ -779,7 +780,7 @@ pub fn simplify_state(workspace_id: String) -> SimplifyState {
 }
 
 /// Checks the workspace can be analysed and flips its state to Finding; returns the base branch.
-fn begin_find(app: &AppHandle, state: &AppState, ws: &Workspace) -> CmdResult<String> {
+pub(crate) fn begin_find(app: &AppHandle, state: &AppState, ws: &Workspace) -> CmdResult<String> {
     if ws.status == "running" {
         return Err("Wait for the current turn to finish before simplifying".into());
     }
@@ -845,7 +846,7 @@ pub async fn simplify_apply(app: AppHandle, state: State<'_, AppState>, workspac
 }
 
 /// Everything before the first edit turn: guards, a clean tree, and the state flipped to Applying.
-async fn begin_apply(app: &AppHandle, state: &AppState, ws: &Workspace, candidate_ids: &[String]) -> CmdResult<(Vec<String>, Arc<AtomicBool>, Arc<Notify>)> {
+pub(crate) async fn begin_apply(app: &AppHandle, state: &AppState, ws: &Workspace, candidate_ids: &[String]) -> CmdResult<(Vec<String>, Arc<AtomicBool>, Arc<Notify>)> {
     let workspace_id = ws.id.clone();
     state.db().require_trusted_repo(&ws.repo_id, "running Simplify").map_err(err)?;
     if ws.status == "running" {

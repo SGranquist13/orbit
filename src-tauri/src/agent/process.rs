@@ -229,6 +229,10 @@ pub fn fallback_dirs(bin: &str, home: Option<&Path>) -> Vec<PathBuf> {
 
 /// Builds a piped, windowless child process with host-agent env vars scrubbed.
 pub fn command(bin: &str, args: &[String], cwd: &Path) -> anyhow::Result<Command> {
+    #[cfg(test)]
+    if let Some(fake) = fake_codex(bin, args, cwd)? {
+        return Ok(fake);
+    }
     let path = resolve(bin)?;
     if !cwd.is_dir() {
         return Err(anyhow!("{}", crate::git::missing_folder(cwd)));
@@ -247,6 +251,19 @@ pub fn command(bin: &str, args: &[String], cwd: &Path) -> anyhow::Result<Command
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     Ok(cmd)
+}
+
+/// Tests only: a working folder holding `fake-codex.json` gets `node scripts/fakes/codex-app-server.mjs`
+/// instead of the real CLI, so nothing on this machine is looked up or run as `codex`.
+#[cfg(test)]
+fn fake_codex(bin: &str, args: &[String], cwd: &Path) -> anyhow::Result<Option<Command>> {
+    if bin != "codex" || !cwd.join("fake-codex.json").is_file() {
+        return Ok(None);
+    }
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/fakes/codex-app-server.mjs");
+    let mut cmd = Command::new(which::which("node")?);
+    cmd.arg(script).args(args).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    Ok(Some(cmd))
 }
 
 /// Like `command`, but through `transport`: `Local` is exactly `command(bin, args, cwd)`; `Ssh` /

@@ -9,7 +9,7 @@ use std::{
     path::Path,
     sync::{LazyLock, Mutex},
 };
-use tauri::AppHandle;
+use crate::AppHandle;
 
 pub const ORBIT_SKILL: &str = "orbit:checks";
 

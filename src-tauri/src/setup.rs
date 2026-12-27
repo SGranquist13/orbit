@@ -2,7 +2,8 @@
 use crate::{agent::process, checks, db::Workspace, err, git, relock, AppState, CmdResult};
 use serde::{Deserialize, Serialize};
 use std::{collections::{HashMap, VecDeque}, io::{BufRead, BufReader, Read}, path::{Path, PathBuf}, process::Child, sync::{Arc, Mutex, OnceLock}, time::{Duration, Instant}};
-use tauri::{AppHandle, Emitter, State};
+use crate::AppHandle;
+use tauri::{Emitter, State};
 use tokio::sync::{oneshot, watch};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

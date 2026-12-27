@@ -15,7 +15,8 @@ use std::{
     sync::{LazyLock, Mutex},
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, State};
+use crate::AppHandle;
+use tauri::State;
 
 pub const MIN_LAYERS: usize = 2;
 pub const MAX_LAYERS: usize = 6;

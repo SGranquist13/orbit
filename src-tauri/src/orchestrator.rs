@@ -11,7 +11,8 @@ use std::{
     collections::{HashSet, VecDeque},
     path::Path,
 };
-use tauri::{AppHandle, Emitter, State};
+use crate::AppHandle;
+use tauri::{Emitter, State};
 
 pub const AGENT_STRENGTHS: &str = "Prefer Codex for well-specified mechanical or test-heavy parts. Prefer Claude for design-heavy or ambiguous parts.";
 const PLAN_SYSTEM: &str = "Split the request into 1-6 parts. Reply with JSON {summary,parts:[{title,brief,agent,model?,dependsOn,files,checks,why}]}. Agent is claude or codex. dependsOn contains zero-based indices. Split by independent areas to avoid file overlap. Each brief must be self-contained, stating what to change and what done means. A part depends on another only when it needs its result. files are advisory path globs; checks are shell commands. Do not ship or push branches.";

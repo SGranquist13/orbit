@@ -12,7 +12,8 @@ use std::{
     path::Path,
     sync::{LazyLock, Mutex},
 };
-use tauri::{AppHandle, Emitter, State};
+use crate::AppHandle;
+use tauri::{Emitter, State};
 
 pub const ORBIT_SKILL: &str = "orbit:goal";
 pub const REPEAT_TURNS: usize = 3;

@@ -6,7 +6,8 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
-use tauri::{AppHandle, State};
+use crate::AppHandle;
+use tauri::State;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::{net::TcpListener, sync::oneshot};
 use tokio_tungstenite::tungstenite::http::{HeaderMap, HeaderName, HeaderValue};

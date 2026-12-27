@@ -11,7 +11,8 @@ use std::{
     sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter, State};
+use crate::AppHandle;
+use tauri::{Emitter, State};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Scope {

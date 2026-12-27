@@ -57,6 +57,8 @@ mod insights;
 mod mcp_server;
 mod listener_limit;
 mod voice;
+#[cfg(test)]
+mod agent_tests;
 
 use agent::{AgentEvent, AgentKind, Command, FileRef, ImageRef, SessionConfig, SessionHandle};
 use db::{Attachment, Db, Repo, StoredEvent, Workspace};
@@ -64,7 +66,15 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager, State};
+
+/// The webview runtime every `AppHandle` belongs to. Tests use Tauri's mock (dev-dependency
+/// feature `test`), so the real commands and event hub run without a window or a display.
+#[cfg(not(test))]
+pub(crate) type Runtime = tauri::Wry;
+#[cfg(test)]
+pub(crate) type Runtime = tauri::test::MockRuntime;
+pub(crate) type AppHandle = tauri::AppHandle<Runtime>;
+use tauri::{Emitter, Manager, State};
 use tauri_plugin_notification::NotificationExt;
 
 type CmdResult<T> = Result<T, String>;
@@ -160,6 +170,9 @@ impl Inner {
     fn settings(&self) -> settings::Settings {
         let db = self.db();
         let blob = db.setting(settings::KEY).ok().flatten();
+        // Saved settings are sealed with DPAPI, so tests on other systems hand theirs over in a file.
+        #[cfg(test)]
+        let blob = std::fs::read_to_string(self.home.join("test-settings.json")).ok().or(blob);
         let legacy = db.setting(settings::LEGACY_BRANCH_PREFIX_KEY).ok().flatten();
         let mut settings = settings::Settings::load(blob.as_deref(), legacy.as_deref());
         settings.access_pending = db.require_access().is_err();
@@ -2117,7 +2130,7 @@ fn a_busy_port_says_how_to_free_it() {
 }
 
 /// A native dialog for failures that happen before any window exists.
-fn startup_dialog(app: &tauri::App, kind: tauri_plugin_dialog::MessageDialogKind, message: String) {
+fn startup_dialog(app: &tauri::App<Runtime>, kind: tauri_plugin_dialog::MessageDialogKind, message: String) {
     use tauri_plugin_dialog::DialogExt;
     app.dialog().message(message).title("Orbit").kind(kind).blocking_show();
 }
@@ -2132,7 +2145,7 @@ fn is_app_url(url: &tauri::Url) -> bool {
 
 /// The configured window has `create: false` so that it can be built here with its guards: it never
 /// leaves the app's origin and never opens another window. Frames (the live preview) are unaffected.
-fn open_main_window(app: &tauri::App) -> tauri::Result<()> {
+fn open_main_window(app: &tauri::App<Runtime>) -> tauri::Result<()> {
     let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().ok_or(tauri::Error::WindowNotFound)?;
     tauri::WebviewWindowBuilder::from_config(app, &config)?
         .on_navigation(is_app_url)
@@ -2145,7 +2158,7 @@ fn open_main_window(app: &tauri::App) -> tauri::Result<()> {
 pub fn run() {
     agent::job::init();
     let mut context = tauri::generate_context!();
-    updates::register(tauri::Builder::default(), &mut context)
+    updates::register(tauri::Builder::<Runtime>::new(), &mut context)
         .on_permission_request(|webview, permission| {
             use tauri::webview::{PermissionKind, PermissionResponse};
             let own_origin = webview.url().is_ok_and(|url| is_app_url(&url));
@@ -2208,7 +2221,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler({
-            let normal: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+            let normal: fn(tauri::ipc::Invoke<Runtime>) -> bool = tauri::generate_handler![
               diagnostics::copy_diagnostics,
             updates::update_status, updates::update_check, updates::update_install,
             insights::insights_report, insights::run_postmortem, insights::postmortem_save, insights::weekly_digest_get, insights::weekly_digest_dismiss,
@@ -2428,11 +2441,11 @@ pub fn run() {
             routines::routine_runs,
             routines::preview_schedule,
             ];
-            move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
+            move |invoke: tauri::ipc::Invoke<Runtime>| {
                 // Test commands are registered only in debug builds; each also requires the E2E env gate.
                 #[cfg(debug_assertions)]
                 if matches!(invoke.message.command(), "memory_test_propose" | "test_counters" | "test_after_local_merge" | "test_remove_repo") {
-                    let debug: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![memory::memory_test_propose, memory::test_counters, trunk::test_after_local_merge, test_remove_repo];
+                    let debug: fn(tauri::ipc::Invoke<Runtime>) -> bool = tauri::generate_handler![memory::memory_test_propose, memory::test_counters, trunk::test_after_local_merge, test_remove_repo];
                     return debug(invoke);
                 }
                 normal(invoke)

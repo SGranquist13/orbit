@@ -8,7 +8,8 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
-use tauri::{AppHandle, Emitter, Manager};
+use crate::AppHandle;
+use tauri::{Emitter, Manager};
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeFsEvent {

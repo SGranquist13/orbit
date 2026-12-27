@@ -65,6 +65,8 @@ regex = "1"
 whisper-rs = "0.16"
 
 [dev-dependencies]
+# Mock webview runtime so tests can drive the real commands (see `Runtime` in lib.rs).
+tauri = { version = "2", features = ["test"] }
 tempfile = "3"
 hound = "3.5"
 

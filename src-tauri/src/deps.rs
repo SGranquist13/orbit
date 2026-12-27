@@ -5,7 +5,8 @@
 use crate::db::Workspace;
 use crate::{emit_workspace, err, git, trunk, AppState, CmdResult};
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, State};
+use crate::AppHandle;
+use tauri::State;
 
 pub const MODE_MERGED: &str = "merged";
 pub const MODE_DONE: &str = "done";

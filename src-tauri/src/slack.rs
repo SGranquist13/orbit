@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use tauri::AppHandle;
+use crate::AppHandle;
 use tokio_tungstenite::tungstenite::Message;
 
 const API: &str = "https://slack.com/api";

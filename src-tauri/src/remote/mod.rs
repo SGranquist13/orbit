@@ -20,7 +20,8 @@ use serde_json::{json, Value};
 use server::{Backend, Device, Hub, RunningServer, ServerConfig};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex, OnceLock};
-use tauri::{AppHandle, State};
+use crate::AppHandle;
+use tauri::State;
 
 const KEYPAIR_KEY: &str = "remote_keypair";
 const DEVICES_KEY: &str = "remote_devices";
@@ -125,6 +126,12 @@ fn machine_name() -> String {
 }
 
 // ---- Orbit backend (the RPC allowlist) ----
+
+/// Tests only: one call through the phone's RPC allowlist, as a paired device makes it.
+#[cfg(test)]
+pub(crate) fn test_rpc(app: AppHandle, state: AppState, method: &str, params: Value) -> Result<Value, String> {
+    OrbitBackend { app, state }.rpc(method, params)
+}
 
 struct OrbitBackend {
     app: AppHandle,

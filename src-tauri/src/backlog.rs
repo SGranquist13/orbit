@@ -12,7 +12,8 @@ use crate::{create_workspace_inner, err, AppState, CmdResult, NewWorkspaceArgs};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::LazyLock;
-use tauri::{AppHandle, Emitter, State};
+use crate::AppHandle;
+use tauri::{Emitter, State};
 
 pub const BRANCH_PREFIX: &str = "backlog/";
 /// Skip pickup while either agent's 5-hour window is at least this full.

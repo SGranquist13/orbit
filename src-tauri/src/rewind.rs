@@ -6,7 +6,8 @@ use serde::Serialize;
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Mutex;
-use tauri::{AppHandle, State};
+use crate::AppHandle;
+use tauri::State;
 
 // Reserve all participants of a merge at once, before Git or the database.
 // The mutex protects bookkeeping only. It is never held while saving or rewinding.

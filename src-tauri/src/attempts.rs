@@ -2,7 +2,8 @@
 use crate::{agent::{AgentEvent, AgentKind, Command, ImageRef}, checks, db, err, git, trunk, AppState, CmdResult, NewWorkspaceArgs};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use tauri::{AppHandle, Emitter, State};
+use crate::AppHandle;
+use tauri::{Emitter, State};
 
 // Serializes creation and user lifecycle actions, including partial-start cleanup.
 static LIFECYCLE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());

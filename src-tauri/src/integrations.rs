@@ -4,7 +4,8 @@
 
 use crate::{err, AppState, CmdResult};
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use crate::AppHandle;
+use tauri::State;
 
 pub const LINEAR_KEY: &str = "secret:linear_api_key";
 pub const SLACK_BOT_KEY: &str = "secret:slack_bot_token";

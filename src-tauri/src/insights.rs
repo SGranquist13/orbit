@@ -8,7 +8,8 @@ use chrono::{Datelike, Local, TimeZone, Timelike};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use tauri::{AppHandle, Emitter, State};
+use crate::AppHandle;
+use tauri::{Emitter, State};
 const DAY: i64 = 86_400_000;
 
 pub fn outcome(_ws: &Workspace, pr: Option<&str>, archived: bool) -> &'static str {
