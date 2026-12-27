@@ -38,6 +38,7 @@ Module-by-module notes for people and coding agents. Start with [AGENTS.md](../A
 - `lib.rs` — Tauri commands + `on_agent_event` (persist → update status → notify → emit `agent-event` / `workspace`).
 - `src/lib/ipc.ts` mirrors the Rust types; keep them in sync (serde uses camelCase).
 - Attention inbox: `db.rs` keeps per-workspace `seen_seq`/`dismissed_seq` and builds `Summary` rows; `src/lib/attention.ts` (pure) decides why a workspace needs you and the rule suggestions; `suggest_prompts` in `lib.rs` adds AI suggestions via a one-shot `claude -p --model haiku --tools "" --json-schema …`.
+- `src/lib/drafts.ts`: unsent composer messages per workspace in localStorage (capped, memory copy if storage fails), used by the composer, dictation and cancelled waits; `stores/app.ts` removes them when a workspace leaves the list.
 - `src/lib/transcript.ts` folds events into render blocks (consecutive tool calls → one collapsible group).
 - `src/lib/transcriptLoad.ts` keeps the events that arrive while a saved transcript is still loading.
 

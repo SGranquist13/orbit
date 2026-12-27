@@ -74,6 +74,7 @@ import { HandsFreeBar } from "./voice/HandsFreeBar";
 import { HandsFreeButton, MicButton, VoiceNotice } from "./voice/MicButton";
 import { ReadAloudButton } from "./voice/ReadAloudButton";
 import { insertAtCursor } from "../lib/voice";
+import { clearSentDraft, readDraft, writeDraft } from "../lib/drafts";
 import { commentsSummary } from "../lib/comments";
 import { waitingLabel } from "../lib/forecast";
 import { cancelWaiting } from "../lib/waiting";
@@ -1165,7 +1166,10 @@ function ReviewChip({ wsId }: { wsId: string }) {
 }
 
 function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => readDraft(ws.id));
+  const [draftOf, setDraftOf] = useState(ws.id);
+  // Swapped during render, so the save below never writes one workspace's text under another.
+  if (draftOf !== ws.id) { setDraftOf(ws.id); setText(readDraft(ws.id)); }
   const [more, setMore] = useState(false);
   const pins = useApp(s => s.pins);
   const profile = useApp(s => activeProfile(s.profiles,ws));
@@ -1289,7 +1293,6 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
 
   // Draft is per workspace and survives switching away.
   useEffect(() => {
-    setText(sessionStorage.getItem(`draft:${ws.id}`) ?? "");
     ref.current?.focus();
   }, [ws.id]);
 
@@ -1304,7 +1307,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
   }, [ws.id]);
 
   useEffect(() => {
-    sessionStorage.setItem(`draft:${ws.id}`, text);
+    writeDraft(ws.id, text);
     const el = ref.current;
     if (el) {
       el.style.height = "auto";
@@ -1339,6 +1342,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
       }
       useApp.setState(s => ({ error: afterSuccess(s.error, shown, "Couldn’t send the message.", "Couldn’t start the goal.") }));
       // A slow response must not overwrite edits or remove files added while sending.
+      clearSentDraft(ws.id, text);
       setText(current => current === text ? "" : current);
       setPending(current => current.filter(item => !sent.includes(item)));
       for (const p of sent) if (p.preview) URL.revokeObjectURL(p.preview);

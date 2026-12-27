@@ -4,6 +4,7 @@
 import { create } from "zustand";
 import { api, events, voiceApi, type VoiceDownload, type VoiceModel, type VoiceModelId, type VoiceResult } from "../lib/ipc";
 import * as tts from "../lib/tts";
+import { appendDraft } from "../lib/drafts";
 import {
   classifyUtterance,
   needsSetup,
@@ -323,14 +324,8 @@ function deliver(r: VoiceResult) {
   }
   const detail: VoiceTextDetail = { workspaceId: r.workspaceId, text: r.text };
   window.dispatchEvent(new CustomEvent<VoiceTextDetail>("orbit-voice-text", { detail }));
-  if (!detail.handled) {
-    const key = `draft:${r.workspaceId}`;
-    try {
-      const draft = sessionStorage.getItem(key) ?? "";
-      sessionStorage.setItem(key, draft && !/\s$/.test(draft) ? `${draft} ${r.text.trim()}` : draft + r.text.trim());
-    } catch {
-      useApp.getState().setError("Couldn’t save the dictated text. Open the conversation and dictate again.");
-    }
+  if (!detail.handled && !appendDraft(r.workspaceId, r.text.trim())) {
+    useApp.getState().setError("Couldn’t save the dictated text. Open the conversation before closing Orbit.");
   }
 }
 

@@ -2,6 +2,7 @@ import { actionFailure, afterSuccess, errorDetail } from "../lib/actionErrors";
 import { optimisticSettings } from "../lib/secrets";
 import { startScriptEvents } from "./scripts";
 import { archiveWithWorktree } from "../lib/archive";
+import { pruneDrafts, removeDraft } from "../lib/drafts";
 import { create } from "zustand";
 import { transcriptLoader } from "../lib/transcriptLoad";
 import {
@@ -417,6 +418,7 @@ export const useApp = create<AppState>((set, get) => ({
     initializing ??= (async () => {
       const [repos, workspaces, sums] = await Promise.all([api.listRepos(), api.listWorkspaces(), api.workspaceSummaries()]);
       set({ repos, workspaces, summaries: Object.fromEntries(sums.map((x) => [x.workspaceId, x])) });
+      pruneDrafts(workspaces.map((w) => w.id));
       api
         .allWorkspaceUsage()
         .then((list) => set({ usage: Object.fromEntries(list.map((u) => [u.workspaceId, u])) }))
@@ -954,6 +956,13 @@ Uncommitted work is saved as a commit first.`, "Rewind");
       selectedId: s.selectedId === id ? null : s.selectedId,
     })),
 }));
+
+// A workspace that leaves the list (archived, or its project removed) takes its unsent draft with it.
+useApp.subscribe((s, prev) => {
+  if (s.workspaces === prev.workspaces) return;
+  const live = new Set(s.workspaces.map((w) => w.id));
+  for (const w of prev.workspaces) if (!live.has(w.id)) removeDraft(w.id);
+});
 
 function patchWorkspace(id: string, patch: Partial<Workspace>) {
   useApp.setState((s) => ({ workspaces: s.workspaces.map((w) => (w.id === id ? { ...w, ...patch } : w)) }));

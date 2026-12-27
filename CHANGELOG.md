@@ -14,6 +14,7 @@ Track active agents in What's cooking, start tasks from New chat and decide what
 - Preview: project trust. A newly added repository runs no agents, checks, scripts or terminals until you trust it. Projects you already had stay trusted.
 - Preview: the Code view and terminals only open your projects, workspaces, attached folders and folders you pick with Open folder. A folder opened before this change may need to be picked again.
 - Preview — Windows protects selected credentials with DPAPI. Database upgrades retain snapshots. Settings can copy local diagnostics.
+- Preview: an unsent message is still there after Orbit restarts. It is removed when you send it or archive the workspace.
 - Preview — Long conversations load in pages. Failed sends preserve drafts, and interrupted split tasks can recover after a restart.
 - Preview: in-app updates, off by default, for builds made with an update signing key. Settings > About can check GitHub for a newer version and install it after you confirm.
 - Preview — A saved local model API key and saved MCP environment and header values are no longer sent back to the interface; replace or remove them instead. Changing an MCP server's command, arguments or URL asks for its values again. Generated Claude MCP files are removed after each session.
