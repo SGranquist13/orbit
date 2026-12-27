@@ -490,6 +490,7 @@ export interface PrStatus {
   title: string;
   url: string;
   state: "OPEN" | "CLOSED" | "MERGED";
+  mergedAt?: number | null;
   isDraft: boolean;
   mergeable: string;
   reviewDecision: string;

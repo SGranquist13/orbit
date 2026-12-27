@@ -1482,7 +1482,7 @@ impl Db {
     }
 
     pub fn archive_workspace(&self, id: &str) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE workspaces SET archived = 1 WHERE id = ?1", [id])?;
+        self.conn.execute("UPDATE workspaces SET archived = 1, updated_at = ?2 WHERE id = ?1 AND archived = 0", params![id, now()])?;
         Ok(())
     }
 
@@ -1811,7 +1811,10 @@ mod tests {
             ..Default::default()
         };
         db.insert_workspace(&ws).unwrap();
+        let before_archive = now();
         db.archive_workspace("w").unwrap();
+        let archived_at = db.archived_workspaces().unwrap()[0].updated_at;
+        assert!(archived_at >= before_archive && archived_at <= now());
         assert!(db.workspaces().unwrap().is_empty());
         assert_eq!(db.archived_workspaces().unwrap().len(), 1);
         db.unarchive_workspace("w").unwrap();

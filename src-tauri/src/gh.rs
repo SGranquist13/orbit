@@ -25,6 +25,7 @@ pub struct PrStatus {
     pub url: String,
     /// OPEN | CLOSED | MERGED
     pub state: String,
+    pub merged_at: Option<i64>,
     pub is_draft: bool,
     /// MERGEABLE | CONFLICTING | UNKNOWN
     pub mergeable: String,
@@ -35,7 +36,7 @@ pub struct PrStatus {
     pub base_ref: String,
 }
 
-const PR_FIELDS: &str = "number,title,url,state,isDraft,mergeable,reviewDecision,statusCheckRollup,baseRefName";
+const PR_FIELDS: &str = "number,title,url,state,mergedAt,isDraft,mergeable,reviewDecision,statusCheckRollup,baseRefName";
 
 /// The PR for `branch`, or None if there isn't one.
 pub fn pr_status(worktree: &Path, branch: &str) -> anyhow::Result<Option<PrStatus>> {
@@ -123,6 +124,9 @@ fn parse_pr(v: &Value) -> PrStatus {
         title: s("title"),
         url: s("url"),
         state: s("state"),
+        merged_at: v["mergedAt"].as_str()
+            .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+            .map(|at| at.timestamp_millis()),
         is_draft: v["isDraft"].as_bool().unwrap_or(false),
         mergeable: s("mergeable"),
         review_decision: s("reviewDecision"),
@@ -289,6 +293,10 @@ mod tests {
             "isDraft": true, "mergeable": "MERGEABLE", "reviewDecision": "", "statusCheckRollup": []
         }));
         assert_eq!(pr.number, 42);
+        assert_eq!(pr.merged_at, None);
+        assert!(PR_FIELDS.split(',').any(|field| field == "mergedAt"));
+        let merged = parse_pr(&json!({"state":"MERGED","mergedAt":"2025-01-01T00:00:00Z"}));
+        assert_eq!(merged.merged_at, Some(1_735_689_600_000));
         assert!(pr.is_draft);
         assert_eq!(pr.checks, Checks::default());
     }
