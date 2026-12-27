@@ -470,6 +470,60 @@ fn attachment_from_row(r: &Row) -> rusqlite::Result<Attachment> {
 }
 
 /// Additive schema changes for databases created by older builds.
+#[test]
+fn upgrade_040_preserves_data_and_rotates_snapshots() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("state.db");
+    let old = Connection::open(&path)?;
+    old.execute_batch(SCHEMA)?;
+    old.execute_batch("INSERT INTO repos VALUES ('r','repo','path','main',0);
+        INSERT INTO workspaces(id,repo_id,name,branch,path,agent,created_at,updated_at)
+            VALUES ('w','r','task','branch','dir','codex',1,2);
+        INSERT INTO routines(id,repo_id,name,schedule,action,agent,created_at)
+            VALUES ('a','r','daily','daily','run','codex',3);
+        INSERT INTO settings VALUES ('app_settings','{}');")?;
+    drop(old);
+    for i in 0..4 {
+        let db = Db::open(&path)?;
+        assert_eq!(db.workspace("w")?.name, "task");
+        assert_eq!(db.setting("app_settings")?.as_deref(), Some("{}"));
+        assert_eq!(db.conn.query_row("SELECT name FROM routines WHERE id='a'", [], |r| r.get::<_,String>(0))?, "daily");
+        assert_eq!(db.conn.query_row("PRAGMA user_version", [], |r| r.get::<_,i64>(0))?, SCHEMA_VERSION);
+        if i < 3 { db.conn.pragma_update(None, "user_version", 0)?; }
+    }
+    let dir = path.with_extension("db.backups");
+    let files = std::fs::read_dir(&dir)?.collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(files.len(), 3);
+    for file in files {
+        let backup = Connection::open(file.path())?;
+        assert_eq!(backup.query_row("PRAGMA user_version", [], |r| r.get::<_,i64>(0))?, 0);
+    }
+    drop(Db::open(&path)?);
+    assert_eq!(std::fs::read_dir(dir)?.count(), 3);
+    Ok(())
+}
+
+const SCHEMA_VERSION: i64 = 1;
+
+fn backup_before_upgrade(conn: &Connection, path: &Path) -> anyhow::Result<()> {
+    // SQLite includes committed WAL pages. Publish only a complete snapshot.
+    let dir = path.with_extension("db.backups");
+    std::fs::create_dir_all(&dir)?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos();
+    let pending = dir.join(format!("{stamp:030}.tmp"));
+    conn.execute("VACUUM INTO ?1", [pending.to_str().context("invalid backup path")?])?;
+    std::fs::rename(&pending, dir.join(format!("{stamp:030}.db")))?;
+    let mut backups = std::fs::read_dir(dir)?
+        .collect::<Result<Vec<_>, _>>()?;
+    backups.retain(|entry| entry.file_name().to_string_lossy().strip_suffix(".db")
+        .is_some_and(|s| s.len() == 30 && s.bytes().all(|c| c.is_ascii_digit())));
+    backups.sort_by_key(|e| std::cmp::Reverse(e.file_name()));
+    for old in backups.into_iter().skip(3) {
+        std::fs::remove_file(old.path())?;
+    }
+    Ok(())
+}
+
 fn migrate(conn: &Connection) -> anyhow::Result<()> {
     let cols: Vec<String> = conn
         .prepare("PRAGMA table_info(workspaces)")?
@@ -660,9 +714,19 @@ impl Db {
 
     pub fn open(path: &Path) -> anyhow::Result<Self> {
         let conn = Connection::open(path).with_context(|| format!("open {}", path.display()))?;
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        anyhow::ensure!(version <= SCHEMA_VERSION, "Database requires a newer Orbit version");
+        if version < SCHEMA_VERSION {
+            if conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master)", [], |r| r.get::<_, bool>(0))? {
+                backup_before_upgrade(&conn, path)?;
+            }
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(SCHEMA)?;
+            migrate(&tx)?;
+            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            tx.commit()?;
+        }
         conn.pragma_update(None, "journal_mode", "WAL")?;
-        conn.execute_batch(SCHEMA)?;
-        migrate(&conn)?;
         Self::pause_running_goals_on(&conn)?;
         // Agents can't survive an app restart; anything mid-run is now idle.
         conn.execute("UPDATE workspaces SET status = 'idle' WHERE status = 'running'", [])?;

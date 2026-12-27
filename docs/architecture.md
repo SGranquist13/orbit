@@ -62,3 +62,5 @@ Each file opens with a `//!` header; read it before editing. Settings live in `s
 - Board and bulk actions are UI only: `Board.tsx`, `BulkBar.tsx`, `lib/board.ts`.
 
 Mocks for newer features live beside them (`src/lib/insights/mock.ts`, `src/lib/orchestrator/mock.ts`, `src/lib/review/mock.ts`) and are wired into `src/lib/mock.ts`.
+
+- db.rs uses SQLite user_version. Bump SCHEMA_VERSION for schema changes. Before upgrading, VACUUM INTO snapshots existing state under state.db.backups (last three), then schema and version commit together.
