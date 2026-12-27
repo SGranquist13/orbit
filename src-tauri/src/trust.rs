@@ -53,6 +53,13 @@ impl Db {
         self.set_setting(FOLDERS, &serde_json::to_string(&folders)?)
     }
 
+    /// Each folder that belongs to a project, with that project's trust.
+    pub fn project_folders(&self) -> anyhow::Result<Vec<(PathBuf, bool)>> {
+        let repos = self.repos()?;
+        let trusted = |id: &str| repos.iter().any(|r| r.id == id && r.trusted);
+        Ok(self.places()?.into_iter().filter_map(|p| p.repo.map(|id| (PathBuf::from(p.path), trusted(&id)))).collect())
+    }
+
     /// Every folder Code and terminals may open. Remote workspaces are not on this PC.
     pub fn places(&self) -> anyhow::Result<Vec<Place>> {
         let repos = self.repos()?;
@@ -73,6 +80,15 @@ impl Db {
         }
         places.extend(self.picked_folders()?.into_iter().map(|path| Place { path, repo: None }));
         Ok(places)
+    }
+}
+
+/// Tells the git runner which folders belong to untrusted projects. Call after anything changes that.
+pub fn sync_git(state: &AppState) {
+    // Bound first: the db lock is released before touching the disk.
+    let projects = state.db().project_folders();
+    if let Ok(projects) = projects {
+        crate::git::set_projects(projects);
     }
 }
 
@@ -170,6 +186,17 @@ mod tests {
         state.db().add_picked_folder(&text(&picked)).unwrap();
         assert!(allowed_root(&state, &at("picked")).is_ok());
         assert!(allowed_terminal(&state, &at("picked")).is_ok());
+    }
+
+    #[test]
+    fn git_is_told_which_folders_are_untrusted() {
+        let (tmp, state) = fixture(false);
+        let folders = state.db().project_folders().unwrap();
+        for dir in ["repo", "work/w"] {
+            assert!(folders.contains(&(tmp.path().join(dir), false)), "{dir}");
+        }
+        // An attached folder that is no project has no trust decision.
+        assert!(!folders.iter().any(|(p, _)| p == &tmp.path().join("extra")));
     }
 
     #[cfg(unix)]

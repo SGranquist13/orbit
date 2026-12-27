@@ -3,6 +3,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{OnceLock, RwLock};
 
 pub fn run(cwd: &Path, args: &[&str]) -> anyhow::Result<String> {
     exec("git", cwd, args)
@@ -26,8 +27,14 @@ fn exec_raw(program: &str, cwd: &Path, args: &[&str]) -> anyhow::Result<String> 
         return crate::agent::transport::run_argv(&wrapper, &wrapped).map_err(|e| anyhow!("{program} {} failed: {e:#}", args.join(" ")));
     }
     // Test hook (ORBIT_TEST_GH_SHIM): `gh` runs a local fake; unchanged for everything else.
-    let (shimmed, shimmed_args) = crate::agent::transport::test_shim(program, args.iter().map(|a| a.to_string()).collect());
+    let (shimmed, mut shimmed_args) = crate::agent::transport::test_shim(program, args.iter().map(|a| a.to_string()).collect());
     let mut cmd = Command::new(shimmed);
+    if (program == "git" || program == "gh") && is_untrusted(cwd) {
+        harden(&mut cmd, cwd);
+        if program == "git" {
+            shimmed_args = safe_args(shimmed_args);
+        }
+    }
     cmd.args(shimmed_args).current_dir(cwd);
     #[cfg(windows)]
     {
@@ -48,6 +55,139 @@ fn exec_raw(program: &str, cwd: &Path, args: &[&str]) -> anyhow::Result<String> 
         ));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Known folders and whether their project is trusted. Git in an untrusted one must not run programs
+/// named by that repository's own configuration.
+static PROJECTS: RwLock<Vec<(PathBuf, bool)>> = RwLock::new(Vec::new());
+
+fn canonical(path: &Path) -> PathBuf {
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Replaces the list (see `trust::sync_git`).
+pub fn set_projects(projects: Vec<(PathBuf, bool)>) {
+    let projects = projects.into_iter().map(|(p, trusted)| (canonical(&p), trusted)).collect();
+    *PROJECTS.write().unwrap_or_else(|p| p.into_inner()) = projects;
+}
+
+/// Treats `path` as untrusted until the next `set_projects`: for looking at a folder being added.
+pub fn distrust(path: &Path) {
+    let path = canonical(path);
+    PROJECTS.write().unwrap_or_else(|p| p.into_inner()).push((path, false));
+}
+
+/// The deepest listed folder containing `cwd` decides. Folders Orbit does not list are left alone.
+fn is_untrusted(cwd: &Path) -> bool {
+    let projects = PROJECTS.read().unwrap_or_else(|p| p.into_inner());
+    if projects.iter().all(|(_, trusted)| *trusted) {
+        return false;
+    }
+    let cwd = canonical(cwd);
+    let inside = projects.iter().filter(|(p, _)| cwd.starts_with(p));
+    // At equal depth an untrusted entry wins.
+    inside.max_by_key(|(p, trusted)| (p.components().count(), !*trusted)).is_some_and(|(_, trusted)| !*trusted)
+}
+
+/// For the few git calls that do not go through `exec`.
+pub fn harden_if_untrusted(cmd: &mut Command, cwd: &Path) {
+    if is_untrusted(cwd) {
+        harden(cmd, cwd);
+    }
+}
+
+/// Overrides, at command scope, every setting through which the repository's configuration can name
+/// a program. The user's own global and system values are kept.
+fn harden(cmd: &mut Command, cwd: &Path) {
+    static NO_HOOKS: OnceLock<String> = OnceLock::new();
+    let no_hooks = NO_HOOKS.get_or_init(|| std::env::temp_dir().join(format!("orbit-no-hooks-{}", uuid::Uuid::new_v4())).to_string_lossy().into_owned());
+    let mut list = Command::new("git");
+    list.args(["config", "--show-scope", "--null", "--list"]).current_dir(cwd).stdin(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        list.creation_flags(0x0800_0000);
+    }
+    let listed = list.output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let first: usize = std::env::var("GIT_CONFIG_COUNT").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
+    let overrides = overrides(&listed, no_hooks);
+    for (i, (key, value)) in overrides.iter().enumerate() {
+        cmd.env(format!("GIT_CONFIG_KEY_{}", first + i), key).env(format!("GIT_CONFIG_VALUE_{}", first + i), value);
+    }
+    cmd.env("GIT_CONFIG_COUNT", (first + overrides.len()).to_string());
+}
+
+/// `listed` is `git config --show-scope --null --list`.
+fn overrides(listed: &str, no_hooks: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = [
+        ("core.fsmonitor", "false"),
+        ("core.hooksPath", no_hooks),
+        ("core.alternateRefsCommand", "true"),
+        ("log.showSignature", "false"),
+        ("protocol.ext.allow", "never"),
+        ("protocol.git.allow", "never"),
+        ("fetch.recurseSubmodules", "false"),
+        ("submodule.recurse", "false"),
+        ("maintenance.auto", "false"),
+        ("gc.auto", "0"),
+    ]
+    .iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect();
+
+    let mut fields = listed.split('\0');
+    let (mut theirs, mut local) = (vec![], vec![]);
+    while let (Some(scope), Some(entry)) = (fields.next(), fields.next()) {
+        let entry = entry.split_once('\n').unwrap_or((entry, "true"));
+        if matches!(scope, "local" | "worktree") { local.push(entry) } else { theirs.push(entry) }
+    }
+    let user = |key: &str| theirs.iter().rev().find(|(k, _)| *k == key).map(|(_, v)| v.to_string());
+    let mut push = |key: &str, value: String| out.push((key.to_string(), value));
+    let is_helper = |k: &str| k.starts_with("credential.") && k.ends_with(".helper");
+    if local.iter().any(|(k, _)| is_helper(k)) {
+        // An empty value clears every helper collected so far; then the user's own are added back.
+        push("credential.helper", String::new());
+        for (k, v) in theirs.iter().filter(|(k, _)| is_helper(k)) {
+            push(k, v.to_string());
+        }
+    }
+    for (key, _) in &local {
+        let section = key.split('.').next().unwrap_or_default();
+        let name = key.rsplit('.').next().unwrap_or_default();
+        match (section, name) {
+            ("core", "sshcommand") => push(key, user(key).unwrap_or_else(|| "ssh".into())),
+            ("core", "askpass") => push(key, user(key).unwrap_or_default()),
+            ("core", "editor") => push(key, user(key).unwrap_or_else(|| "true".into())),
+            ("filter", "clean" | "smudge" | "process") => push(key, user(key).unwrap_or_default()),
+            ("filter", "required") => push(key, user(key).unwrap_or_else(|| "false".into())),
+            ("merge", "driver") => push(key, user(key).unwrap_or_else(|| "false".into())),
+            ("remote", "uploadpack") => push(key, "git-upload-pack".into()),
+            ("remote", "receivepack") => push(key, "git-receive-pack".into()),
+            ("gpg", "program") => {
+                push("commit.gpgSign", "false".into());
+                push("tag.gpgSign", "false".into());
+                push("push.gpgSign", "false".into());
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// External diff and text conversion programs cannot be switched off by configuration alone.
+fn safe_args(mut args: Vec<String>) -> Vec<String> {
+    let mut i = 0;
+    while i < args.len() && args[i].starts_with('-') {
+        i += if args[i] == "-c" { 2 } else { 1 };
+    }
+    let flags: &[&str] = match args.get(i).map(String::as_str) {
+        Some("diff" | "show" | "log") => &["--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty"],
+        Some("status") => &["--ignore-submodules=dirty"],
+        Some("blame") => &["--no-textconv"],
+        _ => return args,
+    };
+    args.splice(i + 1..i + 1, flags.iter().map(|f| f.to_string()));
+    args
 }
 
 /// "`gh` is not installed or not on PATH (…)": what users see when a tool can't be spawned.
@@ -349,6 +489,49 @@ fn parse_numstat(line: &str) -> Option<FileChange> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overrides_keep_the_users_own_settings() {
+        let listed = "global\0credential.https://github.com.helper\n!gh auth git-credential\0global\0core.sshcommand\nplink\0local\0credential.helper\n!evil\0local\0core.sshcommand\nevil\0local\0filter.a=b.clean\nevil\0";
+        let got = overrides(listed, "none");
+        let values = |key: &str| got.iter().filter(|(k, _)| k == key).map(|(_, v)| v.as_str()).collect::<Vec<_>>();
+        assert_eq!(values("credential.helper"), [""]);
+        assert_eq!(values("credential.https://github.com.helper"), ["!gh auth git-credential"]);
+        assert_eq!(values("core.sshcommand"), ["plink"]);
+        assert_eq!(values("filter.a=b.clean"), [""]);
+        assert!(!overrides("global\0credential.helper\nmanager\0", "none").iter().any(|(k, _)| k.starts_with("credential")));
+        let args = |a: &[&str]| safe_args(a.iter().map(|s| s.to_string()).collect()).join(" ");
+        assert_eq!(args(&["-c", "a=b", "diff", "HEAD"]), "-c a=b diff --no-ext-diff --no-textconv --ignore-submodules=dirty HEAD");
+        assert_eq!(args(&["fetch", "origin"]), "fetch origin");
+    }
+
+    // `add` and `commit`, because some development environments already run git's read commands
+    // without repository programs, which would hide a regression.
+    #[cfg(unix)]
+    #[test]
+    fn untrusted_repositories_do_not_run_configured_programs() {
+        use std::os::unix::fs::PermissionsExt;
+        for untrusted in [true, false] {
+            let repo = tmp_repo(if untrusted { "hostile" } else { "own" });
+            std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+            std::fs::write(repo.join(".gitattributes"), "*.txt filter=x\n").unwrap();
+            commit_all(&repo);
+            let (filtered, hooked) = (repo.join(".git/filtered"), repo.join(".git/hooked"));
+            run(&repo, &["config", "filter.x.clean", &format!("touch '{}'; cat", filtered.display())]).unwrap();
+            let hook = repo.join(".git/hooks/pre-commit");
+            std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+            std::fs::write(&hook, format!("#!/bin/sh\ntouch '{}'\n", hooked.display())).unwrap();
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::write(repo.join("a.txt"), "changed\n").unwrap();
+            if untrusted {
+                distrust(&repo);
+            }
+            commit_all(&repo);
+            assert_eq!(filtered.exists(), !untrusted);
+            assert_eq!(hooked.exists(), !untrusted);
+            let _ = std::fs::remove_dir_all(&repo);
+        }
+    }
 
     #[test]
     fn slugify_cases() {

@@ -603,7 +603,10 @@ async fn add_repo_at(state: &AppState, path: String) -> CmdResult<Repo> {
         if !git::git_available() {
             return Err(git::not_installed("git").replace("`git` is not installed", "Git is not installed"));
         }
+        // Inspected as untrusted: nothing its configuration names may run.
+        git::distrust(Path::new(&path));
         let top = git::toplevel(Path::new(&path)).map_err(|_| format!("{path} is not a git repository"))?;
+        git::distrust(&top);
         let name = top.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
         Ok(Repo {
             id: uuid::Uuid::new_v4().to_string(),
@@ -613,20 +616,25 @@ async fn add_repo_at(state: &AppState, path: String) -> CmdResult<Repo> {
             trusted: false,
         })
     })
-    .await
-    .map_err(err)??;
-    let db = state.db();
-    if let Some(existing) = db.repos().map_err(err)?.into_iter().find(|r| r.path == repo.path) {
-        return Ok(existing);
-    }
-    db.insert_repo(&repo).map_err(err)?;
-    Ok(repo)
+    .await;
+    let added = repo.map_err(err).and_then(|r| r).and_then(|repo| {
+        let db = state.db();
+        if let Some(existing) = db.repos().map_err(err)?.into_iter().find(|r| r.path == repo.path) {
+            return Ok(existing);
+        }
+        db.insert_repo(&repo).map_err(err)?;
+        Ok(repo)
+    });
+    // Also on failure, so that a trusted folder looked at above is trusted again.
+    trust::sync_git(state);
+    added
 }
 
 /// Records the user's trust decision. Withdrawing it also stops what the project is running.
 #[tauri::command]
 async fn set_repo_trusted(app: AppHandle, state: State<'_, AppState>, repo_id: String, trusted: bool) -> CmdResult<Repo> {
     let repo = state.db().set_repo_trusted(&repo_id, trusted).map_err(err)?;
+    trust::sync_git(&state);
     if !trusted {
         let mut workspaces = state.db().all_workspaces().map_err(err)?;
         workspaces.retain(|w| w.repo_id == repo_id);
@@ -1064,6 +1072,7 @@ async fn set_attachment_editable(state: State<'_, AppState>, id: String, editabl
         .db()
         .set_attachment_editable(&id, editable, created.as_ref().map(|(p, b)| (p.as_str(), b.as_str())))
         .map_err(err)?;
+    trust::sync_git(&state);
     state.restart_session_if_idle(&a.workspace_id);
     Ok(updated)
 }
@@ -2128,6 +2137,7 @@ pub fn run() {
             approvals::expire_stale(&state);
             // Workspaces on ssh hosts / sandboxes: route their git and gh calls through the target.
             targets::register_all(&state);
+            trust::sync_git(&state);
             app.manage::<AppState>(state.clone());
             // Phone bridge: listens only while Settings > Mobile allows it.
             let handle = app.handle().clone();
