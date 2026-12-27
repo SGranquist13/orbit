@@ -41,7 +41,7 @@ impl Db {
         self.require_trusted_repo(&workspace.repo_id, what)
     }
 
-    fn picked_folders(&self) -> anyhow::Result<Vec<String>> {
+    pub(crate) fn picked_folders(&self) -> anyhow::Result<Vec<String>> {
         Ok(self.setting(FOLDERS)?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default())
     }
 

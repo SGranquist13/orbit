@@ -1398,6 +1398,12 @@ export function installMockBackend() {
           repos.push(repo);
           return { ...repo };
         }
+        case "pick_repo": {
+          if (!environment.git.version) throw new Error("Install Git from git-scm.com and reopen Orbit.");
+          let repo = repos.find(r => r.path === "C:/code/relay");
+          if (!repo) repos.push(repo = { id: "r" + (repos.length + 1), name: "relay", path: "C:/code/relay", baseBranch: "main", trusted: false });
+          return { ...repo };
+        }
         case "set_repo_trusted": {
           const input = args as unknown as { repoId: string; trusted: boolean };
           const repo = repos.find((r) => r.id === input.repoId);
@@ -2102,6 +2108,12 @@ Thanks to everyone who contributed.`;
             att = { id: `a${attachments.length + 1}`, workspaceId: a.workspaceId!, path: a.path!, name: a.path!.split(/[\\/]/).pop()!, editable: false, worktreePath: null, branch: null };
             attachments.push(att);
           }
+          return att;
+        }
+        case "pick_attach_folder": {
+          const path = "C:/code/design-tokens";
+          let att = attachments.find((x) => x.workspaceId === a.workspaceId && x.path === path);
+          if (!att) attachments.push(att = { id: `a${attachments.length + 1}`, workspaceId: a.workspaceId!, path, name: "design-tokens", editable: false, worktreePath: null, branch: null });
           return att;
         }
         case "detach_folder":

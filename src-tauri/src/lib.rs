@@ -568,8 +568,36 @@ fn list_repos(state: State<AppState>) -> CmdResult<Vec<Repo>> {
     state.db().repos().map_err(err)
 }
 
+/// Commands that take a folder path from the window exist for the e2e scripts, which cannot click a
+/// native dialog: debug builds with their own ORBIT_HOME only.
+fn test_paths_allowed() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("ORBIT_HOME").is_some()
+}
+
+/// Opens the native folder dialog from Rust, so an approved folder never comes from the window.
+async fn pick_folder(app: AppHandle, title: &'static str) -> CmdResult<Option<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = tauri::async_runtime::spawn_blocking(move || app.dialog().file().set_title(title).blocking_pick_folder()).await.map_err(err)?;
+    picked.map(|p| p.into_path().map(|p| p.to_string_lossy().into_owned()).map_err(err)).transpose()
+}
+
+#[tauri::command]
+async fn pick_repo(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Option<Repo>> {
+    match pick_folder(app, "Add a git repository").await? {
+        Some(path) => add_repo_at(&state, path).await.map(Some),
+        None => Ok(None),
+    }
+}
+
 #[tauri::command]
 async fn add_repo(state: State<'_, AppState>, path: String) -> CmdResult<Repo> {
+    if !test_paths_allowed() {
+        return Err("Choose the folder with Add repository".into());
+    }
+    add_repo_at(&state, path).await
+}
+
+async fn add_repo_at(state: &AppState, path: String) -> CmdResult<Repo> {
     // git runs off the main thread; the db lock is only taken afterwards.
     let repo = tauri::async_runtime::spawn_blocking(move || -> CmdResult<Repo> {
         if !git::git_available() {
@@ -932,7 +960,43 @@ fn list_attachments(state: State<AppState>, workspace_id: String) -> CmdResult<V
 }
 
 #[tauri::command]
+async fn pick_attach_folder(app: AppHandle, state: State<'_, AppState>, workspace_id: String) -> CmdResult<Option<Attachment>> {
+    match pick_folder(app, "Attach a project folder").await? {
+        Some(path) => attach(&state, workspace_id, path).await.map(Some),
+        None => Ok(None),
+    }
+}
+
+/// Attaches a folder the backend already knows or has suggested. Any other goes through the dialog.
+#[tauri::command]
 async fn attach_folder(state: State<'_, AppState>, workspace_id: String, path: String) -> CmdResult<Attachment> {
+    let wanted = related::canonical(Path::new(&path));
+    if !test_paths_allowed() && !known_folder(&state, &workspace_id, &wanted)? {
+        let suggested = discover_related(state.clone(), workspace_id.clone()).await?;
+        if !suggested.iter().any(|r| related::canonical(Path::new(&r.path)) == wanted) {
+            return Err("Choose this folder with Attach folder".into());
+        }
+    }
+    attach(&state, workspace_id, path).await
+}
+
+/// A project, a folder already attached somewhere, one always attached for this project, or one picked in Code.
+fn known_folder(state: &AppState, workspace_id: &str, wanted: &Path) -> CmdResult<bool> {
+    let known = {
+        let db = state.db();
+        let ws = db.workspace(workspace_id).map_err(err)?;
+        let mut known: Vec<String> = db.repos().map_err(err)?.into_iter().map(|r| r.path).collect();
+        known.extend(db.related_defaults(&ws.repo_id).map_err(err)?);
+        for other in db.all_workspaces().map_err(err)? {
+            known.extend(db.attachments(&other.id).map_err(err)?.into_iter().map(|a| a.path));
+        }
+        known.extend(db.picked_folders().map_err(err)?);
+        known
+    };
+    Ok(known.iter().any(|p| related::canonical(Path::new(p)) == wanted))
+}
+
+async fn attach(state: &AppState, workspace_id: String, path: String) -> CmdResult<Attachment> {
     let path = tauri::async_runtime::spawn_blocking(move || -> CmdResult<String> {
         if !Path::new(&path).is_dir() {
             return Err(format!("{path} is not a folder"));
@@ -1035,7 +1099,18 @@ fn get_related_defaults(state: State<AppState>, repo_id: String) -> CmdResult<Ve
 
 #[tauri::command]
 fn set_related_default(state: State<AppState>, repo_id: String, path: String, enabled: bool) -> CmdResult<()> {
-    let path = related::canonical(Path::new(&path)).to_string_lossy().to_string();
+    let canonical = related::canonical(Path::new(&path));
+    // Defaults are attached to every new workspace, so only a folder Orbit already has may become one.
+    if enabled && !test_paths_allowed() {
+        let workspaces = state.db().all_workspaces().map_err(err)?;
+        let Some(ws) = workspaces.iter().find(|w| w.repo_id == repo_id) else {
+            return Err("Create a workspace in this project first".into());
+        };
+        if !known_folder(&state, &ws.id, &canonical)? {
+            return Err("Attach this folder before always attaching it".into());
+        }
+    }
+    let path = canonical.to_string_lossy().to_string();
     state.db().set_related_default(&repo_id, &path, enabled).map_err(err)
 }
 
@@ -2116,6 +2191,8 @@ pub fn run() {
             attempts::cancel_attempts,
             list_repos,
             add_repo,
+            pick_repo,
+            pick_attach_folder,
             set_repo_trusted,
             list_workspaces,
             create_workspace,
@@ -2312,6 +2389,27 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_known_folders_can_be_attached_by_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        for dir in ["repo", "attached", "default", "picked", "other"] {
+            std::fs::create_dir_all(tmp.path().join(dir)).unwrap();
+        }
+        let at = |p: &str| related::canonical(&tmp.path().join(p));
+        let text = |p: &str| at(p).to_string_lossy().into_owned();
+        let db = Db::memory();
+        db.insert_repo(&Repo { id: "r".into(), name: "demo".into(), path: text("repo"), base_branch: "main".into(), trusted: false }).unwrap();
+        db.insert_workspace(&Workspace { id: "w".into(), repo_id: "r".into(), ..Default::default() }).unwrap();
+        db.add_attachment("w", &text("attached")).unwrap();
+        db.set_related_default("r", &text("default"), true).unwrap();
+        db.add_picked_folder(&text("picked")).unwrap();
+        let state: AppState = Arc::new(Inner { db: Mutex::new(db), rate_limits: Mutex::default(), sessions: Mutex::default(), role_notices: Mutex::default(), home: tmp.path().into() });
+        for dir in ["repo", "attached", "default", "picked"] {
+            assert!(known_folder(&state, "w", &at(dir)).unwrap(), "{dir}");
+        }
+        assert!(!known_folder(&state, "w", &at("other")).unwrap());
+    }
 
     #[test]
     fn main_window_stays_on_the_app() {

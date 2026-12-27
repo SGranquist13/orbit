@@ -1,8 +1,6 @@
-import { isTauri } from "../lib/env";
 import { recents } from "../lib/recents";
 import { Menu, ListRow } from "./ui";
 import { useKeybindingLabels } from "../lib/useKeybinding";
-import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Target, GripHorizontal, Blocks, ChevronDown, ChevronRight,  Clock, FolderPlus,  Inbox,  PanelLeft, Plus, Search, Settings } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -21,9 +19,8 @@ import {  OrbitMark, StatusDot, ThemeToggle, cn } from "./ui";
 
 export async function pickRepo() {
   try {
-    const path = import.meta.env.DEV && !isTauri() ? "C:/code/relay" : await open({ directory: true, title: "Add a git repository" });
-    if (typeof path !== "string") return null;
-    const repo = await useApp.getState().addRepo(path);
+    const repo = await useApp.getState().pickRepo();
+    if (!repo) return null;
     if (!repo.trusted) askToTrust(repo.id);
     return repo;
   } catch (e) {

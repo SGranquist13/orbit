@@ -1018,7 +1018,8 @@ export const api = {
   restoreWorkspace: (id: string) => invoke<Workspace>("restore_workspace", { id }),
   cleanupMergedWorktrees: (dryRun: boolean) => invoke<CleanupCandidate[]>("cleanup_merged_worktrees", { dryRun }),
   listRepos: () => invoke<Repo[]>("list_repos"),
-  addRepo: (path: string) => invoke<Repo>("add_repo", { path }),
+  /** Native folder dialog, opened by the backend; null when cancelled. */
+  pickRepo: () => invoke<Repo | null>("pick_repo"),
   setRepoTrusted: (repoId: string, trusted: boolean) => invoke<Repo>("set_repo_trusted", { repoId, trusted }),
   listWorkspaces: () => invoke<Workspace[]>("list_workspaces"),
   createWorkspace: (args: CreateWorkspaceArgs) => invoke<Workspace>("create_workspace", { ...args }),
@@ -1121,6 +1122,8 @@ export const api = {
   syncNow: (workspaceId: string) => invoke<Workspace>("sync_now", { workspaceId }),
   markPrReady: (id: string, number: number) => invoke<void>("mark_pr_ready", { id, number }),
   listAttachments: (workspaceId: string) => invoke<Attachment[]>("list_attachments", { workspaceId }),
+  pickAttachFolder: (workspaceId: string) => invoke<Attachment | null>("pick_attach_folder", { workspaceId }),
+  /** Only folders the backend knows or suggested; others go through pickAttachFolder. */
   attachFolder: (workspaceId: string, path: string) => invoke<Attachment>("attach_folder", { workspaceId, path }),
   detachFolder: (id: string) => invoke<void>("detach_folder", { id }),
   setAttachmentEditable: (id: string, editable: boolean) =>

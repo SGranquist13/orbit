@@ -187,7 +187,7 @@ interface AppState {
   /** Start a fresh agent session (same worktree); the old context is dropped. */
   handoffWriting: Record<string, boolean>;
   newSession: (id: string, withBrief?: boolean) => Promise<void>;
-  addRepo: (path: string) => Promise<Repo>;
+  pickRepo: () => Promise<Repo | null>;
   /** The project the trust dialog is asking about. */
   trustRepoId: string | null;
   /** False when the change failed; the error is already shown. */
@@ -197,6 +197,7 @@ interface AppState {
   refreshAttachments: (workspaceId: string) => Promise<void>;
   refreshRelated: (workspaceId: string) => Promise<void>;
   attachFolder: (workspaceId: string, path: string) => Promise<void>;
+  pickAttachFolder: (workspaceId: string) => Promise<void>;
   detachFolder: (workspaceId: string, id: string) => Promise<void>;
   setAttachmentEditable: (workspaceId: string, id: string, editable: boolean) => Promise<void>;
   setRelatedDefault: (repoId: string, path: string, enabled: boolean) => Promise<void>;
@@ -606,8 +607,9 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 
-  addRepo: async (path) => {
-    const repo = await api.addRepo(path);
+  pickRepo: async () => {
+    const repo = await api.pickRepo();
+    if (!repo) return null;
     set((s) => ({
       repos: s.repos.some((r) => r.id === repo.id)
         ? s.repos
@@ -679,6 +681,16 @@ export const useApp = create<AppState>((set, get) => ({
       void get().refreshRelated(workspaceId);
     } catch (e) {
       get().setError(String(e));
+    }
+  },
+
+  pickAttachFolder: async (workspaceId) => {
+    try {
+      if (!(await api.pickAttachFolder(workspaceId))) return;
+      await get().refreshAttachments(workspaceId);
+      void get().refreshRelated(workspaceId);
+    } catch (e) {
+      get().setError(actionFailure("Couldn’t attach the folder.", e, "Check folder access and try again."));
     }
   },
 

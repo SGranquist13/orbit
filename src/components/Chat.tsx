@@ -17,7 +17,6 @@ import { goalApi } from "../lib/ipc";
 import { fill as fillTemplate, rankTemplates } from "../lib/templates";
 import { useMemory } from "../stores/memory";
 import { useKeybindingLabels } from "../lib/useKeybinding";
-import { open } from "@tauri-apps/plugin-dialog";
 import { openLink } from "../lib/openExternal";
 import {
   ArrowUp,
@@ -221,12 +220,8 @@ export function Chat({ ws }: { ws: Workspace }) {
 }
 
 /** Native folder picker, then attaches the folder to the workspace. */
-export async function pickAttachFolder(workspaceId: string) {
-  const path = await open({ directory: true, title: "Attach a project folder" }).catch(e => {
-    useApp.getState().setError(actionFailure("Couldn’t open the folder picker.", e, "Check folder access and try again."));
-  });
-  if (typeof path !== "string") return;
-  await useApp.getState().attachFolder(workspaceId, path);
+export function pickAttachFolder(workspaceId: string) {
+  return useApp.getState().pickAttachFolder(workspaceId);
 }
 
 const chipBase = "flex h-5 shrink-0 items-center gap-1 rounded-[3px] border border-line px-1.5 text-[10.5px] font-medium text-mute";
