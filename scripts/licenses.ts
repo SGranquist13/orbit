@@ -94,6 +94,17 @@ export function shippedPackages(root: string): Component[] {
   return [...found.values()];
 }
 
+/**
+ * Notices copied from upstream for a package that ships none: ONNX Runtime's WebAssembly holds other
+ * projects' code. Replace the file when the version changes (from the matching tag on GitHub).
+ */
+export function upstreamNotices(root: string): string {
+  const shipped = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).dependencies["onnxruntime-web"];
+  const text = readFileSync(join(root, "licenses/onnxruntime.txt"), "utf8").replace(/\r\n?/g, "\n").trim();
+  if (!text.startsWith(`ONNX Runtime ${shipped},`)) throw new Error(`licenses/onnxruntime.txt is not for onnxruntime-web ${shipped}`);
+  return `\n${"=".repeat(78)}\n${text}\n`;
+}
+
 export function render(components: Component[]): string {
   const sorted = [...components].sort((a, b) =>
     compare(a.ecosystem, b.ecosystem) || compare(a.name, b.name) || compare(a.version, b.version));
@@ -114,7 +125,7 @@ if (import.meta.main) {
   if (cargo.exitCode !== 0) throw new Error("cargo metadata failed");
   const components = [...shippedCrates(JSON.parse(cargo.stdout.toString())), ...shippedPackages(root)];
   const out = Bun.argv[2] ?? join(root, "THIRD_PARTY_LICENSES.txt");
-  await Bun.write(out, render(components));
+  await Bun.write(out, render(components) + upstreamNotices(root));
   const missing = components.filter((c) => !licenceTexts(c.dir, c.licenseFile).length).map((c) => `${c.name} ${c.version}`);
   console.log(`${components.length} components written to ${out}`);
   if (missing.length) console.log(`No licence text in: ${missing.sort().join(", ")}`);

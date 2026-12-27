@@ -103,7 +103,7 @@ Short entries for what no package licence file covers, or what is easy to miss. 
 - **SQLite** (compiled in through `libsqlite3-sys`): public domain; its authors disclaim copyright.
 - **Silero VAD** (`speech/silero_vad_v5.onnx`), MIT: Copyright (c) 2020-present Silero Team.
 - **@ricky0123/vad-web** (`speech/vad.worklet.bundle.min.js` and its loader): declared ISC; the package ships no licence text or copyright line.
-- **ONNX Runtime** (`onnxruntime-web`, `speech/ort-wasm-*`), MIT: Copyright (c) Microsoft Corporation. The WebAssembly build contains further third-party code, listed in ONNX Runtime's `ThirdPartyNotices.txt` (https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt).
+- **ONNX Runtime** (`onnxruntime-web`, `speech/ort-wasm-*`), MIT: Copyright (c) Microsoft Corporation. The WebAssembly build contains further third-party code; ONNX Runtime's notices for it are in [licenses/onnxruntime.txt](licenses/onnxruntime.txt) and at the end of `THIRD_PARTY_LICENSES.txt`.
 - **Kokoro symbol table** (`src/lib/tts/kokoroVocab.ts`, from hexgrad/Kokoro-82M's `config.json`): Apache-2.0.
 - **Rust standard library**, MIT or Apache-2.0: copyrights are retained by the Rust project's contributors.
 - **Microsoft Edge WebView2 loader** (linked through `webview2-com-sys`): BSD-style licence, [below](#webview2-loader).
