@@ -6,6 +6,7 @@ import type { AgentKind, WorkspaceStatus } from "../lib/ipc";
 import { resolvedTheme, useTheme } from "../lib/theme";
 
 import { fitOffset } from "../lib/fitOffset";
+import { focusReturn } from "../lib/focusReturn";
 import { useLayoutEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 
@@ -14,11 +15,22 @@ type SurfaceProps = React.HTMLAttributes<HTMLDivElement> & {
   ref?: React.Ref<HTMLDivElement>;
 };
 
+/** Each open surface's openers, nearest first, so a surface opened from it can inherit them. */
+const openersOf = new WeakMap<Element, HTMLElement[]>();
+
+function findOpeners(): HTMLElement[] {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || active === document.body) return [];
+  const surface = active.closest(".orbit-dialog, .orbit-popover");
+  return [active, ...((surface && openersOf.get(surface)) ?? [])];
+}
+
 function Surface({ onDismiss, ref, onKeyDown, className, modal, ...props }: SurfaceProps & { modal?: boolean }) {
   const root = useRef<HTMLDivElement>(null);
-  const [previous] = useState(() => document.activeElement);
+  const [openers] = useState(findOpeners);
   useLayoutEffect(() => {
     const el = root.current!;
+    openersOf.set(el, openers);
     const fit = () => {
       if (modal) return;
       el.style.translate = "none";
@@ -36,10 +48,10 @@ function Surface({ onDismiss, ref, onKeyDown, className, modal, ...props }: Surf
       observer.disconnect();
       window.removeEventListener("resize", fit);
       queueMicrotask(() => {
-        if (!el.isConnected && previous instanceof HTMLElement && previous.isConnected && document.activeElement === document.body) previous.focus({ preventScroll: true });
+        if (!el.isConnected && document.activeElement === document.body) focusReturn(openers)?.focus({ preventScroll: true });
       });
     };
-  }, [modal, previous]);
+  }, [modal, openers]);
   return <div {...props} tabIndex={-1} ref={node => {
     root.current = node;
     if (typeof ref === "function") ref(node);

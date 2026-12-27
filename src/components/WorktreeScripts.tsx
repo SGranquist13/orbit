@@ -2,6 +2,7 @@ import { Popover } from "./ui";
 import { openLink } from "../lib/openExternal";
 import { ChevronRight, Play, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, type Workspace } from "../lib/ipc";
 import { useApp } from "../stores/app";
 import { startDevServer, stopDevServer, useScripts } from "../stores/scripts";
@@ -100,14 +101,16 @@ export function RunButton({ ws }: { ws: Workspace }) {
           <Play className="size-3.5" /> Run
         </Button>
       )}
-      {logOpen && (
+      {/* Portalled: inside the translated workspace menu, `fixed` would be clipped to the menu. */}
+      {logOpen && createPortal(
         <>
           <div className="fixed inset-0 z-20" onMouseDown={() => setLogOpen(false)} />
           <Popover onDismiss={() => setLogOpen(false)} className="fixed right-6 top-[56px] z-30 w-[460px] max-w-[80vw] rounded-[6px] border-[1.5px] border-line-strong bg-raised p-2 shadow-hard">
             <div className="label px-1 pb-1.5 text-mute">Dev server output</div>
             <LogLines lines={run?.lines ?? []} empty="No output yet." />
           </Popover>
-        </>
+        </>,
+        document.body,
       )}
     </div>
   );
