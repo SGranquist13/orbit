@@ -304,7 +304,14 @@ pub fn create_worktree(repo: &Path, path: &Path, branch: &str, base: &str) -> an
         return Err(anyhow!("The base branch `{base}` no longer exists in this project. Create or fetch a branch with that name, then try again."));
     }
     let p = path.to_string_lossy();
-    run(repo, &["worktree", "add", "-b", branch, &p, &start])?;
+    let existed = run(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_ok();
+    if let Err(error) = run(repo, &["worktree", "add", "-b", branch, &p, &start]) {
+        // Git can create the branch and then fail on the folder. Don't leave it behind.
+        if !existed {
+            let _ = run(repo, &["branch", "-D", branch]);
+        }
+        return Err(error);
+    }
     Ok(())
 }
 
@@ -535,6 +542,20 @@ mod tests {
         create_worktree(&repo, &path, "task", "main").unwrap();
         discard_new_worktree(&repo, &path, "task");
         assert!(!path.exists() && !branch_exists(&repo, "task"));
+    }
+
+    #[test]
+    fn a_worktree_that_cannot_be_created_leaves_no_branch() {
+        let repo = tmp_repo("no-folder");
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        commit_all(&repo);
+        run(&repo, &["branch", "-M", "main"]).unwrap();
+        // Too long a folder name for either NTFS or ext4: git makes the branch, then fails.
+        assert!(create_worktree(&repo, &repo.join(".git").join("w".repeat(300)), "task", "main").is_err());
+        assert!(!branch_exists(&repo, "task"));
+        run(&repo, &["branch", "kept"]).unwrap();
+        assert!(create_worktree(&repo, &repo.join(".git/wt"), "kept", "main").is_err());
+        assert!(branch_exists(&repo, "kept"));
     }
 
     #[test]
