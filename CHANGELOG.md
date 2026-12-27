@@ -18,6 +18,7 @@ Track active agents in What's cooking, start tasks from New chat and decide what
 - Preview — Long conversations load in pages. Failed sends preserve drafts, and interrupted split tasks can recover after a restart.
 - Preview: in-app updates, off by default, for builds made with an update signing key. Settings > About can check GitHub for a newer version and install it after you confirm.
 - Preview — A saved local model API key and saved MCP environment and header values are no longer sent back to the interface; replace or remove them instead. Changing an MCP server's command, arguments or URL asks for its values again. Generated Claude MCP files are removed after each session.
+- Preview: Codex chats are more dependable. A message sent as a turn finishes is no longer dropped, Stop works while a turn is starting, a session that can't start ends the turn with a reason, and sign-in and usage limit errors say what to do next.
 - Removed: AI teammates, Chief and hand-off chips. Use roles on a workspace, or split a task into parts. A routine that belonged to a teammate is switched off so you can review it before turning it back on.
 - Preview: memory. Your notes and each repository's notes reach every Claude and Codex agent; after a substantial turn Orbit suggests new notes for you to approve (Memory view, Alt+7).
 - Preview: hand-off brief. New session starts the next agent with the goal, decisions, what's done and what's left, and the inbox suggests a fresh session when context is almost full.
