@@ -1,4 +1,4 @@
-import { Popover } from "./ui";
+import { Library } from "./Library";
 import { DigestInboxItem } from "./WeeklyDigest";
 import { Clock } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -10,9 +10,9 @@ import { diffTotals, useApp } from "../stores/app";
 import { ApprovalCard } from "./ApprovalCard";
 import { Conflicts } from "./Conflicts";
 import { conflictsSoon } from "../lib/forecast";
-import { AgentIcon, Button, Kbd, StatusDot, agentLabel, cn } from "./ui";
+import { AgentIcon, Button, Popover, StatusDot, Tabs, agentLabel, cn } from "./ui";
 
-type Tab = "needs" | "all";
+type Tab = "needs" | "all" | "library";
 interface Row {
   ws: Workspace;
   summary: Summary | undefined;
@@ -52,10 +52,13 @@ export function Inbox() {
       wanted = sessionStorage.getItem("inbox:tab");
       sessionStorage.removeItem("inbox:tab");
     } catch { /* storage unavailable */ }
-    return wanted === "all" ? "all" : "needs";
+    return wanted === "all" || wanted === "library" ? wanted : "needs";
   });
   useEffect(() => {
-    const onTab = (e: Event) => setTab((e as CustomEvent<Tab>).detail);
+    const onTab = (e: Event) => {
+      setTab((e as CustomEvent<Tab>).detail);
+      try { sessionStorage.removeItem("inbox:tab"); } catch { /* unavailable */ }
+    };
     window.addEventListener("orbit-inbox-tab", onTab);
     return () => window.removeEventListener("orbit-inbox-tab", onTab);
   }, []);
@@ -93,7 +96,7 @@ export function Inbox() {
     [attemptGroups],
   );
   const needs = useMemo(() => all.filter((r) => r.reason), [all]);
-  const rows = tab === "needs" ? needs : all;
+  const rows = tab === "needs" ? needs : tab === "all" ? all : [];
   // When the focused row leaves the list (dismissed, snoozed, sent), focus the row that now sits
   // at the same index (the next one, or the previous if it was last) instead of jumping to the top.
   const lastIndex = useRef(0);
@@ -113,7 +116,13 @@ export function Inbox() {
     (delta: number) => {
       if (!rows.length) return;
       const i = Math.max(0, rows.findIndex((r) => r.ws.id === focused?.ws.id));
-      setFocusedId(rows[Math.min(rows.length - 1, Math.max(0, i + delta))].ws.id);
+      const id = rows[Math.min(rows.length - 1, Math.max(0, i + delta))].ws.id;
+      setFocusedId(id);
+      requestAnimationFrame(() => {
+        const row = document.querySelector('[data-inbox-workspace="' + CSS.escape(id) + '"]');
+        row?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+        row?.scrollIntoView({ block: "nearest" });
+      });
     },
     [rows, focused],
   );
@@ -165,7 +174,9 @@ export function Inbox() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (tab === "library" || e.defaultPrevented) return;
       const t = e.target as HTMLElement | null;
+      if (t?.closest("select, [role=dialog], .orbit-popover") || (t?.closest("button") && e.key === "Enter")) return;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const s = useApp.getState();
@@ -184,38 +195,31 @@ export function Inbox() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [move, send, dismiss, snooze, focused, chips]);
+  }, [move, send, dismiss, snooze, focused, chips, tab]);
 
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-bg">
-      <header className="relative flex h-12 shrink-0 items-center gap-5 px-6" data-tauri-drag-region>
-        <h1 className="text-[15px] font-semibold tracking-[-0.02em]">Inbox</h1>
-        <div className="flex items-center gap-1">
-          <TabButton active={tab === "needs"} onClick={() => setTab("needs")}>
-            Needs you
-            <span className="tabular-nums text-mute">{needs.length + readyGroups.length}</span>
-          </TabButton>
-          <TabButton active={tab === "all"} onClick={() => setTab("all")}>
-            All
-          </TabButton>
-        </div>
+      <header className="flex shrink-0 items-center gap-4 border-b border-line px-6 py-3" data-tauri-drag-region>
+        <h1 className="mr-auto text-[15px] font-semibold">Inbox</h1>
+        <Tabs value={tab === "needs" ? "Needs you" : tab === "all" ? "All" : "Library"}
+          options={["Needs you", "Library", "All"] as const}
+          counts={{ "Needs you": needs.length + readyGroups.length }}
+          onChange={label => setTab(label === "All" ? "all" : label === "Library" ? "library" : "needs")} />
       </header>
-      <div className="border-t-[1.5px] border-line" />
-
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {tab === "library" ? <Library /> : <div className="min-h-0 flex-1 overflow-y-auto">
         <DigestInboxItem />
         {tab === "all" && <Conflicts />}
         {rows.length === 0 && readyGroups.length === 0 ? (
           <div className="grid h-full place-items-center">
             <div className="text-center">
-              <p className="label text-mute">Nothing needs you</p>
-              <p className="mt-1.5 text-[12.5px] text-mute">Agents that finish, fail, or ask something show up here.</p>
+              <p className="text-[13px] font-medium text-fg">{tab === "all" ? "No workspaces yet" : "Nothing needs you"}</p>
+              <p className="mt-1.5 text-[13px] text-mute">Agents that finish, fail, or ask something show up here.</p>
             </div>
           </div>
         ) : (
           <>
           {readyGroups.length > 0 && (
-            <ul className="mx-auto max-w-[880px] space-y-1 px-6 pt-4" data-inbox-attempts>
+            <ul className="mx-auto max-w-[808px] space-y-1 px-6 pt-4" data-inbox-attempts>
               {readyGroups.map((g) => (
                 <li key={g.id}>
                   <button
@@ -225,16 +229,16 @@ export function Inbox() {
                     <div className="flex items-center gap-2.5">
                       <span className="truncate text-[13px] font-medium">{g.prompt.split("\n")[0]}</span>
                       <span className="truncate text-[12px] text-mute">Best of {g.workspaceIds.length}</span>
-                      <span className="ml-auto shrink-0 text-[11.5px] font-medium text-ok">Attempts ready to compare</span>
+                      <span className="ml-auto shrink-0 text-[12px] font-medium text-ok">Attempts ready to compare</span>
                     </div>
-                    <p className="mt-1 truncate text-[12.5px] text-dim">{g.attempts.map((a, i) => `${attemptLetter(i)} ${a.summary?.checks === "pass" ? "passed" : a.summary?.checks === "none" ? "no checks" : "failed"}`).join(" · ")}</p>
+                    <p className="mt-1 truncate text-[13px] text-dim">{g.attempts.map((a, i) => `${attemptLetter(i)} ${a.summary?.checks === "pass" ? "passed" : a.summary?.checks === "none" ? "no checks" : "failed"}`).join(" · ")}</p>
                   </button>
                 </li>
               ))}
             </ul>
           )}
           {rows.length > 0 && (
-          <ul className="mx-auto max-w-[880px] space-y-1 px-6 py-4">
+          <ul className="mx-auto max-w-[808px] space-y-1 px-6 py-4">
             {rows.map((r) => (
               <InboxRow
                 key={r.ws.id}
@@ -252,22 +256,8 @@ export function Inbox() {
           )}
           </>
         )}
-      </div>
+      </div>}
     </div>
-  );
-}
-
-function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      onClick={onClick}
-      className={cn(
-        "flex h-7 items-center gap-1.5 rounded-[4px] px-2.5 text-[12.5px] font-medium transition-colors",
-        active ? "bg-raised text-fg" : "text-dim hover:bg-hover hover:text-fg",
-      )}
-    >
-      {children}
-    </button>
   );
 }
 
@@ -366,6 +356,7 @@ function InboxRow({
       data-inbox-workspace={ws.id}
       data-focused={focused}
       onMouseEnter={onFocus}
+      onFocus={onFocus}
       className={cn(
         "relative rounded-[5px] border-[1.5px] px-4 py-3 transition-colors",
         focused ? "border-line-strong bg-panel" : "border-transparent",
@@ -373,32 +364,32 @@ function InboxRow({
     >
       <div className="flex items-center gap-2.5">
         <StatusDot status={ws.status} />
-        <span className="truncate text-[13px] font-medium">{ws.name}</span>
+        <button className="min-w-0 break-words text-left text-[13px] font-medium hover:underline" onClick={() => useApp.getState().select(ws.id)}>{ws.name}</button>
         {repo && <span className="truncate text-[12px] text-mute">{repo}</span>}
         {(ws.routineId || summary?.routineName) && (
-          <span className="flex shrink-0 items-center gap-1 text-[11.5px] text-mute">
+          <span className="flex shrink-0 items-center gap-1 text-[12px] text-mute">
             <Clock className="size-3" /> {routineName ?? "Routine"}
           </span>
         )}
         <span className="ml-auto flex shrink-0 items-center gap-3">
           {reason ? (
-            <span className={cn("text-[11.5px] font-medium", reasonMeta(reason).tone)}>{reasonMeta(reason, bugs).label}</span>
+            <span className={cn("text-[12px] font-medium", reasonMeta(reason).tone)}>{reasonMeta(reason, bugs).label}</span>
           ) : snoozed ? (
-            <span className="flex items-center gap-1 text-[11.5px] font-medium text-mute">
+            <span className="flex items-center gap-1 text-[12px] font-medium text-mute">
               <Clock className="size-3" />
               Snoozed until {formatSnooze(ws.snoozedUntil)}
             </span>
           ) : (
-            <span className={cn("text-[11.5px] font-medium", running ? "text-run" : "text-mute")}>
+            <span className={cn("text-[12px] font-medium", running ? "text-run" : "text-mute")}>
               {running ? "Working…" : "Idle"}
             </span>
           )}
-          {summary && <span className="text-[11.5px] tabular-nums text-mute">{timeAgo(summary.lastActivityTs)}</span>}
+          {summary && <span className="text-[12px] tabular-nums text-mute">{timeAgo(summary.lastActivityTs)}</span>}
           <AgentIcon agent={ws.agent} className="size-3 opacity-70" />
         </span>
       </div>
       {snippet && (
-        <p className={cn("mt-1 truncate pl-[18px] text-[12.5px]", reason === "error" || reason === "checksFailed" ? "text-bad" : "text-dim")}>
+        <p className={cn("mt-1 truncate pl-[18px] text-[13px]", reason === "error" || reason === "checksFailed" ? "text-bad" : "text-dim")}>
           {snippet.replace(/\s+/g, " ")}
         </p>
       )}
@@ -431,15 +422,15 @@ function Expanded({
         {chips.items.map((c, i) => (
           <button
             key={c.label}
+            title={c.label + " (" + (i + 1) + ")"}
             onClick={() => onSend(c)}
-            className="flex h-7 items-center gap-2 rounded-[4px] border-[1.5px] border-line-strong px-2 text-[12px] font-medium text-fg transition-colors hover:bg-fg hover:text-bg"
+            className="min-h-7 rounded bg-hover px-2.5 text-[13px] text-fg hover:bg-fg hover:text-bg"
           >
-            <Kbd>{i + 1}</Kbd>
             {c.label}
           </button>
         ))}
         {chips.loading && (
-          <span className="flex items-center gap-2 pl-1 text-[11.5px] text-mute">
+          <span className="flex items-center gap-2 pl-1 text-[12px] text-mute">
             <span className="dither-march h-2 w-10 bg-run" />
             Thinking of suggestions
           </span>
@@ -458,17 +449,17 @@ function Expanded({
             }
           }}
           placeholder={`Reply to ${agentLabel[ws.agent]}…`}
-          className="h-8 min-w-0 flex-1 rounded-[4px] border-[1.5px] border-line bg-bg px-2.5 text-[12.5px] placeholder:text-mute focus:border-line-strong focus:outline-none"
+          className="h-8 min-w-0 flex-1 rounded-[4px] border-[1.5px] border-line bg-bg px-2.5 text-[13px] placeholder:text-mute focus:border-line-strong focus:outline-none"
         />
-        <Button variant="ghost" onClick={() => useApp.getState().select(ws.id)}>
-          Open <Kbd>Enter</Kbd>
+        <Button title="Open (Enter)" onClick={() => useApp.getState().select(ws.id)}>
+          Open
         </Button>
-        <Button variant="ghost" onClick={onDismiss}>
-          Dismiss <Kbd>E</Kbd>
+        <Button title="Dismiss (E)" onClick={onDismiss}>
+          Dismiss
         </Button>
         <div className="relative">
-          <Button variant="ghost" onClick={() => setMenu((m) => !m)}>
-            Snooze <Kbd>S</Kbd>
+          <Button title="Snooze (S)" onClick={() => setMenu((m) => !m)}>
+            Snooze
           </Button>
           {menu && (
             <>

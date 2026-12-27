@@ -81,9 +81,11 @@ export function Tooltip({ label, children }: { label: string; children: React.Re
 export function IconButton({ label, children, className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
   return <Tooltip label={label}><Button type="button" {...props} aria-label={label} className={cn("size-7 justify-center p-0", className)}>{children ?? <X className="size-4" />}</Button></Tooltip>;
 }
-export function Tabs<T extends string>({ value, options, onChange }: { value: T; options: readonly T[]; onChange: (next: T) => void }) {
+export function Tabs<T extends string>({ value, options, counts, onChange }: { value: T; options: readonly T[]; counts?: Partial<Record<T, number>>; onChange: (next: T) => void }) {
   return <div className="inline-flex gap-1 rounded-md bg-panel p-1">{options.map(option =>
-    <Button key={option} aria-pressed={value === option} className={value === option ? "bg-raised text-fg shadow-hard-sm" : ""} onClick={() => onChange(option)}>{option}</Button>)}</div>;
+    <Button key={option} aria-pressed={value === option} className={value === option ? "bg-raised text-fg shadow-hard-sm" : ""} onClick={() => onChange(option)} aria-label={option}>
+      {option}{counts?.[option] != null && <span className="tabular-nums text-mute">{counts[option]}</span>}
+    </Button>)}</div>;
 }
 export function ListRow({ className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button type="button" className={cn("flex min-h-8 w-full items-center gap-2 rounded px-2 text-left text-[13px] hover:bg-hover",className)} {...props} />;

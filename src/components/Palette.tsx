@@ -487,7 +487,11 @@ export function Palette() {
             <Command.Item className={item} value="Open MCP servers" onSelect={run(() => useApp.getState().openPlugins("MCP servers"))}>
               <Plug className="size-3.5" /> Open MCP servers
             </Command.Item>
-            <Command.Item className={item} value="Archived workspaces (restore)" onSelect={run(() => openSettingsAt("data"))}>
+            <Command.Item className={item} value="Archived workspaces (restore) Inbox Library finished" onSelect={run(() => {
+              try { sessionStorage.setItem("inbox:tab", "library"); } catch { /* unavailable */ }
+              useApp.getState().setView("inbox");
+              window.dispatchEvent(new CustomEvent("orbit-inbox-tab", { detail: "library" }));
+            })}>
               <History className="size-3.5" /> Archived workspaces
             </Command.Item>
             <Command.Item className={item} value="Clean up merged worktrees" onSelect={run(() => openSettingsAt("data"))}>

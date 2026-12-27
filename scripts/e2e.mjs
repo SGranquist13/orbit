@@ -975,6 +975,10 @@ await step("archive-and-restore", async () => {
   if (fs.existsSync(ws.path)) throw new Error("worktree still on disk after archive");
   if (!gitIn(repo, "branch", "--list", ws.branch)) throw new Error("branch was not kept");
 
+  // Both the Library and Settings list the same archive.
+  await ensureInbox();
+  await js(`document.querySelector('header [aria-label="Library"]').click()`);
+  await waitFor("archived in Library", `return !!document.querySelector('[data-library-id="${ws.id}"]')`, 10_000);
   // Settings > Data lists it and Restore brings it back with a worktree.
   await openSettingsView();
   await waitFor("listed under Archived workspaces", `return document.body.innerText.includes('archive me') && /archived workspaces/i.test(document.body.innerText)`, 10_000);
