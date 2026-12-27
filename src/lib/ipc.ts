@@ -368,7 +368,7 @@ export type AgentEvent =
   | { type: "sessionStarted"; sessionId: string; model: string | null }
   | { type: "goal"; status: Goal["status"]; reason: string | null; turn: number; maxTurns: number }
   | { type: "checks"; status: "running" | "passed" | "failed" | "timedOut" | "installFailed"; command: string; tail: string | null; attempt: number; max: number; durationMs: number | null }
-  | { type: "userMessage"; text: string; origin?: "mcp"; skill?: string; images?: ImageRef[]; files?: FileRef[] }
+  | { type: "userMessage"; text: string; origin?: "mcp" | "slack"; skill?: string; images?: ImageRef[]; files?: FileRef[] }
   | { type: "turnStarted" }
   | { type: "plan"; items: PlanItem[]; explanation: string | null }
   | { type: "textDelta"; text: string }
@@ -661,6 +661,7 @@ export interface Settings {
   defaultProfile: string;
   notifications: boolean;
   notifyOnlyUnfocused: boolean;
+  allowAutomationFullAccess: boolean;
   accessPending: boolean;
   claudePermissionMode: "bypassPermissions" | "acceptEdits";
   codexSandbox: "danger-full-access" | "workspace-write";

@@ -50,6 +50,7 @@ Each file opens with a `//!` header; read it before editing. Settings live in `s
 - `preview.rs`: per-workspace browser preview and a screenshot after a turn. UI `PreviewPanel.tsx`.
 - `approvals.rs`: opt-in rules that hold risky tool calls. Order: deny, then allow, then ask. Read-only roles never reach it. UI `ApprovalCard.tsx`.
 - `agent/transport.rs` + `targets.rs`: run the agent and Orbit's git/gh calls over SSH or in Docker. Code view, terminal, preview and setup scripts stay local. Orbit never copies credentials.
+- Slack and Orbit-marked comment turns use restricted sessions unless the user enables normal automation access. Access changes require a fresh process. Prompts label external inputs as untrusted.
 - `pr_comments.rs`: suggest or automatically address new PR review threads.
 - `stacks.rs`: split a workspace into stacked PRs and restack them as lower ones merge.
 - `release.rs`: release helper for the *user's* repos, in a throwaway worktree (Orbit's own release is `scripts/release.mjs`).

@@ -527,6 +527,7 @@ function mockQr(): string {
 }
 
 let settings: Settings = {
+  allowAutomationFullAccess: false,
   accessPending: typeof location !== 'undefined' && new URLSearchParams(location.search).has('firstRun'),
   branchPrefix: "you/",
   defaultAgent: "claude",

@@ -510,6 +510,7 @@ const BlockView = memo(function BlockView({ block, active, wsId }: { block: Bloc
         <div className="group/user flex items-start justify-end gap-1.5">
           {block.rewindSeq !== undefined && <RewindActions wsId={wsId} seq={block.rewindSeq} />}
           <div data-user-message className="selectable max-w-[80%] whitespace-pre-wrap rounded-[16px] rounded-br-[5px] border border-line bg-hover px-4 py-2.5 text-[14px] leading-relaxed text-fg">
+            {block.origin === "slack" && <span data-message-origin="slack" className="mr-1.5 text-[12px] font-medium text-dim">Sent by Slack</span>}
             {block.origin === "mcp" && <span data-message-origin="mcp" className="mr-1.5 text-[11.5px] font-medium text-mute">Sent by MCP</span>}
             {block.skill && (
               <span className="mr-1.5 inline-flex items-center gap-1 rounded-[6px] border border-line-strong/60 bg-raised px-1.5 py-px align-[1px] text-[11.5px] font-medium text-dim">

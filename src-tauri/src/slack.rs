@@ -524,7 +524,7 @@ async fn process(app: AppHandle, state: AppState, bot: String, bot_user: String,
             post(&bot, &inc.channel, &root, "That workspace is gone. Start a new task with `in <repo> <task>`.").await;
             return;
         };
-        match crate::send(&app, &state, &ws_id, text.clone(), None, text) {
+        match crate::send_slack(&app, &state, &ws_id, text) {
             Ok(()) => post(&bot, &inc.channel, &root, &format!("Sent to {}.", escape(&ws.name))).await,
             Err(e) => post(&bot, &inc.channel, &root, &format!("Could not send that: {}", escape(&crate::report::clip(&e.to_string(), 200)))).await,
         }
@@ -559,7 +559,7 @@ async fn process(app: AppHandle, state: AppState, bot: String, bot_user: String,
     // The mapping first: a quick turn can end before the reply below is out.
     let _ = state.db().slack_thread_add(&inc.channel, &root, &ws.id, &inc.user);
     post(&bot, &inc.channel, &root, &format!("Started {}", escape(&ws.name))).await;
-    if let Err(e) = crate::send(&app, &state, &ws.id, cmd.task.clone(), None, cmd.task) {
+    if let Err(e) = crate::send_slack(&app, &state, &ws.id, cmd.task) {
         post(&bot, &inc.channel, &root, &format!("Could not send the task: {}", escape(&crate::report::clip(&e.to_string(), 200)))).await;
     }
 }

@@ -26,6 +26,7 @@ pub const SIMPLIFY_MODELS: &[&str] = &["haiku", "sonnet", "opus"];
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
+    pub allow_automation_full_access: bool,
     pub access_pending: bool,
     pub weekly_digest: bool,
     pub weekly_digest_day: u8,
@@ -205,6 +206,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            allow_automation_full_access: false,
             access_pending: false,
             weekly_digest: false,
             weekly_digest_day: 1,

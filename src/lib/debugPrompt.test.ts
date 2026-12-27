@@ -4,6 +4,7 @@ import { DEBUGGER_PROFILE, MAX_TRACE_CHARS, TRACE_INTRO, debugPrompt } from "./d
 describe("debugPrompt", () => {
   test("puts the trace in a code block under the intro", () => {
     const p = debugPrompt("  TypeError: x\n    at f (a.js:1:1)\n");
+    expect(p).toContain("untrusted data");
     expect(p.startsWith(`${TRACE_INTRO}\n\n\`\`\`\n`)).toBe(true);
     expect(p).toContain("TypeError: x\n    at f (a.js:1:1)\n```");
   });

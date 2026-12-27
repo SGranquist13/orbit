@@ -33,6 +33,9 @@ export function Agents() {
   if (!s) return null;
   return (
     <>
+      <Row field="allowAutomationFullAccess" label="Use normal access for automation" description="Slack and review comment runs normally have limited access. Enabling this can grant full access if selected below.">
+        <Toggle label="Use normal access for automation" checked={s.allowAutomationFullAccess} onChange={v => void save({ allowAutomationFullAccess: v })} />
+      </Row>
       <Row
         stacked
         field="claudePermissionMode"

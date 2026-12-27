@@ -245,6 +245,7 @@ pub type EventSink = Arc<dyn Fn(AgentEvent) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct SessionHandle {
+    pub capped: bool,
     tx: mpsc::UnboundedSender<Command>,
     /// Distinguishes successive sessions of one workspace, so a late exit from an old process
     /// can't evict the session that replaced it.
@@ -271,7 +272,7 @@ pub fn spawn(cfg: SessionConfig, generation: u64, sink: EventSink) -> anyhow::Re
         AgentKind::Claude => claude::spawn(cfg, sink, rx)?,
         AgentKind::Codex => codex::spawn(cfg, sink, rx)?,
     }
-    Ok(SessionHandle { tx, generation })
+    Ok(SessionHandle { tx, generation, capped: false })
 }
 
 /// Keeps the last few stderr lines for error reporting on exit.
