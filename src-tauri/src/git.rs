@@ -297,6 +297,12 @@ pub fn create_worktree(repo: &Path, path: &Path, branch: &str, base: &str) -> an
     } else {
         base.to_string()
     };
+    if run(repo, &["rev-parse", "--verify", "--quiet", &format!("{start}^{{commit}}")]).is_err() && repo.is_dir() {
+        if run(repo, &["rev-list", "-n1", "--all"]).is_ok_and(|commits| commits.is_empty()) {
+            return Err(anyhow!("This project has no commits yet. Make a first commit, then try again."));
+        }
+        return Err(anyhow!("The base branch `{base}` no longer exists in this project. Create or fetch a branch with that name, then try again."));
+    }
     let p = path.to_string_lossy();
     run(repo, &["worktree", "add", "-b", branch, &p, &start])?;
     Ok(())
@@ -510,6 +516,17 @@ mod tests {
         let args = |a: &[&str]| safe_args(a.iter().map(|s| s.to_string()).collect()).join(" ");
         assert_eq!(args(&["-c", "a=b", "diff", "HEAD"]), "-c a=b diff --no-ext-diff --no-textconv --ignore-submodules=dirty HEAD");
         assert_eq!(args(&["fetch", "origin"]), "fetch origin");
+    }
+
+    #[test]
+    fn a_base_that_cannot_be_branched_from_says_why() {
+        let repo = tmp_repo("no-base");
+        let add = || create_worktree(&repo, &repo.join(".git/wt"), "task", "main").unwrap_err().to_string();
+        assert!(add().contains("no commits yet"), "{}", add());
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        commit_all(&repo);
+        run(&repo, &["branch", "-M", "other"]).unwrap();
+        assert!(add().contains("`main` no longer exists"), "{}", add());
     }
 
     // `add` and `commit`, because some development environments already run git's read commands
