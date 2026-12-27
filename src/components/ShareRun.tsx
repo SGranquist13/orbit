@@ -1,35 +1,88 @@
-import { Dialog } from "./ui";
 import { create } from "zustand";
 import { useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { historyApi } from "../lib/ipc";
 import { isTauri } from "../lib/env";
-import { Button } from "./ui";
+import { Button, Dialog, ErrorState } from "./ui";
+
 export const useShareRun = create<{ workspaceId: string | null }>(() => ({ workspaceId: null }));
 export const shareRun = (workspaceId: string) => useShareRun.setState({ workspaceId });
+
 export function ShareRun() {
-  const id = useShareRun(s => s.workspaceId);
-  const [includeDiffs, setDiffs] = useState(true), [includeToolOutput, setOutput] = useState(false), [redactPaths, setRedact] = useState(true);
-  const [busy, setBusy] = useState(false), [path, setPath] = useState(""), [error, setError] = useState("");
-  if (!id) return null;
-  const close = () => { if (!busy) { useShareRun.setState({ workspaceId: null }); setPath(""); setError(""); } };
-  const exportFile = async () => {
-    setBusy(true); setError("");
-    try {
-      const destination = isTauri() ? await save({ title: "Share run as HTML", defaultPath: "orbit-run.html", filters: [{ name: "HTML", extensions: ["html"] }] }) : undefined;
-      if (destination === null) return;
-      setPath(await historyApi.exportRun(id, { includeDiffs, includeToolOutput, redactPaths, destination }));
-    } catch (e) { setError(String(e)); } finally { setBusy(false); }
+  const id = useShareRun((s) => s.workspaceId);
+  // Export choices are per invocation. Never carry a prior decision to include
+  // tool output or expose paths over to the next workspace.
+  return id ? <ExportDialog key={id} id={id} /> : null;
+}
+
+function ExportDialog({ id }: { id: string }) {
+  const [options, setOptions] = useState({ includeDiffs: true, includeToolOutput: false, redactPaths: true });
+  const [busy, setBusy] = useState(false);
+  const [path, setPath] = useState("");
+  const [error, setError] = useState("");
+  const close = () => {
+    if (!busy) useShareRun.setState({ workspaceId: null });
   };
-  return <Dialog aria-label="Share run" className="fixed inset-0 z-50 grid place-items-center bg-overlay" onDismiss={close} onKeyDown={e => { if (e.key === "Escape") close(); }}>
-    <section role="dialog" aria-modal="true" aria-label="Share run as HTML" className="w-[440px] max-w-[95vw] space-y-4 rounded-[6px] border-[1.5px] border-line-strong bg-panel p-5 shadow-hard" onMouseDown={e => e.stopPropagation()}>
-      <h2 className="text-[16px] font-medium">Share run as HTML</h2>
-      <p className="text-[12px] text-mute">A self-contained transcript that reads offline. Common secret patterns are always redacted.</p>
-      {!path && <div className="space-y-2 text-[13px]">{[["Include per-turn diffs", includeDiffs, setDiffs], ["Include tool output", includeToolOutput, setOutput], ["Redact home and user paths", redactPaths, setRedact]].map(([label, checked, change]) => <label key={String(label)} className="flex items-center gap-2"><input type="checkbox" checked={checked as boolean} onChange={e => (change as (v: boolean) => void)(e.target.checked)} disabled={busy} />{String(label)}</label>)}</div>}
-      {error && <p role="alert" className="text-[12px] text-bad">{error}</p>}
-      {path && <div role="status" className="space-y-2 text-[12px]"><p>Saved.</p><p className="break-all font-mono text-mute">{path}</p><div className="flex gap-2"><Button onClick={() => { if (isTauri()) void openPath(path).catch(e => setError(String(e))); }}>Open</Button><Button onClick={() => { if (isTauri()) void revealItemInDir(path).catch(e => setError(String(e))); }}>Reveal</Button></div></div>}
-      <div className="flex justify-end gap-2"><Button autoFocus onClick={close} disabled={busy}>{path ? "Done" : "Cancel"}</Button>{!path && <Button onClick={() => void exportFile()} disabled={busy}>{busy ? "Saving..." : "Save HTML..."}</Button>}</div>
-    </section>
-  </Dialog>;
+
+  const exportFile = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const destination = isTauri() ? await save({
+        title: "Share run as HTML",
+        defaultPath: "orbit-run.html",
+        filters: [{ name: "HTML", extensions: ["html"] }],
+      }) : undefined;
+      if (destination !== null) setPath(await historyApi.exportRun(id, { ...options, destination }));
+    } catch (e) {
+      setError(`Couldn’t save the transcript. Choose a writable folder and try again. ${String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog aria-label="Share run as HTML" className="fixed inset-0 z-50 grid place-items-center bg-overlay" onDismiss={close}>
+      <section className="w-[440px] space-y-4 rounded-md border border-line-strong bg-raised p-5 text-[13px] shadow-pop">
+        <h2 className="text-[15px] font-semibold">Share run as HTML</h2>
+        {!path ? (
+          <>
+            <p className="text-dim">Save an offline transcript. Orbit redacts common secret patterns. Review the file before sharing it.</p>
+            <fieldset disabled={busy} className="divide-y divide-line">
+              <legend className="sr-only">Export options</legend>
+              {([
+                ["includeDiffs", "Include per-turn diffs"],
+                ["includeToolOutput", "Include tool output"],
+                ["redactPaths", "Redact home and user paths"],
+              ] as const).map(([key, label]) => (
+                <label key={key} className="flex cursor-pointer items-center gap-2 py-2">
+                  <input type="checkbox" className="size-3.5 accent-accent" checked={options[key]}
+                    onChange={(e) => setOptions({ ...options, [key]: e.target.checked })} />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+          </>
+        ) : (
+          <div role="status" className="space-y-2">
+            <p>{isTauri() ? "Transcript saved" : "Mock export complete. No file was written."}</p>
+            <p className="break-all font-mono text-[12px] text-mute">{path}</p>
+            {isTauri() && <div className="flex gap-2">
+              <Button onClick={() => void openPath(path).catch((e) => setError(`Open the file manually at the path above. ${e}`))}>Open</Button>
+              <Button onClick={() => void revealItemInDir(path).catch((e) => setError(`Open the folder manually at the path above. ${e}`))}>Reveal</Button>
+            </div>}
+          </div>
+        )}
+        {error && <ErrorState>{error}</ErrorState>}
+        <div className="flex justify-end gap-2">
+          <Button key={path || "cancel"} autoFocus variant={path ? "primary" : "ghost"} onClick={close} disabled={busy}>
+            {path ? "Done" : "Cancel"}
+          </Button>
+          {!path && <Button variant="primary" onClick={() => void exportFile()} disabled={busy}>{busy ? "Saving…" : "Save HTML…"}</Button>}
+        </div>
+      </section>
+    </Dialog>
+  );
 }
