@@ -78,7 +78,12 @@ pub fn code_list_files(root: String) -> Result<Vec<String>> {
 #[tauri::command]
 pub fn code_read_file(root: String, rel: String) -> Result<FileContent> {
     let path = resolve_inside(Path::new(&root), &rel)?;
-    let meta = fs::metadata(&path).map_err(error)?;
+    // Review can show a deletion only for a missing path. Permission and I/O
+    // errors must not look like the user deleted every line.
+    let meta = fs::metadata(&path).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => format!("missing: {e}"),
+        _ => error(e),
+    })?;
     let too_large = meta.len() > 5 * 1024 * 1024;
     let mut binary = false;
     let text = if too_large {
@@ -221,6 +226,13 @@ mod tests {
     use super::*;
     fn root(t: &tempfile::TempDir) -> String {
         t.path().to_string_lossy().into_owned()
+    }
+    #[test]
+    fn only_missing_files_report_missing_to_review() {
+        let t = tempfile::tempdir().unwrap();
+        let r = root(&t);
+        assert!(code_read_file(r.clone(), "gone.txt".into()).unwrap_err().starts_with("missing:"));
+        assert!(!code_read_file(r, "../outside".into()).unwrap_err().starts_with("missing:"));
     }
     #[test]
     fn write_read_conflict() {

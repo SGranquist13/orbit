@@ -18,7 +18,7 @@ interface StacksState {
   drafts: Record<string, StackDraft | undefined>;
   planning: Record<string, boolean>;
   busy: Record<string, string | undefined>;
-  load: (id: string) => Promise<void>;
+  load: (id: string, manual?: boolean) => Promise<void>;
   plan: (id: string) => Promise<void>;
   setLayers: (id: string, layers: StackPlanLayer[]) => void;
   discard: (id: string) => void;
@@ -45,14 +45,14 @@ export const useStacks = create<StacksState>((set, get) => {
     drafts: {},
     planning: {},
     busy: {},
-    load: async (id) => {
+    load: async (id, manual = false) => {
       try {
         const stack = await api.stackStatus(id);
         set((s) => ({ stacks: { ...s.stacks, [id]: stack } }));
       } catch (e) {
         // A failed refresh (offline, gh missing) keeps what was known.
         set((s) => ({ stacks: { ...s.stacks, [id]: s.stacks[id] ?? null } }));
-        console.warn("stack status failed", e);
+        if (manual) fail("Couldn’t refresh the stack. Check GitHub CLI access and try again. " + String(e));
       }
     },
     plan: async (id) => {

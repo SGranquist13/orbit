@@ -1,3 +1,4 @@
+import { actionFailure } from "../lib/actionErrors";
 import { usePrReview } from "../stores/prReview";
 import { usePreview } from "../stores/preview";
 import { useStacks } from "../stores/stacks";
@@ -228,7 +229,9 @@ export function Chat({ ws }: { ws: Workspace }) {
 
 /** Native folder picker, then attaches the folder to the workspace. */
 export async function pickAttachFolder(workspaceId: string) {
-  const path = await open({ directory: true, title: "Attach a project folder" });
+  const path = await open({ directory: true, title: "Attach a project folder" }).catch(e => {
+    useApp.getState().setError(actionFailure("Couldn’t open the folder picker.", e, "Check folder access and try again."));
+  });
   if (typeof path !== "string") return;
   await useApp.getState().attachFolder(workspaceId, path);
 }
@@ -725,7 +728,7 @@ function PlanCard({ wsId, running }: { wsId: string; running: boolean }) {
   const done = plan.items.filter((i) => i.status === "done").length;
   const toggle = () => {
     setCollapsed(!collapsed);
-    try { localStorage.setItem(key, collapsed ? "0" : "1"); } catch { /* storage unavailable */ }
+    try { localStorage.setItem(key, collapsed ? "0" : "1"); } catch { useApp.getState().setError("Couldn’t remember the plan layout. Check local storage before closing Orbit."); }
   };
   return (
     <div data-testid="plan-card" className="shrink-0 border-b-[1.5px] border-line bg-panel px-6 py-2">
@@ -878,10 +881,14 @@ function SkillChips({ ws, text, onRun }: { ws: Workspace; text: string; onRun: (
   const own = activeProfile(profiles, ws)?.skills ?? [];
   const pinned = workspacePackItems((own.length > 0 ? own : pins).map((id) => skills.find((s) => s.id === id)).filter((s): s is Skill => !!s), ws);
   const args = text.trim();
-  const run = (s: Skill) => {
-    setPreview(null);
-    void useApp.getState().runSkill(ws.id, s.id, text);
-    onRun();
+  const [starting, setStarting] = useState(false);
+  const run = async (s: Skill) => {
+    setStarting(true);
+    if (await useApp.getState().runSkill(ws.id, s.id, text)) {
+      setPreview(null);
+      onRun();
+    }
+    setStarting(false);
   };
   return (
     <div className="relative mx-auto mb-2.5 max-w-[880px]" onKeyDown={(e) => e.key === "Escape" && setPreview(null)}>
@@ -904,7 +911,7 @@ function SkillChips({ ws, text, onRun }: { ws: Workspace; text: string; onRun: (
               {!args && preview.argumentHint && <p className="mt-1 text-[11.5px] text-mute">Optional input: {preview.argumentHint}. Type it in the box below first to include it.</p>}
             </div>
             <div className="flex items-center gap-2">
-              <Button variant="primary" onClick={() => run(preview)}>
+              <Button variant="primary" disabled={starting} onClick={() => void run(preview)}>
                 <Zap className="size-3.5" /> Run in this workspace
               </Button>
               <Button variant="ghost" onClick={() => setPreview(null)}>
@@ -1184,6 +1191,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
   const [minutes, setMinutes] = useState(() => useApp.getState().settings?.goalDefaultMinutes ?? 120);
   useEffect(() => { const start = () => { setGoalMode(true); ref.current?.focus(); }; window.addEventListener("orbit-start-goal", start); return () => window.removeEventListener("orbit-start-goal", start); }, []);
   const [pending, setPending] = useState<Pending[]>([]);
+  const [sending, setSending] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const addFiles = (files: File[]) => {
@@ -1319,14 +1327,14 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
   const slashCmd = /^\/(\S+)\s*([\s\S]*)$/.exec(text.trim());
   // Skills are sent as a command: attachments can't ride along.
   const isSkill = !!slashCmd && !!resolveSkill(skills, slashCmd[1]);
-  const canSend = (!goalMode || (!!text.trim() && turns > 0 && minutes > 0 && ready.length === 0)) && (!!text.trim() || ready.length > 0) && !uploading && !(isSkill && ready.length > 0);
+  const failedUpload = pending.find(p => p.error);
+  const canSend = !sending && !failedUpload && (!goalMode || (!!text.trim() && turns > 0 && minutes > 0 && ready.length === 0)) && (!!text.trim() || ready.length > 0) && !uploading && !(isSkill && ready.length > 0);
 
   const send = async () => {
     const t = text.trim();
     if (!canSend) return;
     const sent = pending;
-    setText("");
-    setPending([]);
+    setSending(true);
     const slash = /^\/(\S+)\s*([\s\S]*)$/.exec(t);
     const skill = slash && resolveSkill(skills, slash[1]);
     try {
@@ -1338,11 +1346,15 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
         const files = sent.flatMap((p) => (p.file ? [p.file] : []));
         await api.sendMessage(ws.id, t, images, files);
       }
+      // A slow response must not overwrite edits or remove files added while sending.
+      setText(current => current === text ? "" : current);
+      setPending(current => current.filter(item => !sent.includes(item)));
       for (const p of sent) if (p.preview) URL.revokeObjectURL(p.preview);
     } catch (e) {
-      setText(t);
-      setPending(sent);
-      useApp.getState().setError(String(e));
+      useApp.getState().setError(actionFailure(goalMode ? "Couldn’t start the goal." : "Couldn’t send the message.", e,
+        "Your draft is still here. Check the conversation before retrying."));
+    } finally {
+      setSending(false);
     }
   };
 
@@ -1436,6 +1448,9 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
           </ul>
         )}
         {pending.length > 0 && <PendingStrip items={pending} onRemove={removePending} />}
+        {failedUpload && <p role="alert" className="break-words px-3 pt-1 text-xs text-bad">
+          Couldn’t attach {failedUpload.name}. {failedUpload.error}. Remove it or choose another file to send.
+        </p>}
         {isSkill && ready.length > 0 && <p className="px-4 pt-2 text-[11.5px] font-medium text-mute">Skills can't take attachments. Remove them or send as a plain message.</p>}
         <input
           ref={fileInput}
@@ -1480,7 +1495,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
                 <PairChip ws={ws} />
                 <Button onClick={() => {setMore(false);useApp.getState().openPlugins("Installed packs");}}>Session settings</Button>
                 <div className="mt-1 border-t border-line pt-2">
-                  <SkillChips ws={ws} text={text} onRun={() => {setText("");setMore(false);}} />
+                  <SkillChips ws={ws} text={text} onRun={() => { setText(current => current === text ? "" : current); setMore(false); }} />
                 </div>
               </Popover>
             </>}
@@ -1549,7 +1564,7 @@ function EditorButton({ ws }: { ws: Workspace }) {
   const command = useApp((s) => s.settings?.editorCommand);
   const keyLabel = useKeybindingLabels();
   useEffect(() => {
-    api.listEditors().then(setEditors).catch(() => setEditors([]));
+    api.listEditors().then(setEditors).catch(e => useApp.getState().setError("Couldn’t detect installed editors. Choose a custom command in Settings > Editor. " + String(e)));
   }, []);
   const open = (editor?: string) => {
     setMenu(false);

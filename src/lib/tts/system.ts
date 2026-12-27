@@ -31,7 +31,8 @@ let generation = 0;
 /** Speaks `text`; resolves when it ends or is cancelled. A new call cancels the previous one. */
 export async function speak(text: string, opts: { voice?: string; rate?: number; beforeStart?: () => Promise<void>; onStart?: () => void } = {}): Promise<void> {
   const s = synth();
-  if (!s || !text.trim()) return;
+  if (!text.trim()) return;
+  if (!s) throw new Error("System speech synthesis is unavailable.");
   cancel();
   const mine = generation;
   const u = new SpeechSynthesisUtterance(text);
@@ -46,16 +47,24 @@ export async function speak(text: string, opts: { voice?: string; rate?: number;
   if (mine !== generation) return;
   u.rate = Math.min(2, Math.max(0.5, opts.rate ?? 1));
   current = u;
-  return new Promise<void>((resolve) => {
-    const finish = () => {
+  return new Promise<void>((resolve, reject) => {
+    const finish = (problem?: unknown) => {
       if (current === u) { current = null; finishCurrent = null; }
-      resolve();
+      if (problem) reject(problem);
+      else resolve();
     };
-    finishCurrent = finish;
-    u.onend = finish;
-    u.onerror = finish; // "canceled" / "interrupted" land here too
-    opts.onStart?.();
-    s.speak(u);
+    finishCurrent = () => finish();
+    u.onend = () => finish();
+    u.onerror = event => {
+      if (event.error === "canceled" || event.error === "interrupted") finish();
+      else finish(new Error("System speech failed (" + event.error + ")."));
+    };
+    try {
+      opts.onStart?.();
+      s.speak(u);
+    } catch (e) {
+      finish(e);
+    }
   });
 }
 

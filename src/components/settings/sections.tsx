@@ -1,5 +1,5 @@
 // The smaller Settings sections: GitHub, Inbox, Keyboard shortcuts, About.
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { showInFolder } from "../../lib/openExternal";
 import { FolderOpen } from "lucide-react";
 import pkg from "../../../package.json";
 import { Button } from "../ui";
@@ -52,7 +52,7 @@ export { Shortcuts } from "./Shortcuts";
 
 export function About() {
   const { info } = useEnvironment();
-  const open = (path: string) => void revealItemInDir(path).catch(() => {});
+  const open = (path: string) => void showInFolder(path);
   return (
     <>
       <Row label="Orbit" description="A desktop IDE for running a fleet of coding agents in parallel git worktrees.">

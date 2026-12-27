@@ -7,8 +7,12 @@ import { Dot, Row, Select, SubHeading, TagInput, TextInput, Toggle, save, useSet
 
 function useIntegrations() {
   const [status, setStatus] = useState<IntegrationsStatus | null>(null);
+  const [problem, setProblem] = useState("");
   const refresh = useCallback(() => {
-    api.integrationsStatus().then(setStatus).catch(() => {});
+    api.integrationsStatus().then(value => {
+      setStatus(value);
+      setProblem("");
+    }, e => setProblem("Couldn’t check integrations. Orbit will retry automatically. " + String(e)));
   }, []);
   useEffect(() => {
     refresh();
@@ -16,7 +20,7 @@ function useIntegrations() {
     const t = window.setInterval(refresh, 3000);
     return () => window.clearInterval(t);
   }, [refresh]);
-  return { status, setStatus, refresh };
+  return { status, setStatus, problem };
 }
 
 /** A password field that never shows the stored token: "Set, ending abcd" and a field to replace it. */
@@ -140,13 +144,15 @@ function slackLabel(status: string): string {
 
 export function Integrations() {
   const s = useSettings();
-  const { status, setStatus } = useIntegrations();
+  const { status, setStatus, problem } = useIntegrations();
   const [teams, setTeams] = useState<LinearTeam[]>([]);
   const linearSet = !!status?.linear.set;
   useEffect(() => {
     if (!linearSet) return setTeams([]);
     let live = true;
-    api.linearTeams().then((t) => live && setTeams(t), () => live && setTeams([]));
+    api.linearTeams().then(t => live && setTeams(t), e => {
+      if (live) useApp.getState().setError("Couldn’t load Linear teams. Check your API key and reopen Integrations. " + String(e));
+    });
     return () => {
       live = false;
     };
@@ -156,6 +162,7 @@ export function Integrations() {
   const slackReady = !!status?.slackBot.set && !!status?.slackApp.set;
   return (
     <>
+      {problem && <p role="alert" className="break-words text-bad">{problem}</p>}
       <SubHeading>Linear</SubHeading>
       <Row label="API key" description={<>A personal API key from Linear (Settings, Security and access, Personal API keys). It stays on this computer. With a key set, the Issues view can switch between GitHub and Linear.</>}>
         <SecretField kind="linear" label="Linear API key" info={status?.linear} placeholder="lin_api_…" onChanged={setStatus} />

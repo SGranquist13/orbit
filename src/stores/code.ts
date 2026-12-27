@@ -5,6 +5,7 @@ import { createEditTracker, normalizePath, samePath } from "../lib/code/agentEdi
 import { agentChanges, type LineRange } from "../lib/code/agentMarks";
 import { draftProjection, draftLineCount, makeReplay, type TypingProjection } from "../lib/code/liveTyping";
 import { confirmAction } from "../lib/confirm";
+import { errorDetail } from "../lib/actionErrors";
 import { useApp } from "./app";
 
 export interface Tab {
@@ -348,7 +349,10 @@ export const useCode = create<CodeState>((set, get) => {
     await capture(entry, false);
     try {
       // Trust the disk over the event: an atomic replace (how agents write) reports a remove too.
-      const onDisk = await codeApi.readFile(entry.root, entry.rel).catch(() => null);
+      const onDisk = await codeApi.readFile(entry.root, entry.rel).catch(e => {
+        if (errorDetail(e).startsWith("missing:")) return null;
+        throw e;
+      });
       entry = { ...entry, removed: !onDisk };
       const file = onDisk ?? { text: "", mtime: Date.now(), binary: false, tooLarge: false };
       if (file.text === null || landingTokens.get(key) !== landing) return;
@@ -455,8 +459,9 @@ export const useCode = create<CodeState>((set, get) => {
         set((s) => ({
           buffers: { ...s.buffers, [key]: { ...s.buffers[key], diskChanged: true, changedBy: entry.workspaceId } },
         }));
-    } catch {
-      /* Removed/unreadable files remain visible in the timeline. */
+    } catch (e) {
+      if (landingTokens.get(key) === landing && get().activeRoot === entry.root)
+        error("Couldn’t refresh " + entry.rel + ". Check the file permissions and reopen it. " + errorDetail(e));
     }
   };
   return {
@@ -1170,7 +1175,7 @@ useCode.subscribe((s, previous) => {
       }),
     );
   } catch {
-    /* Private mode / storage quota. */
+    error("Couldn’t save your editor layout. Check local storage before restarting Orbit.");
   }
 });
 
@@ -1211,5 +1216,5 @@ async function restorePairNotes(root: string, workspaceId: string) {
       pairNotes[key] = [...(pairNotes[key] ?? []), note];
     }
     useCode.setState({ pairNotes });
-  } catch { /* A failed history load must never prevent opening Code. */ }
+  } catch (e) { error("Couldn’t restore pair notes. Reopen Code to retry. " + String(e)); }
 }

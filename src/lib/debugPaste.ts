@@ -30,23 +30,18 @@ declare global {
 export async function clipFromSystem(): Promise<Clip> {
   if (window.__ORBIT_CLIPBOARD__) return window.__ORBIT_CLIPBOARD__;
   const clip: Clip = {};
-  try {
-    for (const item of await navigator.clipboard.read()) {
-      const type = item.types.find((t) => IMAGE_TYPES.includes(t));
-      if (type) {
-        const blob = await item.getType(type);
-        clip.image = await prepareImage(new File([blob], "clipboard", { type }));
-        return clip;
-      }
+  if (!navigator.clipboard) throw new Error("Clipboard unavailable. Paste the trace directly into New chat.");
+  const items = await navigator.clipboard.read?.().catch(() => []) ?? [];
+  for (const item of items) {
+    const type = item.types.find(t => IMAGE_TYPES.includes(t));
+    if (type) {
+      const blob = await item.getType(type);
+      clip.image = await prepareImage(new File([blob], "clipboard", { type }));
+      return clip;
     }
-  } catch {
-    /* no image access: fall through to text */
   }
-  try {
-    clip.text = await navigator.clipboard.readText();
-  } catch {
-    /* clipboard not readable */
-  }
+  // Some webviews only expose text. Let a denied text read reach the action's error handler.
+  clip.text = await navigator.clipboard.readText();
   return clip;
 }
 
@@ -71,7 +66,7 @@ export async function debugFromClipboard(): Promise<void> {
   try {
     if (!(await debugFromClip(await clipFromSystem()))) useApp.getState().setError("The clipboard holds no stack trace or screenshot.");
   } catch (e) {
-    useApp.getState().setError(String(e));
+    useApp.getState().setError("Couldn’t read the clipboard. Paste the trace or image into New chat instead. " + String(e));
   }
 }
 
@@ -80,7 +75,9 @@ export function installDebugPaste(): () => void {
   const onPaste = (e: ClipboardEvent) => {
     const s = useApp.getState();
     if (isEditableTarget(e.target) || s.newWorkspaceOpen || s.paletteOpen || s.view === "settings") return;
-    void clipFromEvent(e).then((clip) => (clip.image || clip.text ? debugFromClip(clip) : false)).catch(() => {});
+    void clipFromEvent(e).then((clip) => (clip.image || clip.text ? debugFromClip(clip) : false)).catch(error => {
+      useApp.getState().setError("Couldn’t process the paste. Try pasting into New chat. " + String(error));
+    });
   };
   window.addEventListener("paste", onPaste);
   return () => window.removeEventListener("paste", onPaste);

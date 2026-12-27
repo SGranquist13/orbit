@@ -112,7 +112,7 @@ export const useVoice = create<VoiceStore>((set, get) => ({
     const then = get().setup?.then;
     setupDismissed = true;
     // Choosing a subset is also a decision to keep the system voice.
-    try { localStorage.setItem("orbit.voice.setupDismissed", "1"); } catch { /* storage unavailable */ }
+    try { localStorage.setItem("orbit.voice.setupDismissed", "1"); } catch { useApp.getState().setError("Couldn’t save the voice setup preference. Check local storage before closing Orbit."); }
     set({ setup: null });
     if (complete) then?.();
   },
@@ -329,7 +329,7 @@ function deliver(r: VoiceResult) {
       const draft = sessionStorage.getItem(key) ?? "";
       sessionStorage.setItem(key, draft && !/\s$/.test(draft) ? `${draft} ${r.text.trim()}` : draft + r.text.trim());
     } catch {
-      /* storage unavailable */
+      useApp.getState().setError("Couldn’t save the dictated text. Open the conversation and dictate again.");
     }
   }
 }
@@ -508,7 +508,7 @@ async function speakAloud(text: string, id: string): Promise<void> {
       speed: s?.voiceTtsRate,
     });
   } catch (e) {
-    log("speech failed", errorText(e));
+    useApp.getState().setError("Couldn’t read aloud. " + errorText(e) + " Check the selected voice in Settings and try again.");
   } finally {
     if (useVoice.getState().speakingId === id) useVoice.setState({ speakingId: null });
   }
@@ -581,7 +581,9 @@ function pushReply(workspaceId: string, text: string) {
     replyStream = run;
     syncStreamHold();
     log("stream opened", { workspaceId });
-    void run.stream.done.finally(() => {
+    void run.stream.done.catch(e => {
+      if (replyStream === run) useApp.getState().setError("Speech stopped. " + errorText(e) + " Check your voice in Settings and try again.");
+    }).finally(() => {
       if (replyStream !== run) return;
       replyStream = null;
       useVoice.setState({ speakingId: null });

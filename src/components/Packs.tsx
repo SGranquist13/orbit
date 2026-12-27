@@ -1,6 +1,6 @@
 import { IconButton, Tabs } from "./ui";
 import { Mcp } from "./settings/Mcp";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openLink } from "../lib/openExternal";
 import { LoaderCircle, Pin, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { confirmAction } from "../lib/confirm";
@@ -12,6 +12,7 @@ export function Packs() {
   const packs = useApp((s) => s.packs);
   const skills = useApp((s) => s.skills);
   const pins = useApp((s) => s.pins);
+  const savingPins = useApp(s => s.savingPins);
   const workspace = useApp((s) => s.workspaces.find((w) => w.id === s.selectedId));
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -153,6 +154,7 @@ export function Packs() {
                     <p className="mt-0.5 line-clamp-2 text-[12px] leading-relaxed text-mute">{s.description}</p>
                   </div>
                   <button
+                    disabled={savingPins}
                     onClick={() => void useApp.getState().togglePin(s.id)}
                     aria-label={(pinned ? "Unpin " : "Pin ") + s.id}
                     aria-pressed={pinned}
@@ -225,7 +227,7 @@ function PackRow({ pack, workspace, busy, act }: { pack: Pack; workspace?: Works
         <span>{pack.commandCount} commands</span>
         <span>/{pack.plugin}:…</span>
         {pack.source && (
-          <button className="truncate hover:text-dim" onClick={() => void openUrl(pack.source!.replace(/\.git$/, ""))}>
+          <button className="truncate hover:text-dim" onClick={() => void openLink(pack.source!.replace(/\.git$/, ""))}>
             source ↗
           </button>
         )}

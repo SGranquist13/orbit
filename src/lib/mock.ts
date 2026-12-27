@@ -1131,6 +1131,8 @@ function seedKitchen() {
 
 export function installMockBackend() {
   const params = new URLSearchParams(location.search);
+  // Development only. Fail a named command once so retry and rollback can be exercised locally.
+  const failOnce = new Set(params.get("failOnce")?.split(","));
   const firstRun = params.has("firstRun") || params.has("missing");
   if (firstRun) {
     repos.length = workspaces.length = summaries.length = archived.length = mockGoals.length = 0;
@@ -1144,6 +1146,7 @@ export function installMockBackend() {
   else if (params.has("kitchen")) seedKitchen();
   mockIPC(
     async (cmd, args) => {
+      if (failOnce.delete(cmd)) throw new Error("Mock failure in " + cmd);
       const a = (args ?? {}) as { id?: string; slug?: string; workspaceId?: string; repoId?: string; path?: string; editable?: boolean; enabled?: boolean };
       const id = a.id ?? "";
       if (cmd === "export_run") return "C:/mock/exports/orbit-run.html";

@@ -40,7 +40,7 @@ export function Issues() {
     try {
       localStorage.setItem("issuesSource", next);
     } catch {
-      /* storage unavailable */
+      useApp.getState().setError("Couldn’t remember your issue source. Check local storage before closing Orbit.");
     }
   };
   const switcher = linearOn ? <SourceSwitch source={source} onChange={choose} /> : null;

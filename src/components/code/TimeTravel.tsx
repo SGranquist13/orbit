@@ -44,7 +44,7 @@ export function TimeTravelBar() {
           if (!current || !current.some(e => commits.has(e.seq) && e.commitSha !== commits.get(e.seq))) return s;
           return { transcripts: { ...s.transcripts, [ws.id]: current.map(e => commits.has(e.seq) ? { ...e, commitSha: commits.get(e.seq) } : e) } };
         });
-      }).catch(() => {});
+      }).catch(e => useApp.getState().setError("Couldn’t refresh saved turns. Reopen Code to retry. " + String(e)));
     }, 1500);
     return () => clearTimeout(timer);
   }, [ws?.id, events]);

@@ -1,4 +1,4 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openLink } from "../lib/openExternal";
 import { ArrowDown, ArrowUp, ExternalLink, Layers, LoaderCircle, Plus, RefreshCw, X } from "lucide-react";
 import { useEffect } from "react";
 import type { StackFile, StackLayer, Workspace } from "../lib/ipc";
@@ -54,7 +54,7 @@ function StackView({ ws, layers, base, note, busy, summary }: { ws: Workspace; l
           <span className="label text-fg">Stack</span>
           <span className="text-[11px] text-mute">{summary}</span>
           <span className="flex-1" />
-          <button className="text-mute hover:text-fg" title="Refresh the stack" onClick={() => void useStacks.getState().load(ws.id)}>
+          <button className="text-mute hover:text-fg" title="Refresh the stack" onClick={() => void useStacks.getState().load(ws.id, true)}>
             <RefreshCw className="size-3.5" />
           </button>
         </div>
@@ -75,7 +75,7 @@ function StackView({ ws, layers, base, note, busy, summary }: { ws: Workspace; l
                   </span>
                 </div>
                 {l.url && (
-                  <button className="mt-0.5 text-mute hover:text-fg" title="Open on GitHub" onClick={() => void openUrl(l.url!)}>
+                  <button className="mt-0.5 text-mute hover:text-fg" title="Open on GitHub" onClick={() => void openLink(l.url!)}>
                     <ExternalLink className="size-3.5" />
                   </button>
                 )}

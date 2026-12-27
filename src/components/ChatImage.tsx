@@ -29,6 +29,7 @@ export function primeImage(workspaceId: string, path: string, src: string) {
 
 export function useImageSrc(workspaceId: string, path: string) {
   const [state, setState] = useState<{ src?: string; failed?: boolean }>({});
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     setState({});
@@ -39,22 +40,22 @@ export function useImageSrc(workspaceId: string, path: string) {
     return () => {
       live = false;
     };
-  }, [workspaceId, path]);
-  return state;
+  }, [workspaceId, path, attempt]);
+  return { ...state, retry: () => setAttempt(n => n + 1) };
 }
 
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
 /** A clickable thumbnail that opens the lightbox. */
 export function ChatImage({ workspaceId, image, className }: { workspaceId: string; image: ImageRef; className?: string }) {
-  const { src, failed } = useImageSrc(workspaceId, image.path);
+  const { src, failed, retry } = useImageSrc(workspaceId, image.path);
   const [open, setOpen] = useState(false);
   const name = fileName(image.path);
   if (failed)
     return (
-      <span title={image.path} className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-line px-2 text-[11px] font-medium text-mute">
-        <ImageOff className="size-3.5" /> {name}
-      </span>
+      <button onClick={retry} title={image.path} className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-[4px] border border-line px-2 text-xs text-dim hover:bg-hover">
+        <ImageOff className="size-3.5 shrink-0" /> <span className="truncate">Couldn’t load {name}</span> <span className="underline">Retry</span>
+      </button>
     );
   return (
     <>

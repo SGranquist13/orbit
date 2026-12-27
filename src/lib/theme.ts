@@ -1,3 +1,4 @@
+import { useApp } from "../stores/app";
 import { create } from "zustand";
 import { isTauri } from "./env";
 
@@ -14,7 +15,7 @@ const write = (key: string, value: string) => {
   try {
     localStorage.setItem(key, value);
   } catch {
-    // Storage unavailable: the choice just won't persist.
+    useApp.getState().setError("This theme only applies to this session. Check local storage before restarting Orbit.");
   }
 };
 
@@ -31,7 +32,7 @@ function apply(mode: ThemeMode) {
   if (isTauri()) {
     import("@tauri-apps/api/window")
       .then(({ getCurrentWindow }) => getCurrentWindow().setTheme(resolved))
-      .catch(() => {});
+      .catch(e => useApp.getState().setError("Couldn’t match the title bar to your theme. Restart Orbit to retry. " + String(e)));
   }
 }
 

@@ -1,3 +1,5 @@
+import { actionFailure, errorDetail, recoveryHint } from "./lib/actionErrors";
+import { Button } from "./components/ui";
 import { Postmortem } from "./components/Postmortem";
 import { ShareRun } from "./components/ShareRun";
 import { X } from "lucide-react";
@@ -38,6 +40,7 @@ function Lazy({ children, fallback }: { children: React.ReactNode; fallback?: Re
 }
 
 function AccessChoice() {
+  const [saving, setSaving] = useState(false);
   const error = useApp(s => s.error);
   return <main className="mx-auto flex h-full max-w-xl flex-col justify-center gap-3 overflow-y-auto p-6 text-[13px]">
     <h1 className="text-[15px] font-semibold">Choose agent access</h1>
@@ -46,16 +49,22 @@ function AccessChoice() {
       ["Accept edits", "Agents can edit the workspace without asking for approval.", false, false],
       ["Full access", "Agents can run commands and change files outside the workspace without asking.", true, false],
     ] as const).map(([label, detail, full, ask]) =>
-      <button data-access-choice={full ? "full" : ask ? "ask" : "edits"} key={label} className="rounded-md bg-panel p-4 text-left hover:bg-hover focus-visible:outline-2" onClick={() => void useApp.getState().updateSettings({
-        accessPending: false, claudePermissionMode: full ? "bypassPermissions" : "acceptEdits",
-        codexSandbox: full ? "danger-full-access" : "workspace-write", approvalsMode: ask ? "rules" : "off",
-      })}><strong className="font-medium">{label}</strong><span className="mt-1 block text-dim">{detail}</span></button>)}
-    {error && <p role="alert" className="text-bad">{error}</p>}
+      <button disabled={saving} data-access-choice={full ? "full" : ask ? "ask" : "edits"} key={label} className="rounded-md bg-panel p-4 text-left hover:bg-hover focus-visible:outline-2" onClick={() => {
+        setSaving(true);
+        void useApp.getState().updateSettings({
+          accessPending: false, claudePermissionMode: full ? "bypassPermissions" : "acceptEdits",
+          codexSandbox: full ? "danger-full-access" : "workspace-write", approvalsMode: ask ? "rules" : "off",
+        }).finally(() => setSaving(false));
+      }}><strong className="font-medium">{label}</strong><span className="mt-1 block text-dim">{detail}</span></button>)}
+    {saving && <p role="status">Saving your access choice…</p>}
+    {error && <p role="alert" className="selectable whitespace-pre-wrap break-words text-bad">{error}</p>}
   </main>;
 }
 
 export default function App() {
   const pending = useApp(s => s.settings?.accessPending);
+  const settingsError = useApp(s => s.settingsError);
+  const [startupError, setStartupError] = useState("");
   const ws = useApp((s) => s.workspaces.find((w) => w.id === s.selectedId));
   const newOpen = useApp((s) => s.newWorkspaceOpen);
   const paletteOpen = useApp((s) => s.paletteOpen);
@@ -68,9 +77,18 @@ export default function App() {
   const focusMode = useApp((s) => s.focusMode);
 
   useEffect(() => {
+    // Last resort for an event handler or native plugin that rejects outside an action boundary.
+    const rejected = (event: PromiseRejectionEvent) => useApp.getState().setError(errorDetail(event.reason));
+    const failed = (event: ErrorEvent) => useApp.getState().setError(errorDetail(event.error ?? event.message));
+    window.addEventListener("unhandledrejection", rejected);
+    window.addEventListener("error", failed);
     void initMemory();
     void useCode.getState().init();
-    useApp.getState().init().catch((e) => useApp.getState().setError(String(e)));
+    useApp.getState().init().catch(e => setStartupError(errorDetail(e)));
+    return () => {
+      window.removeEventListener("unhandledrejection", rejected);
+      window.removeEventListener("error", failed);
+    };
   }, []);
 
   const [chordHint, setChordHint] = useState("");
@@ -78,6 +96,18 @@ export default function App() {
   useEffect(() => initVoice(), []);
   useEffect(() => installDebugPaste(), []);
 
+  if (startupError || (pending == null && settingsError)) {
+    return <main className="mx-auto flex h-full max-w-lg flex-col items-start justify-center gap-4 p-6">
+      <h1 className="text-base font-semibold">{startupError ? "Orbit couldn’t start" : "Couldn’t load your settings"}</h1>
+      <p role="alert" className="selectable max-h-[50vh] w-full overflow-auto whitespace-pre-wrap break-words text-bad">
+        {actionFailure("Check that Orbit can read your data folder.", startupError || settingsError,
+          startupError ? "Reload Orbit to reconnect." : "Retry to load your saved settings.")}
+      </p>
+      <Button variant="primary" onClick={() => startupError ? location.reload() : void useApp.getState().loadSettings()}>
+        {startupError ? "Reload Orbit" : "Retry"}
+      </Button>
+    </main>;
+  }
   if (pending) return <AccessChoice />;
   if (pending == null) return <div role="status" className="grid h-full place-items-center text-dim">Loading settings…<ErrorToast /></div>;
   return (
@@ -131,10 +161,14 @@ export default function App() {
 function ErrorToast() {
   const error = useApp((s) => s.error);
   if (!error) return null;
+  const hint = recoveryHint(error);
   return (
-    <div className="fixed bottom-4 right-4 z-[60] flex max-w-[440px] items-start gap-3 rounded-[4px] border-[1.5px] border-bad bg-raised px-3.5 py-2.5 shadow-hard">
-      <p className="selectable flex-1 whitespace-pre-wrap text-[11.5px] font-medium text-bad">{error}</p>
-      <button onClick={() => useApp.getState().setError(null)} className="text-mute hover:text-fg">
+    <div role="alert" data-action-error className="fixed bottom-4 right-4 z-[120] flex w-[min(440px,calc(100vw-2rem))] items-start gap-3 rounded-[6px] border border-bad bg-raised px-3.5 py-3 shadow-hard">
+      <div className="selectable min-w-0 flex-1 text-[13px]">
+        <p className="max-h-[36vh] overflow-y-auto whitespace-pre-wrap break-words text-bad">{error}</p>
+        {hint && <p className="mt-1.5 text-dim">{hint}</p>}
+      </div>
+      <button aria-label="Dismiss error" onClick={() => useApp.getState().setError(null)} className="grid size-6 shrink-0 place-items-center rounded text-mute hover:bg-hover hover:text-fg">
         <X className="size-3.5" />
       </button>
     </div>

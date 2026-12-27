@@ -54,6 +54,21 @@ describe("stream playback without audio devices", () => {
     expect(done).toBe(false);
     endAudio(1); await stream.done;
   }));
+  test("system playback errors reach read aloud without playing more queued text", async () => withSystem(async () => {
+    const result = tts.speak("First sentence. Second sentence.", { engine: "system" })
+      .then(() => "unexpected success", e => String(e));
+    await tick();
+    spoken[0].onerror?.({ error: "audio-busy" } as SpeechSynthesisErrorEvent);
+    expect((await result).includes("audio-busy")).toBe(true);
+    await tick();
+    expect(spoken.length).toBe(1);
+  }));
+  test("a cancelled system voice finishes normally", async () => withSystem(async () => {
+    const speech = tts.speak("Cancelled.", { engine: "system" });
+    await tick();
+    spoken[0].onerror?.({ error: "canceled" } as SpeechSynthesisErrorEvent);
+    expect((await speech).engine).toBe("system");
+  }));
   test("missing Kokoro pack falls back and keeps accepting deltas", async () => withSystem(async () => {
     const stream = tts.createStream({ engine: "kokoro" });
     stream.push("Early reply. ");

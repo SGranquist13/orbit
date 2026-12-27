@@ -4,7 +4,17 @@ import { useApp } from "../stores/app";
 
 export function GoalFields({ checks, setChecks, turns, setTurns, minutes, setMinutes, repoId, testFirst, setTestFirst }: { checks: string; setChecks: (v: string) => void; turns: number; setTurns: (v: number) => void; minutes: number; setMinutes: (v: number) => void; repoId: string; testFirst: boolean; setTestFirst: (v: boolean) => void }) {
   const [placeholder, setPlaceholder] = useState<string | null>(null);
-  useEffect(() => { let live = true; api.getCheckCommand(repoId).then(info => { if (live) setPlaceholder(info.override ?? info.detected); }, () => {}); return () => { live = false; }; }, [repoId]);
+  useEffect(() => {
+    let live = true;
+    setPlaceholder(null);
+    if (!repoId) return;
+    api.getCheckCommand(repoId).then(info => {
+      if (live) setPlaceholder(info.override ?? info.detected);
+    }, e => {
+      if (live) useApp.getState().setError("Couldn’t detect repository checks. Enter the check commands manually. " + String(e));
+    });
+    return () => { live = false; };
+  }, [repoId]);
   const input = "rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 py-1 text-[12px] text-fg focus:outline-none";
   return <div className="flex flex-wrap items-end gap-2 border-t border-line px-3 py-2 text-[12px] text-mute">
     <label className="min-w-[180px] flex-1">Acceptance checks (one per line)<textarea value={checks} onChange={e => setChecks(e.target.value)} placeholder={`${placeholder || "Repo checks"} (empty = repo checks)`} rows={2} className={`${input} block w-full resize-y`} /></label>

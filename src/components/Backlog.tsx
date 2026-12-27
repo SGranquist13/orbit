@@ -32,7 +32,9 @@ export function Backlog() {
     void refresh();
     let off: (() => void) | undefined;
     let live = true;
-    backlogApi.onChanged(() => void refresh()).then((u) => (live ? (off = u) : u()), () => {});
+    backlogApi.onChanged(() => void refresh()).then((u) => (live ? (off = u) : u()), e => {
+      if (live) useApp.getState().setError("Couldn’t watch backlog changes. Reopen this view to retry. " + String(e));
+    });
     return () => {
       live = false;
       off?.();

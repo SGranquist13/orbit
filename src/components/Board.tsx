@@ -57,7 +57,9 @@ export function Board() {
     void refreshBacklog();
     let off: (() => void) | undefined;
     let live = true;
-    backlogApi.onChanged(() => void refreshBacklog()).then((u) => (live ? (off = u) : u()), () => {});
+    backlogApi.onChanged(() => void refreshBacklog()).then((u) => (live ? (off = u) : u()), e => {
+      if (live) useApp.getState().setError("Couldn’t watch backlog changes. Reopen this view to retry. " + String(e));
+    });
     return () => {
       live = false;
       off?.();

@@ -1,5 +1,6 @@
 // Review view state: the queue, the open review (a local workspace or a GitHub PR), file texts and viewed marks.
 // Local draft comments live in ./review (useReview, shared with the Code view); GitHub drafts are your pending review on GitHub.
+import { actionFailure, errorDetail } from "../lib/actionErrors";
 import { create } from "zustand";
 import { confirmAction } from "../lib/confirm";
 import { codeApi, reviewApi, type FileChange, type LocalReview, type MergeMethod, type NewPrComment, type PrDetail, type PrFileStatus, type ReviewQueueItem, type ReviewVerdict, type Workspace } from "../lib/ipc";
@@ -58,8 +59,8 @@ function read<T>(k: string, fallback: T): T {
 function write(k: string, v: unknown) {
   try {
     localStorage.setItem(k, JSON.stringify(v));
-  } catch {
-    /* storage unavailable: marks stay in memory */
+  } catch (e) {
+    useApp.getState().setError(actionFailure("Review marks are only saved for this session.", e, "Check local storage before closing Orbit."));
   }
 }
 
@@ -286,9 +287,13 @@ export const usePrReview = create<PrReviewState>((set, get) => {
       } else {
         const root = o.local!.root;
         const [old, disk] = await Promise.all([
-          f.status === "added" ? Promise.resolve(null) : codeApi.fileAt(root, f.path, "base").catch(() => null),
-          codeApi.readFile(root, f.path).catch(() => null),
-        ]);
+          f.status === "added" ? null : codeApi.fileAt(root, f.path, "base"),
+          codeApi.readFile(root, f.path).catch(e => {
+            if (f.status !== "added" && errorDetail(e).startsWith("missing:")) return null;
+            throw e;
+          }),
+        ]).catch(e => { throw new Error(actionFailure("Couldn’t read " + f.path + ".", e, "Check the file permissions and reload the review.")); });
+        if (!disk && old === null) throw new Error("This file is missing from the worktree and base. Reload the review.");
         const unreadable = !!disk && (disk.binary || disk.tooLarge);
         texts = { old, new: disk?.text ?? null, unreadable };
       }
@@ -302,7 +307,17 @@ export const usePrReview = create<PrReviewState>((set, get) => {
       const files = o.files.map((f) => (f.path === path ? { ...f, viewed } : f));
       set({ opened: { ...o, files } });
       if (o.pr) {
-        reviewApi.viewed(o.pr.id, path, viewed).catch((e) => set({ error: clean(e) }));
+        const changed = files.find(f => f.path === path);
+        const previous = o.files.find(f => f.path === path);
+        reviewApi.viewed(o.pr.id, path, viewed).catch(e => {
+          const error = actionFailure("Couldn’t save the viewed status for " + path + ".", e, "Reload the review to check its current state.");
+          // Keep later clicks and updates to other files intact.
+          if (get().opened?.key !== o.key) return useApp.getState().setError(error);
+          set(s => ({
+            error,
+            opened: s.opened && { ...s.opened, files: s.opened.files.map(f => f === changed && previous ? previous : f) },
+          }));
+        });
         return;
       }
       const f = o.local?.files.find((x) => x.path === path);

@@ -55,7 +55,7 @@ export function LinearIssues({ switcher }: { switcher: React.ReactNode }) {
   const seq = useRef(0);
 
   useEffect(() => {
-    api.linearTeams().then(setTeams, () => {});
+    api.linearTeams().then(setTeams, e => useApp.getState().setError("Couldn’t list Linear teams. Check Settings > Integrations and try again. " + String(e)));
   }, []);
 
   const load = useCallback(async () => {

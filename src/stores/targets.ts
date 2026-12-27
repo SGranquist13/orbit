@@ -1,3 +1,4 @@
+import { useApp } from "./app";
 import { create } from "zustand";
 import { api, type Target } from "../lib/ipc";
 
@@ -17,8 +18,9 @@ export const useTargets = create<TargetsState>((set, get) => ({
     set({ loaded: true });
     try {
       set({ targets: await api.listTargets() });
-    } catch {
+    } catch (e) {
       set({ loaded: false });
+      useApp.getState().setError("Couldn’t load remote targets. Reopen Settings > Remote to retry. " + String(e));
     }
   },
   set: (targets) => set({ targets, loaded: true }),

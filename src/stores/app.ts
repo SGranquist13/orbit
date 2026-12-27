@@ -1,3 +1,4 @@
+import { actionFailure, errorDetail } from "../lib/actionErrors";
 import { startScriptEvents } from "./scripts";
 import { archiveWithWorktree } from "../lib/archive";
 import { create } from "zustand";
@@ -95,6 +96,7 @@ interface AppState {
   loadModels: (refresh?: boolean) => Promise<void>;
   /** undefined = not fetched yet, null = no PR for the branch. */
   prs: Record<string, PrStatus | null | undefined>;
+  prErrors: Record<string, string | undefined>;
   /** Folders attached to each workspace (loaded when it is selected, refetched after changes). */
   attachments: Record<string, Attachment[]>;
   /** Unattached related projects found per workspace; a cache, never blocks the UI. */
@@ -107,6 +109,8 @@ interface AppState {
   skills: Skill[];
   profiles: Profile[];
   pins: string[];
+  savingPins: boolean;
+  savePins: (pins: string[]) => Promise<void>;
   newWorkspaceOpen: boolean;
   /** Best of N: attempt groups by id, the one open in the compare view, and the dialog's starting attempt count. */
   attemptGroups: Record<string, AttemptGroup>;
@@ -184,7 +188,7 @@ interface AppState {
   newSession: (id: string, withBrief?: boolean) => Promise<void>;
   addRepo: (path: string) => Promise<Repo>;
   refreshChanges: (id: string) => Promise<void>;
-  refreshPr: (id: string) => Promise<void>;
+  refreshPr: (id: string, manual?: boolean) => Promise<void>;
   refreshAttachments: (workspaceId: string) => Promise<void>;
   refreshRelated: (workspaceId: string) => Promise<void>;
   attachFolder: (workspaceId: string, path: string) => Promise<void>;
@@ -196,7 +200,7 @@ interface AppState {
   /** Switch a workspace's profile; resolves false (and sets the error) on failure. */
   setProfile: (workspaceId: string, profile: string | null) => Promise<boolean>;
   togglePin: (skillId: string) => Promise<void>;
-  runSkill: (workspaceId: string, skillId: string, args?: string) => Promise<void>;
+  runSkill: (workspaceId: string, skillId: string, args?: string) => Promise<boolean>;
   /** Orbit's ship gate (checks + squash save points), then `shipkit:ship` if allowed. `anyway` skips the checks. */
   ship: (workspaceId: string, anyway?: boolean) => Promise<void>;
   undoLastTurn: (workspaceId: string) => Promise<void>;
@@ -246,7 +250,7 @@ function writeFlag(key: string, on: boolean) {
   try {
     localStorage.setItem(key, on ? "1" : "0");
   } catch {
-    // Storage unavailable: the preference just won't survive a restart.
+    useApp.getState().setError("This view preference only applies to this session. Check local storage before restarting Orbit.");
   }
 }
 
@@ -281,7 +285,10 @@ export const useApp = create<AppState>((set, get) => ({
     planLoads.set(id, request);
     api.latestPlan(id).then((plan) => {
       if (planLoads.get(id) === request) set((s) => ({ plans: { ...s.plans, [id]: plan } }));
-    }).catch(() => {}).finally(() => {
+    }).catch(e => {
+      if (planLoads.get(id) === request && get().selectedId === id)
+        get().setError(actionFailure("Couldn’t load the agent’s plan.", e, "Reopen this conversation to retry."));
+    }).finally(() => {
       if (planLoads.get(id) === request) planLoads.delete(id);
     });
   },
@@ -308,6 +315,7 @@ export const useApp = create<AppState>((set, get) => ({
   agentModels: {},
   modelsLoading: false,
   prs: {},
+  prErrors: {},
   attachments: {},
   related: {},
   relatedDefaults: {},
@@ -316,6 +324,7 @@ export const useApp = create<AppState>((set, get) => ({
   skills: [],
   profiles: [],
   pins: [],
+  savingPins: false,
   newWorkspaceOpen: false,
   attemptGroups: {},
   selectedAttemptGroup: null,
@@ -347,7 +356,7 @@ export const useApp = create<AppState>((set, get) => ({
           set((s) => ({ agentModels: { ...s.agentModels, [agent]: models } }));
         } catch (e) {
           // Transport failure: keep the previous list (or the picker's built-in fallback).
-          console.warn(`Could not load ${agent} models`, e);
+          if (refresh) get().setError(actionFailure("Couldn’t refresh " + agent + " models.", e, "Check the installation in Settings and try again."));
         }
       }));
     } finally {
@@ -356,10 +365,11 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   loadSettings: async () => {
+    set({ settingsError: null });
     try {
       set({ settings: await api.getSettings(), settingsError: null });
     } catch (e) {
-      set({ settingsError: String(e) });
+      set({ settingsError: errorDetail(e) });
     }
   },
 
@@ -403,13 +413,13 @@ export const useApp = create<AppState>((set, get) => ({
       api
         .allWorkspaceUsage()
         .then((list) => set({ usage: Object.fromEntries(list.map((u) => [u.workspaceId, u])) }))
-        .catch(() => {});
+        .catch(e => get().setError(actionFailure("Couldn’t load workspace usage.", e, "Reload Orbit to refresh token totals.")));
       api
         .getRateLimits()
         .then((list) => set((s) => ({ rateLimits: { ...s.rateLimits, ...Object.fromEntries(list.map((l) => [l.agent, l])) } })))
-        .catch(() => {});
+        .catch(e => get().setError(actionFailure("Couldn’t load agent usage limits.", e, "Check the provider’s remaining quota before starting more work.")));
       await events.onRateLimits((l) => set((s) => ({ rateLimits: { ...s.rateLimits, [l.agent]: l } })));
-      await orchestratorApi.onChanged(o => { get().upsertOrchestration(o); void api.listWorkspaces().then(workspaces => set({ workspaces })); });
+      await orchestratorApi.onChanged(o => { get().upsertOrchestration(o); void api.listWorkspaces().then(workspaces => set({ workspaces })).catch(e => get().setError(actionFailure("Couldn’t refresh split workspaces.", e, "Reopen Orbit to see their latest status."))); });
       for (const o of await orchestratorApi.list()) get().upsertOrchestration(o);
       await events.onGoalChanged(() => void get().refreshGoals());
       await events.onSettingsChanged((settings) => set({ settings, settingsError: null }));
@@ -435,10 +445,10 @@ export const useApp = create<AppState>((set, get) => ({
       );
       await events.onAttempts((g) => get().upsertAttemptGroup(g));
       for (const id of new Set(workspaces.map((w) => w.attemptGroup).filter((g): g is string => !!g))) {
-        api.attemptGroup(id).then((g) => get().upsertAttemptGroup(g), () => {});
+        api.attemptGroup(id).then(g => get().upsertAttemptGroup(g), e => get().setError(actionFailure("Couldn’t load an attempt group.", e, "Reload Orbit to try again.")));
       }
       for (const ws of workspaces) void get().refreshChanges(ws.id);
-      void get().loadSkills();
+      void get().loadSkills().catch(e => get().setError(actionFailure("Couldn’t load plugins.", e, "Reload Orbit to refresh skills and profiles.")));
       void get().loadSettings();
       void get().loadModels();
       const last = localStorage.getItem("selectedWorkspace");
@@ -471,7 +481,9 @@ export const useApp = create<AppState>((set, get) => ({
       api
         .getRelatedDefaults(repoId)
         .then((paths) => set((s) => ({ relatedDefaults: { ...s.relatedDefaults, [repoId]: paths } })))
-        .catch(() => {});
+        .catch(e => {
+          if (get().selectedId === id) get().setError(actionFailure("Couldn’t load related folder defaults.", e, "Reopen this workspace to retry."));
+        });
     }
   },
 
@@ -487,8 +499,8 @@ export const useApp = create<AppState>((set, get) => ({
   refreshApprovals: async () => {
     try {
       set({ approvals: await approvalsApi.list() });
-    } catch {
-      // Keep the last known list; the next approval event refetches.
+    } catch (e) {
+      get().setError(actionFailure("Couldn’t load pending approvals.", e, "Check the inbox again before approving more actions."));
     }
   },
   decideApproval: async (id, decision, note, pattern) => {
@@ -508,15 +520,15 @@ export const useApp = create<AppState>((set, get) => ({
     try {
       const routines = await api.listRoutines();
       set((s) => ({ routines, routinesTick: s.routinesTick + 1 }));
-    } catch {
-      // Keep the last known list; the next change event refetches.
+    } catch (e) {
+      get().setError(actionFailure("Couldn’t refresh routines.", e, "Reload Orbit to see the current schedule."));
     }
   },
   refreshTemplates: async () => {
     try {
       set({ templates: await templateApi.list() });
-    } catch {
-      // Keep the last known list.
+    } catch (e) {
+      get().setError(actionFailure("Couldn’t load templates.", e, "Reload Orbit to refresh the template list."));
     }
   },
   setRoutinesTab: (tab) => set({ routinesTab: tab }),
@@ -539,14 +551,14 @@ export const useApp = create<AppState>((set, get) => ({
 
   updateSettings: async (patch) => {
     const before = get().settings;
-    // Optimistic so toggles feel instant; the validated copy from the backend replaces it.
-    if (before) set({ settings: { ...before, ...patch } });
+    // Keep first-run access gated until the native write succeeds.
+    if (before && !before.accessPending) set({ settings: { ...before, ...patch } });
     try {
       set({ settings: await api.updateSettings(patch) });
       return true;
     } catch (e) {
       if (before) set({ settings: before });
-      get().setError(String(e));
+      get().setError(actionFailure("Couldn’t save settings.", e, "Check your choice and try again."));
       return false;
     }
   },
@@ -591,8 +603,9 @@ export const useApp = create<AppState>((set, get) => ({
     try {
       const files = await api.workspaceChanges(id);
       set((s) => ({ changes: { ...s.changes, [id]: files } }));
-    } catch {
-      // Worktree may have been removed outside the app; keep the last known state.
+    } catch (e) {
+      // A background refresh for an unrelated workspace should not interrupt this one.
+      if (get().selectedId === id) get().setError(actionFailure("Couldn’t load file changes.", e, "Check that the worktree still exists and reopen this workspace."));
     }
   },
 
@@ -600,8 +613,8 @@ export const useApp = create<AppState>((set, get) => ({
     try {
       const review = await api.latestReview(id);
       set((s) => (s.reviews[id]?.status === "running" ? s : { reviews: { ...s.reviews, [id]: { status: "idle", review, error: null } } }));
-    } catch {
-      /* no review yet */
+    } catch (e) {
+      if (get().selectedId === id) get().setError(actionFailure("Couldn’t load the latest review.", e, "Reopen this workspace to retry."));
     }
   },
   runReview: async (id) => {
@@ -612,13 +625,15 @@ export const useApp = create<AppState>((set, get) => ({
       get().setError(String(e));
     }
   },
-  refreshPr: async (id) => {
+  refreshPr: async (id, manual = false) => {
     try {
       const pr = await api.prStatus(id);
-      set((s) => ({ prs: { ...s.prs, [id]: pr } }));
-    } catch {
-      // gh missing/unauthenticated or no remote: leave the PR section empty.
-      set((s) => ({ prs: { ...s.prs, [id]: null } }));
+      set(s => ({ prs: { ...s.prs, [id]: pr }, prErrors: { ...s.prErrors, [id]: undefined } }));
+    } catch (e) {
+      // Automatic probes can run without a remote. Keep errors next to the PR instead of raising a toast for every workspace.
+      const problem = actionFailure("Couldn’t refresh the pull request.", e, "Check GitHub CLI access and the repository remote, then try again.");
+      set(s => ({ prErrors: { ...s.prErrors, [id]: problem } }));
+      if (manual && !get().shipOpen) get().setError(problem);
     }
   },
 
@@ -626,8 +641,8 @@ export const useApp = create<AppState>((set, get) => ({
     try {
       const list = await api.listAttachments(workspaceId);
       set((s) => ({ attachments: { ...s.attachments, [workspaceId]: list } }));
-    } catch {
-      // Keep the last known chips; the next change refetches.
+    } catch (e) {
+      get().setError(actionFailure("Couldn’t refresh attached folders.", e, "Reopen this workspace to check the attached folders."));
     }
   },
 
@@ -703,15 +718,28 @@ export const useApp = create<AppState>((set, get) => ({
 
   togglePin: async (skillId) => {
     const pins = get().pins.includes(skillId) ? get().pins.filter((p) => p !== skillId) : [...get().pins, skillId];
-    set({ pins });
-    await api.setPins(pins);
+    await get().savePins(pins);
+  },
+  savePins: async (pins) => {
+    if (get().savingPins) return;
+    set({ savingPins: true });
+    try {
+      await api.setPins(pins);
+      set({ pins });
+    } catch (e) {
+      get().setError(actionFailure("Couldn’t save pinned skills.", e, "Your previous pins are unchanged. Try again."));
+    } finally {
+      set({ savingPins: false });
+    }
   },
 
   runSkill: async (workspaceId, skillId, args = "") => {
     try {
       await api.runSkill(workspaceId, skillId, args);
+      return true;
     } catch (e) {
-      get().setError(String(e));
+      get().setError(actionFailure("Couldn’t start /" + skillId + ".", e, "Check that the pack is enabled in Plugins and try again."));
+      return false;
     }
   },
 
@@ -841,8 +869,8 @@ Uncommitted work is saved as a commit first.`, "Rewind");
     try {
       const st = await api.simplifyState(workspaceId);
       set((s) => ({ simplify: { ...s.simplify, [workspaceId]: st } }));
-    } catch {
-      // Only a convenience on open; the next event fills it in.
+    } catch (e) {
+      get().setError(actionFailure("Couldn’t load Simplify.", e, "Close and reopen Simplify to retry."));
     }
   },
   simplifyFind: async (workspaceId) => {
@@ -873,7 +901,7 @@ Uncommitted work is saved as a commit first.`, "Rewind");
     set({ sidebarCollapsed: collapsed });
   },
   setFocusMode: (on) => set({ focusMode: on }),
-  setError: (error) => set({ error }),
+  setError: (error) => set({ error: error == null ? null : errorDetail(error) }),
 
   upsertWorkspace: (ws) =>
     set((s) => {

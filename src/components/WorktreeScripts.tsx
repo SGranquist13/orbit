@@ -61,9 +61,9 @@ export function RunButton({ ws }: { ws: Workspace }) {
       api
         .getRepoScripts(ws.repoId)
         .then((v) => !cancelled && setHas(!!v.runScript?.trim()))
-        .catch(() => {});
+        .catch(e => { if (!cancelled) setError("Couldn’t read project scripts. Check Settings > Worktree setup and try again. " + String(e)); });
     check();
-    void useScripts.getState().refreshRun(ws.id).catch(() => {});
+    void useScripts.getState().refreshRun(ws.id).catch(e => { if (!cancelled) setError("Couldn’t check script status. Reopen this workspace to retry. " + String(e)); });
     window.addEventListener("focus", check);
     return () => {
       cancelled = true;

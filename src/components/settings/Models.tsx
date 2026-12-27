@@ -38,20 +38,23 @@ export function formatBytes(n: number): string {
 
 function useLocalStatus(deps: unknown[]) {
   const [status, setStatus] = useState<LocalStatus | null>(null);
+  const [problem, setProblem] = useState("");
   const [loading, setLoading] = useState(false);
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
       setStatus(await api.localModelsStatus());
-    } catch {
+      setProblem("");
+    } catch (e) {
       setStatus(null);
+      setProblem("Couldn’t check local models. Check the server address and refresh. " + String(e));
     } finally {
       setLoading(false);
     }
   }, []);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void refresh(), [refresh, ...deps]);
-  return { status, loading, refresh };
+  return { status, loading, refresh, problem };
 }
 
 function describe(s: Settings, status: LocalStatus | null, loading: boolean): { tone: "ok" | "warn" | "bad"; text: string } {
@@ -104,7 +107,7 @@ function ModelRow({ name, detail, backend }: { name: string; detail: string; bac
 
 export function Models() {
   const s = useSettings();
-  const { status, loading, refresh } = useLocalStatus([s?.localProvider, s?.localUrl, s?.localApiKey]);
+  const { status, loading, refresh, problem } = useLocalStatus([s?.localProvider, s?.localUrl, s?.localApiKey]);
   if (!s) return null;
   const openai = s.localProvider === "openai";
   const state = describe(s, status, loading);
@@ -166,7 +169,7 @@ export function Models() {
             className="tabular-nums"
           />
         </Row>
-        <Row label="Status" description={status?.lastErrors[openai ? "openaiCompat" : "ollama"] ? `Last problem: ${status.lastErrors[openai ? "openaiCompat" : "ollama"]}` : undefined}>
+        <Row label="Status" description={problem ? <span role="alert" className="break-words text-bad">{problem}</span> : status?.lastErrors[openai ? "openaiCompat" : "ollama"] ? `Last problem: ${status.lastErrors[openai ? "openaiCompat" : "ollama"]}` : undefined}>
           <span className="flex items-center gap-2 text-[12px] font-medium text-dim">
             <Dot tone={state.tone} /> {state.text}
           </span>

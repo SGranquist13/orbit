@@ -1,5 +1,5 @@
 import { Popover } from "../ui";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openLink } from "../../lib/openExternal";
 import { ChevronDown, ExternalLink, GitBranch, MessageSquareText, RefreshCw, Send } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { PrDetail, ReviewVerdict } from "../../lib/ipc";
@@ -53,7 +53,7 @@ export function ReviewHeader({ opened }: { opened: Opened }) {
       {refresh}
       {opened.pr ? (
         <>
-          <Button variant="ghost" onClick={() => void openUrl(opened.pr!.url)} title="Open on GitHub" aria-label="Open on GitHub">
+          <Button variant="ghost" onClick={() => void openLink(opened.pr!.url)} title="Open on GitHub" aria-label="Open on GitHub">
             <ExternalLink className="size-3.5" />
           </Button>
           <PrActions pr={opened.pr} />

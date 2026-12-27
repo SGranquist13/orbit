@@ -1,3 +1,4 @@
+import { useApp } from "../../stores/app";
 import { useEffect } from "react";
 import { create } from "zustand";
 import { api, type EnvironmentInfo } from "../../lib/ipc";
@@ -21,6 +22,7 @@ export const useEnv = create<EnvState>((set, get) => ({
       set({ info: await api.environmentInfo(), loading: false });
     } catch (e) {
       set({ error: String(e), loading: false });
+      useApp.getState().setError("Couldn’t load environment details. Reopen this section to retry. " + String(e));
     }
   },
 }));

@@ -152,6 +152,8 @@ export function Voice() {
         speed: s.voiceTtsRate,
       });
       if (r.fellBack) setTestNote(r.fellBack.notInstalled ? "The natural voice isn't downloaded yet, so that was your system voice." : `The natural voice failed to load (${r.fellBack.message}), so that was your system voice.`);
+    } catch (e) {
+      setTestNote("Voice test failed. " + String(e) + " Choose another voice or check your audio output and try again.");
     } finally {
       setTesting(false);
     }

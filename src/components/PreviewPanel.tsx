@@ -30,7 +30,7 @@ export function PreviewPanel({ ws }: { ws: Workspace }) {
     let live = true;
     const refresh = () => {
       void api.getRepoScripts(ws.repoId).then(s => { if (live) setHasScript(!!s.runScript?.trim()); }).catch(e => { if (live) setError(String(e)); });
-      void useScripts.getState().refreshRun(ws.id).catch(() => {});
+      void useScripts.getState().refreshRun(ws.id).catch(e => { if (live) setError("Couldn’t check the preview server. Reopen Preview to retry. " + String(e)); });
     };
     refresh();
     window.addEventListener("focus", refresh);

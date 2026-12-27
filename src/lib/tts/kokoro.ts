@@ -286,7 +286,7 @@ export function createStream(opts: SpeakOptions = {}): SpeechStream {
       while (held && !cancelled) await new Promise<void>((resolve) => { release = resolve; });
       if (cancelled || mine !== generation) return;
       const c = audioContext();
-      if (c.state === "suspended") await c.resume().catch(() => {});
+      if (c.state === "suspended") await c.resume();
       if (cancelled || mine !== generation) return;
       if (!out) { out = c.createGain(); out.connect(c.destination); gain = out; }
       for (const pendingAudio of audio) {

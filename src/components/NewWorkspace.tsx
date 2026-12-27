@@ -38,7 +38,9 @@ export function NewWorkspace() {
   useEffect(() => {
     if (!settings?.localAgents) return setLocalModels([]);
     let live = true;
-    api.localModelsStatus().then((s) => live && setLocalModels(s.ollama.running ? s.ollama.models.map((m) => m.name) : []), () => {});
+    api.localModelsStatus().then((s) => live && setLocalModels(s.ollama.running ? s.ollama.models.map((m) => m.name) : []), e => {
+      if (live) useApp.getState().setError("Couldn’t load local models. Check Settings > Models and try again. " + String(e));
+    });
     return () => {
       live = false;
     };

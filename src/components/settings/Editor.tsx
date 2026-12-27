@@ -1,3 +1,4 @@
+import { useApp } from "../../stores/app";
 import { useEffect, useState } from "react";
 import { api, type EditorInfo } from "../../lib/ipc";
 import { useKeybindingLabels } from "../../lib/useKeybinding";
@@ -10,7 +11,7 @@ export function Editor() {
   const s = useSettings();
   const [editors, setEditors] = useState<EditorInfo[]>([]);
   useEffect(() => {
-    api.listEditors().then(setEditors).catch(() => setEditors([]));
+    api.listEditors().then(setEditors).catch(e => useApp.getState().setError("Couldn’t detect installed editors. Choose a custom command in Settings > Editor. " + String(e)));
   }, []);
   if (!s) return null;
   const cmd = s.editorCommand;

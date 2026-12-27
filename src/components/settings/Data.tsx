@@ -1,4 +1,4 @@
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { showInFolder } from "../../lib/openExternal";
 import { Archive, FolderOpen, LoaderCircle, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { timeAgo } from "../../lib/attention";
@@ -97,7 +97,7 @@ export function Data() {
         }}>{copied ? "Diagnostics copied" : "Copy diagnostics"}</Button>
       </Row>
       <Row label="Orbit home" description={<span className="selectable">{info?.orbitHome ?? "Locating…"}</span>}>
-        <Button variant="outline" disabled={!info} onClick={() => info && void revealItemInDir(info.orbitHome).catch(() => {})}>
+        <Button variant="outline" disabled={!info} onClick={() => info && void showInFolder(info.orbitHome)}>
           <FolderOpen className="size-3.5" /> Open folder
         </Button>
       </Row>

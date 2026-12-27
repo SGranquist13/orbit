@@ -4,7 +4,7 @@ import { StackSection } from "./StackPanel";
 import { usePreview } from "../stores/preview";
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { bufferKey, useCode } from "../stores/code";
-import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openLink, showInFolder } from "../lib/openExternal";
 import {
   Archive,
   Check,
@@ -70,7 +70,7 @@ export function RightPanel({ ws }: { ws: Workspace }) {
         <button className={cn("label rounded-[3px] px-2 py-1 hover:bg-hover", !preview && "bg-hover text-fg")} aria-pressed={!preview} onClick={() => usePreview.getState().setTab(ws.id, false)}>Ship</button>
         <button disabled={!!ws.targetId} title={ws.targetId ? REMOTE_NOTE : undefined} className={cn("label rounded-[3px] px-2 py-1 hover:bg-hover disabled:pointer-events-none disabled:opacity-40", preview && "bg-hover text-fg")} aria-pressed={preview} onClick={() => usePreview.getState().setTab(ws.id, true)}>Preview</button>
         <span className="flex-1" />
-        <Button disabled={!!ws.targetId} onClick={() => void revealItemInDir(ws.path)} title={ws.targetId ? REMOTE_NOTE : "Open worktree folder"} className="px-1.5">
+        <Button disabled={!!ws.targetId} onClick={() => void showInFolder(ws.path)} title={ws.targetId ? REMOTE_NOTE : "Open worktree folder"} className="px-1.5">
           <FolderOpen className="size-3.5" />
         </Button>
         <Button onClick={() => void archive()} title="Archive workspace" className="px-1.5">
@@ -145,6 +145,7 @@ export function RightPanel({ ws }: { ws: Workspace }) {
 function ShipSection({ ws }: { ws: Workspace }) {
   const pr = useApp((s) => s.prs[ws.id]);
   const shipping = useApp((s) => !!s.shipping[ws.id]);
+  const problem = useApp(s => s.prErrors[ws.id]);
   const running = ws.status === "running";
   const run = (skill: string) => void useApp.getState().runSkill(ws.id, skill);
 
@@ -154,6 +155,11 @@ function ShipSection({ ws }: { ws: Workspace }) {
     const t = window.setInterval(() => void useApp.getState().refreshPr(ws.id), pr.checks.pending > 0 ? 20_000 : 60_000);
     return () => window.clearInterval(t);
   }, [pr, ws.id]);
+
+  if (problem) return <div className="space-y-2 px-4 py-3">
+    <p role="alert" className="selectable max-h-32 overflow-auto whitespace-pre-wrap break-words text-xs text-bad">{problem}</p>
+    <Button variant="outline" onClick={() => void useApp.getState().refreshPr(ws.id, true)}>Retry</Button>
+  </div>;
 
   if (pr === undefined) {
     return (
@@ -180,12 +186,21 @@ function ShipSection({ ws }: { ws: Workspace }) {
 /** "Auto-address: on" with a switch for this workspace's repo (writes the per-repo override). */
 function AutoAddressLine({ ws }: { ws: Workspace }) {
   const setting = useApp((s) => s.settings?.autoAddressComments ?? "suggest");
-  const [override, setOverride] = useState<AutoAddressMode | null>(null);
+  const [override, setOverride] = useState<AutoAddressMode | null>();
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     let live = true;
-    api.getRepoAutoAddress(ws.repoId).then((m) => { if (live) setOverride(m); }, () => {});
+    setOverride(undefined);
+    setError("");
+    api.getRepoAutoAddress(ws.repoId).then(m => { if (live) setOverride(m); },
+      e => { if (live) setError(String(e)); });
     return () => { live = false; };
-  }, [ws.repoId]);
+  }, [ws.repoId, retry]);
+  if (error) return <div role="alert" className="break-words text-xs text-bad">
+    Couldn’t check auto-address. {error} <Button onClick={() => setRetry(n => n + 1)}>Retry</Button>
+  </div>;
+  if (override === undefined) return <span className="text-xs text-dim">Checking auto-address…</span>;
   const mode = override ?? setting;
   const on = mode === "auto";
   const toggle = () => {
@@ -218,7 +233,7 @@ function PrCard({ ws, pr, running, shipping, run }: { ws: Workspace; pr: PrStatu
       useApp.getState().setError(String(e));
     } finally {
       setBusy(null);
-      void useApp.getState().refreshPr(ws.id);
+      if (key !== "refresh") void useApp.getState().refreshPr(ws.id);
     }
   };
 
@@ -231,14 +246,14 @@ function PrCard({ ws, pr, running, shipping, run }: { ws: Workspace; pr: PrStatu
     <div className="space-y-3 px-4 py-3.5">
       <div className="flex items-start gap-2">
         <StateIcon className={cn("mt-0.5 size-4 shrink-0", stateColor)} />
-        <button onClick={() => void openUrl(pr.url)} className="min-w-0 flex-1 text-left" title="Open on GitHub">
+        <button onClick={() => void openLink(pr.url)} className="min-w-0 flex-1 text-left" title="Open on GitHub">
           <span className="line-clamp-2 text-[13px] font-semibold leading-snug text-fg hover:underline">{pr.title}</span>
           <span className=" text-[11px] text-mute">
             #{pr.number} · <span className={stateColor}>{stateLabel}</span>
           </span>
         </button>
         <button
-          onClick={() => void act("refresh", () => useApp.getState().refreshPr(ws.id))}
+          onClick={() => void act("refresh", () => useApp.getState().refreshPr(ws.id, true))}
           title="Refresh"
           className="text-mute hover:text-fg"
         >

@@ -37,7 +37,8 @@ export function createStream(opts: SpeakOptions = {}): SpeechStream {
   const started = performance.now();
   let cancelled = false, ended = false, held = false, settled = false, raw = "";
   let resolve!: () => void;
-  const done = new Promise<void>((r) => { resolve = r; });
+  let reject!: (reason: unknown) => void;
+  const done = new Promise<void>((r, fail) => { resolve = r; reject = fail; });
   let engine: SpeechStream;
   const makeSystem = (): SpeechStream => {
     const splitter = new SpeechSplitter();
@@ -45,7 +46,8 @@ export function createStream(opts: SpeakOptions = {}): SpeechStream {
     let release: (() => void) | null = null;
     let finish!: () => void;
     let first = true, index = 0;
-    const systemDone = new Promise<void>((r) => { finish = r; });
+    let fail!: (reason: unknown) => void;
+    const systemDone = new Promise<void>((r, rejectSystem) => { finish = r; fail = rejectSystem; });
     const enqueue = (text: string) => {
       opts.onSentence?.();
       const n = index++;
@@ -55,7 +57,7 @@ export function createStream(opts: SpeakOptions = {}): SpeechStream {
           while (held && !cancelled) await new Promise<void>((r) => { release = r; });
         };
         await waitForUser();
-        if (cancelled) return;
+        if (cancelled || settled) return;
         await system.speak(text, {
           voice: opts.systemVoice, rate: opts.speed, beforeStart: waitForUser,
           onStart: () => {
@@ -66,7 +68,7 @@ export function createStream(opts: SpeakOptions = {}): SpeechStream {
             }
           },
         });
-      }).catch((e) => console.debug("[voice] system speech failed", e));
+      }).catch(fail);
     };
     return {
       push(delta) { splitter.push(delta).forEach(enqueue); },
@@ -76,19 +78,19 @@ export function createStream(opts: SpeakOptions = {}): SpeechStream {
       done: systemDone,
     };
   };
-  const finish = () => {
+  const finish = (error?: unknown) => {
     if (settled) return;
     settled = true;
     if (currentStream === stream) currentStream = null;
     console.debug("[voice] stream done", { ms: Math.round(performance.now() - started), cancelled });
-    resolve();
+    if (error) reject(error);
+    else resolve();
   };
   const watch = (target: SpeechStream) => {
     void target.done.then(finish, (e) => {
       if (cancelled) return;
       if (!(e instanceof kokoro.KokoroUnavailable)) {
-        console.debug("[voice] kokoro failed mid-speech", e);
-        finish();
+        finish(e);
         return;
       }
       console.debug("[voice] kokoro unavailable, using the system voice:", e.message);
@@ -102,7 +104,7 @@ export function createStream(opts: SpeakOptions = {}): SpeechStream {
   engine = (opts.engine ?? "kokoro") === "kokoro"
     ? kokoro.createStream({ voice: opts.kokoroVoice, speed: opts.speed, onSentence: opts.onSentence, onStart: opts.onStart }) : makeSystem();
   const stream: SpeechStream = {
-    push(delta) { if (!ended && !cancelled) { raw += delta; engine.push(delta); } },
+    push(delta) { if (!settled && !ended && !cancelled) { raw += delta; engine.push(delta); } },
     end() { if (!ended && !cancelled) { ended = true; engine.end(); } },
     cancel() { if (!cancelled && !settled) { cancelled = true; engine.cancel(); finish(); } },
     setHeld(value) { held = value; engine.setHeld(value); },
@@ -122,10 +124,7 @@ export async function speak(text: string, opts: SpeakOptions = {}): Promise<Spea
       await kokoro.speak(text, { voice: opts.kokoroVoice, speed: opts.speed });
       return { engine: "kokoro" };
     } catch (e) {
-      if (!(e instanceof kokoro.KokoroUnavailable)) {
-        console.debug("[voice] kokoro failed mid-speech", e);
-        return { engine: "kokoro" };
-      }
+      if (!(e instanceof kokoro.KokoroUnavailable)) throw e;
       const stream = createStream({ ...opts, engine: "system" });
       stream.push(text); stream.end(); await stream.done;
       return { engine: "system", fellBack: { notInstalled: e.notInstalled, message: e.message } };
