@@ -24,6 +24,16 @@ Links open only as `http` or `https`, through [one helper](../src/lib/openExtern
 
 New installations require an access choice. Existing installations retain their settings. For company use, prefer read-only profiles for inspection and workspace write with approval rules for editing. Review rules, editable folders and tools before starting. Keep normal access for automation disabled. Rules cover requests the CLI forwards. Treat issue text, traces and reviewer messages as untrusted even with prompt labels. See [settings](../src-tauri/src/settings.rs), [approvals](../src-tauri/src/approvals.rs), [agent adapters](../src-tauri/src/agent/) and [session gates](../src-tauri/src/lib.rs).
 
+## Agent Toolbox (Preview)
+
+A [Toolbox run](../src-tauri/src/toolbox/) starts only in a trusted project with an access choice made. It works in its own worktree, not in your checkout.
+
+- Setup, test and teardown commands from a project's `.toolbox/config.yaml` run as your Windows user. Orbit asks you to approve them by hash and asks again when they change. Commands in built-in templates and in toolboxes you saved count as yours. The command denylist only catches typos; it is not a security boundary.
+- The planner and review lanes get read-only tools (Claude) or a read-only sandbox (Codex), and changes to the worktree are discarded and fail the run. This does not cover MCP servers or permissions set in the agent's own configuration.
+- Values from the worktree's `.env` files and from secret-looking environment variables (six characters or more) are masked in command output, in what Orbit stores for the run and in the prompts Orbit builds. An agent can still read a secret file itself and send its content to its provider, and the agent's own session files and your later messages are not masked.
+- Repository text and lane replies are passed to agents labelled as data. That lowers the risk of prompt injection; it does not remove it. Review the diff before you ship it. A run with no findings is not proof that the change is secure.
+- Draft PR uses the normal Ship path. Commit on this computer publishes nothing.
+
 ## When data leaves the PC
 
 - Agents receive task text, attachments, context and tool output. Their tools and providers can receive repository content. Utility tasks can send prompts to Claude or a configured endpoint. Check fallback behavior before assuming a local-only policy. See [adapters](../src-tauri/src/agent/), [utility models](../src-tauri/src/llm.rs) and [memory](../src-tauri/src/memory.rs).
