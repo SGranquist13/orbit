@@ -94,11 +94,82 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
+## Native code and data
+
+Short entries for what no package licence file covers, or what is easy to miss. "MIT" below means the text under [MIT License](#mit-license).
+
+- **whisper.cpp and ggml** (speech to text), MIT: Copyright (c) 2023-2024 The ggml authors. Includes code from llamafile, MIT: Copyright 2024 Mozilla Foundation; and the YaRN algorithm, MIT: Copyright (c) 2023 Jeffrey Quesnelle and Bowen Peng.
+- **whisper-rs** and **whisper-rs-sys** (Rust bindings): the Unlicense (public domain dedication).
+- **SQLite** (compiled in through `libsqlite3-sys`): public domain; its authors disclaim copyright.
+- **Silero VAD** (`speech/silero_vad_v5.onnx`), MIT: Copyright (c) 2020-present Silero Team.
+- **@ricky0123/vad-web** (`speech/vad.worklet.bundle.min.js` and its loader): declared ISC; the package ships no licence text or copyright line.
+- **ONNX Runtime** (`onnxruntime-web`, `speech/ort-wasm-*`), MIT: Copyright (c) Microsoft Corporation. The WebAssembly build contains further third-party code, listed in ONNX Runtime's `ThirdPartyNotices.txt` (https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt).
+- **Kokoro symbol table** (`src/lib/tts/kokoroVocab.ts`, from hexgrad/Kokoro-82M's `config.json`): Apache-2.0.
+- **Rust standard library**, MIT or Apache-2.0: copyrights are retained by the Rust project's contributors.
+- **Microsoft Edge WebView2 loader** (linked through `webview2-com-sys`): BSD-style licence, [below](#webview2-loader).
+- **NSIS** (the installer and uninstaller program): zlib/libpng licence (https://nsis.sourceforge.io/License).
+
+The Whisper models, the Kokoro model and voices, and the misaki lexicons are not part of the installer. Orbit downloads them when you set up voice.
+
+### MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+### WebView2 loader
+
+```
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * The name of Microsoft Corporation, or the names of its contributors 
+may not be used to endorse or promote products derived from this
+software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
 ## Code dependencies
 
-The Rust crates and npm packages Orbit depends on are, in the audited dependency tree, licensed under MIT, Apache-2.0, ISC, BSD-style licences, Unicode-3.0 and (for a few transitive crates) MPL-2.0. Each package carries its own licence text and copyright notice, which remain with that package.
+Every Rust crate and npm package in the Windows build is listed with its licence and notice texts in `THIRD_PARTY_LICENSES.txt`, generated for each release by `bun scripts/licenses.ts`. They are under MIT, Apache-2.0, ISC, 0BSD, BSD-style, Zlib, BSL-1.0, CC0-1.0, Unicode-3.0, CDLA-Permissive-2.0 (the `webpki-roots` certificate data), the Unlicense and MPL-2.0.
 
-To regenerate a full list:
+The MPL-2.0 crates are used unmodified, and their source is available from crates.io:
 
-- Rust: `cargo install cargo-about`, then `cargo about generate about.hbs` in `src-tauri` (or `cargo deny check licenses` to enforce an allow-list).
-- npm: `bunx license-checker --production --summary` (or `--csv` for the full list).
+- `cssparser` 0.37.0: https://crates.io/crates/cssparser/0.37.0
+- `dtoa-short` 0.3.5: https://crates.io/crates/dtoa-short/0.3.5
+- `option-ext` 0.2.0: https://crates.io/crates/option-ext/0.2.0
+- `selectors` 0.38.0: https://crates.io/crates/selectors/0.38.0

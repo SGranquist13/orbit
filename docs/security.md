@@ -56,7 +56,7 @@ Limits:
 
 To remove local data, first preserve uncommitted work, revoke devices and tokens, stop agents and close Orbit. Remove managed worktrees through Git, then remove the verified Orbit home including backups and any separate exports. Clear WebView site storage for [local preferences](../src/lib/theme.ts). This leaves external repositories, provider records, CLI credentials and copies held elsewhere for separate removal. See [workspace lifecycle](../src-tauri/src/lib.rs), [Git operations](../src-tauri/src/git.rs) and [mobile revocation](../src-tauri/src/remote/mod.rs).
 
-The [release workflow](../.github/workflows/release.yml) generates [a lockfile inventory and SHA-256 checksums](../scripts/sbom.ts). The inventory includes optional and build packages. Checksums alone cannot authenticate the publisher.
+The [release workflow](../.github/workflows/release.yml) generates [a lockfile inventory and SHA-256 checksums](../scripts/sbom.ts). The inventory includes optional and build packages. Checksums alone cannot authenticate the publisher. It also generates [the third-party licence texts](../scripts/licenses.ts), attaches them to the release and puts them in the installation folder.
 
 ## Update signing key
 

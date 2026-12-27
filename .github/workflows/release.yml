@@ -54,10 +54,23 @@ jobs:
           $m.Groups[1].Value.Trim() | Out-File -Encoding utf8 changes.md
 
       - run: bun install --frozen-lockfile
+      # Generated before the build so the installer can carry it. The resources are added here, not in
+      # tauri.conf.json, so that builds without the generated file keep working.
+      - name: Third-party licences
+        shell: pwsh
+        run: |
+          bun scripts/licenses.ts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $resources = @{}
+          foreach ($file in "THIRD_PARTY_LICENSES.txt", "THIRD_PARTY_NOTICES.md", "LICENSE") { $resources["../$file"] = $file }
+          $config = Join-Path $env:RUNNER_TEMP "licences.conf.json"
+          @{ bundle = @{ resources = $resources } } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8NoBOM $config
+          "LICENCES_CONFIG=$config" | Out-File -Append $env:GITHUB_ENV
       # scripts/tauri.cmd loads MSVC and strips the builder's home path from the binary.
       - name: Build
         if: env.SIGN_UPDATES != 'true'
-        run: bun run app:build
+        shell: pwsh
+        run: bun run app:build --config $env:LICENCES_CONFIG
 
       - name: Build with signed updater artifacts
         if: env.SIGN_UPDATES == 'true'
@@ -73,7 +86,7 @@ jobs:
             bundle = @{ createUpdaterArtifacts = $true }
             plugins = @{ updater = @{ pubkey = $env:ORBIT_UPDATER_PUBKEY.Trim() } }
           } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8NoBOM $config
-          bun run app:build --config $config
+          bun run app:build --config $env:LICENCES_CONFIG --config $config
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Inventory dependencies and checksum artifacts
@@ -87,7 +100,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             $extra = @("$exe.sig", "latest.json")
           }
-          bun scripts/sbom.ts $exe . @extra
+          bun scripts/sbom.ts $exe . THIRD_PARTY_LICENSES.txt @extra
 
       - name: Draft release
         shell: pwsh
@@ -95,6 +108,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $exe = "src-tauri/target/release/bundle/nsis/Orbit_$($env:VERSION)_x64-setup.exe"
-          $assets = @($exe, "orbit.cdx.json", "SHA256SUMS")
+          $assets = @($exe, "orbit.cdx.json", "SHA256SUMS", "THIRD_PARTY_LICENSES.txt")
           if ($env:SIGN_UPDATES -eq "true") { $assets += "$exe.sig", "latest.json" }
           gh release create "${{ github.ref_name }}" @assets --draft --title "Orbit $env:VERSION" --notes-file notes.md
