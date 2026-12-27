@@ -300,6 +300,25 @@ pub fn run_status(workspace_id: String) -> RunStatus {
     map.get(&workspace_id).map(|r| relock(&r.status).clone()).unwrap_or(RunStatus { status: Status::Stopped, port: None })
 }
 
+/// Resolves once the run script's server accepts connections: true, or false when the run ends first
+/// or nothing listens within two minutes. The preview loads again then, since its first request can
+/// reach the port before the server does.
+#[tauri::command]
+pub async fn wait_for_run(workspace_id: String) -> bool {
+    for _ in 0..480 {
+        let run = run_status(workspace_id.clone());
+        let (Status::Running, Some(port)) = (run.status, run.port) else { return false };
+        if listening(port).await { return true; }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    false
+}
+
+async fn listening(port: u16) -> bool {
+    // `localhost` covers servers bound to either loopback address.
+    tokio::net::TcpStream::connect(("localhost", port)).await.is_ok()
+}
+
 #[tauri::command]
 pub async fn start_run(app: AppHandle, state: State<'_, AppState>, workspace_id: String) -> CmdResult<u16> {
     // A development server must see copied configuration and installed dependencies too.
@@ -476,5 +495,15 @@ mod tests {
         assert!(!target.path().join(".env.tracked").exists());
         assert!(matching_files(root.path(), &[]).is_empty());
         assert!(matcher(root.path(), &["[".into()]).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_run_is_ready_only_once_its_port_listens() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert!(listening(port).await);
+        drop(listener);
+        assert!(!listening(port).await);
+        assert!(!wait_for_run("never-started".into()).await);
     }
 }

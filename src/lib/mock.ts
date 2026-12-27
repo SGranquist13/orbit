@@ -1913,6 +1913,7 @@ export function installMockBackend() {
           workspaceRuns[a.workspaceId!] = { status: "stopped", port: 4173 };
           void emit("workspace-run", { workspaceId: a.workspaceId, status: "stopped" });
           return null;
+        case "wait_for_run": return false;
         case "run_status":
           return workspaceRuns[a.workspaceId!] ?? { status: "stopped", port: null };
         case "address_comments": {

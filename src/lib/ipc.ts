@@ -1085,6 +1085,7 @@ export const api = {
   startRun: (workspaceId: string) => invoke<number>("start_run", { workspaceId }),
   stopRun: (workspaceId: string) => invoke<void>("stop_run", { workspaceId }),
   runStatus: (workspaceId: string) => invoke<WorkspaceRunStatus>("run_status", { workspaceId }),
+  waitForRun: (workspaceId: string) => invoke<boolean>("wait_for_run", { workspaceId }),
   addressComments: (id: string) => invoke<void>("address_comments", { id }),
   stackPlan: (workspaceId: string) => invoke<StackPlan>("stack_plan", { workspaceId }),
   /** Rejects with a message starting `dirty:` when the tree has uncommitted changes and `commitFirst` is false. */

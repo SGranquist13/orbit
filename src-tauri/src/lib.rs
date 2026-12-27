@@ -2380,6 +2380,7 @@ pub fn run() {
             setup::start_run,
             setup::stop_run,
             setup::run_status,
+            setup::wait_for_run,
             preview::set_preview_target,
             trunk::get_check_command,
             trunk::set_check_command,

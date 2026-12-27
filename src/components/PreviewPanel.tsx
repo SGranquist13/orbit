@@ -46,6 +46,13 @@ export function PreviewPanel({ ws }: { ws: Workspace }) {
   useEffect(() => {
     void api.setPreviewTarget(ws.id, target.path, target.width).catch(e => setError(String(e)));
   }, [ws.id, target.path, target.width]);
+  // The first load can beat a starting server to its port: load again once it is listening.
+  useEffect(() => {
+    if (!running || !isTauri()) return;
+    let live = true;
+    void api.waitForRun(ws.id).then(ready => { if (live && ready) setReload(n => n + 1); }).catch(e => setError(String(e)));
+    return () => { live = false; };
+  }, [ws.id, running, run?.port]);
   const navigate = () => {
     const path = input.trim();
     if (!path.startsWith("/") || path.startsWith("//") || /[\\\r\n]/.test(path) || path.length > 2048) {
