@@ -1,4 +1,4 @@
-# Run from src-tauri: cargo deny check licenses
+# Run from src-tauri: cargo deny check licenses advisories
 # Only explicitly allowed SPDX licenses pass; GPL/AGPL/LGPL are not allowed.
 # Prefer MIT/Apache-2.0 for dependencies offering multiple license choices.
 # This covers cached Cargo.lock dependencies; CI checks the full platform tree.
@@ -14,4 +14,17 @@ allow = [
     "MPL-2.0",
     "CDLA-Permissive-2.0",
     "CC0-1.0",
+]
+# Used by voice input. The Unlicense is a public domain dedication; allowed for these two crates only.
+exceptions = [
+    { allow = ["Unlicense"], crate = "whisper-rs" },
+    { allow = ["Unlicense"], crate = "whisper-rs-sys" },
+]
+
+# Each exception needs a reason that can be checked. Remove it as soon as a fixed version fits.
+[advisories]
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, with no known vulnerability and no fixed version. Replacing it is separate work." },
+    { id = "RUSTSEC-2026-0620", reason = "Only the AVX-512 backend is affected. curve25519-dalek 4.1 compiles it on nightly Rust only; Orbit builds on stable." },
+    { id = "RUSTSEC-2026-0724", reason = "zbus is Linux only (D-Bus) and is not part of the Windows build." },
 ]
