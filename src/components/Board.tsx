@@ -149,10 +149,7 @@ export function Board() {
     else s.select(card.ws.id);
   };
 
-  return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid={kitchen ? "kitchen" : "board"}>
-      <div className="flex shrink-0 flex-wrap items-center gap-4 border-b border-line px-6 py-3">
-        <h1 className="mr-auto text-[15px] font-semibold">What's cooking</h1>
+  const controls = <>
         <select
           aria-label="Repository"
           value={repoId}
@@ -168,8 +165,14 @@ export function Board() {
         </select>
         <Tabs value={kitchen ? "Kitchen" : "Board"} options={["Kitchen", "Board"] as const}
           onChange={tab => useApp.getState().setView(tab === "Kitchen" ? "cooking" : "board")} />
-      </div>
-      {kitchen ? <Kitchen repoId={repoId} repoName={repoName} archived={archived} backlog={backlog}
+  </>;
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid={kitchen ? "kitchen" : "board"}>
+      {!kitchen && <div className="flex shrink-0 flex-wrap items-center gap-4 border-b border-line px-6 py-3">
+        <h1 className="mr-auto text-[15px] font-semibold">What's cooking</h1>
+        {controls}
+      </div>}
+      {kitchen ? <Kitchen controls={controls} repoId={repoId} repoName={repoName} archived={archived} backlog={backlog}
         loading={!archivesReady || !backlogReady} refresh={refreshBacklog} /> : <>
       <div className="flex flex-wrap items-center gap-3 px-6 pt-3 text-[12px] text-dim">
         <span>Ctrl-click or Shift-click cards to pick several. Drag a queued task to Running to start it, or a Needs you card to Done to dismiss it.</span>

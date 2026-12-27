@@ -1096,6 +1096,78 @@ function seedPerformance() {
   }
 }
 
+/** Browser-only fixtures for the dot matrix view. No production counts or simulated events. */
+const dashboardDiffs = new Map<string, { path: string; additions: number; deletions: number; untracked: boolean }[]>();
+function seedDashboard(state: string | null) {
+  workspaces.length = summaries.length = archived.length = mockGoals.length = 0;
+  mockBacklog = [];
+  mockApprovals = [];
+  repos.push({ id: "api", name: "gateway", path: "C:/code/gateway", baseBranch: "main" },
+    { id: "web", name: "console", path: "C:/code/console", baseBranch: "main" });
+  if (state === "empty") return;
+  const names = [
+    "Publish the billing client", "Backfill missing receipt IDs", "Fix the invitation redirect", "Restore the audit trail",
+    "Refactor session storage", "Retry webhook deliveries", "Index the command palette", "Stream usage exports",
+    "Improve keyboard navigation", "Guard expired invitations", "Add a CSV export", "Group alerts by project",
+  ];
+  const notes = [
+    "The package is built and the release checks passed.", "The dry run found 14 missing receipt IDs.",
+    "The signed-in redirect test failed on Windows.", "Two audit events share the same sequence number.",
+    "Migrating the token cache", "Testing retry backoff", "Ranking exact matches", "Writing the export worker",
+    "Keyboard focus stays inside the editor.", "Expired invites now lead to the recovery form.",
+    "Added a CSV download to Usage.", "Grouped notifications by project.",
+  ];
+  if (state === "long") {
+    const suffix = " for organizations with custom permissions and several hundred archived workspaces";
+    for (let i = 0; i < names.length; i++) names[i] += suffix;
+    repos[0].name = "relay-organizations-and-billing";
+  }
+  for (let i = 0; i < names.length; i++) {
+    if (state === "single" && i !== 4) continue;
+    const id = "dash-" + i;
+    const agent = i % 3 === 0 || i === 5 || i === 10 ? "codex" : "claude";
+    const repoId = ["r1", "api", "web", "r1", "web", "api"][i % 6];
+    const running = i < 2 || (i >= 4 && i < 8);
+    const w = ws(id, repoId, names[i], agent, running ? "running" : i < 4 ? "error" : "done");
+    const age = [1, 2, 3, 7, 14, 8, 5, 3, 4, 11, 18, 22][i];
+    w.createdAt = now - age * min - (i + 1) * 2000;
+    w.updatedAt = w.createdAt;
+    workspaces.push(w);
+    summaries.push(sum(id, running ? i % 3 / 4 : age, {
+      lastSeq: 4, lastTurnSeq: running ? 0 : 4, lastUserText: names[i], lastAssistantText: notes[i],
+      lastTurnError: w.status === "error" ? notes[i] : null, turnStartedAt: running ? w.createdAt : null,
+    }));
+    const messages = [e({ type: "userMessage", text: names[i] }), { ...e({ type: "turnStarted" }), ts: w.createdAt }];
+    if (running && i >= 4 && state !== "single") {
+      const done = [3, 2, 1, 2][i - 4];
+      const items = ["Read repository conventions", "Trace the existing flow", "Write the change", "Run targeted tests", "Check the diff"].slice(0, i === 4 || i === 7 ? 5 : 4);
+      items[done] = notes[i];
+      const plan = { ...mockPlan(done), items: items.map((text, index) => ({
+        text, status: index < done ? "done" as const : index === done ? "inProgress" as const : "pending" as const,
+      })) };
+      latestPlans.set(id, plan);
+      messages.push(e(plan));
+    } else latestPlans.set(id, null);
+    messages.push(e({ type: "message", text: notes[i] }));
+    if (!running) messages.push(e({ type: "turnCompleted", isError: i < 4, error: i < 4 ? notes[i] : null, costUsd: null, durationMs: 14300 }));
+    demoTranscripts.set(id, messages);
+    const [additions, deletions] = [[110, 8], [48, 14], [37, 12], [24, 7], [126, 54], [84, 26],
+      [38, 12], [62, 19], [92, 16], [34, 8], [138, 21], [67, 9]][i];
+    dashboardDiffs.set(id, [{ path: "src/index.ts", additions, deletions, untracked: false }]);
+    if (i < 2) mockApprovals.push({
+      id: "permission-" + i, workspaceId: id, agent, kind: "command", rule: "command", status: "pending",
+      summary: i === 0 ? "npm publish --access restricted" : "bun run backfill --apply",
+      detail: { tool: "Bash", why: notes[i] }, note: null, createdAt: w.createdAt, decidedAt: null,
+    });
+  }
+  if (state === "single") return;
+  mockBacklog = [
+    "Add pagination to the member picker", "Refresh sandbox credentials", "Cover duplicate webhook deliveries",
+    "Audit keyboard shortcuts", "Preserve filters in shared links", "Document the new sync flow",
+  ].map((name, i) => bl("dashboard-" + i, name + (state === "long" ? " across all supported devices and operating systems" : ""),
+    i, "queued", { repoId: ["api", "r1", "web"][i % 3], agent: i % 2 ? "claude" : "codex", createdAt: now - (26 + i * 8) * min }));
+}
+
 function seedKitchen() {
   const tasks = ["Check invitation expiry", "Rotate refresh tokens", "Add webhook retries", "Index team members", "Export usage"];
   const steps = ["Invite test failed", "Testing concurrent refreshes", "Ready for review", "Waiting for a start", "Export shipped"];
@@ -1142,7 +1214,8 @@ export function installMockBackend() {
     if (missing.has("gh")) environment.gh = { path: null, version: null, user: null, scopes: [] };
     if (missing.has("claude")) environment.claude = { path: null, version: null, ok: false };
     if (missing.has("codex")) environment.codex = { path: null, version: null, loggedIn: false };
-  } else if (params.has("performance")) seedPerformance();
+  } else if (params.has("dashboard")) seedDashboard(params.get("dashboard"));
+  else if (params.has("performance")) seedPerformance();
   else if (params.has("kitchen")) seedKitchen();
   mockIPC(
     async (cmd, args) => {
@@ -1354,6 +1427,7 @@ export function installMockBackend() {
           return { ...source };
         }
         case "workspace_changes":
+          if (dashboardDiffs.has(id)) return dashboardDiffs.get(id);
           if (id.startsWith("kitchen-")) return workspaces.find(w => w.id === id)?.status === "done"
             ? [{ path: "src/webhooks.ts", additions: 37, deletions: 12, untracked: false }] : [];
           return id === "w3" ? bigChanges : id.startsWith("orch-mock-") ? [{ path: "src/auth/session.ts", additions: 42, deletions: 28, untracked: false }] : launchChanges(id);

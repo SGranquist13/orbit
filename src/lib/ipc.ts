@@ -595,6 +595,8 @@ export interface Summary {
   workspaceId: string;
   lastSeq: number;
   lastActivityTs: number;
+  turnStartedAt?: number | null;
+  activeTool?: string | null;
   lastTurnSeq: number;
   lastTurnError: string | null;
   lastTurnInterrupted: boolean;
@@ -1645,6 +1647,25 @@ export const approvalsApi = {
   },
 };
 
+// Board and Backlog share one app-lifetime native listener. Only mounted views
+// receive updates, including across rapid view changes or StrictMode remounts.
+const backlogWatchers = new Set<() => void>();
+let backlogListener: Promise<UnlistenFn> | undefined;
+async function watchBacklog(cb: () => void): Promise<UnlistenFn> {
+  backlogWatchers.add(cb);
+  try {
+    backlogListener ??= listen("backlog-changed", () => {
+      for (const notify of backlogWatchers) notify();
+    });
+    await backlogListener;
+  } catch (error) {
+    backlogWatchers.delete(cb);
+    backlogListener = undefined;
+    throw error;
+  }
+  return () => { backlogWatchers.delete(cb); };
+}
+
 export const backlogApi = {
   list: (repoId?: string) => invoke<BacklogItem[]>("backlog_list", { repoId }),
   add: (input: BacklogInput) => invoke<BacklogItem>("backlog_add", { input }),
@@ -1652,7 +1673,7 @@ export const backlogApi = {
   reorder: (repoId: string, ids: string[]) => invoke<BacklogItem[]>("backlog_reorder", { repoId, ids }),
   drop: (id: string) => invoke<void>("backlog_drop", { id }),
   startNow: (id: string) => invoke<Workspace>("backlog_start_now", { id }),
-  onChanged: (cb: () => void): Promise<UnlistenFn> => listen("backlog-changed", () => cb()),
+  onChanged: watchBacklog,
 };
 
 export interface TranscriptFilters { repo?: string; agent?: string; kind?: string; since?: number }

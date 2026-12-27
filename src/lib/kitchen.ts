@@ -26,7 +26,7 @@ type Signals = {
 
 const finished = new Set<Reason>(["done", "goalDone", "orchDone", "commentsDone"]);
 
-/** Assign one station per dish. Only old or undated history falls out of the kitchen. */
+/** Assign one station per workspace. Only old or undated history falls out of the kitchen. */
 export function stationFor(s: Signals, now: number): Station | null {
   if (s.reason && !finished.has(s.reason)) return "needs";
   if (s.archivedAt != null || s.pr === "MERGED") {
@@ -40,11 +40,4 @@ export function stationFor(s: Signals, now: number): Station | null {
   if (s.reason || s.pr === "OPEN" || s.changed || s.status === "done" ||
       s.goal === "done" || s.split === "done") return "ready";
   return "prep";
-}
-
-const vessels = ["pan", "pot", "bowl", "cover"] as const;
-export function dishShape(id: string) {
-  let hash = 0;
-  for (const c of id) hash = Math.imul(31, hash) + c.charCodeAt(0);
-  return vessels[(hash >>> 0) % vessels.length];
 }

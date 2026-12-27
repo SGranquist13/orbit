@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useShallow } from "zustand/react/shallow";
 import { reasonMeta, timeAgo, type Reason } from "../lib/attention";
@@ -9,8 +9,10 @@ import { diffTotals, useApp } from "../stores/app";
 import { reasonOf } from "../stores/bulk";
 import { usePrReview } from "../stores/prReview";
 import { usePreview } from "../stores/preview";
-import { agentLabel, Button, cn, DiffStat, EmptyState, Skeleton } from "./ui";
-import { DishArt, Stove } from "./DishArt";
+import { agentLabel, Button, DiffStat, EmptyState, Skeleton } from "./ui";
+import { ArrowUpRight } from "lucide-react";
+import { SignalMatrix } from "./SignalMatrix";
+import { elapsed, progressFor, type Progress, type Signal } from "../lib/matrix";
 import "./kitchen.css";
 
 type Entry = {
@@ -28,9 +30,14 @@ type Entry = {
   split?: OrchestrationView;
   approval?: Approval;
   failed?: boolean;
+  problem?: string;
+  lastActivity?: number;
+  started?: number;
+  progress?: Progress;
 };
 
 type KitchenProps = {
+  controls: ReactNode;
   repoId: string;
   repoName: Record<string, string>;
   backlog: BacklogItem[];
@@ -42,8 +49,10 @@ type KitchenProps = {
 function describeStep(station: Station, reason: Reason | null, ws: Workspace, split?: OrchestrationView) {
   const state = useApp.getState();
   if (station === "needs") {
+    if (split?.status === "failed") return "Split failed";
+    if (reason === "conflictSoon") return "Potential conflict";
     if (reason) return reasonMeta(reason).label;
-    return state.summaries[ws.id]?.lastTurnError || split?.error || "Run failed";
+    return "Run failed";
   }
   if (station === "served") return "Merged";
   if (station === "prep") {
@@ -51,14 +60,15 @@ function describeStep(station: Station, reason: Reason | null, ws: Workspace, sp
     if (ws.afterWorkspaceId) return "Waiting for " + (state.workspaces.find(w => w.id === ws.afterWorkspaceId)?.name || "another workspace");
     return "Not started";
   }
-  if (split?.parts.length) return split.parts.filter(p => p.status === "merged").length + " of " + split.parts.length + " parts merged";
-  const checks = state.goals[ws.id]?.lastCheck;
-  if (checks?.length) return checks.filter(c => c.ok).length + " of " + checks.length + " checks passed";
-  if (station === "ready") return state.prs[ws.id]?.state === "OPEN" ? "PR #" + state.prs[ws.id]?.number + " open" : "Finished";
-  const plan = state.plans[ws.id]?.items;
-  const current = plan?.find(item => item.status === "inProgress");
-  if (current) return current.text;
-  return state.goals[ws.id]?.objective || state.summaries[ws.id]?.lastAssistantText || "Working";
+  if (station === "ready") return state.prs[ws.id]?.state === "OPEN" ? "PR #" + state.prs[ws.id]?.number + " open" : "Ready";
+  if (split?.status === "planning") return "Planning the split";
+  if (split?.status === "merging") return "Merging parts";
+  const active = split?.parts.find(p => ["running", "reviewing", "merging"].includes(p.status));
+  if (active) return active.title;
+  if (split?.parts.length) return "Coordinating parts";
+  const current = state.plans[ws.id]?.items.find(item => item.status === "inProgress");
+  const summary = state.summaries[ws.id];
+  return summary?.activeTool || current?.text || state.goals[ws.id]?.objective || summary?.lastAssistantText || "Waiting for an update";
 }
 
 function collect({ repoId, repoName, backlog, archived }: KitchenProps, now: number) {
@@ -90,9 +100,13 @@ function collect({ repoId, repoName, backlog, archived }: KitchenProps, now: num
       split?.updatedAt ?? summary?.lastActivityTs) ?? ws.updatedAt;
     groups[station].push({
       id, ws, station, split, since, approval, message, name: ws.name, repo: repoName[ws.repoId], agent: agentLabel[ws.agent],
+      problem: summary?.lastTurnError || split?.error || undefined,
+      started: station === "heat" ? (goal?.status === "running" ? goal.startedAt : summary?.turnStartedAt ?? undefined) : undefined,
+      lastActivity: Math.max(summary?.lastActivityTs ?? 0, split?.updatedAt ?? 0, goal?.updatedAt ?? 0),
+      progress: station === "heat" ? progressFor(split?.parts, goal?.lastCheck ?? undefined, s.plans[id]?.items) : undefined,
       step: approval?.summary ?? describeStep(station, reason, ws, split),
       failed: station === "needs" && (ws.status === "error" || !!ws.checksFailed || !!pr?.checks.failed ||
-        goal?.status === "failed" || split?.parts.some(p => p.status === "failed") || reason === "error"),
+        goal?.status === "failed" || split?.status === "failed" || split?.parts.some(p => p.status === "failed") || (!!reason && reasonMeta(reason).tone === "text-bad")),
     });
   }
   for (const item of backlog.filter(i => belongs(i) && i.status === "queued").sort((a,b) => a.priority - b.priority || a.createdAt - b.createdAt)) {
@@ -112,16 +126,20 @@ function collect({ repoId, repoName, backlog, archived }: KitchenProps, now: num
 
 function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
   if (!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
-  const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-dish]")];
+  const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-dish]:enabled")];
   const current = (event.target as HTMLElement).closest("li")?.querySelector<HTMLElement>("[data-dish]");
   if (!current) return;
   const index = buttons.indexOf(current);
   const forward = event.key === "ArrowRight" || event.key === "ArrowDown";
   let next = buttons[index + (forward ? 1 : -1)];
   if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-    const x = current.getBoundingClientRect().left;
+    const x = current.closest("li")!.getBoundingClientRect().left;
     const candidates = forward ? buttons.slice(index + 1) : buttons.slice(0, index).reverse();
-    next = candidates.find(b => Math.abs(b.getBoundingClientRect().left - x) < 10) ?? next;
+    // Compare row edges, not button padding. Stop at section boundaries so
+    // a differently aligned card cannot skip an entire station.
+    const section = current.closest("section");
+    next = candidates.find(b => b.closest("section") !== section ||
+      Math.abs(b.closest("li")!.getBoundingClientRect().left - x) < 12) ?? next;
   }
   event.preventDefault();
   next?.focus({ preventScroll: true });
@@ -153,6 +171,8 @@ export function Kitchen(props: KitchenProps) {
       const since = before && before.station !== station ? now : before?.since ?? Number(node.dataset.since);
       next.set(id, { station, since, node });
       if (before && before.station !== station && motion) {
+        if (station === "ready") node.querySelector("canvas")?.animate(
+          [{ opacity: 0.4 }, { opacity: 1 }], { duration: 540, easing: "ease-out" });
         const rect = node.getBoundingClientRect();
         const origin = coordinates.current.get(id);
         if (origin) node.animate([{ transform: "translate(" + (origin.left - rect.left) + "px," + (origin.top - rect.top) + "px)" },
@@ -168,45 +188,79 @@ export function Kitchen(props: KitchenProps) {
     el?.addEventListener("scroll", remember, true);
     return () => el?.removeEventListener("scroll", remember, true);
   });
-  if (props.loading) return <div className="p-6"><Skeleton label="Loading workspaces" /></div>;
-  if (!Object.values(groups).some(rows => rows.length)) return (
-    <div className="m-auto"><EmptyState>
-      <Stove />
-      <h2 className="mb-4 text-[15px] font-semibold text-fg">Nothing cooking</h2>
-      <Button variant="primary" onClick={() => {
-        if (props.repoId) useApp.setState({ newWorkspacePrefill: { repoId: props.repoId, prompt: "" } });
-        useApp.getState().setNewWorkspaceOpen(true);
-      }}>New chat</Button>
-    </EmptyState></div>
-  );
+  const all = Object.values(groups).some(rows => rows.length);
   const section = (station: Station) => {
     const entries = groups[station];
     if (!entries.length) return null;
     return <section aria-label={stations[station]} className={"station station-" + station}>
-      <h2 className="mb-2 flex items-center gap-2 text-[13px] font-semibold">
-        {stations[station]} <span className="text-[12px] font-normal tabular-nums text-dim">{entries.length}</span>
-      </h2>
-      <ul className="dish-grid">
+      <h2>{stations[station]} <span>{entries.length}</span></h2>
+      <ul className="task-list">
         {entries.map(entry => {
           const previous = positions.current.get(entry.id);
           const since = previous ? previous.station === station ? previous.since : now : entry.since;
-          return <Dish key={entry.id} entry={entry} since={since} refresh={props.refresh} />;
+          return <Task key={entry.id} entry={entry} since={since} refresh={props.refresh} />;
         })}
       </ul>
     </section>;
   };
+  const counts = [["needs", "Needs you"], ["heat", "Running"], ["ready", "Ready"], ["prep", "Prep"], ["served", "Served"]] as const;
   return <div ref={root} className="kitchen" onKeyDown={moveFocus}>
-    {section("needs")}
-    {(groups.heat.length + groups.ready.length + groups.prep.length + groups.served.length) > 0 && <div className="kitchen-rest">
-      {section("heat")}
-      {section("ready")}
-      {section("prep")}
-      {section("served")}
-    </div>}
+    <header className="kitchen-header">
+      <h1>What's cooking</h1>
+      <div className="station-counts" aria-label="Workspace counts" role="group">
+        {counts.map(([key, text]) => <button key={key} data-count={key} disabled={props.loading || !groups[key].length}
+          aria-label={stations[key] + ", " + groups[key].length} onClick={() => {
+            const first = root.current?.querySelector<HTMLButtonElement>(".station-" + key + " [data-dish]");
+            first?.focus({ preventScroll: true });
+            first?.closest("li")?.scrollIntoView({ block: "nearest" });
+          }}>
+          <strong>{props.loading ? "–" : groups[key].length}</strong>{text}
+        </button>)}
+      </div>
+      <div className="kitchen-controls">{props.controls}</div>
+    </header>
+    {props.loading ? <div className="p-6"><Skeleton label="Loading workspaces" /></div> :
+      !all ? <div className="m-auto"><EmptyState>
+        <SignalMatrix id="empty" signal="queued" />
+        <h2 className="mb-3 mt-4 text-[15px] font-semibold text-fg">Nothing cooking</h2>
+        <Button variant="primary" onClick={() => {
+          if (props.repoId) useApp.setState({ newWorkspacePrefill: { repoId: props.repoId, prompt: "" } });
+          useApp.getState().setNewWorkspaceOpen(true);
+        }}>New chat</Button>
+      </EmptyState></div> : <>
+        {section("needs")}
+        {(groups.heat.length + groups.ready.length + groups.prep.length + groups.served.length) > 0 && <div className="kitchen-rest">
+          {section("heat")}
+          {section("ready")}
+          {section("prep")}
+          {section("served")}
+        </div>}
+      </>}
   </div>;
 }
 
-function Dish({ entry, since, refresh }: { entry: Entry; since: number; refresh: KitchenProps["refresh"] }) {
+const clocks = new Set<() => void>();
+let secondTimer: number | undefined;
+function subscribeClock(notify: () => void) {
+  clocks.add(notify);
+  secondTimer ??= window.setInterval(() => {
+    if (!document.hidden) for (const notify of clocks) notify();
+  }, 1000);
+  return () => {
+    clocks.delete(notify);
+    if (!clocks.size) { clearInterval(secondTimer); secondTimer = undefined; }
+  };
+}
+const clock = () => Math.floor(Date.now() / 1000) * 1000;
+
+function Elapsed({ from }: { from: number }) {
+  const now = useSyncExternalStore(subscribeClock, clock);
+  return <time className="task-age" dateTime={new Date(from).toISOString()} title={"Started " + new Date(from).toLocaleString()}>
+    {elapsed(from, now)}
+  </time>;
+}
+
+function Task({ entry, since, refresh }: { entry: Entry; since: number; refresh: KitchenProps["refresh"] }) {
   const { id, station, ws, queued, archived, split, approval } = entry;
   const [busy, setBusy] = useState(false);
   const [parts, setParts] = useState(false);
@@ -219,7 +273,22 @@ function Dish({ entry, since, refresh }: { entry: Entry; since: number; refresh:
     : ws?.checksFailed ? "Checks failed" : "No check results";
   const diff = files ? "+" + totals.additions + " −" + totals.deletions : "No diff loaded";
   const details = [entry.message, ws?.branch, ws && diff, ws && checks].filter(Boolean).join(" · ");
-  const label = [entry.name, entry.repo, entry.agent, stations[station], entry.step, timeAgo(since), details].join(", ");
+  const running = station === "heat";
+  const live = useApp(s => running && !!s.live[id]);
+  const hasPlan = useApp(s => s.plans[id] !== undefined);
+  useEffect(() => {
+    if (running && !hasPlan) useApp.getState().ensurePlan(id);
+  }, [id, running, hasPlan]);
+  const signal: Signal = approval ? "waiting" : entry.failed ? "failed" : station === "needs" ? "waiting" :
+    running ? "running" : station === "prep" ? "queued" : "ready";
+  const status = approval ? "Approval required" : running ? "Running" : entry.step;
+  const progress = entry.progress;
+  const progressText = progress && progress.done + " of " + progress.total + " " + progress.label;
+  const age = timeAgo(since);
+  const step = running && live ? "Writing a reply" : entry.step;
+  const subtitle = approval?.summary ?? entry.problem ?? entry.message;
+  const label = [entry.name, entry.repo, entry.agent, stations[station], status, step !== status ? step : "",
+    running && entry.started ? elapsed(entry.started, Date.now()) + " elapsed" : age, progressText, details].filter(Boolean).join(", ");
   const act = async (fn: () => Promise<unknown>) => {
     if (busy) return;
     setBusy(true);
@@ -238,30 +307,56 @@ function Dish({ entry, since, refresh }: { entry: Entry; since: number; refresh:
     else useApp.getState().select(id);
   }
   const showParts = !!split?.parts.length;
-  return <li data-entry={id} data-station={station} data-since={since} className="dish">
+  const source = <span className="task-source"><span className="truncate">{entry.repo}</span>
+    <span aria-hidden>·</span><span>{entry.agent}</span></span>;
+  const stats = files?.length ? <DiffStat className="task-diff" {...totals} /> : null;
+  const matrix = <SignalMatrix id={id} signal={signal} wide={running} lastActivity={entry.lastActivity} />;
+  const title = <span className="task-title">{entry.name}</span>;
+  const ageLabel = <span className="task-age">{age}</span>;
+  return <li data-entry={id} data-station={station} data-since={since} data-signal={signal}
+    className={running ? "agent-card" : "task-row"}>
     <button ref={button} type="button" data-dish={id} disabled={busy} onClick={open}
-      aria-label={(archived ? "Restore and open " : showParts ? "Show parts for " : "") + label}
+      aria-label={(archived ? "Restore and open " : showParts ? (parts ? "Hide parts for " : "Show parts for ") : "") + label}
       aria-expanded={showParts ? parts : undefined}
       onMouseEnter={() => setPeek(true)} onMouseLeave={() => setPeek(false)}
       onFocus={() => setPeek(true)} onBlur={() => setPeek(false)} onKeyDown={e => { if (e.key === "Escape") setPeek(false); }}
-      className="flex w-full min-w-0 items-center gap-3 rounded text-left">
-      <DishArt id={id} station={station} burners={split?.parts.length ?? 0} failed={entry.failed}
-        quiet={Date.now() - entry.since > 60_000} />
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 text-[13px] font-semibold [overflow-wrap:anywhere]">{entry.name}</span>
-          <span className="text-[12px] tabular-nums text-dim">{timeAgo(since)}</span>
+      className="task-main">
+      {running ? <>
+        <span className="agent-top"><span className="task-status">{status}</span>
+          {entry.started ? <Elapsed from={entry.started} /> : <span className="task-age">Active {age === "now" ? age : age + " ago"}</span>}
         </span>
-        <span className={cn("my-0.5 block truncate text-[12px]", entry.failed ? "text-bad" : approval ? "text-warn" : "text-dim")}>{entry.step}</span>
-        <span className="flex items-center gap-2 text-[12px] text-dim">
-          <span className="truncate">{entry.repo} · {entry.agent}</span>
-          {files?.length ? <DiffStat {...totals} /> : null}
+        {matrix}
+        {title}
+        <span className="task-meta">{source}{stats}</span>
+        <span className="task-activity">{step}</span>
+      </> : station === "needs" ? <>
+        {matrix}
+        <span className="task-copy">{title}
+          {subtitle && <span className={approval ? "task-detail font-mono" : "task-detail"}>{subtitle}</span>}
         </span>
-      </span>
+        {source}
+        <span className="task-status">{status}</span>
+        {ageLabel}
+      </> : <>
+        {matrix}
+        <span className="task-copy">{title}
+          <span className="task-meta">{source}<span className="task-status">{status}</span>{stats}</span>
+        </span>
+        {ageLabel}
+      </>}
     </button>
     {peek && button.current && <Peek anchor={button.current} entry={entry} details={details} />}
-    <div className="dish-actions">
-      {approval ? <>
+    <div className="task-actions">
+      {running ? <>
+        {progress && <span className="task-progress" aria-label={progress.label} role="progressbar"
+          aria-valuenow={progress.done} aria-valuemin={0} aria-valuemax={progress.total} aria-valuetext={progressText}>
+          <span>{progressText}</span>
+          <span className="progress-track"><span style={{ width: 100 * progress.done / progress.total + "%" }} /></span>
+        </span>}
+        <Button title="Open workspace" aria-label={"Open workspace " + entry.name} onClick={() => useApp.getState().select(id)}>
+          Open <ArrowUpRight className="size-3.5" />
+        </Button>
+      </> : approval ? <>
         <Button disabled={busy} onClick={() => void act(async () => {
           if (await confirmAction([entry.name, approval.summary, approval.detail.why].filter(Boolean).join("\n\n"), "Allow once")) {
             await useApp.getState().decideApproval(approval.id, "allow");
@@ -287,9 +382,9 @@ function Dish({ entry, since, refresh }: { entry: Entry; since: number; refresh:
         useApp.getState().upsertOrchestration(await orchestratorApi.start(split.id));
       })}>Start</Button>
       : archived ? <Button disabled={busy} onClick={open}>Restore</Button> : null}
-      {showParts && <Button onClick={() => useApp.getState().select(id)}>Open workspace</Button>}
+      {showParts && !running && station !== "needs" && <Button onClick={() => useApp.getState().select(id)}>Open workspace</Button>}
     </div>
-    {parts && split && <div className="mt-2 space-y-1 border-t border-line pt-2 text-[12px]">
+    {parts && split && <div className="task-parts mt-2 space-y-1 border-t border-line pt-2 text-[12px]">
       {split.parts.map(part => {
         const text = part.title + " · " + part.status;
         const partId = part.workspaceId;
@@ -319,9 +414,9 @@ function Peek({ anchor, entry, details }: { anchor: HTMLElement; entry: Entry; d
       window.removeEventListener("resize", place);
     };
   }, [anchor, details]);
-  return createPortal(<div ref={ref} aria-hidden className="pointer-events-none fixed z-50 w-80 max-w-[90vw] rounded-md border border-line bg-raised p-3 text-[12px] shadow-hard [overflow-wrap:anywhere]">
-    <div className="line-clamp-2 font-semibold">{entry.name}</div>
-    <div className="line-clamp-2">{entry.step}</div>
+  return createPortal(<div ref={ref} aria-hidden className="task-peek pointer-events-none fixed z-50 max-h-[calc(100vh-16px)] w-80 max-w-[90vw] overflow-hidden rounded-md border border-line bg-raised p-3 text-[12px] shadow-hard [overflow-wrap:anywhere]">
+    <div className="line-clamp-6 font-semibold">{entry.name}</div>
+    <div className="line-clamp-3">{entry.step}</div>
     <div className="mt-1 line-clamp-3 text-dim">{entry.message}</div>
     <div className="mt-1 line-clamp-3 text-dim">{details.slice(entry.message.length).replace(/^ · /,"")}</div>
   </div>, document.body);

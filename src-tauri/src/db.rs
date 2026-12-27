@@ -113,6 +113,8 @@ pub struct Summary {
     pub workspace_id: String,
     pub last_seq: i64,
     pub last_activity_ts: i64,
+    /// Start of the current turn, independent of the last streamed event.
+    pub turn_started_at: Option<i64>,
     pub last_turn_seq: i64,
     pub last_turn_error: Option<String>,
     pub last_turn_interrupted: bool,
@@ -1280,6 +1282,18 @@ impl Db {
             s.last_turn_error = if is_error { error.or(Some("Turn failed".into())) } else { None };
             s.last_turn_interrupted = interrupted;
         }
+        if s.last_seq > s.last_turn_seq {
+            // Stop at the newest turn boundary. Never load a transcript to render the dashboard.
+            let boundary = self.conn.query_row(
+                r#"SELECT ts, payload LIKE '{"type":"turnStarted"%' FROM events
+                   WHERE workspace_id = ?1 AND rewound = 0 AND seq > ?2
+                   AND (payload LIKE '{"type":"turnStarted"%' OR payload LIKE '{"type":"sessionReset"%'
+                        OR payload LIKE '{"type":"exited"%') ORDER BY seq DESC LIMIT 1"#,
+                params![id, s.last_turn_seq],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?)),
+            ).optional()?;
+            s.turn_started_at = boundary.and_then(|(ts, started)| started.then_some(ts));
+        }
         if let Some(StoredEvent { event: AgentEvent::Message { text }, .. }) = self.latest(id, "message")? {
             s.last_assistant_text = Some(text);
         }
@@ -1570,7 +1584,7 @@ impl Db {
     /// Last plan in the current turn, retained after completion until the next turn/session.
     pub fn latest_plan(&self, workspace_id: &str) -> anyhow::Result<Option<AgentEvent>> {
         let mut stmt = self.conn.prepare(
-            "SELECT payload FROM events WHERE workspace_id = ?1 ORDER BY seq DESC",
+            "SELECT payload FROM events WHERE workspace_id = ?1 AND rewound = 0 ORDER BY seq DESC",
         )?;
         let rows = stmt.query_map([workspace_id], |r| r.get::<_, String>(0))?;
         for row in rows {
@@ -1909,8 +1923,14 @@ mod tests {
         assert_eq!(evs[0].event, AgentEvent::UserMessage { text: "hi".into(), skill: None, images: vec![], files: vec![], origin: None });
         assert_eq!(db.set_status("w", "running").unwrap().status, "running");
 
-        // Inbox bookkeeping.
+        // Elapsed time uses the real turn boundary, not a later message.
+        assert_eq!(db.summary("w").unwrap().turn_started_at, None);
+        db.append_event("w", &AgentEvent::TurnStarted).unwrap();
+        db.append_event("w", &AgentEvent::SessionReset).unwrap();
+        assert_eq!(db.summary("w").unwrap().turn_started_at, None);
+        let started = db.append_event("w", &AgentEvent::TurnStarted).unwrap();
         db.append_event("w", &AgentEvent::Message { text: "Should I add tests?".into() }).unwrap();
+        assert_eq!(db.summary("w").unwrap().turn_started_at, Some(started.ts));
         let done = db
             .append_event(
                 "w",
@@ -1918,6 +1938,7 @@ mod tests {
             )
             .unwrap();
         let s = db.summary("w").unwrap();
+        assert_eq!(s.turn_started_at, None);
         assert_eq!(s.last_seq, done.seq);
         assert_eq!(s.last_turn_seq, done.seq);
         assert_eq!(s.last_assistant_text.as_deref(), Some("Should I add tests?"));

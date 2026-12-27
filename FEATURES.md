@@ -30,6 +30,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 
 | Feature | Status | Notes |
 |---|---|---|
+| What's cooking | 🧪 | Alt+4 opens the live dashboard. Jump to approvals, watch active agents, review finished work or start queued tasks. Filter by project or switch to Board with Alt+8. |
 | One git worktree + branch per task | ✅ | Agents never touch your main checkout |
 | New workspace dialog (prompt, repo, agent, model, profile); the agent starts at once | ✅ | Ctrl+N, Ctrl+Enter |
 | Create a workspace without a task | 🧪 | Empty prompt = **Create** (idle worktree, composer focused); optional name |

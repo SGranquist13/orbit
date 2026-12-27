@@ -66,6 +66,7 @@ Each file opens with a `//!` header; read it before editing. Settings live in `s
 - `insights.rs`: outcomes, postmortems, weekly digest. `transcript_search.rs`: search all events. `run_export.rs`: inert HTML export of a run.
 - `mcp_server.rs`: Orbit as a loopback-only, token-protected MCP server. (`mcp.rs` is the other direction: servers given to agents.)
 - **Removed: teammates, Chief, hand-offs.** Older databases still hold their tables and columns, unused; `migrate` in `db.rs` switches off routines a teammate owned. Don't reuse the `teammate_*` table names.
+- What's cooking shares the project filter and actions with Board. `src/lib/kitchen.ts` assigns each task a station. `Kitchen.tsx` combines summaries, plans, approvals, changes, splits, goals, pull requests, archives and backlog. Turn start times come from the current session's visible events in `db.rs`. `src/lib/matrix.ts` derives counts from explicit steps, checks or parts. `SignalMatrix.tsx` shares one animation loop across visible, moving signals and stops it for reduced motion.
 - Board and bulk actions are UI only: `Board.tsx`, `BulkBar.tsx`, `lib/board.ts`.
 
 Mocks for newer features live beside them (`src/lib/insights/mock.ts`, `src/lib/orchestrator/mock.ts`, `src/lib/review/mock.ts`) and are wired into `src/lib/mock.ts`.

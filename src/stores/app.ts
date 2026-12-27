@@ -950,6 +950,10 @@ function foldSummary(prev: Summary | undefined, id: string, seq: number | null, 
     next.lastSeq = Math.max(next.lastSeq, seq);
     next.lastActivityTs = ts;
   }
+  if (event.type === "turnStarted") next.turnStartedAt = ts;
+  if (event.type === "turnCompleted" || event.type === "sessionReset" || event.type === "exited") next.turnStartedAt = null;
+  if (event.type === "toolCall") next.activeTool = event.name;
+  else if (event.type === "toolResult" || event.type === "turnStarted" || next.turnStartedAt === null) next.activeTool = null;
   if (event.type === "message") next.lastAssistantText = event.text;
   else if (event.type === "userMessage") next.lastUserText = event.skill ? `/${event.skill} ${event.text}`.trim() : event.text;
   else if (event.type === "turnCompleted") {

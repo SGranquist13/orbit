@@ -4,7 +4,7 @@ import { Menu, ListRow } from "./ui";
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { Target, CookingPot, Blocks, ChevronDown, ChevronRight,  Clock, FolderPlus,  Inbox,  PanelLeft, Plus, Search, Settings } from "lucide-react";
+import { Target, GripHorizontal, Blocks, ChevronDown, ChevronRight,  Clock, FolderPlus,  Inbox,  PanelLeft, Plus, Search, Settings } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { attentionReason, hasApproval, isUnread } from "../lib/attention";
 import { archiveWithWorktree } from "../lib/archive";
@@ -51,7 +51,7 @@ export function Sidebar() {
     { label: "New chat", icon: Plus, shortcut: "workbench.newWorkspace", run: () => useApp.getState().setNewWorkspaceOpen(true) },
     { label: "Search", icon: Search, shortcut: "workbench.commandPalette", run: () => useApp.getState().setPaletteOpen(true) },
     { label: "Inbox", icon: Inbox, shortcut: "views.inbox", count: needsYou, active: view === "inbox", run: () => useApp.getState().setView(view === "inbox" ? "workspace" : "inbox") },
-    { label: "What's cooking", icon: CookingPot, shortcut: "views.cooking",
+    { label: "What's cooking", icon: GripHorizontal, shortcut: "views.cooking",
       count: workspaces.filter(w => w.status === "running" || goals[w.id]?.status === "running").length,
       active: view === "cooking" || view === "board", run: () => useApp.getState().setView("cooking") },
     { label: "Plugins", icon: Blocks, shortcut: "", active: view === "plugins", run: () => useApp.getState().openPlugins() },

@@ -105,28 +105,9 @@ One rounded container on `raised`, anchored to the bottom, centered with the tra
 
 ## What's cooking
 
-A live picture of everything Orbit is working on, so you can look once and know what is on the heat, what is ready and what needs you. It should be more useful than the board, and a pleasure to leave open. The kitchen is the layout and the art; the labels stay plain.
+Open the dashboard with Alt+4. Keep the title, clickable state counts, project filter and Kitchen / Board switcher together. Put Needs you first in full-width rows with actions in reach. Use a responsive grid for On the heat. Place Ready to serve and Prep side by side when space allows and stack them at narrow widths. Show recent history under Served today.
 
-```
- What's cooking          [All projects v]        [Kitchen | Board]
-
- NEEDS YOU
- (dish) Migrate billing       (dish) Invite expiry
- Wants to force push          Tests failed
- [Allow] [Deny]               [Open]
-
- ON THE HEAT
- (pan, steam) Token rotation  (pot, 3 burners) Refactor auth
- Editing session.rs, 4m       1 of 3 parts done
-
- READY TO SERVE                          PREP
- (plate) Extract sessions  +42 -28       Paginate members
- [Review] [Ship]                         Upgrade Stripe SDK
-
- SERVED TODAY  CSV export, Landing copy
-```
-
-**One dish is one workspace.** A split task is one large pot with a burner for each part; clicking it shows the parts.
+Each task appears once. Expand a split to see its parts. A part that needs intervention gets its own actionable row.
 
 | Station | Shows | From |
 |---|---|---|
@@ -138,18 +119,14 @@ A live picture of everything Orbit is working on, so you can look once and know 
 
 Derive stations in one pure, tested function beside `src/lib/board.ts`. Each workspace is in exactly one, and Needs you wins over the rest. `attentionReason` also reports plain "finished", which belongs in Ready to serve.
 
-**What a dish shows:** name, project, agent, one line of what is happening now, and time at that station. Show progress only when it is real: the agent's own plan, a goal's checks, or parts merged. Never invent a percentage.
+Show the task, project, agent and status in text. Active cards add elapsed time when known, current activity and diff counts. Show progress only from the agent's plan, goal checks or merged parts. Omit it if the total is unknown.
 
-**The art:** original 1-bit dithered dishes, matching the Orbit mark, drawn as SVG or with `src/lib/dither.tsx`. Choose the dish from a hash of the workspace id so it never changes. Greyscale, with colour only for state: `run` heat under a working dish, `ok` for ready, `warn` for needs you, `bad` smoke for failed. Steam moves only while the agent is active, and slows when it goes quiet.
+Use a regular matrix of small dots in place of illustrations. Use compact 28–40 px signals in rows and 60–80 px strips on active cards. Amber breathes slowly for requests, red crosses for failures, lavender flows for active agents, green settles on completion and dim neutral dots indicate queued work. Activity can influence intensity. Pause motion outside the viewport and honor reduced motion throughout.
 
-**Behaviour**
-- Click or Enter opens the workspace. Hover or focus shows the last message, branch, diff size and checks.
-- The main action is on the dish: Allow and Deny, Review, Ship, Start.
-- A dish moves smoothly when its state changes. With reduced motion, nothing animates.
-- Arrow keys move between dishes, and each has a full text label. The page must make sense read aloud with no art.
-- Needs you is first and never scrolls out of reach. It works with 1 dish and with 50, and at 960x600.
-- Empty: a clean stove, "Nothing cooking", and New chat.
-- **Board** stays as the second tab with all it does today: drag to start or dismiss, multi-select and bulk actions, and the project filter. `Alt+8` opens it.
+- Click or press Enter to open a workspace or inspect a split. Hover or focus for details. Arrow keys move between tasks. Each task has a complete accessible name.
+- Keep Allow, Deny, Open, Review, Ship and Start next to the task they affect.
+- Test empty, single, busy and 50-task projects down to 960×600. The empty view offers New chat in the selected project.
+- Board (Alt+8) retains drag to start or dismiss, multi-select, bulk actions and the project filter.
 
 ## Every other view
 

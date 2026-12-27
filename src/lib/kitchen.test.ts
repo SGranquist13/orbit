@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { dishShape, servedWindow, stationFor } from "./kitchen";
+import { servedWindow, stationFor } from "./kitchen";
 
 const now = 2 * servedWindow;
 
@@ -34,9 +34,4 @@ test("served is a rolling day using the merge or archive event", () => {
   expect(stationFor({ archivedAt: now - servedWindow }, now)).toBeNull();
   expect(stationFor({ pr: "MERGED", mergedAt: null }, now)).toBeNull();
   expect(stationFor({ pr: "MERGED", mergedAt: now + 1 }, now)).toBeNull();
-});
-
-test("dish art is stable across station changes and varies across workspaces", () => {
-  expect(dishShape("w1")).toBe("bowl");
-  expect(new Set(["w1","w2","w3","w4"].map(dishShape)).size).toBe(4);
 });
