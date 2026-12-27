@@ -217,7 +217,7 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
             on_agent_event(app, state, ws_id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: true, error: Some(error), interrupted: false });
         }
     }
-    let completion_guard = matches!(ev, AgentEvent::TurnCompleted { .. }).then(rewind::operation_lock);
+    let completion_guard = matches!(ev, AgentEvent::TurnCompleted { .. }).then(|| rewind::operation_lock(ws_id));
     pair::on_event(app, state, ws_id, &ev);
     preview::on_event(state, ws_id, &ev);
     let preview_changed = completion_guard.is_some().then(|| preview::changed(state, ws_id));
@@ -528,6 +528,10 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: 
         cfg,
         generation,
         Arc::new(move |ev| {
+            // A rewind can retire this session while its final event is queued.
+            // Check retirement after acquiring the workspace, before publishing.
+            let _turn = matches!(ev, AgentEvent::TurnCompleted { .. } | AgentEvent::Exited { .. })
+                .then(|| rewind::operation_lock(&id));
             if rewind::retired(generation) {
                 return;
             }
@@ -1009,7 +1013,7 @@ fn send(app: &AppHandle, state: &AppState, id: &str, display: String, skill: Opt
 #[allow(clippy::too_many_arguments)]
 fn send_with_images(app: &AppHandle, state: &AppState, id: &str, display: String, skill: Option<String>, payload: String, images: Vec<ImageRef>, files: Vec<FileRef>) -> anyhow::Result<()> {
     let result = {
-        let _operation = rewind::operation_lock();
+        let _operation = rewind::operation_lock(id);
         send_with_images_inner(app, state, id, display, skill, payload, images, files, None)
     };
     if let Err(e) = &result {
@@ -1050,7 +1054,7 @@ fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: 
             let note = gate.wait().await;
             // A cancelled split may have been waiting for setup before an
             // agent session existed. Check ownership again before dispatch.
-            let _operation = split.as_ref().map(|_| rewind::operation_lock());
+            let _operation = split.as_ref().map(|_| rewind::operation_lock(&ws.id));
             if let Some(split_id) = split {
                 let current = state.db().orchestration(&split_id);
                 if !matches!(current, Ok(Some(ref o)) if orchestrator::owns_split_turn(o, &ws.id)) {
@@ -1070,14 +1074,14 @@ fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: 
 }
 
 fn send_slack(app: &AppHandle, state: &AppState, id: &str, text: String) -> anyhow::Result<()> {
-    let _operation = rewind::operation_lock();
+    let _operation = rewind::operation_lock(id);
     send_with_images_inner(app, state, id, text.clone(), None, text, vec![], vec![], Some("slack".into()))
 }
 
 // MCP messages share the normal send path, operation lock and failure reporting.
 fn send_mcp(app: &AppHandle, state: &AppState, id: &str, text: String) -> anyhow::Result<()> {
     let result = {
-        let _operation = rewind::operation_lock();
+        let _operation = rewind::operation_lock(id);
         send_with_images_inner(app, state, id, text.clone(), None, text, vec![], vec![], Some("mcp".into()))
     };
     if let Err(e) = &result {
@@ -1361,7 +1365,7 @@ async fn mark_pr_ready(state: State<'_, AppState>, id: String, number: u64) -> C
 
 #[tauri::command]
 fn interrupt(app: AppHandle, state: State<AppState>, id: String) {
-    let _operation = rewind::operation_lock();
+    let _operation = rewind::operation_lock(&id);
     goals::pause_workspace(&app, &state, &id, "Interrupted");
     if let Some(h) = state.sessions_lock().get(&id) {
         h.send(Command::Interrupt);
@@ -1513,7 +1517,7 @@ fn usage_report(state: State<AppState>, since_ms: Option<i64>) -> CmdResult<usag
 /// Renames a workspace's display name (the branch and worktree stay as they are).
 #[tauri::command]
 fn change_workspace_model(app: AppHandle, state: State<AppState>, id: String, model: Option<String>) -> CmdResult<Workspace> {
-    let _operation = rewind::operation_lock();
+    let _operation = rewind::operation_lock(&id);
     let ws = state.db().change_model(&id,model.as_deref()).map_err(err)?;
     state.restart_session_if_idle(&id);
     emit_workspace(&app,&ws);

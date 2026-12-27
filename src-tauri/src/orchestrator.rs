@@ -606,7 +606,7 @@ fn prepare_resume(o: &mut OrchestrationView) -> CmdResult<Vec<usize>> {
 
 fn resume_part(app: &AppHandle, state: &AppState, part: &Part) -> CmdResult<()> {
     let id = part.workspace_id.as_deref().ok_or("Missing interrupted workspace")?;
-    let _operation = crate::rewind::operation_lock();
+    let _operation = crate::rewind::operation_lock(id);
     let ws = state.db().live_workspace(id).map_err(err)?;
     if ws.status == "running" {
         return Err("Workspace is already busy. Let it finish and review the existing work.".into());
@@ -714,8 +714,8 @@ pub async fn orchestrate_cancel(
     save(&state, &mut o)?;
     let (stop_app, stop_state) = (app.clone(), state.inner().clone());
     tauri::async_runtime::spawn_blocking(move || {
-        let _operation = crate::rewind::operation_lock();
         for ws in workspaces {
+            let _operation = crate::rewind::operation_lock(&ws);
             goals::pause_workspace(&stop_app, &stop_state, &ws, "Orchestration cancelled");
             if let Some(h) = stop_state.sessions_lock().get(&ws) {
                 h.send(Command::Interrupt);
@@ -803,7 +803,7 @@ async fn start_part(
     // Pin HEAD while holding the same locks as merges, then release before workspace setup.
     let (st, path) = (state.clone(), lead.path.clone());
     let tip = tauri::async_runtime::spawn_blocking(move || {
-        let _operation = crate::rewind::operation_lock();
+        let _operation = crate::rewind::operation_lock(&lead.id);
         let _git = trunk::lock();
         if st.db().workspace(&lead.id).map_err(err)?.status == "running" {
             return Ok(None);
@@ -939,7 +939,7 @@ async fn start_review(
         .map_err(err)?;
     let (st, work) = (state.clone(), part.clone());
     let tip = tauri::async_runtime::spawn_blocking(move || -> CmdResult<Option<String>> {
-        let _operation = crate::rewind::operation_lock();
+        let _operation = crate::rewind::operation_lock(&work.id);
         let _git = trunk::lock();
         if st.db().workspace(&work.id).map_err(err)?.status == "running" {
             return Ok(None);
@@ -1092,7 +1092,7 @@ async fn switch_part(
         .map_err(err)?;
     let (st, work, stop_app) = (state.clone(), old.clone(), app.clone());
     tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
-        let _operation = crate::rewind::operation_lock();
+        let _operation = crate::rewind::operation_lock(&work.id);
         goals::pause_workspace(&stop_app, &st, &work.id, "Agent limit; moving part");
         let _git = trunk::lock();
         trunk::commit_save_point(Path::new(&work.path), "wip: before agent limit fallback")
@@ -1246,7 +1246,7 @@ async fn merge_part(
     );
     let resolving = o.parts[i].status == "merging";
     let result = tauri::async_runtime::spawn_blocking(move || {
-        let _operation = crate::rewind::operation_lock();
+        let _operation = crate::rewind::operation_locks(&[&l.id, &p.id]);
         let _git = trunk::lock();
         if st.db().workspace(&l.id).map_err(err)?.status == "running"
             || st.db().workspace(&p.id).map_err(err)?.status == "running"
@@ -1317,7 +1317,7 @@ async fn merge_part(
             // Recheck under operation lock; a user turn may have started during the blocking job.
             let (app, st, id) = (app.clone(), state.clone(), lead.id.clone());
             let sent = tauri::async_runtime::spawn_blocking(move || -> CmdResult<bool> {
-                let _operation = crate::rewind::operation_lock();
+                let _operation = crate::rewind::operation_lock(&id);
                 if st.db().workspace(&id).map_err(err)?.status == "running" {
                     return Ok(false);
                 }
@@ -1405,7 +1405,7 @@ async fn advance_locked(app: &AppHandle, state: &AppState, id: &str) {
         let (st, lead_id, check_app) = (state.clone(), o.lead_workspace_id.clone(), app.clone());
         let result = tauri::async_runtime::spawn_blocking(move || -> CmdResult<FinalCheck> {
             let (ws, generation) = {
-                let _operation = crate::rewind::operation_lock();
+                let _operation = crate::rewind::operation_lock(&lead_id);
                 let ws = st.db().workspace(&lead_id).map_err(err)?;
                 if ws.status == "running" {
                     return Ok(FinalCheck::Deferred);
@@ -1416,7 +1416,7 @@ async fn advance_locked(app: &AppHandle, state: &AppState, id: &str) {
             let head = git::run(Path::new(&ws.path), &["rev-parse", "HEAD"]).map_err(err)?;
             let checked = trunk::resolve_command(&st, &ws)
                 .map(|cmd| crate::turn_checks::run_check(&st, Path::new(&ws.path), &cmd));
-            let _operation = crate::rewind::operation_lock();
+            let _operation = crate::rewind::operation_lock(&lead_id);
             let fresh = st.db().workspace(&lead_id).map_err(err)?;
             if fresh.status == "running"
                 || crate::turn_checks::generation(&lead_id) != generation
@@ -1622,7 +1622,7 @@ fn enqueue_completion(
                     let (stop_app, stop_state, stop_ws) =
                         (app.clone(), state.clone(), workspace.clone());
                     let _ = tauri::async_runtime::spawn_blocking(move || {
-                        let _operation = crate::rewind::operation_lock();
+                        let _operation = crate::rewind::operation_lock(&stop_ws);
                         if goals::active(&stop_state, &stop_ws) {
                             goals::pause_workspace(
                                 &stop_app,

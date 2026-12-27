@@ -247,7 +247,7 @@ fn run_job(app: &AppHandle, state: &AppState, id: &str, job: Job) {
     let max = settings.turn_check_retries as u32;
     let attempts = WORKSPACES.lock().unwrap().get(id).unwrap().attempts;
     {
-        let _operation = crate::rewind::operation_lock();
+        let _operation = crate::rewind::operation_lock(id);
         if !current(id, job.generation) {
             return;
         }
@@ -267,7 +267,7 @@ fn run_job(app: &AppHandle, state: &AppState, id: &str, job: Job) {
     }
     let result = run_check(state, wt, &command);
     // Serialize the stale check and send against composer sends and rewind operations.
-    let _operation = crate::rewind::operation_lock();
+    let _operation = crate::rewind::operation_lock(id);
     if !current(id, job.generation) {
         return;
     }

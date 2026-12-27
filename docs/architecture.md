@@ -44,7 +44,7 @@ Each file opens with a `//!` header; read it before editing. Settings live in `s
 
 **Turn lifecycle.** `on_agent_event` in `lib.rs` is the hub: `pair`, `preview`, `goals`, `turn_checks` see every event; at `TurnCompleted` the save point runs, then `attempts`, `deps`, `pr_comments`, `orchestrator`, `slack`, `review` and `routines` finish the turn, and `goals::after_turn` or `turn_checks::after_turn` decides whether to send feedback. Anything new that reacts to a finished turn goes here, and the order matters: a goal or orchestrated turn must not also raise the ordinary "finished" notification.
 
-**Two locks besides `db()`.** `rewind::operation_lock()` (reentrant per thread, global across workspaces) guards turn completion, rewind, goals and orchestration changes. `trunk::lock()` guards mutating git calls. Never hold either across a model call you add.
+**Workspace and Git locks.** Take `rewind::operation_lock(workspace_id)` before Git or the database for turn completion, rewind, goals and split changes. It is reentrant on the owning thread. Reserve both workspaces at once with `operation_locks` for a split merge. Never wait for another workspace while holding one. The turn's operation guard stays in the parent while its save thread uses `trunk::save_lock()` for its own worktree index. Other Git mutations take `trunk::lock()` exclusively. Never hold either Git guard across a model call.
 
 - `memory.rs`: user and per-repo Markdown notes given to every agent, plus suggested entries awaiting approval. UI `Memory.tsx`, store `stores/memory.ts`.
 - `handoff_brief.rs`: pure rendering of the brief that seeds a new session.

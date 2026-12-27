@@ -10,16 +10,22 @@ use crate::git;
 use crate::{emit_workspace, err, AppState, CmdResult};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::RwLock;
 use std::time::Duration;
 use tauri::{AppHandle, State};
 
-/// Serialises Orbit's own mutating git operations (commit, reset, rebase) so they never trip over
-/// each other's `index.lock`.
-static GIT_LOCK: Mutex<()> = Mutex::new(());
+/// Each workspace owns a separate worktree index. Turn completion holds
+/// that workspace's operation lock across the whole save, including the
+/// optional message provider. Independent saves may share this gate. Git
+/// actions that can touch multiple worktrees still take it exclusively.
+static GIT_LOCK: RwLock<()> = RwLock::new(());
 
-pub(crate) fn lock() -> std::sync::MutexGuard<'static, ()> {
-    GIT_LOCK.lock().unwrap_or_else(|p| p.into_inner())
+pub(crate) fn lock() -> std::sync::RwLockWriteGuard<'static, ()> {
+    GIT_LOCK.write().unwrap_or_else(|p| p.into_inner())
+}
+
+pub(crate) fn save_lock() -> std::sync::RwLockReadGuard<'static, ()> {
+    GIT_LOCK.read().unwrap_or_else(|p| p.into_inner())
 }
 
 // ---- pure logic ----
@@ -295,24 +301,29 @@ pub fn save_point(app: &AppHandle, state: &AppState, ws_id: &str) -> Option<Stri
         Ok(w) => w,
         Err(_) => return None,
     };
-    let mut saved = true;
-    // A Simplify step commits (or reverts) its own result; a save point would swallow it as `wip:`.
-    if settings.save_commits && !crate::simplify::active(ws_id) {
+    // A Simplify step commits (or reverts) its own result. Prepare the
+    // optional message before taking the Git guard, outside any model wait.
+    let path = Path::new(&ws.path);
+    let message = (settings.save_commits && !crate::simplify::active(ws_id)).then(|| {
         let text = state.db().last_user_text(ws_id).unwrap_or_default();
-        let msg = if settings.commit_messages == "model" { written_message(state, &settings, Path::new(&ws.path), &text) } else { wip_message(&text) };
-        let _g = lock();
-        if let Err(e) = commit_save_point(Path::new(&ws.path), &msg) {
-            saved = false;
-            eprintln!("save point for {} failed: {e}", ws.name);
-        }
-    }
-    // A dirty tree without save commits has no accurate checkpoint. Never attach an older SHA.
-    let sha = {
-        let _g = lock();
-        if saved && git::is_clean(Path::new(&ws.path)) {
-            git::run(Path::new(&ws.path), &["rev-parse", "HEAD"]).ok()
+        if settings.commit_messages == "model" {
+            written_message(state, &settings, path, &text)
         } else {
-            None
+            wip_message(&text)
+        }
+    });
+    // Read HEAD in the same critical section as the commit so a rebase or
+    // rewind cannot slip in between them. Never attach an older SHA on error.
+    let sha = {
+        let _git = save_lock();
+        let saved = message.as_deref().map(|msg| commit_save_point(path, msg)).transpose();
+        match saved {
+            Err(e) => {
+                eprintln!("save point for {} failed: {e}", ws.name);
+                None
+            }
+            Ok(_) if git::is_clean(path) => git::run(path, &["rev-parse", "HEAD"]).ok(),
+            Ok(_) => None,
         }
     };
     let base = state.db().repo(&ws.repo_id).map(|r| r.base_branch).unwrap_or_default();
@@ -324,7 +335,7 @@ pub fn save_point(app: &AppHandle, state: &AppState, ws_id: &str) -> Option<Stri
 
 /// Stages everything and returns (stat, diff) of what a save point would commit; None when the tree is clean.
 fn staged_summary(worktree: &Path) -> Option<(String, String)> {
-    let _g = lock();
+    let _g = save_lock();
     if git::is_clean(worktree) {
         return None;
     }

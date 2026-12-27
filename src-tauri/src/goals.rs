@@ -528,7 +528,7 @@ fn record_signature(history: &mut Vec<TurnSig>, sig: TurnSig) {
 }
 
 pub fn after_turn(app: &AppHandle, state: &AppState, id: &str) {
-    let _operation = crate::rewind::operation_lock();
+    let _operation = crate::rewind::operation_lock(id);
     let owned = {
         let mut all = STAGES.lock().unwrap();
         let Some(stage) = all.get_mut(id).filter(|s| s.waiting) else {
@@ -692,7 +692,7 @@ fn run_turn(app: &AppHandle, state: &AppState, mut g: Goal, events: Vec<AgentEve
                 }
             }
         }
-        let _operation = crate::rewind::operation_lock();
+        let _operation = crate::rewind::operation_lock(&g.workspace_id);
         if !current(state, &g, epoch) {
             return Ok(());
         }
@@ -790,7 +790,7 @@ fn run_turn(app: &AppHandle, state: &AppState, mut g: Goal, events: Vec<AgentEve
         Ok(())
     })();
     if let Err(error) = result {
-        let _operation = crate::rewind::operation_lock();
+        let _operation = crate::rewind::operation_lock(&g.workspace_id);
         if current(state, &g, epoch) {
             let workspace = state.db().workspace(&g.workspace_id).ok();
             let message = error.to_string();
@@ -824,7 +824,7 @@ pub async fn goal_start(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn start_inner(app: &AppHandle, state: &AppState, workspace_id: String, objective: String, checks: Vec<String>, max_turns: Option<u32>, max_tokens: Option<u64>, max_minutes: Option<u32>, test_first: bool) -> Result<Goal, String> {
-    let _operation = crate::rewind::operation_lock();
+    let _operation = crate::rewind::operation_lock(&workspace_id);
     let ws = state.db().workspace(&workspace_id).map_err(crate::err)?;
     if ws.status == "running"
         || active(state, &workspace_id)
@@ -911,9 +911,16 @@ pub(crate) fn start_inner(app: &AppHandle, state: &AppState, workspace_id: Strin
     }
     Ok(g)
 }
+// The workspace for a goal is immutable. Drop the database guard before
+// waiting, then have the caller reload the goal under its workspace lock.
+fn lock_goal(state: &AppState, id: &str) -> Result<crate::rewind::OperationGuard, String> {
+    let g = state.db().goal(id).map_err(crate::err)?.ok_or("Goal not found")?;
+    Ok(crate::rewind::operation_lock(&g.workspace_id))
+}
+
 #[tauri::command]
 pub fn goal_pause(app: AppHandle, state: State<AppState>, id: String) -> Result<Goal, String> {
-    let _operation = crate::rewind::operation_lock();
+    let _operation = lock_goal(&state, &id)?;
     let g = state
         .db()
         .goal(&id)
@@ -940,7 +947,7 @@ pub(crate) fn resume_inner(
     id: String,
     extra_turns: Option<u32>,
 ) -> Result<Goal, String> {
-    let _operation = crate::rewind::operation_lock();
+    let _operation = lock_goal(state, &id)?;
     let mut g = state
         .db()
         .goal(&id)
@@ -984,7 +991,7 @@ pub(crate) fn resume_inner(
 }
 #[tauri::command]
 pub fn goal_stop(app: AppHandle, state: State<AppState>, id: String) -> Result<Goal, String> {
-    let _operation = crate::rewind::operation_lock();
+    let _operation = lock_goal(&state, &id)?;
     let g = state
         .db()
         .goal(&id)
