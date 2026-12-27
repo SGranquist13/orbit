@@ -1,4 +1,3 @@
-import { Dialog } from "./ui";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { FileText, ImageOff, LoaderCircle, X } from "lucide-react";
@@ -6,7 +5,7 @@ import { openPath } from "@tauri-apps/plugin-opener";
 import { api, type FileRef, type ImageRef } from "../lib/ipc";
 import { formatSize, middleTruncate } from "../lib/images";
 import { useApp } from "../stores/app";
-import { cn } from "./ui";
+import { Dialog, IconButton, cn } from "./ui";
 
 // Promise-deduped cache: one read per workspace+path for the life of the page.
 const cache = new Map<string, Promise<string>>();
@@ -63,6 +62,9 @@ export function ChatImage({ workspaceId, image, className }: { workspaceId: stri
         type="button"
         data-chat-image
         title={name}
+        aria-label={`View ${name}`}
+        aria-haspopup="dialog"
+        disabled={!src}
         onClick={() => src && setOpen(true)}
         className={cn(
           "block overflow-hidden rounded-[4px] border-[1.5px] border-line bg-panel hover:border-line-strong",
@@ -78,33 +80,15 @@ export function ChatImage({ workspaceId, image, className }: { workspaceId: stri
 }
 
 export function Lightbox({ src, name, onClose }: { src: string; name: string; onClose: () => void }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
   return createPortal(
-    <Dialog aria-label="Image viewer" data-lightbox className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-3 bg-overlay p-6" onDismiss={onClose}>
-      <button
-        onClick={onClose}
-        aria-label="Close"
-        className="absolute right-4 top-4 grid size-8 place-items-center rounded-[4px] border-[1.5px] border-line-strong bg-raised text-dim hover:text-fg"
-      >
-        <X className="size-4" />
-      </button>
-      <img
-        src={src}
-        alt={name}
-        onMouseDown={(e) => e.stopPropagation()}
-        className="max-h-[90vh] max-w-[90vw] rounded-[4px] border-[1.5px] border-line-strong bg-panel object-contain shadow-hard"
-      />
-      <span className="rounded-[3px] bg-raised px-2 py-0.5 text-[11.5px] font-medium text-dim">{name}</span>
+    <Dialog aria-label="Image viewer" data-lightbox className="fixed inset-0 z-[100] grid place-items-center bg-overlay" onDismiss={onClose}>
+      <figure className="flex max-w-[94vw] flex-col rounded-md border border-line-strong bg-raised shadow-pop">
+        <figcaption className="flex items-center justify-between gap-3 border-b border-line px-3 py-2 text-[13px] font-medium">
+          <span title={name} className="min-w-0 truncate">{name}</span>
+          <IconButton label="Close" onClick={onClose}><X className="size-4" /></IconButton>
+        </figcaption>
+        <img src={src} alt={name} className="max-h-[calc(100dvh-96px)] min-w-0 rounded-b-md bg-panel object-contain" />
+      </figure>
     </Dialog>,
     document.body,
   );
