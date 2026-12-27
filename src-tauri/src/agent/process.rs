@@ -230,7 +230,7 @@ pub fn fallback_dirs(bin: &str, home: Option<&Path>) -> Vec<PathBuf> {
 pub fn command(bin: &str, args: &[String], cwd: &Path) -> anyhow::Result<Command> {
     let path = resolve(bin)?;
     if !cwd.is_dir() {
-        return Err(anyhow!("working directory does not exist: {}", cwd.display()));
+        return Err(anyhow!("{}", crate::git::missing_folder(cwd)));
     }
     let mut cmd = Command::new(path);
     cmd.args(args)

@@ -44,6 +44,8 @@ fn exec_raw(program: &str, cwd: &Path, args: &[&str]) -> anyhow::Result<String> 
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     let out = match crate::agent::process::spawn_std(&mut cmd).and_then(|child| child.wait_with_output()) {
         Ok(o) => o,
+        // Starting in a folder that is gone also reports NotFound.
+        Err(_) if !cwd.is_dir() => return Err(anyhow!(missing_folder(cwd))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(anyhow!(not_installed(program))),
         Err(e) => return Err(anyhow::Error::new(e).context(format!("{program} {}", args.join(" ")))),
     };
@@ -188,6 +190,11 @@ fn safe_args(mut args: Vec<String>) -> Vec<String> {
     };
     args.splice(i + 1..i + 1, flags.iter().map(|f| f.to_string()));
     args
+}
+
+/// What users see when a worktree or project folder was moved or deleted outside Orbit.
+pub fn missing_folder(path: &Path) -> String {
+    format!("The folder {} is missing. Put it back, or for a chat, archive it and restore it to recreate the folder from its branch.", path.display())
 }
 
 /// "`gh` is not installed or not on PATH (…)": what users see when a tool can't be spawned.
@@ -641,6 +648,12 @@ mod tests {
         let e = exec("orbit-no-such-tool-xyz", Path::new("."), &["--version"]).unwrap_err();
         assert!(format!("{e:#}").contains("`orbit-no-such-tool-xyz` is not installed or not on PATH"));
         assert!(not_installed("gh").contains("cli.github.com"));
+    }
+
+    #[test]
+    fn missing_folder_is_not_reported_as_a_missing_program() {
+        let e = exec("git", Path::new("orbit-no-such-folder"), &["status"]).unwrap_err().to_string();
+        assert!(e.contains("is missing") && !e.contains("not installed"), "{e}");
     }
 
     #[test]

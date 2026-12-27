@@ -12,6 +12,7 @@ import { waitingLabel } from "../lib/forecast";
 import { diffTotals, useApp } from "../stores/app";
 
 import { usePrReview } from "../stores/prReview";
+import { actionFailure } from "../lib/actionErrors";
 import { useRelease } from "../stores/release";
 import { TargetBadge } from "./TargetBadge";
 import { askToTrust } from "./ProjectTrust";
@@ -24,7 +25,7 @@ export async function pickRepo() {
     if (!repo.trusted) askToTrust(repo.id);
     return repo;
   } catch (e) {
-    useApp.getState().setError(`Couldn’t add project. ${String(e)} Choose a local Git repository and try again.`);
+    useApp.getState().setError(actionFailure("Couldn’t add project.", e, "Choose a local Git repository and try again."));
     return null;
   }
 }

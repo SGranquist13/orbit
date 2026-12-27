@@ -605,7 +605,7 @@ async fn add_repo_at(state: &AppState, path: String) -> CmdResult<Repo> {
         }
         // Inspected as untrusted: nothing its configuration names may run.
         git::distrust(Path::new(&path));
-        let top = git::toplevel(Path::new(&path)).map_err(|_| format!("{path} is not a git repository"))?;
+        let top = git::toplevel(Path::new(&path)).map_err(|e| unreadable_repo(&path, &format!("{e:#}")))?;
         git::distrust(&top);
         let name = top.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
         Ok(Repo {
@@ -628,6 +628,23 @@ async fn add_repo_at(state: &AppState, path: String) -> CmdResult<Repo> {
     // Also on failure, so that a trusted folder looked at above is trusted again.
     trust::sync_git(state);
     added
+}
+
+/// Why a chosen folder can't be added. Git refuses some real repositories (another account owns the
+/// folder, broken configuration), and its own message then says how to fix it.
+fn unreadable_repo(path: &str, git_error: &str) -> String {
+    if git_error.contains("not a git repository") {
+        format!("{path} is not a git repository")
+    } else {
+        format!("Git couldn't read {path}: {git_error}")
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn unreadable_repo_keeps_gits_reason() {
+    assert_eq!(unreadable_repo("x", "fatal: not a git repository"), "x is not a git repository");
+    assert!(unreadable_repo("x", "fatal: detected dubious ownership").contains("dubious ownership"));
 }
 
 /// Records the user's trust decision. Withdrawing it also stops what the project is running.
@@ -1135,7 +1152,7 @@ fn send_with_images(app: &AppHandle, state: &AppState, id: &str, display: String
         send_with_images_inner(app, state, id, display, skill, payload, images, files, None)
     };
     if let Err(e) = &result {
-        on_agent_event(app, state, id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: true, error: Some(e.to_string()), interrupted: false });
+        report_send_failure(app, state, id, e);
     }
     result
 }
@@ -1188,7 +1205,9 @@ fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: 
                     return;
                 }
             }
-            let _ = deliver_message(&app, &state, &ws, format!("{note}{payload}"), images, automated);
+            if let Err(e) = deliver_message(&app, &state, &ws, format!("{note}{payload}"), images, automated) {
+                report_send_failure(&app, &state, &ws.id, &e);
+            }
         });
         return Ok(());
     }
@@ -1196,8 +1215,20 @@ fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: 
 }
 
 fn send_slack(app: &AppHandle, state: &AppState, id: &str, text: String) -> anyhow::Result<()> {
-    let _operation = rewind::operation_lock(id);
-    send_with_images_inner(app, state, id, text.clone(), None, text, vec![], vec![], Some("slack".into()))
+    let result = {
+        let _operation = rewind::operation_lock(id);
+        send_with_images_inner(app, state, id, text.clone(), None, text, vec![], vec![], Some("slack".into()))
+    };
+    if let Err(e) = &result {
+        report_send_failure(app, state, id, e);
+    }
+    result
+}
+
+/// Ends the turn visibly when a message could not be delivered: it is already in the transcript, and
+/// callers waiting for TurnCompleted (Simplify, routines) would hang. Report each failure once.
+fn report_send_failure(app: &AppHandle, state: &AppState, id: &str, e: &anyhow::Error) {
+    on_agent_event(app, state, id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: true, error: Some(e.to_string()), interrupted: false });
 }
 
 // MCP messages share the normal send path, operation lock and failure reporting.
@@ -1207,7 +1238,7 @@ fn send_mcp(app: &AppHandle, state: &AppState, id: &str, text: String) -> anyhow
         send_with_images_inner(app, state, id, text.clone(), None, text, vec![], vec![], Some("mcp".into()))
     };
     if let Err(e) = &result {
-        on_agent_event(app, state, id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: true, error: Some(e.to_string()), interrupted: false });
+        report_send_failure(app, state, id, e);
     }
     result
 }
@@ -1243,17 +1274,12 @@ fn deliver_message(app: &AppHandle, state: &AppState, ws: &Workspace, payload: S
         });
         return Ok(());
     }
-    // A session that cannot start (binary missing, bad cwd) must end the turn visibly: the message is
-    // already in the transcript, and callers waiting for TurnCompleted (Simplify, routines) would hang.
-    let fail = |e: anyhow::Error| {
-        on_agent_event(app, state, id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: true, error: Some(e.to_string()), interrupted: false });
-        e
-    };
-    let handle = ensure_session(app, state, ws, automated).map_err(fail)?;
+    // Callers report a failure here (binary missing, bad cwd) with `report_send_failure`.
+    let handle = ensure_session(app, state, ws, automated)?;
     if !handle.send(Command::User { text: payload.clone(), images: images.clone() }) {
         // Session died between lookup and send: drop it and retry once with a fresh process.
         state.sessions_lock().remove(id);
-        ensure_session(app, state, ws, automated).map_err(fail)?.send(Command::User { text: payload, images });
+        ensure_session(app, state, ws, automated)?.send(Command::User { text: payload, images });
     }
     state.db().set_setting(&format!("rewind_note:{id}"), "")?;
     let ws = state.db().set_status(id, "running")?;
