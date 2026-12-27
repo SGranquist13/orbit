@@ -29,6 +29,12 @@ Limits:
 - Changing the local model server URL keeps the saved API key, which is then sent to the new URL.
 - The interface can still start terminals and commands as your Windows user, so this does not contain a compromised window.
 
+## Secrets given to agents
+
+- Claude reads MCP servers from a plain-text file in `~/.orbit/mcp/`, one per session, written only when a server is enabled. It is removed when the session exits or fails to start, when the workspace is archived, at exit and at the next start. A crash leaves it until then. On Unix the file mode is 0600. On Windows Orbit sets no ACL of its own: the file inherits from the Orbit home, which under your user profile admits you, SYSTEM and Administrators. An `ORBIT_HOME` elsewhere inherits that folder's permissions.
+- Codex receives MCP environment and header values as `-c` command-line arguments. They are readable from the process list while the session runs, by other processes of the same user and by administrators.
+- MCP servers are not sent to SSH or Docker targets.
+
 To remove local data, first preserve uncommitted work, revoke devices and tokens, stop agents and close Orbit. Remove managed worktrees through Git, then remove the verified Orbit home including backups and any separate exports. Clear WebView site storage for [local preferences](../src/lib/theme.ts). This leaves external repositories, provider records, CLI credentials and copies held elsewhere for separate removal. See [workspace lifecycle](../src-tauri/src/lib.rs), [Git operations](../src-tauri/src/git.rs) and [mobile revocation](../src-tauri/src/remote/mod.rs).
 
 The [release workflow](../.github/workflows/release.yml) generates [a lockfile inventory and SHA-256 checksums](../scripts/sbom.ts). The inventory includes optional and build packages. Checksums alone cannot authenticate the publisher.

@@ -475,13 +475,10 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: 
     let settings_local_ollama_url = settings.ollama_url();
     let servers = mcp::list(&state.db())?;
     let mcp_servers = mcp::effective(&servers, &ws.disabled_mcp_servers);
-    let mcp_config = if kind == AgentKind::Claude {
-        Some(mcp::write_claude_config(&state.home, &ws.id, &mcp_servers)?)
-    } else { None };
     let mut cfg = SessionConfig {
         transport,
         mcp_servers,
-        mcp_config,
+        mcp_config: None,
         kind,
         cwd: PathBuf::from(&ws.path),
         model: ws.model.clone(),
@@ -508,10 +505,17 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: 
         }
         if targets::refuses(ws, mcp) {
             cfg.mcp_servers.clear();
-            cfg.mcp_config = None;
         }
         cfg.local_url = None;
     }
+    // Written last, after anything that can refuse the session. The event sink owns the file, so it
+    // goes when the session exits, or when the sink is dropped because the spawn failed.
+    let config_file = match kind {
+        AgentKind::Claude => mcp::write_claude_config(&state.home, &ws.id, &cfg.mcp_servers)?,
+        AgentKind::Codex => None,
+    };
+    cfg.mcp_config = config_file.as_ref().map(|f| f.path().to_path_buf());
+    let config_file = Mutex::new(config_file);
     let (app2, state2, id) = (app.clone(), state.clone(), ws.id.clone());
     let generation = agent::next_generation();
     if capped {
@@ -529,6 +533,10 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: 
         cfg,
         generation,
         Arc::new(move |ev| {
+            // Before the retirement check: a retired session's file must go too.
+            if matches!(ev, AgentEvent::Exited { .. }) {
+                drop(relock(&config_file).take());
+            }
             // A rewind can retire this session while its final event is queued.
             // Check retirement after acquiring the workspace, before publishing.
             let _turn = matches!(ev, AgentEvent::TurnCompleted { .. } | AgentEvent::Exited { .. })
@@ -1659,7 +1667,9 @@ pub(crate) async fn archive_inner(state: &AppState, id: &str, remove_worktree: b
             .map_err(err)?
             .map_err(err)?;
     }
-    state.db().archive_workspace(&id).map_err(err)
+    state.db().archive_workspace(&id).map_err(err)?;
+    mcp::remove_workspace_configs(&state.home, &id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -1859,6 +1869,7 @@ async fn cleanup_merged_worktrees(state: State<'_, AppState>, dry_run: bool) -> 
             continue;
         }
         state.db().archive_workspace(&ws.id).map_err(err)?;
+        mcp::remove_workspace_configs(&state.home, &ws.id);
         done.push(c);
     }
     Ok(done)
@@ -1986,6 +1997,7 @@ pub fn run() {
                 eprintln!("failed to install shipkit: {e}");
             }
             diagnostics::startup(&home);
+            mcp::sweep_configs(&home);
             let rate_limits = Mutex::new(usage::RateLimitStore::load(&db));
             let state: AppState = Arc::new(Inner { db: Mutex::new(db), rate_limits, sessions: Mutex::default(), role_notices: Mutex::default(), home });
             transcript_search::start(state.clone());
@@ -2236,8 +2248,12 @@ pub fn run() {
         })
         .build(context)
         .expect("error while building tauri application")
-        .run(|_, event| {
-            if matches!(event, tauri::RunEvent::Exit) { code::pty::close_all(); setup::close_all(); }
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                code::pty::close_all();
+                setup::close_all();
+                if let Some(state) = app.try_state::<AppState>() { mcp::sweep_configs(&state.home); }
+            }
         });
 }
 

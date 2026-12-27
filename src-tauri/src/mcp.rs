@@ -6,6 +6,7 @@ use std::time::Duration;
 use anyhow::{anyhow, bail, Context};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::io::Write as _;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 pub const KEY: &str = "mcp_servers";
@@ -192,16 +193,76 @@ pub fn codex_args(servers: &[McpServer]) -> Vec<String> {
     args
 }
 
-pub fn write_claude_config(home: &Path, workspace: &str, servers: &[McpServer]) -> anyhow::Result<PathBuf> {
+/// One session's generated `--mcp-config` file. Dropping it deletes the file.
+pub struct ConfigFile(PathBuf);
+
+impl ConfigFile {
+    pub fn path(&self) -> &Path { &self.0 }
+}
+
+impl Drop for ConfigFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn check_workspace_id(workspace: &str) -> anyhow::Result<()> {
     // Workspace IDs are normally UUIDs; keep the generated file inside the MCP directory.
     if workspace.is_empty() || !workspace.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
         bail!("Invalid workspace id for MCP config");
     }
+    Ok(())
+}
+
+/// Writes a new, uniquely named config for one session; `None` when there are no servers (the flag
+/// is then left off: without `--strict-mcp-config` an empty file adds and isolates nothing).
+/// The file holds plain-text values. It is 0600 on Unix; on Windows it inherits the ACL of the
+/// Orbit home, which under the user profile admits that user, SYSTEM and Administrators.
+pub fn write_claude_config(home: &Path, workspace: &str, servers: &[McpServer]) -> anyhow::Result<Option<ConfigFile>> {
+    check_workspace_id(workspace)?;
+    if servers.is_empty() { return Ok(None); }
     let dir = home.join("mcp");
     std::fs::create_dir_all(&dir)?;
-    let path = dir.join(format!("{workspace}.json"));
-    std::fs::write(&path, serde_json::to_vec_pretty(&claude_config(servers))?)?;
-    Ok(path)
+    let name = format!("{workspace}.{}.json", uuid::Uuid::new_v4().simple());
+    let temp = ConfigFile(dir.join(format!("{name}.tmp")));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(temp.path())?;
+    file.write_all(&serde_json::to_vec_pretty(&claude_config(servers))?)?;
+    drop(file);
+    let path = dir.join(name);
+    std::fs::rename(temp.path(), &path)?;
+    Ok(Some(ConfigFile(path)))
+}
+
+fn remove_configs(home: &Path, matches: impl Fn(&str) -> bool) {
+    let Ok(entries) = std::fs::read_dir(home.join("mcp")) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if (name.ends_with(".json") || name.ends_with(".tmp")) && matches(&name) {
+            if let Err(e) = std::fs::remove_file(entry.path()) {
+                eprintln!("could not remove a generated MCP config: {e}");
+            }
+        }
+    }
+}
+
+/// Removes files left by a crash or a quit. Call at startup before any session, and at exit.
+pub fn sweep_configs(home: &Path) {
+    remove_configs(home, |_| true);
+}
+
+/// Removes an archived workspace's files. Workspace ids have no `.`, so the prefix is exact.
+pub fn remove_workspace_configs(home: &Path, workspace: &str) {
+    if check_workspace_id(workspace).is_ok() {
+        remove_configs(home, |name| name.strip_prefix(workspace).is_some_and(|rest| rest.starts_with('.')));
+    }
 }
 
 pub fn import_config(config: &Value) -> Vec<McpServer> {
@@ -390,15 +451,50 @@ mod tests {
         assert!(import_config(&json!({})).is_empty());
     }
 
+    fn names(home: &Path) -> Vec<String> {
+        let mut out: Vec<String> = std::fs::read_dir(home.join("mcp")).unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        out.sort();
+        out
+    }
+
     #[test]
-    fn writes_and_replaces_workspace_config() {
+    fn config_files_are_per_session_private_and_removed_with_their_owner() {
         let home = tempfile::tempdir().unwrap();
-        let path = write_claude_config(home.path(), "workspace-1", &[sample()]).unwrap();
-        assert_eq!(path, home.path().join("mcp/workspace-1.json"));
-        assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(&path).unwrap()).unwrap(), claude_config(&[sample()]));
-        write_claude_config(home.path(), "workspace-1", &[]).unwrap();
-        assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(path).unwrap()).unwrap(), claude_config(&[]));
-        assert!(write_claude_config(home.path(), "../escape", &[]).is_err());
+        assert!(write_claude_config(home.path(), "workspace-1", &[]).unwrap().is_none());
+        assert!(!home.path().join("mcp").exists());
+        let old = write_claude_config(home.path(), "workspace-1", &[sample()]).unwrap().unwrap();
+        let new = write_claude_config(home.path(), "workspace-1", &[sample()]).unwrap().unwrap();
+        assert_ne!(old.path(), new.path());
+        assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(new.path()).unwrap()).unwrap(), claude_config(&[sample()]));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(new.path()).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        // An old session's cleanup leaves its replacement's file alone, and no temp file remains.
+        let kept = new.path().to_path_buf();
+        drop(old);
+        assert!(kept.exists());
+        assert_eq!(names(home.path()).len(), 1);
+        drop(new);
+        assert!(!kept.exists());
+        assert!(write_claude_config(home.path(), "../escape", &[sample()]).is_err());
+    }
+
+    #[test]
+    fn archive_and_startup_remove_leftover_configs() {
+        let home = tempfile::tempdir().unwrap();
+        sweep_configs(home.path());
+        let dir = home.path().join("mcp");
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["w.json", "w.abc.json", "w.abc.json.tmp", "w-2.abc.json", "other.json", "note.txt"] {
+            std::fs::write(dir.join(name), "{}").unwrap();
+        }
+        remove_workspace_configs(home.path(), "w");
+        assert_eq!(names(home.path()), ["note.txt", "other.json", "w-2.abc.json"]);
+        sweep_configs(home.path());
+        assert_eq!(names(home.path()), ["note.txt"]);
     }
 
     fn secretive(id: &str) -> McpServer {
