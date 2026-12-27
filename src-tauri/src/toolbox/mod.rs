@@ -6,16 +6,20 @@ mod agent;
 pub mod config;
 mod engine;
 mod exec;
+mod lanes;
 mod prompts;
 pub mod runs;
 mod store;
 
+use crate::agent::AgentEvent;
 use crate::{err, relock, AppHandle, AppState, CmdResult};
 use config::{Source, Toolbox};
 use runs::{Cancel, Internal, Plan, Record, RunState, ToolboxRun};
 use serde::Serialize;
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use tauri::State;
+
 
 /// Longest task text.
 const TASK_BYTES: usize = 20_000;
@@ -60,6 +64,23 @@ pub(crate) fn resolve(state: &AppState, repo_id: &str, override_id: Option<&str>
     // Built-in and saved toolboxes are the user's own; only the project's file needs a yes.
     let commands_approved = source != Source::Project || commands.is_empty() || state.db().commands_approved(repo_id, &commands_hash)?;
     Ok(Resolution { toolbox, source, commands, commands_approved, commands_hash, problem })
+}
+
+/// A run planned from the project's file only ever runs those commands, and only while they are
+/// both approved and still what the file says.
+pub(crate) fn commands_still_approved(state: &AppState, repo_id: &str, toolbox: &Toolbox) -> Result<(), String> {
+    if config::commands(toolbox).is_empty() {
+        return Ok(());
+    }
+    let now = resolve(state, repo_id, Some(config::PROJECT_ID)).map_err(err)?;
+    let planned = config::commands_hash(toolbox);
+    if now.problem.is_some() || now.commands_hash != planned {
+        return Err("The project's commands changed since this run was planned. Plan again.".into());
+    }
+    if !now.commands_approved {
+        return Err("Approve the project's commands first.".into());
+    }
+    Ok(())
 }
 
 fn find(state: &AppState, id: &str) -> Result<Toolbox, String> {
@@ -203,7 +224,7 @@ pub async fn toolbox_plan(app: AppHandle, state: State<'_, AppState>, repo_id: S
     let claim = runs::claim(&rec.run.id, Some(&ws.id))?;
     runs::publish(&app, &state, &mut rec);
     let started = rec.run.clone();
-    tauri::async_runtime::spawn(engine::plan(app, state, claim, rec));
+    launch(claim.run_id.clone(), engine::plan(app, state, claim, rec));
     Ok(started)
 }
 
@@ -262,7 +283,8 @@ pub fn toolbox_stop(app: AppHandle, state: State<AppState>, run_id: String) -> C
         return Ok(());
     }
     let (claim, mut rec) = own(&state, &run_id)?;
-    if matches!(rec.run.state, RunState::AwaitingApproval | RunState::Interrupted) {
+    // A run shown as working with nothing working on it (a crashed task) can be stopped too.
+    if matches!(rec.run.state, RunState::AwaitingApproval | RunState::Interrupted) || rec.run.state.working() {
         rec.run.resume_from = rec.run.resume_from.or(Some(rec.run.state));
         rec.run.state = RunState::Stopped;
         rec.run.reason = Some(Cancel::Stopped.reason().into());
@@ -276,4 +298,174 @@ pub fn toolbox_stop(app: AppHandle, state: State<AppState>, run_id: String) -> C
 pub fn toolbox_dismiss(state: State<AppState>, run_id: String) -> CmdResult<()> {
     let (_claim, _) = own(&state, &run_id)?;
     state.db().delete_toolbox_run(&run_id).map_err(err)
+}
+
+/// Starts the implement, test and review loop of an approved plan. Returns at once.
+#[tauri::command]
+pub async fn toolbox_implement(app: AppHandle, state: State<'_, AppState>, run_id: String) -> CmdResult<()> {
+    let state: AppState = state.inner().clone();
+    let (claim, mut rec) = own(&state, &run_id)?;
+    gate(&state, &rec.run.repo_id, "implementing a plan").map_err(err)?;
+    if rec.run.state != RunState::AwaitingApproval || rec.run.plan.is_none() {
+        return Err("There is no plan waiting for approval in this run.".into());
+    }
+    if rec.internal.source == Source::Project {
+        commands_still_approved(&state, &rec.run.repo_id, &rec.internal.toolbox)?;
+    }
+    idle_workspace(&state, &rec)?;
+    start(app, state, claim, &mut rec);
+    Ok(())
+}
+
+fn idle_workspace(state: &AppState, rec: &Record) -> Result<(), String> {
+    let (ws, _) = engine::worktree(state, rec)?;
+    if ws.status == "running" || crate::simplify::active(&ws.id) || crate::goals::active(state, &ws.id) {
+        return Err("Wait for the work in the run's workspace to finish first.".into());
+    }
+    Ok(())
+}
+
+fn start(app: AppHandle, state: AppState, claim: runs::Claim, rec: &mut Record) {
+    rec.run.state = RunState::Preflight;
+    (rec.run.resume_from, rec.run.reason) = (None, None);
+    runs::publish(&app, &state, rec);
+    launch(claim.run_id.clone(), engine::drive(app, state, claim, rec.clone()));
+}
+
+/// Picks up a run that was interrupted, stopped or failed, or gives one that gave up a further
+/// allowance of passes, tokens and time.
+#[tauri::command]
+pub async fn toolbox_resume(app: AppHandle, state: State<'_, AppState>, run_id: String) -> CmdResult<()> {
+    let state: AppState = state.inner().clone();
+    let (claim, mut rec) = own(&state, &run_id)?;
+    gate(&state, &rec.run.repo_id, "resuming a run").map_err(err)?;
+    let resumable = match rec.run.state {
+        RunState::Interrupted | RunState::Stopped | RunState::Failed => true,
+        RunState::Escaped => rec.internal.toolbox.on_failure != config::OnFailure::Rollback,
+        _ => false,
+    };
+    if !resumable {
+        return Err("This run cannot be resumed. Plan the task again.".into());
+    }
+    idle_workspace(&state, &rec)?;
+    if rec.run.plan.is_none() {
+        rec.run.state = RunState::Planning;
+        (rec.run.resume_from, rec.run.reason) = (None, None);
+        runs::publish(&app, &state, &mut rec);
+        launch(claim.run_id.clone(), engine::plan(app, state, claim, rec));
+        return Ok(());
+    }
+    if rec.run.resume_from == Some(RunState::AwaitingApproval) {
+        rec.run.state = RunState::AwaitingApproval;
+        (rec.run.resume_from, rec.run.reason) = (None, None);
+        engine::settle(&app, &state, claim, rec);
+        return Ok(());
+    }
+    if rec.run.state == RunState::Escaped {
+        // The user asked for more, so history starts over and the limits move up by one allowance.
+        rec.internal.signatures.clear();
+        rec.internal.diff_hashes.clear();
+        rec.internal.ms_base = rec.internal.active_ms;
+        let limits = rec.internal.toolbox.limits.clone();
+        rec.run.max_tokens = limits.max_tokens.map(|n| rec.run.tokens_used + n);
+        rec.run.max_iterations = rec.run.iteration + limits.max_iterations;
+        if rec.internal.next == runs::Step::Evaluate {
+            rec.internal.next = runs::Step::Test;
+        }
+        rec.internal.polish = false;
+    }
+    start(app, state, claim, &mut rec);
+    Ok(())
+}
+
+// ---- hooks ----
+
+#[cfg(test)]
+static TASKS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, tauri::async_runtime::JoinHandle<()>>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn launch(_run_id: String, work: impl std::future::Future<Output = ()> + Send + 'static) {
+    let task = tauri::async_runtime::spawn(work);
+    #[cfg(test)]
+    relock(&TASKS).insert(_run_id, task);
+    #[cfg(not(test))]
+    drop(task);
+}
+
+/// Tests only: ends the run's task as a crash would, saving nothing and running no teardown.
+#[cfg(test)]
+pub(crate) fn test_crash(run_id: &str) {
+    if let Some(task) = relock(&TASKS).remove(run_id) {
+        task.abort();
+    }
+}
+
+/// True while a run is working in this workspace: nothing else may rebase, rewind or check it.
+pub fn busy(workspace_id: &str) -> bool {
+    runs::control_for_workspace(workspace_id).is_some_and(|c| c.cancelled() != Some(Cancel::TookOver))
+}
+
+/// True while any run is working.
+pub fn any_busy(state: &AppState) -> bool {
+    let ids: Vec<String> = state.db().workspaces().unwrap_or_default().into_iter().map(|w| w.id).collect();
+    ids.iter().any(|id| busy(id))
+}
+
+/// Cancels the run working in a workspace: it lost its trust or is being archived.
+pub fn stop_workspace(workspace_id: &str, why: Cancel) {
+    if let Some(c) = runs::control_for_workspace(workspace_id) {
+        c.cancel(why);
+    }
+}
+
+/// Sees every agent event of a workspace a run is working in.
+pub fn on_event(app: &AppHandle, workspace_id: &str, event: &AgentEvent) {
+    let Some(control) = runs::control_for_workspace(workspace_id) else { return };
+    if matches!(event, AgentEvent::UserMessage { .. }) {
+        if !control.sending.load(Ordering::SeqCst) {
+            control.cancel(Cancel::TookOver);
+        }
+        return;
+    }
+    if let Some(line) = engine::on_turn_event(&control, event) {
+        let masker = relock(&control.masker).clone().unwrap_or_default();
+        if let Some(run_id) = runs::run_of(&control) {
+            runs::output(app, &run_id, &masker.mask(&line));
+        }
+    }
+}
+
+/// Secrets a run knows about are not written into its chat.
+pub fn mask_event(workspace_id: &str, event: AgentEvent) -> AgentEvent {
+    let Some(masker) = runs::control_for_workspace(workspace_id).and_then(|c| relock(&c.masker).clone()) else { return event };
+    let Ok(mut value) = serde_json::to_value(&event) else { return event };
+    masker.mask_json(&mut value);
+    serde_json::from_value(value).unwrap_or(event)
+}
+
+/// At startup: whatever was being worked on was cut off. Owed teardowns run in the background.
+pub fn recover(app: &AppHandle, state: &AppState) {
+    let runs = state.db().toolbox_runs(None).unwrap_or_default();
+    for mut rec in runs {
+        let cut_off = rec.run.state.working();
+        if !cut_off && !rec.internal.teardown_owed {
+            continue;
+        }
+        let Ok(claim) = runs::claim(&rec.run.id, rec.run.workspace_id.as_deref()) else { continue };
+        if cut_off {
+            rec.run.resume_from = Some(rec.run.state);
+            rec.run.state = RunState::Interrupted;
+            rec.run.reason = Some("Orbit closed while this run was working. Resume to continue from the same stage.".into());
+            for lane in &mut rec.run.lanes {
+                if matches!(lane.status, runs::LaneStatus::Queued | runs::LaneStatus::Running) {
+                    lane.status = runs::LaneStatus::Skipped;
+                }
+            }
+        }
+        // Saved now, so the window never shows a run as working when nothing is.
+        runs::publish(app, state, &mut rec);
+        if rec.internal.teardown_owed {
+            tauri::async_runtime::spawn(engine::teardown_after_restart(app.clone(), state.clone(), claim, rec));
+        }
+    }
 }

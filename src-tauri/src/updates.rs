@@ -134,6 +134,9 @@ fn refuse_running(workspaces: &[Workspace]) -> Result<(), String> {
 }
 
 fn check_idle(state: &AppState) -> Result<(), String> {
+    if crate::toolbox::any_busy(state) {
+        return Err("A toolbox run is still working. Wait for it to finish or stop it, then install again.".into());
+    }
     let workspaces = state.db().workspaces().map_err(|e| format!("Couldn't check for running agents: {e:#}. Try again."))?;
     refuse_running(&workspaces)
 }

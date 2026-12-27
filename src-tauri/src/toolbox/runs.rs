@@ -1,14 +1,16 @@
 //! A toolbox run: what the window sees, what Orbit keeps to resume it, and the one-owner rule.
 use super::config::{Severity, Source, Toolbox};
+use super::exec::Masker;
 use crate::db::{now, Db};
 use crate::{relock, AppHandle, AppState};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, LazyLock, Mutex};
 use tauri::Emitter;
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -302,6 +304,7 @@ pub enum Cancel {
     Stopped,
     TookOver,
     Untrusted,
+    OutOfTime,
 }
 
 impl Cancel {
@@ -310,13 +313,34 @@ impl Cancel {
             Cancel::Stopped => "You stopped the run. Its changes are in the run's workspace. Resume to continue.",
             Cancel::TookOver => "You sent a message to the run's workspace, so the run stopped and left it to you. Resume to continue the run.",
             Cancel::Untrusted => "Stopped: the project is no longer trusted. Trust it again, then resume.",
+            Cancel::OutOfTime => "The time budget ran out. Raise it in the toolbox and start a new run, or resume for one more allowance.",
         }
     }
+}
+
+/// How an agent turn of the run ended, with what it said last and what it cost.
+#[derive(Debug, Default)]
+pub struct Turn {
+    pub error: Option<String>,
+    pub interrupted: bool,
+    pub message: String,
+    pub tokens: u64,
+}
+
+pub struct TurnWaiter {
+    pub done: oneshot::Sender<Turn>,
+    pub turn: Turn,
 }
 
 pub struct Control {
     cancel: watch::Sender<Option<Cancel>>,
     pub workspace_id: Mutex<Option<String>>,
+    /// The agent turn the run is waiting for.
+    pub turn: Mutex<Option<TurnWaiter>>,
+    /// Set while the run itself sends a message, so it is not taken for the user's.
+    pub sending: AtomicBool,
+    /// Masks what the run's own agent turns write into the chat.
+    pub masker: Mutex<Option<Arc<Masker>>>,
 }
 
 impl Control {
@@ -368,13 +392,24 @@ pub fn claim(run_id: &str, workspace_id: Option<&str>) -> Result<Claim, String> 
     if all.contains_key(run_id) {
         return Err("This run is busy. Wait for it, or stop it first.".into());
     }
-    let control = Arc::new(Control { cancel: watch::channel(None).0, workspace_id: Mutex::new(workspace_id.map(String::from)) });
+    let control = Arc::new(Control {
+        cancel: watch::channel(None).0,
+        workspace_id: Mutex::new(workspace_id.map(String::from)),
+        turn: Mutex::default(),
+        sending: AtomicBool::new(false),
+        masker: Mutex::default(),
+    });
     all.insert(run_id.to_string(), control.clone());
     Ok(Claim { run_id: run_id.to_string(), control })
 }
 
 pub fn control(run_id: &str) -> Option<Arc<Control>> {
     relock(&ACTIVE).get(run_id).cloned()
+}
+
+/// The run a control belongs to.
+pub fn run_of(control: &Arc<Control>) -> Option<String> {
+    relock(&ACTIVE).iter().find(|(_, c)| Arc::ptr_eq(c, control)).map(|(id, _)| id.clone())
 }
 
 /// The work going on in this workspace, if a run has it.

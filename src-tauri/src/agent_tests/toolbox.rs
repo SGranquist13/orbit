@@ -249,3 +249,419 @@ async fn planning_refuses_an_untrusted_project_and_a_broken_project_file() {
     refused(plan(Some(b.toolbox.id.clone())).await, "not trusted");
     assert!(b.prompts().is_empty() && !b.rig.state.home.join("worktrees").exists());
 }
+
+// ---- the loop ----
+
+/// No lanes: these exercise the loop around the tests.
+fn loop_bench(test: &[&str], change: impl FnOnce(&mut config::Toolbox)) -> Option<Bench> {
+    bench(|t| {
+        t.lanes.iter_mut().for_each(|l| l.enabled = false);
+        t.environment.test = test.iter().map(|s| s.to_string()).collect();
+        t.environment.retry_failed_once = false;
+        change(t);
+    })
+}
+
+/// Writes `first` on the first pass and `fixes` in turn on later ones.
+fn builder(first: &str, fixes: &[&str]) -> Value {
+    let mut rules = vec![plan_reply()];
+    for fix in fixes {
+        rules.push(json!({ "match": "## Fix pass", "times": 1, "write": { "hello.txt": fix } }));
+    }
+    rules.push(json!({ "match": "Implement the approved plan", "write": { "hello.txt": first }, "reply": "Done." }));
+    Value::Array(rules)
+}
+
+impl Bench {
+    pub(super) async fn implement(&self, run: &ToolboxRun) -> ToolboxRun {
+        toolbox::toolbox_implement(self.rig.handle(), self.rig.state_of(), run.id.clone()).await.unwrap();
+        self.settled(&run.id).await
+    }
+
+    pub(super) async fn resume(&self, id: &str) -> ToolboxRun {
+        toolbox::toolbox_resume(self.rig.handle(), self.rig.state_of(), id.into()).await.unwrap();
+        self.settled(id).await
+    }
+
+    /// An absolute path outside every worktree, for commands to leave marks in.
+    pub(super) fn mark(&self, name: &str) -> String {
+        self.rig.tmp.path().join(name).to_string_lossy().into_owned()
+    }
+
+    pub(super) fn marks(&self, name: &str) -> usize {
+        std::fs::read_to_string(self.mark(name)).unwrap_or_default().lines().count()
+    }
+
+    fn output(&self) -> std::sync::Arc<std::sync::Mutex<String>> {
+        use tauri::Listener;
+        let all: std::sync::Arc<std::sync::Mutex<String>> = Default::default();
+        let seen = all.clone();
+        self.rig.app.listen("toolbox-output", move |e| {
+            seen.lock().unwrap().push_str(e.payload());
+            seen.lock().unwrap().push('\n');
+        });
+        all
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_passing_run_hands_off_with_teardown_and_no_ordinary_turn_handling() {
+    let Some(mut b) = loop_bench(&["test -f hello.txt"], |_| {}) else { return };
+    let (up, down) = (b.mark("up.log"), b.mark("down.log"));
+    b.toolbox.environment.setup = vec![format!("echo up >> {up}")];
+    b.toolbox.environment.teardown = vec![format!("echo down >> {down}")];
+    b.toolbox = toolbox::toolbox_save(b.rig.state_of(), b.toolbox.clone()).unwrap();
+    // Ordinary turns would now run this check after every turn.
+    b.rig.settings(|s| s.turn_checks = "fix".into());
+    b.rig.state.db().set_check_command("r", Some("false")).unwrap();
+    b.rules(builder("hi\n", &[]));
+    let before = (git(&b.repo(), &["rev-parse", "HEAD"]), git(&b.repo(), &["status", "--porcelain"]));
+    let run = b.plan("Say hello").await;
+    let run = b.implement(&run).await;
+    assert_eq!(run.state, RunState::Handoff, "{:?}", run.reason);
+    assert_eq!((run.iteration, run.files, run.additions), (1, 1, 1));
+    assert!(run.tests.as_ref().unwrap().ok);
+    let reason = run.reason.unwrap();
+    assert!(reason.contains("pass 1 of 5") && reason.contains("Review lanes run: none") && reason.contains("not proof") && !reason.contains("secure"), "{reason}");
+    assert_eq!((b.marks("up.log"), b.marks("down.log")), (1, 1));
+    assert_eq!((git(&b.repo(), &["rev-parse", "HEAD"]), git(&b.repo(), &["status", "--porcelain"])), before, "the user's checkout is never touched");
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let events = b.rig.state.db().events(run.workspace_id.as_deref().unwrap()).unwrap();
+    assert!(!events.iter().any(|e| matches!(e.event, crate::AgentEvent::Checks { .. })), "{events:#?}");
+    assert_eq!(b.prompts()[1].1, "danger-full-access", "the implementer gets the user's own access setting");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failing_test_goes_to_a_fix_pass_with_its_output_in_a_fresh_session() {
+    let Some(b) = loop_bench(&["cat hello.txt; grep -q good hello.txt"], |_| {}) else { return };
+    b.rules(builder("broken-marker\n", &["good\n"]));
+    let run = b.plan("Say hello").await;
+    let run = b.implement(&run).await;
+    assert_eq!((run.state, run.iteration), (RunState::Handoff, 2), "{:?}", run.reason);
+    let prompts = b.prompts();
+    let fix = &prompts.last().unwrap().0;
+    assert!(fix.contains("## Fix pass") && fix.contains("broken-marker") && fix.contains("Write hello.txt"), "{fix}");
+    let log = std::fs::read_to_string(b.path(&run).join("codex-received.jsonl")).unwrap();
+    assert!(!log.contains("thread/resume"), "no transcript is carried into a later pass");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_flaky_test_is_run_once_more_before_a_pass_is_spent() {
+    let Some(mut b) = loop_bench(&["true"], |_| {}) else { return };
+    let flag = b.mark("flaky");
+    b.toolbox.environment.test = vec![format!("test -f {flag} || {{ touch {flag}; false; }}")];
+    b.toolbox.environment.retry_failed_once = true;
+    b.toolbox = toolbox::toolbox_save(b.rig.state_of(), b.toolbox.clone()).unwrap();
+    b.rules(builder("hi\n", &[]));
+    let run = b.plan("x").await;
+    let run = b.implement(&run).await;
+    assert_eq!((run.state, run.iteration), (RunState::Handoff, 1), "{:?}", run.reason);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn going_in_circles_or_running_out_of_passes_gives_up() {
+    // The same failure twice, then A-B-A, then plain exhaustion (each failure reads differently).
+    for (test, fixes, passes, want) in [
+        ("false", vec!["b\n", "c\n", "d\n"], 5, "twice in a row"),
+        ("cat hello.txt; false", vec!["b\n", "a\n"], 5, "already been in"),
+        ("cat hello.txt; false", vec!["b\n", "c\n"], 2, "All 2 passes are used"),
+        ("cat hello.txt; false", vec![], 5, "already been in"),
+    ] {
+        let Some(b) = loop_bench(&[test], |t| t.limits.max_iterations = passes) else { return };
+        b.rules(builder("a\n", &fixes));
+        let run = b.plan("x").await;
+        let run = b.implement(&run).await;
+        assert_eq!(run.state, RunState::Escaped, "{want}: {:?}", run.reason);
+        let reason = run.reason.unwrap();
+        assert!(reason.contains(want) && reason.contains("kept in the run's workspace"), "{want}: {reason}");
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spent_token_budget_stops_the_run_and_resume_grants_one_more() {
+    let Some(b) = loop_bench(&["cat hello.txt; grep -q good hello.txt"], |t| t.limits.max_tokens = Some(1000)) else { return };
+    let mut rules = builder("bad\n", &["good\n"]);
+    rules.as_array_mut().unwrap()[2]["tokens"] = json!(5000);
+    b.rules(rules);
+    let run = b.plan("x").await;
+    let run = b.implement(&run).await;
+    assert_eq!(run.state, RunState::Escaped, "{:?}", run.reason);
+    assert!(run.reason.as_ref().unwrap().contains("token budget ran out"), "{:?}", run.reason);
+    let spent = run.tokens_used;
+    let run = b.resume(&run.id).await;
+    assert_eq!(run.state, RunState::Handoff, "{:?}", run.reason);
+    assert_eq!(run.max_tokens, Some(spent + 1000));
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn giving_up_can_keep_a_wip_branch_or_roll_the_runs_worktree_back() {
+    for on_failure in [config::OnFailure::WipBranch, config::OnFailure::Rollback] {
+        let Some(b) = loop_bench(&["false"], |t| {
+            t.on_failure = on_failure;
+            t.limits.max_iterations = 1;
+        }) else {
+            return;
+        };
+        b.rules(builder("a\n", &[]));
+        let main = git(&b.repo(), &["rev-parse", "main"]);
+        std::fs::write(b.repo().join("mine.txt"), "unsaved work").unwrap();
+        let run = b.plan("x").await;
+        let run = b.implement(&run).await;
+        assert_eq!(run.state, RunState::Escaped, "{:?}", run.reason);
+        let path = b.path(&run);
+        assert_eq!(std::fs::read_to_string(b.repo().join("mine.txt")).unwrap(), "unsaved work");
+        assert_eq!(git(&b.repo(), &["rev-parse", "main"]), main);
+        if on_failure == config::OnFailure::Rollback {
+            assert!(!path.join("hello.txt").exists() && git(&path, &["rev-parse", "HEAD"]) == main, "{:?}", run.reason);
+            refused(toolbox::toolbox_resume(b.rig.handle(), b.rig.state_of(), run.id.clone()).await, "cannot be resumed");
+        } else {
+            let branch = format!("toolbox/wip-{}", &run.id[..8]);
+            assert_eq!(git(&b.repo(), &["show", &format!("{branch}:hello.txt")]), "a");
+            assert!(git(&b.repo(), &["log", "-1", "--format=%B", &branch]).contains("Failing command: false"));
+        }
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_setup_command_gives_up_after_teardown() {
+    let Some(mut b) = loop_bench(&["true"], |_| {}) else { return };
+    b.toolbox.environment.setup = vec!["exit 7".into()];
+    b.toolbox.environment.teardown = vec![format!("echo down >> {}", b.mark("down.log"))];
+    b.toolbox = toolbox::toolbox_save(b.rig.state_of(), b.toolbox.clone()).unwrap();
+    let run = b.plan("x").await;
+    let run = b.implement(&run).await;
+    assert_eq!(run.state, RunState::Escaped);
+    assert!(run.reason.unwrap().contains("setup command \"exit 7\" failed"));
+    assert_eq!((b.marks("down.log"), b.prompts().len()), (1, 1), "the agent never started");
+}
+
+/// The pid a command wrote, once it has.
+async fn pid_in(b: &Bench, name: &str) -> u32 {
+    let file = b.mark(name);
+    b.rig.until(name, || std::fs::read_to_string(&file).is_ok_and(|s| s.ends_with('\n'))).await;
+    std::fs::read_to_string(&file).unwrap().trim().parse().unwrap()
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_in_setup_implement_and_test_kills_the_tree_and_runs_teardown() {
+    for stage in ["setup", "implement", "test"] {
+        let Some(mut b) = loop_bench(&["true"], |_| {}) else { return };
+        let slow = format!("sleep 30 & echo $! > {}; wait", b.mark("pid"));
+        if stage == "setup" {
+            b.toolbox.environment.setup = vec![slow.clone()];
+        } else if stage == "test" {
+            b.toolbox.environment.test = vec![slow.clone()];
+        }
+        b.toolbox.environment.teardown = vec![format!("echo down >> {}", b.mark("down.log"))];
+        b.toolbox = toolbox::toolbox_save(b.rig.state_of(), b.toolbox.clone()).unwrap();
+        let mut rules = builder("a\n", &[]);
+        if stage == "implement" {
+            rules[1] = json!({ "match": "Implement the approved plan", "hang": true });
+        }
+        b.rules(rules);
+        let run = b.plan("x").await;
+        toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+        let pid = match stage {
+            "implement" => {
+                b.rig.until("the implementer to start", || b.prompts().len() == 2).await;
+                None
+            }
+            _ => Some(pid_in(&b, "pid").await),
+        };
+        refused(toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await, "busy");
+        toolbox::toolbox_stop(b.rig.handle(), b.rig.state_of(), run.id.clone()).unwrap();
+        let run = b.settled(&run.id).await;
+        assert_eq!(run.state, RunState::Stopped, "{stage}: {:?}", run.reason);
+        let from = match stage {
+            "setup" => RunState::Preflight,
+            "implement" => RunState::Implementing,
+            _ => RunState::Testing,
+        };
+        assert_eq!(run.resume_from, Some(from), "{stage}");
+        assert_eq!(b.marks("down.log"), 1, "{stage}");
+        match pid {
+            Some(pid) => b.rig.until("the command's child to die", || !alive_or_zombie(pid)).await,
+            None => {
+                let pids = std::fs::read_to_string(b.path(&run).join("codex-pid")).unwrap();
+                for pid in pids.lines().filter_map(|l| l.parse().ok()) {
+                    b.rig.until("the agent to end", || !super::alive(pid)).await;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+fn alive_or_zombie(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or_else(|_| !cfg!(target_os = "linux") && super::alive(pid), |s| !s.contains(") Z"))
+}
+
+/// Ends the run the way a crash would, then does what the next start of Orbit does.
+pub(super) async fn crash_and_restart(b: &Bench, id: &str) -> ToolboxRun {
+    toolbox::test_crash(id);
+    b.rig.until("the crashed task to let go", || toolbox::runs::control(id).is_none()).await;
+    let sessions: Vec<_> = b.rig.state.sessions_lock().drain().collect();
+    for (ws, s) in sessions {
+        s.send(crate::Command::Shutdown);
+        let _ = b.rig.state.db().set_status(&ws, "idle");
+    }
+    toolbox::recover(&b.rig.handle(), &b.rig.state);
+    b.settled(id).await
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crash_in_any_stage_is_recovered_and_resumed_from_that_stage() {
+    for stage in ["planning", "setup", "implement", "test"] {
+        let Some(mut b) = loop_bench(&["test -f hello.txt"], |_| {}) else { return };
+        // Slow only until the crash has happened.
+        let slow = |b: &Bench| format!("test -f {0} || {{ echo $$ > {1}; sleep 30; }}", b.mark("go"), b.mark("pid"));
+        if stage == "setup" {
+            b.toolbox.environment.setup = vec![slow(&b)];
+        } else if stage == "test" {
+            b.toolbox.environment.test.insert(0, slow(&b));
+        }
+        b.toolbox.environment.teardown = vec![format!("echo down >> {}", b.mark("down.log"))];
+        b.toolbox = toolbox::toolbox_save(b.rig.state_of(), b.toolbox.clone()).unwrap();
+        let mut rules = builder("a\n", &[]);
+        match stage {
+            "planning" => rules[0] = json!({ "match": "Plan this task", "hang": true }),
+            "implement" => rules[1] = json!({ "match": "Implement the approved plan", "hang": true }),
+            _ => {}
+        }
+        b.rules(rules);
+        let run = if stage == "planning" {
+            let run = toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), Some(b.toolbox.id.clone())).await.unwrap();
+            b.rig.until("the planner", || b.prompts().len() == 1).await;
+            run
+        } else {
+            let run = b.plan("x").await;
+            toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+            run
+        };
+        let pid = match stage {
+            "setup" | "test" => Some(pid_in(&b, "pid").await),
+            "implement" => {
+                b.rig.until("the implementer", || b.prompts().len() == 2).await;
+                None
+            }
+            _ => None,
+        };
+        let cut = crash_and_restart(&b, &run.id).await;
+        let from = match stage {
+            "planning" => RunState::Planning,
+            "setup" => RunState::Preflight,
+            "implement" => RunState::Implementing,
+            _ => RunState::Testing,
+        };
+        assert_eq!((cut.state, cut.resume_from), (RunState::Interrupted, Some(from)), "{stage}");
+        if let Some(pid) = pid {
+            b.rig.until("the command to be killed", || !alive_or_zombie(pid)).await;
+        }
+        assert_eq!(b.marks("down.log"), usize::from(stage != "planning"), "{stage}: teardown after the restart");
+        std::fs::write(b.mark("go"), "").unwrap();
+        b.rules(builder("a\n", &[]));
+        let after = b.resume(&run.id).await;
+        if stage == "planning" {
+            assert_eq!(after.state, RunState::AwaitingApproval, "{:?}", after.reason);
+        } else {
+            assert_eq!((after.state, after.iteration), (RunState::Handoff, 1), "{stage}: {:?}", after.reason);
+        }
+        if stage == "test" {
+            let implemented = b.prompts().iter().filter(|p| p.0.starts_with("Implement")).count();
+            assert_eq!(implemented, 1, "resumed at the tests, not at the start");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn unapproved_or_changed_commands_and_an_untrusted_project_run_nothing() {
+    let Some(b) = bench(|_| {}) else { return };
+    let marked = b.mark("ran.log");
+    let project = |command: &str| {
+        format!(
+            "name: Theirs\nplanner: {{ agent: codex }}\nimplementer: {{ agent: codex }}\nenvironment: {{ test_commands: ['{command}'] }}\nreview_lanes: []\n"
+        )
+    };
+    config_in(&b.rig, &project(&format!("echo ran >> {marked}")));
+    b.rules(builder("a\n", &[]));
+    let run = toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), None).await.unwrap();
+    let run = b.settled(&run.id).await;
+    assert_eq!(run.state, RunState::AwaitingApproval, "{:?}", run.reason);
+    let implement = || toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone());
+    refused(implement().await, "Approve the project's commands");
+    let hash = toolbox::toolbox_resolve(b.rig.state_of(), "r".into(), None).unwrap().commands_hash;
+    toolbox::toolbox_approve_commands(b.rig.state_of(), "r".into(), hash).unwrap();
+    config_in(&b.rig, &project("echo something else"));
+    refused(implement().await, "changed since this run was planned");
+    config_in(&b.rig, &project(&format!("echo ran >> {marked}")));
+    b.rig.state.db().set_repo_trusted("r", false).unwrap();
+    refused(implement().await, "not trusted");
+    refused(toolbox::toolbox_resume(b.rig.handle(), b.rig.state_of(), run.id.clone()).await, "not trusted");
+    assert_eq!((b.marks("ran.log"), b.prompts().len(), b.run(&run.id).state), (0, 1, RunState::AwaitingApproval));
+    b.rig.state.db().set_repo_trusted("r", true).unwrap();
+    let done = b.implement(&run).await;
+    assert_eq!((done.state, b.marks("ran.log")), (RunState::Handoff, 1), "{:?}", done.reason);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn secrets_are_masked_in_output_storage_prompts_and_the_chat() {
+    let Some(b) = loop_bench(&["cat .env; cat hello.txt; grep -q good hello.txt"], |_| {}) else { return };
+    std::fs::write(b.repo().join(".env"), "API_TOKEN=swordfish-9000\n").unwrap();
+    b.rig.state.db().set_repo_scripts("r", &crate::setup::RepoScripts { copy_globs: vec![".env".into()], ..Default::default() }).unwrap();
+    let mut rules = builder("bad swordfish-9000\n", &["good\n"]);
+    rules[2]["reply"] = json!("The token is swordfish-9000");
+    b.rules(rules);
+    let shown = b.output();
+    let run = b.plan("x").await;
+    let run = b.implement(&run).await;
+    assert_eq!(run.state, RunState::Handoff, "{:?}", run.reason);
+    let stored = serde_json::to_string(&b.rig.state.db().toolbox_run(&run.id).unwrap().run).unwrap();
+    let chat = serde_json::to_string(&b.rig.state.db().events(run.workspace_id.as_deref().unwrap()).unwrap()).unwrap();
+    let prompts = b.prompts().iter().map(|p| p.0.clone()).collect::<String>();
+    let shown = shown.lock().unwrap().clone();
+    assert!(shown.contains("API_TOKEN=[masked]"), "{shown}");
+    for (name, text) in [("output", &shown), ("run", &stored), ("chat", &chat), ("prompts", &prompts)] {
+        assert!(!text.contains("swordfish"), "{name}: {text}");
+    }
+    assert!(prompts.contains("[masked]") && chat.contains("[masked]"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_from_the_user_takes_the_run_over_and_the_time_budget_ends_it() {
+    let Some(b) = loop_bench(&[], |t| {
+        t.lanes[0].enabled = true;
+        t.limits.max_minutes = Some(1);
+    }) else {
+        return;
+    };
+    let mut rules = builder("a\n", &[]);
+    rules[1] = json!({ "match": "Implement the approved plan", "hang": true });
+    b.rules(rules);
+    let run = b.plan("x").await;
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    b.rig.until("the implementer", || b.prompts().len() == 2).await;
+    crate::send(&b.rig.handle(), &b.rig.state, run.workspace_id.as_deref().unwrap(), "stop, do it my way".into(), None, "stop".into()).unwrap();
+    let run = b.settled(&run.id).await;
+    assert_eq!(run.state, RunState::Stopped);
+    assert!(run.reason.unwrap().contains("You sent a message"));
+
+    // With all but half a second of the minute used, the same hang runs out of time.
+    let run = b.plan("y").await;
+    let mut rec = b.rig.state.db().toolbox_run(&run.id).unwrap();
+    rec.internal.active_ms = 59_500;
+    b.rig.state.db().save_toolbox_run(&rec).unwrap();
+    let run = b.implement(&run).await;
+    assert_eq!(run.state, RunState::Escaped, "{:?}", run.reason);
+    assert!(run.reason.unwrap().contains("time budget"));
+}

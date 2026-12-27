@@ -152,7 +152,7 @@ fn changed_files(path: &Path, sha: &str) -> anyhow::Result<Vec<String>> {
 }
 
 /// Caller holds GIT_LOCK. Save dirty work even when automatic save commits are off.
-fn reset_to(path: &Path, sha: &str) -> anyhow::Result<()> {
+pub(crate) fn reset_to(path: &Path, sha: &str) -> anyhow::Result<()> {
     verify_sha(path, sha)?;
     trunk::commit_save_point(path, "wip: before workspace rewind")?;
     git::run(path, &["reset", "--hard", sha])?;
@@ -188,7 +188,7 @@ pub fn rewind_workspace(app: AppHandle, state: State<AppState>, workspace_id: St
         let db = state.db();
         (db.workspace(&workspace_id).map_err(err)?, db.events(&workspace_id).map_err(err)?)
     };
-    if ws.status == "running" || crate::simplify::active(&workspace_id) {
+    if ws.status == "running" || crate::simplify::active(&workspace_id) || crate::toolbox::busy(&workspace_id) {
         return Err("Stop the workspace before rewinding it".into());
     }
     let kept = target(&rows, seq).map_err(err)?;

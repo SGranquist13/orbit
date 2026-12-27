@@ -1,6 +1,17 @@
-//! Secret masking for everything a run shows, stores or sends to a model.
+//! The run's own command runner (streamed, timed, killable) and the secret masking applied to
+//! everything a run shows, stores or sends to a model.
+use std::collections::VecDeque;
 use std::io::Read;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+/// How much of a command's output is kept.
+const TAIL_LINES: usize = 200;
+const TAIL_BYTES: usize = 8 * 1024;
+/// A line longer than this is shown in pieces.
+const LINE_BYTES: usize = 32 * 1024;
 
 const MASK: &str = "[masked]";
 const MIN_SECRET: usize = 6;
@@ -129,6 +140,156 @@ impl Masker {
     }
 }
 
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Ended {
+    Passed,
+    Failed,
+    TimedOut,
+    Cancelled,
+}
+
+#[derive(Debug)]
+pub struct Ran {
+    pub ended: Ended,
+    /// The last of stdout and stderr, masked.
+    pub tail: String,
+}
+
+struct Output<'a> {
+    masker: &'a Masker,
+    tail: VecDeque<String>,
+    on_line: &'a mut dyn FnMut(&str),
+}
+
+impl Output<'_> {
+    fn emit(&mut self, line: String) {
+        (self.on_line)(&line);
+        if self.tail.len() == TAIL_LINES {
+            self.tail.pop_front();
+        }
+        self.tail.push_back(line);
+    }
+
+    /// Takes every finished line out of `buffer`. A very long unfinished one is let out in pieces,
+    /// holding back enough that a secret cannot straddle two of them unmasked.
+    fn drain(&mut self, buffer: &mut Vec<u8>, ended: bool) {
+        while let Some(end) = buffer.iter().position(|b| *b == b'\n') {
+            let line: Vec<u8> = buffer.drain(..=end).collect();
+            let line = self.masker.mask(String::from_utf8_lossy(&line).trim_end_matches(['\r', '\n']));
+            self.emit(line);
+        }
+        if ended && !buffer.is_empty() {
+            let line = self.masker.mask(String::from_utf8_lossy(buffer).trim_end_matches('\r'));
+            buffer.clear();
+            self.emit(line);
+        } else if buffer.len() > LINE_BYTES + self.masker.longest() {
+            let masked = self.masker.mask(&String::from_utf8_lossy(buffer));
+            let mut cut = masked.len().saturating_sub(self.masker.longest());
+            while !masked.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            *buffer = masked.as_bytes()[cut..].to_vec();
+            self.emit(masked[..cut].to_string());
+        }
+    }
+
+    fn tail(&self) -> String {
+        let text = self.tail.iter().cloned().collect::<Vec<_>>().join("\n");
+        crate::turn_checks::failure_tail(&text, TAIL_LINES, TAIL_BYTES)
+    }
+}
+
+/// Runs one command through the platform shell in `dir`. Its process tree is killed on timeout or
+/// when `cancel` is set. `groups` collects what was started, so [`kill_leftovers`] can end anything a
+/// command left running. Blocking.
+pub fn run_command(dir: &Path, command: &str, timeout: Duration, masker: &Masker, cancel: &AtomicBool, groups: &mut Vec<u32>, on_line: &mut dyn FnMut(&str)) -> Ran {
+    let mut out = Output { masker, tail: VecDeque::new(), on_line };
+    let mut child = match crate::agent::process::spawn_std(&mut crate::checks::shell(dir, command)) {
+        Ok(c) => c,
+        Err(e) => {
+            out.emit(masker.mask(&format!("Could not start `{command}`: {e}")));
+            return Ran { ended: Ended::Failed, tail: out.tail() };
+        }
+    };
+    groups.push(child.id());
+    let (tx, rx) = mpsc::sync_channel::<(usize, Vec<u8>)>(64);
+    let pipes: [Option<Box<dyn Read + Send>>; 2] =
+        [child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>), child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>)];
+    for (i, pipe) in pipes.into_iter().enumerate() {
+        let (tx, Some(mut pipe)) = (tx.clone(), pipe) else { continue };
+        std::thread::spawn(move || {
+            let mut chunk = [0u8; 4096];
+            while let Ok(n @ 1..) = pipe.read(&mut chunk) {
+                if tx.send((i, chunk[..n].to_vec())).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+    drop(tx);
+    let mut buffers = [vec![], vec![]];
+    let started = Instant::now();
+    // Set once the command itself is gone: something it left behind may hold the pipes open.
+    let mut gone: Option<(Instant, Ended)> = None;
+    let ended = loop {
+        match rx.recv_timeout(Duration::from_millis(30)) {
+            Ok((i, bytes)) => {
+                buffers[i].extend_from_slice(&bytes);
+                out.drain(&mut buffers[i], false);
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                if let Some((_, ended)) = gone {
+                    break ended;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        if let Some((at, ended)) = gone {
+            if at.elapsed() > Duration::from_secs(1) {
+                break ended;
+            }
+            continue;
+        }
+        let stop = if cancel.load(Ordering::SeqCst) {
+            Some(Ended::Cancelled)
+        } else if started.elapsed() >= timeout {
+            Some(Ended::TimedOut)
+        } else {
+            None
+        };
+        if let Some(why) = stop {
+            crate::checks::kill_tree(child.id());
+            let _ = child.kill();
+            let _ = child.wait();
+            gone = Some((Instant::now(), why));
+            continue;
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => gone = Some((Instant::now(), if status.success() { Ended::Passed } else { Ended::Failed })),
+            Ok(None) => {}
+            Err(_) => gone = Some((Instant::now(), Ended::Failed)),
+        }
+    };
+    for buffer in &mut buffers {
+        out.drain(buffer, true);
+    }
+    if ended == Ended::TimedOut {
+        out.emit(format!("Stopped after {} seconds (the command timeout).", timeout.as_secs()));
+    }
+    Ran { ended, tail: out.tail() }
+}
+
+/// Ends whatever earlier commands left running in the background. On Windows the tree of a finished
+/// command cannot be found again (and its id may be reused), so those last until Orbit closes.
+pub fn kill_leftovers(groups: &mut Vec<u32>) {
+    for pid in groups.drain(..) {
+        if cfg!(not(windows)) {
+            crate::checks::kill_tree(pid);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,5 +315,45 @@ mod tests {
             assert!(!secret_name(name), "{name}");
         }
         assert_eq!(Masker::new(["abcdef".into(), "abcdefghij".into()]).mask("abcdefghij abcdef"), "[masked] [masked]");
+    }
+
+    fn run(command: &str, timeout: u64, cancel: &AtomicBool) -> (Ran, Vec<String>) {
+        let tmp = tempfile::tempdir().unwrap();
+        let masker = Masker::new(["topsecret-value".into()]);
+        let (mut lines, mut groups) = (vec![], vec![]);
+        let ran = run_command(tmp.path(), command, Duration::from_secs(timeout), &masker, cancel, &mut groups, &mut |l| lines.push(l.to_string()));
+        kill_leftovers(&mut groups);
+        (ran, lines)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn commands_stream_masked_output_and_report_how_they_ended() {
+        let never = AtomicBool::new(false);
+        let (ran, lines) = run("echo token topsecret-value; echo err >&2", 30, &never);
+        assert_eq!(ran.ended, Ended::Passed);
+        assert!(lines.contains(&"token [masked]".to_string()) && lines.contains(&"err".to_string()), "{lines:?}");
+        assert!(!ran.tail.contains("topsecret"));
+        assert_eq!(run("exit 3", 30, &never).0.ended, Ended::Failed);
+        // A long line without a newline is cut into pieces and still masked.
+        let (ran, lines) = run("head -c 40000 /dev/zero | tr '\\0' a; printf topsecret-value; head -c 40000 /dev/zero | tr '\\0' b", 30, &never);
+        assert!(lines.len() > 1 && !lines.concat().contains("topsecret") && lines.concat().contains(MASK), "{}", ran.tail.len());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_timeout_or_a_stop_kills_the_whole_tree() {
+        for (timeout, stop, want) in [(1, false, Ended::TimedOut), (30, true, Ended::Cancelled)] {
+            let started = Instant::now();
+            let (ran, lines) = run("sleep 20 & echo $!; wait", timeout, &AtomicBool::new(stop));
+            assert_eq!(ran.ended, want);
+            assert!(started.elapsed() < Duration::from_secs(8));
+            if let Some(pid) = lines.first().and_then(|l| l.parse::<u32>().ok()) {
+                std::thread::sleep(Duration::from_millis(100));
+                // Gone, or a zombie waiting for its new parent to collect it.
+                let state = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+                assert!(state.is_empty() || state.contains(") Z"), "{state}");
+            }
+        }
     }
 }

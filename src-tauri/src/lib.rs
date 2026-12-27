@@ -228,6 +228,7 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
     }
     // Inline (base64) images become files first, so nothing stored or emitted carries base64.
     let ev = images::externalize(&state.home, ws_id, ev);
+    let ev = toolbox::mask_event(ws_id, ev);
     // Drafts are desktop UI previews only: bypass persistence and all turn bookkeeping hooks.
     // They stay off the mobile bridge: the phone protocol (ide_mobile/docs/protocol.md) has no such event.
     if matches!(ev, AgentEvent::ToolDraft { .. }) {
@@ -251,6 +252,9 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
     preview::on_event(state, ws_id, &ev);
     let preview_changed = completion_guard.is_some().then(|| preview::changed(state, ws_id));
     goals::on_event(app, state, ws_id, &ev);
+    // A toolbox run's turns raise no checks or "finished" notifications of their own.
+    let toolbox_turn = completion_guard.is_some() && toolbox::busy(ws_id);
+    toolbox::on_event(app, ws_id, &ev);
     // Only read at turn end; checking the db here on every streamed delta would be wasteful.
     let goal_turn = completion_guard.is_some() && (goals::owns_turn(ws_id) || goals::active(state, ws_id));
     turn_checks::on_event(state, ws_id, &ev);
@@ -304,7 +308,7 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
     if let AgentEvent::TurnCompleted { is_error, error, interrupted, .. } = &ev {
         let memory_on = { let s = state.settings(); s.memory_enabled && s.memory_suggest != "off" && s.model_memory_suggest != "off" };
         let memory_routine = memory_on && state.db().running_run_for_workspace(ws_id).ok().flatten().is_some();
-        if memory_on && !*is_error && !*interrupted && !memory_simplify && !memory_routine {
+        if memory_on && !*is_error && !*interrupted && !memory_simplify && !memory_routine && !toolbox_turn {
             let events = state.db().events(ws_id).unwrap_or_default();
             memory::suggest(app, state, ws_id, memory::turn_events(&events));
         }
@@ -317,7 +321,7 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
         // A routine run defers its notification until it knows whether the run was worth reporting.
         let routine = routines::finish_turn(app, state, ws_id, updated.as_ref(), *is_error, error.as_deref(), *interrupted);
         // The user stopped it themselves, so no notification for interruptions.
-        if !routine && !goal_turn && !*interrupted {
+        if !routine && !goal_turn && !toolbox_turn && !*interrupted {
             notify_turn_done(app, &state.settings(), updated.as_ref(), *is_error, error.as_deref());
             remote::on_turn_completed(state, updated.as_ref(), *is_error, error.as_deref());
         }
@@ -340,7 +344,7 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
     }
     if let Some((generation, error, interrupted, simplify, routine)) = check_turn {
         if goal_turn { goals::after_turn(app, state, ws_id); }
-        else { turn_checks::after_turn(app, state, ws_id, generation, commit_sha.is_some(), error, interrupted, simplify, routine); }
+        else if !toolbox_turn { turn_checks::after_turn(app, state, ws_id, generation, commit_sha.is_some(), error, interrupted, simplify, routine); }
     }
     drop(completion_guard);
     if let Some(changed) = preview_changed { preview::after_turn(app, state, ws_id, changed, seq); }
@@ -691,6 +695,7 @@ async fn set_repo_trusted(app: AppHandle, state: State<'_, AppState>, repo_id: S
         workspaces.retain(|w| w.repo_id == repo_id);
         for ws in workspaces {
             goals::pause_workspace(&app, &state, &ws.id, "Project no longer trusted");
+            toolbox::stop_workspace(&ws.id, toolbox::runs::Cancel::Untrusted);
             stop_session(state.clone(), ws.id.clone());
             setup::stop_run(app.clone(), ws.id.clone());
             if ws.status == "running" {
@@ -1827,6 +1832,7 @@ pub(crate) async fn archive_inner(state: &AppState, id: &str, remove_worktree: b
             return Err(dirty_error(&dirty));
         }
     }
+    toolbox::stop_workspace(&id, toolbox::runs::Cancel::Stopped);
     let taken = state.sessions_lock().remove(&id);
     if let Some(h) = taken {
         h.send(Command::Shutdown);
@@ -2272,6 +2278,8 @@ pub fn run() {
             targets::register_all(&state);
             trust::sync_git(&state);
             app.manage::<AppState>(state.clone());
+            // Toolbox runs cut off by the last exit become "interrupted", and get their teardown.
+            toolbox::recover(app.handle(), &state);
             // Phone bridge: listens only while Settings > Mobile allows it.
             let handle = app.handle().clone();
             let remote_state = state.clone();
@@ -2294,6 +2302,7 @@ pub fn run() {
             toolbox::toolbox_list, toolbox::toolbox_save, toolbox::toolbox_delete, toolbox::toolbox_validate, toolbox::toolbox_import, toolbox::toolbox_export,
             toolbox::toolbox_bind, toolbox::toolbox_resolve, toolbox::toolbox_approve_commands,
             toolbox::toolbox_plan, toolbox::toolbox_plan_save, toolbox::toolbox_runs, toolbox::toolbox_stop, toolbox::toolbox_dismiss,
+            toolbox::toolbox_implement, toolbox::toolbox_resume,
             updates::update_status, updates::update_check, updates::update_install,
             insights::insights_report, insights::run_postmortem, insights::postmortem_save, insights::weekly_digest_get, insights::weekly_digest_dismiss,
             mcp_server::mcp_server_status, mcp_server::mcp_server_regenerate,

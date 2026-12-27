@@ -380,7 +380,7 @@ fn sync_one(state: &AppState, id: &str, base: &str, mode: &str) -> Option<Worksp
     }
     let (behind, ahead) = behind_ahead(&path, base).ok()?;
     let mut conflicts = ws.sync_conflicts.clone();
-    match sync_action(mode, behind, git::is_clean(&path), ws.status == "running") {
+    match sync_action(mode, behind, git::is_clean(&path), ws.status == "running" || crate::toolbox::busy(&ws.id)) {
         SyncAction::Skip => return None,
         SyncAction::Record => {}
         SyncAction::Rebase => {

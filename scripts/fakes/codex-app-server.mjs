@@ -3,7 +3,8 @@
 // an optional `fake-codex.json` in the working folder changes the rest: {"fail": "initialize" | "thread" | "turn"}
 // refuses that step, {"stubborn": true} keeps running after its input closes.
 // `{"script": "<folder>"}` answers from `<folder>/rules.json` instead: the first rule whose `match` is in the
-// prompt (and has `times` left) may `write` files, `hang`, `crash`, `fail` or `reply`. Prompts go to `<folder>/prompts.jsonl`.
+// prompt (and has `times` left) may `write` files, `hang`, `crash`, `fail`, `delay`,
+// report `tokens` or `reply`. Prompts go to `<folder>/prompts.jsonl`.
 // Everything received is appended to `codex-received.jsonl` there, and the process id to `codex-pid`.
 import { appendFileSync, closeSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -20,6 +21,7 @@ let threadId;
 let turnId;
 let turns = 0;
 let onReply; // the client's answer to our approval request
+let tokens = 100;
 
 const say = (text) => {
   notify("item/agentMessage/delta", { threadId, turnId, itemId: "msg", delta: text });
@@ -30,7 +32,7 @@ function complete(status = "completed", error = null) {
   const id = turnId;
   if (!id) return;
   turnId = undefined;
-  const call = { inputTokens: 100, cachedInputTokens: 40, outputTokens: 5, totalTokens: 105 };
+  const call = { inputTokens: tokens, cachedInputTokens: 40, outputTokens: 5, totalTokens: tokens + 5 };
   notify("thread/tokenUsage/updated", { threadId, turnId: id, tokenUsage: { last: call, total: call, modelContextWindow: 1000 } });
   notify("turn/completed", { threadId, turn: { id, status, error } });
 }
@@ -59,6 +61,7 @@ function scripted(prompt) {
     say(rule.reply ?? "Done.");
     complete();
   };
+  tokens = rule.tokens ?? 100;
   if (rule.hang) return say("Working.");
   if (rule.delay) return void setTimeout(finish, rule.delay);
   finish();
