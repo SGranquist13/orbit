@@ -200,11 +200,11 @@ export function Chat({ ws }: { ws: Workspace }) {
         <button className="text-dim underline hover:text-fg" onClick={() => { useMemory.getState().selectScope(ws.repoId); useApp.getState().setView("memory"); }}>Review</button>
         <button className="ml-auto hover:text-fg" aria-label="Dismiss memory suggestions" onClick={() => setDismissed(pending.map((p) => p.id))}>Dismiss</button>
       </div>}
-      {question && <div className="mx-auto flex w-full max-w-[760px] items-center justify-between px-4 py-2 text-[13px]"><span>Waiting for your answer</span><Button variant="outline" onClick={() => document.querySelector<HTMLTextAreaElement>(".orbit-composer textarea")?.focus()}>Reply</Button></div>}
+      {question && <div className="mx-auto flex w-full max-w-[760px] items-center justify-between px-4 py-2 text-[13px]"><span>Waiting for your answer</span><Button variant="outline" onClick={() => document.querySelector<HTMLTextAreaElement>("[data-composer-input]")?.focus()}>Reply</Button></div>}
       {!running && !question && !pendingApproval && (failed > 0 || !!ws.checksFailed) && blocks.some(b => b.kind === "turnEnd") && (
         <div className="mx-auto flex w-full max-w-[760px] flex-wrap gap-2 px-4 py-1">
             <Button variant="outline" onClick={() => {
-              const field = document.querySelector<HTMLTextAreaElement>(".orbit-composer textarea");
+              const field = document.querySelector<HTMLTextAreaElement>("[data-composer-input]");
               if (!field) return;
               const prompt = ws.checksFailed ? fixChecksPrompt(ws) : "Investigate the failing PR checks and fix them.";
               const text = field.value ? field.value + "\n\n" + prompt : prompt;
@@ -1456,6 +1456,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
         />
         {goalMode && <GoalFields testFirst={testFirst} setTestFirst={setTestFirst} checks={checks} setChecks={setChecks} turns={turns} setTurns={setTurns} minutes={minutes} setMinutes={setMinutes} repoId={ws.repoId} />}
         <textarea
+          data-composer-input
           ref={ref}
           value={text}
           onChange={(e) => {

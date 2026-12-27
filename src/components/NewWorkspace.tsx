@@ -248,7 +248,7 @@ export function NewWorkspace() {
         </div>}
         <div className="orbit-composer shrink-0 rounded-[10px] border border-line-strong bg-raised shadow-sm focus-within:border-dim">
         <textarea
-          aria-label="Task" ref={ref}
+          data-composer-input aria-label="Task" ref={ref}
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           rows={3}
