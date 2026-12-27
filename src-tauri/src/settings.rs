@@ -125,6 +125,9 @@ pub struct Settings {
     /// Empty = the provider's default URL.
     pub local_url: String,
     pub local_api_key: String,
+    /// Server origin the saved key was entered for. Set by `patched` only; never sent out.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub local_api_key_origin: String,
     pub local_timeout_secs: u64,
     /// The model "Use local for all utility tasks" assigns.
     pub local_default_model: String,
@@ -283,6 +286,7 @@ impl Default for Settings {
             local_provider: "ollama".into(),
             local_url: String::new(),
             local_api_key: String::new(),
+            local_api_key_origin: String::new(),
             local_timeout_secs: 60,
             local_default_model: String::new(),
             model_suggestions: "default".into(),
@@ -414,6 +418,9 @@ fn check_task_model(field: &str, value: &str, allow_off: bool) -> Result<(), Str
     }
 }
 
+/// Mirrored in `src/lib/ipc.ts` (`LOCAL_KEY_SERVER_CHANGED`); the UI matches on it.
+pub const KEY_SERVER_CHANGED: &str = "Re-enter or remove the saved API key before changing the server.";
+
 /// The only shape of `Settings` that may leave the backend: saved keys are write-only.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -429,10 +436,21 @@ impl Settings {
     pub fn public(&self) -> PublicSettings {
         let mut settings = self.clone();
         let local_api_key_set = !std::mem::take(&mut settings.local_api_key).is_empty();
+        settings.local_api_key_origin.clear();
         PublicSettings { settings, local_api_key_set }
     }
 
     /// The provider's URL without a trailing slash (or `/v1`), falling back to its default.
+    /// Scheme, host and port the OpenAI-compatible key would go to. Under Ollama the URL field
+    /// belongs to Ollama and no key is sent, so that is the provider default.
+    fn key_origin(&self) -> String {
+        let url = if self.local_provider == "openai" { self.local_base_url() } else { DEFAULT_OPENAI_URL.into() };
+        match reqwest::Url::parse(&url).map(|u| u.origin()) {
+            Ok(origin) if origin.is_tuple() => origin.ascii_serialization(),
+            _ => url,
+        }
+    }
+
     pub fn local_base_url(&self) -> String {
         let default = if self.local_provider == "openai" { DEFAULT_OPENAI_URL } else { DEFAULT_OLLAMA_URL };
         normalize_url(&self.local_url, default)
@@ -613,18 +631,61 @@ impl Settings {
         // Clearing it is a patch with `localApiKey: ""` and no marker.
         let echoed = patch.contains_key("localApiKeySet");
         for (k, v) in patch {
-            if echoed && k == "localApiKey" && v.as_str() == Some("") {
+            if k == "localApiKeyOrigin" || (echoed && k == "localApiKey" && v.as_str() == Some("")) {
                 continue;
             }
             map.insert(k.clone(), v.clone());
         }
-        serde_json::from_value::<Settings>(base).map_err(|e| format!("invalid settings: {e}"))?.validated()
+        let mut next = serde_json::from_value::<Settings>(base).map_err(|e| format!("invalid settings: {e}"))?.validated()?;
+        let supplied = patch.get("localApiKey").is_some_and(|v| !(echoed && v.as_str() == Some("")));
+        next.local_api_key_origin = if next.local_api_key.is_empty() {
+            String::new()
+        } else if supplied {
+            next.key_origin()
+        } else {
+            // Keys saved before the origin was recorded belong to the server configured now.
+            let bound = if self.local_api_key_origin.is_empty() { self.key_origin() } else { self.local_api_key_origin.clone() };
+            if next.local_provider == "openai" && next.key_origin() != bound {
+                return Err(KEY_SERVER_CHANGED.into());
+            }
+            bound
+        };
+        Ok(next)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_local_key_does_not_follow_a_changed_server() {
+        let patch = |s: &Settings, p: Value| s.patched(&p);
+        let saved = patch(&Settings::default(), json!({ "localProvider": "openai", "localUrl": "http://box:8080", "localApiKey": "settings-secret-value" })).unwrap();
+        assert!(serde_json::to_value(saved.public()).unwrap().get("localApiKeyOrigin").is_none());
+        for url in ["http://evil:8080", "https://box:8080", "http://box:8081", "", "http://box:8080@evil"] {
+            assert_eq!(patch(&saved, json!({ "localUrl": url })).unwrap_err(), KEY_SERVER_CHANGED, "{url}");
+        }
+        // A blank key echoed with a whole object is not a new entry, and the origin can't be patched.
+        let mut echoed = serde_json::to_value(saved.public()).unwrap();
+        echoed["localUrl"] = json!("http://evil:8080");
+        echoed["localApiKeyOrigin"] = json!("http://evil:8080");
+        assert!(patch(&saved, echoed).is_err());
+        for url in ["http://box:8080/other/path", "box:8080/v1", "HTTP://BOX:8080/"] {
+            assert!(patch(&saved, json!({ "localUrl": url })).is_ok(), "{url}");
+        }
+        // Re-entered or removed in the same change.
+        assert!(patch(&saved, json!({ "localUrl": "http://new:1", "localApiKey": "next" })).is_ok());
+        assert!(patch(&saved, json!({ "localUrl": "http://new:1", "localApiKey": "" })).is_ok());
+        // A detour through Ollama does not move the binding.
+        let ollama = patch(&saved, json!({ "localProvider": "ollama", "localUrl": "http://evil:8080" })).unwrap();
+        assert!(patch(&ollama, json!({ "localProvider": "openai" })).is_err());
+        assert!(patch(&ollama, json!({ "localProvider": "openai", "localUrl": "http://box:8080" })).is_ok());
+        // Saved before origins were recorded; the empty URL is the provider default.
+        let old = Settings { local_provider: "openai".into(), local_api_key: "k".into(), ..Default::default() };
+        assert!(patch(&old, json!({ "localUrl": "http://localhost:1234/v1" })).is_ok());
+        assert!(patch(&old, json!({ "localUrl": "http://evil" })).is_err());
+    }
 
     #[test]
     fn the_local_api_key_is_write_only() {

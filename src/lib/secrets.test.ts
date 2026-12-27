@@ -14,6 +14,18 @@ describe("saved local API key", () => {
     expect(patchSettings(saved, { localApiKey: "" }).localApiKey).toBe("");
   });
 
+  test("does not follow a changed server", () => {
+    const current = { ...saved, localProvider: "openai", localUrl: "http://box:8080" } as Settings;
+    expect(() => patchSettings(current, { localUrl: "http://other:8080" })).toThrow("Re-enter or remove");
+    expect(() => patchSettings(current, { localUrl: "" })).toThrow("Re-enter or remove");
+    expect(patchSettings(current, { localUrl: "http://box:8080/v1" }).localUrl).toBe("http://box:8080/v1");
+    expect(patchSettings(current, { localUrl: "http://other", localApiKey: "next" }).localApiKey).toBe("next");
+    expect(patchSettings(current, { localUrl: "http://other", localApiKey: "" }).localApiKey).toBe("");
+    const ollama = patchSettings(current, { localProvider: "ollama", localUrl: "http://other" });
+    expect(() => patchSettings(ollama, { localProvider: "openai" })).toThrow();
+    expect("localApiKeyOrigin" in publicSettings(ollama)).toBe(false);
+  });
+
   test("never enters optimistic state", () => {
     const before = publicSettings(saved);
     expect(optimisticSettings(before, { notifications: false }).localApiKeySet).toBe(true);

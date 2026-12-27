@@ -439,7 +439,8 @@ pub async fn test_model(s: &Settings, backend: &str, model: &str) -> anyhow::Res
         "openaiCompat" => Backend::OpenAiCompat {
             url: url(DEFAULT_OPENAI_URL, "openai"),
             model: model.into(),
-            api_key: Some(s.local_api_key.clone()).filter(|k| !k.is_empty()),
+            // Under Ollama this is the default address, not the server the key was entered for.
+            api_key: Some(s.local_api_key.clone()).filter(|k| !k.is_empty() && s.local_provider == "openai"),
         },
         other => bail!("unknown backend \"{other}\""),
     };

@@ -1,23 +1,46 @@
 // Saved keys are write-only: these helpers give the store and the mock the backend's rules
 // (settings.rs `public` / `patched`, mcp.rs `redact` / `restore`).
-import { MCP_STORED_VALUE, type McpServer, type Settings } from "./ipc";
+import { LOCAL_KEY_SERVER_CHANGED, MCP_STORED_VALUE, type McpServer, type Settings } from "./ipc";
 
 const hide = (map: Record<string, string>) => Object.fromEntries(Object.entries(map).map(([k, v]) => [k, v ? MCP_STORED_VALUE : ""]));
 
+/** Backend-held settings also remember which server the key was entered for. */
+type Stored = Settings & { localApiKeyOrigin?: string };
+
 export function publicSettings(s: Settings): Settings {
-  return { ...s, localApiKey: "", localApiKeySet: !!s.localApiKey };
+  const { localApiKeyOrigin: _, ...rest } = s as Stored;
+  return { ...rest, localApiKey: "", localApiKeySet: !!s.localApiKey };
+}
+
+function keyOrigin(s: Settings): string {
+  const raw = (s.localProvider === "openai" && s.localUrl.trim()) || "http://localhost:1234";
+  const url = raw.includes("://") ? raw : `http://${raw}`;
+  try { return new URL(url).origin; } catch { return url; }
 }
 
 /** A blank key beside `localApiKeySet` is an outbound object sent back, so the key is kept. */
-export function patchSettings(current: Settings, patch: Partial<Settings>): Settings {
+function mergeSettings(current: Settings, patch: Partial<Settings>): Settings {
   const { localApiKeySet: echoed, ...rest } = patch;
   if (echoed !== undefined && rest.localApiKey === "") delete rest.localApiKey;
   return { ...current, ...rest };
 }
 
+export function patchSettings(current: Stored, patch: Partial<Settings>): Stored {
+  const next: Stored = mergeSettings(current, patch);
+  const supplied = patch.localApiKey !== undefined && !(patch.localApiKeySet !== undefined && patch.localApiKey === "");
+  if (!next.localApiKey) next.localApiKeyOrigin = "";
+  else if (supplied) next.localApiKeyOrigin = keyOrigin(next);
+  else {
+    const bound = current.localApiKeyOrigin || keyOrigin(current);
+    if (next.localProvider === "openai" && keyOrigin(next) !== bound) throw LOCAL_KEY_SERVER_CHANGED;
+    next.localApiKeyOrigin = bound;
+  }
+  return next;
+}
+
 /** The store's optimistic update: the typed key never becomes app state. */
 export function optimisticSettings(before: Settings, patch: Partial<Settings>): Settings {
-  const next = publicSettings(patchSettings(before, patch));
+  const next = publicSettings(mergeSettings(before, patch));
   const touched = patch.localApiKey !== undefined && !(patch.localApiKeySet !== undefined && patch.localApiKey === "");
   return touched ? next : { ...next, localApiKeySet: before.localApiKeySet };
 }

@@ -2,9 +2,10 @@
 // Ollama / OpenAI-compatible server). Coding agents are not affected, except the experimental toggle.
 import { LoaderCircle, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api, type LocalStatus, type LocalTestResult, type Settings } from "../../lib/ipc";
+import { api, LOCAL_KEY_SERVER_CHANGED, type LocalStatus, type LocalTestResult, type Settings } from "../../lib/ipc";
 import { Button } from "../ui";
-import { Dot, Row, Segmented, Select, SubHeading, TextInput, Toggle, save, useSettings } from "./controls";
+import { Dot, Row, Segmented, Select, SubHeading, TextInput, Toggle, flash, save, useSettings } from "./controls";
+import { useApp } from "../../stores/app";
 
 /** Small instruct model that returned valid JSON in our tests, ~2 GB. */
 const SUGGESTED_MODEL = "llama3.2:3b";
@@ -126,10 +127,44 @@ function ApiKey({ saved, onSaved }: { saved: boolean; onSaved: () => void }) {
   );
 }
 
+/** Shown beside the field when a server change is refused: enter the key again, or remove it. */
+function KeyForNewServer({ onKey, onCancel }: { onKey: (localApiKey: string) => void; onCancel: () => void }) {
+  const [key, setKey] = useState("");
+  return (
+    <form className="flex basis-full flex-wrap items-center justify-end gap-2" onSubmit={(e) => { e.preventDefault(); if (key.trim()) onKey(key); }}>
+      <p role="alert" className="basis-full text-right text-[11.5px] text-bad">{LOCAL_KEY_SERVER_CHANGED}</p>
+      <input aria-label="API key for the new server" type="password" autoComplete="off" autoFocus placeholder="Key for the new server" value={key} onChange={(e) => setKey(e.target.value)} className="h-7 w-[220px] max-w-full rounded-[4px] border-[1.5px] border-line-strong bg-raised px-2 text-[12px] placeholder:text-mute focus:border-fg focus:outline-none" />
+      <Button type="submit" variant="outline" disabled={!key.trim()}>Change with key</Button>
+      <Button type="button" variant="outline" onClick={() => onKey("")}>Remove key and change</Button>
+      <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
+    </form>
+  );
+}
+
 export function Models() {
   const s = useSettings();
   const { status, loading, refresh, problem } = useLocalStatus([s?.localProvider, s?.localUrl, s?.localApiKeySet]);
+  // A refused server change, kept so it can be retried with a key decision.
+  const [held, setHeld] = useState<{ field: "localProvider" | "localUrl"; patch: Partial<Settings> } | null>(null);
+  const [reset, setReset] = useState(0);
   if (!s) return null;
+  // Not the store's optimistic update: a refusal must leave the typed URL in its field.
+  const changeServer = async (field: "localProvider" | "localUrl", patch: Partial<Settings>) => {
+    try {
+      useApp.setState({ settings: await api.updateSettings(patch) });
+      setHeld(null);
+      flash([field]);
+    } catch (e) {
+      if (String(e).includes(LOCAL_KEY_SERVER_CHANGED)) setHeld({ field, patch });
+      else useApp.getState().setError(`Couldn’t save settings. ${String(e)}`);
+    }
+  };
+  const keyPrompt = (field: "localProvider" | "localUrl") => held?.field === field && (
+    <KeyForNewServer
+      onKey={(localApiKey) => void changeServer(field, { ...held.patch, localApiKey })}
+      onCancel={() => { setHeld(null); setReset((n) => n + 1); }}
+    />
+  );
   const openai = s.localProvider === "openai";
   const state = describe(s, status, loading);
   const installed = openai ? (status?.openaiCompat.models ?? []) : (status?.ollama.models.map((m) => m.name) ?? []);
@@ -170,11 +205,13 @@ export function Models() {
               { value: "ollama", label: "Ollama" },
               { value: "openai", label: "OpenAI-compatible" },
             ]}
-            onChange={(v) => void save({ localProvider: v, localDefaultModel: "" })}
+            onChange={(v) => void changeServer("localProvider", { localProvider: v, localDefaultModel: "" })}
           />
+          {keyPrompt("localProvider")}
         </Row>
         <Row label="URL" field="localUrl" description={`Leave empty for ${openai ? "http://localhost:1234" : "http://localhost:11434"}.`}>
-          <TextInput label="Server URL" value={s.localUrl} placeholder={openai ? "http://localhost:1234" : "http://localhost:11434"} onCommit={(v) => void save({ localUrl: v })} />
+          <TextInput key={reset} label="Server URL" value={s.localUrl} placeholder={openai ? "http://localhost:1234" : "http://localhost:11434"} onCommit={(v) => void changeServer("localUrl", { localUrl: v })} />
+          {keyPrompt("localUrl")}
         </Row>
         {openai && (
           <Row label="API key" field="localApiKey" description="Optional. Stored in Orbit's settings database and sent only to this server.">

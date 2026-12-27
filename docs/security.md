@@ -20,13 +20,12 @@ New installations require an access choice. Existing installations retain their 
 
 ## Saved keys and the interface
 
-The local model API key and MCP environment and header values are write-only for the interface. [Settings](../src-tauri/src/settings.rs) leave the backend with a blank key and `localApiKeySet`; [MCP servers](../src-tauri/src/mcp.rs) leave with a "stored value" marker, and imported values stay in the backend until saved. A stored MCP value is not applied after the transport, URL, command or arguments change. The webview cannot read or write the raw settings entry.
+The local model API key and MCP environment and header values are write-only for the interface. [Settings](../src-tauri/src/settings.rs) leave the backend with a blank key and `localApiKeySet`; [MCP servers](../src-tauri/src/mcp.rs) leave with a "stored value" marker, and imported values stay in the backend until saved. The saved API key is bound to the scheme, host and port it was entered for: changing them requires entering or removing the key, and it is sent only while the OpenAI-compatible provider is selected. A stored MCP value is not applied after the transport, URL, command or arguments change. The webview cannot read or write the raw settings entry.
 
 Limits:
 
 - MCP URLs and arguments can hold secrets and stay visible. Put secrets in environment or header values.
 - Added or edited environment variables and headers do not count as a changed destination, although some (for example a proxy variable) can redirect a program that receives a stored value.
-- Changing the local model server URL keeps the saved API key, which is then sent to the new URL.
 - The interface can still start terminals and commands as your Windows user, so this does not contain a compromised window.
 
 ## Secrets given to agents

@@ -12,7 +12,7 @@ interface SavedState {
 }
 const useSaved = create<SavedState>(() => ({ at: {} }));
 
-function flash(keys: string[]) {
+export function flash(keys: string[]) {
   const now = Date.now();
   useSaved.setState((s) => ({ at: { ...s.at, ...Object.fromEntries(keys.map((k) => [k, now])) } }));
   window.setTimeout(() => {

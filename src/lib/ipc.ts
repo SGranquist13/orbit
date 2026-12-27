@@ -10,6 +10,9 @@ export interface EditorInfo {
   command: string;
 }
 
+/** The backend's refusal to send a saved local API key to a different server. */
+export const LOCAL_KEY_SERVER_CHANGED = "Re-enter or remove the saved API key before changing the server.";
+
 /** What an outbound env or header value reads as; sending it back keeps the stored one. */
 export const MCP_STORED_VALUE = "__orbit_stored_value__";
 
