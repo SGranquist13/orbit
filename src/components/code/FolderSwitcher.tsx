@@ -1,3 +1,4 @@
+import { REMOTE_NOTE } from "../TargetBadge";
 import { Menu } from "../ui";
 import { open } from "@tauri-apps/plugin-dialog";
 import { ChevronDown, FolderOpen, X } from "lucide-react";
@@ -43,8 +44,9 @@ export function FolderSwitcher() {
   const row =
     "flex w-full items-center gap-2 rounded-[3px] px-2 py-1.5 text-left text-[12px] hover:bg-hover focus-visible:bg-hover outline-none";
   return (
-    <div ref={container} className="relative min-w-0" onKeyDown={(e) => e.key === "Escape" && setExpanded(false)}>
+    <div ref={container} className="relative min-w-0 max-w-[30%]" onKeyDown={(e) => e.key === "Escape" && setExpanded(false)}>
       <button
+        title={ws ? `${ws.name} · ${ws.branch}` : root?.path}
         aria-expanded={expanded}
         aria-haspopup="menu"
         onClick={() => setExpanded(!expanded)}
@@ -52,8 +54,7 @@ export function FolderSwitcher() {
       >
         <FolderOpen className="size-3.5 shrink-0 text-mute" />
         <span className="truncate">{ws?.name ?? root?.label ?? "Open folder"}</span>
-        {ws && <span className="truncate text-mute">{ws.branch}</span>}
-        {root?.mode === "watch" && <span className="text-[11px] text-run">Watch</span>}
+        {ws && <span className="hidden truncate text-mute @min-[980px]/code:inline">{ws.branch}</span>}
         <ChevronDown className="size-3 text-mute" />
       </button>
       {expanded && (
@@ -89,10 +90,10 @@ export function FolderSwitcher() {
           ))}
           <p className="px-2 py-1 text-[11px] text-mute">Workspaces</p>
           {workspaces.map((w) => (
-            <button role="menuitem" className={row} key={w.id} onClick={() => choose(w.path, w.id)}>
+            <button role="menuitem" className={row} key={w.id} disabled={!!w.targetId} title={w.targetId ? REMOTE_NOTE : w.path} onClick={() => choose(w.path, w.id)}>
               <StatusDot status={w.status} />
               <span className="truncate">{w.name}</span>
-              <span className="ml-auto truncate text-mute">{w.branch}</span>
+              <span className="ml-auto truncate text-mute">{w.targetId ? "Remote" : w.branch}</span>
             </button>
           ))}
           {recent.length > 0 && (

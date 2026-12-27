@@ -20,7 +20,7 @@ export async function showCode(explorer = false, quick = false) {
   const s = useApp.getState(),
     code = useCode.getState(),
     ws = s.workspaces.find((w) => w.id === s.selectedId);
-  if (!code.activeRoot && ws) await code.openRoot(ws.path, { workspaceId: ws.id });
+  if (!code.activeRoot && ws && !ws.targetId) await code.openRoot(ws.path, { workspaceId: ws.id });
   s.setView("code");
   if (quick) code.setQuickOpen(true);
   if (explorer) useCode.setState({ explorerHidden: false, explorerFocus: Date.now() });

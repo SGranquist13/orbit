@@ -32,7 +32,7 @@ export function AgentStrip() {
       return p === r || p.startsWith(r + "/") || r.startsWith(p + "/");
     };
     const priority = (repoId: string, path: string) => Number(preferred(repos.find((r) => r.id === repoId)?.path ?? path));
-    const choices = [...workspaces].sort((a, b) => priority(b.repoId, b.path) - priority(a.repoId, a.path));
+    const choices = workspaces.filter((w) => !w.targetId).sort((a, b) => priority(b.repoId, b.path) - priority(a.repoId, a.path));
     return (
       <div className="relative flex items-center gap-2 text-[12px] text-mute">
         {choices.length ? (
@@ -51,7 +51,10 @@ export function AgentStrip() {
                       void useCode
                         .getState()
                         .openRoot(w.path, { workspaceId: w.id })
-                        .then(() => useCode.getState().setMode(useCode.getState().activeRoot!, "watch"));
+                        .then(() => {
+                          const active = useCode.getState().activeRoot;
+                          if (active && samePath(active, w.path)) useCode.getState().setMode(active, "watch");
+                        });
                     }}
                   >
                     <StatusDot status={w.status} />
@@ -72,12 +75,12 @@ export function AgentStrip() {
   const running = turn?.running || ws.status === "running";
   const edit = [...activity].reverse().find((a) => a.root === root.path && a.phase === "editing" && a.turn === turn?.number);
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-3 text-[12px]">
+    <div className="flex min-w-fit flex-1 items-center gap-2 whitespace-nowrap text-[12px]">
       <span
         aria-label={running ? "Agent working" : "Agent idle"}
         className={cn("size-1.5 shrink-0 rounded-full", running ? "animate-pulse-dot bg-run" : "bg-mute")}
       />
-      <div className="min-w-0 flex-1 truncate text-dim" title={message || ws.name}>
+      <div className="w-0 min-w-0 flex-1 truncate text-dim" title={message || ws.name}>
         {edit ? (
           <button
             className="max-w-full truncate hover:text-fg"
@@ -86,7 +89,7 @@ export function AgentStrip() {
             {edit.writing ? "Writing" : "Editing"} {edit.rel}
           </button>
         ) : (
-          message?.trim() || ws.name
+          message?.trim() || (running ? "Working" : "Idle")
         )}
       </div>
       <Segmented
@@ -98,7 +101,7 @@ export function AgentStrip() {
         ]}
         onChange={(mode) => useCode.getState().setMode(root.path, mode)}
       />
-      <Button aria-pressed={activityOpen} onClick={() => useCode.setState({ activityOpen: !activityOpen })}>
+      <Button className="aria-pressed:bg-hover aria-pressed:text-fg" aria-pressed={activityOpen} onClick={() => useCode.setState({ activityOpen: !activityOpen })}>
         Activity
       </Button>
       {running && <Button onClick={() => void useApp.getState().interrupt(ws.id)}>Stop</Button>}
@@ -121,7 +124,7 @@ export function ActivityTimeline() {
   }
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-9 shrink-0 items-center justify-between border-b border-line px-3 text-[11px] text-mute">
+      <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-1 border-b border-line px-3 text-[11px] text-mute">
         <span>Agent activity</span>
         <button className="hover:text-fg" onClick={() => useCode.getState().clearMarks()}>
           Clear marks

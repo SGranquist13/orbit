@@ -789,7 +789,12 @@ export const useCode = create<CodeState>((set, get) => {
       path = path.replace(/\\/g, "/");
       if (path !== "/" && !/^[A-Za-z]:\/$/.test(path)) path = path.replace(/\/$/, "");
       options ??= {};
-      options.workspaceId ??= useApp.getState().workspaces.find((w) => samePath(w.path, path))?.id;
+      const workspaces = useApp.getState().workspaces;
+      if (options.workspaceId && workspaces.some((w) => w.id === options.workspaceId && w.targetId)) {
+        error("Code can only open local folders. Choose a local workspace or open the remote workspace in chat.");
+        return;
+      }
+      options.workspaceId ??= workspaces.find((w) => !w.targetId && samePath(w.path, path))?.id;
       await get().init();
       if (!get().roots.some((r) => r.path === path)) {
         try {
