@@ -639,7 +639,7 @@ const BlockView = memo(function BlockView({ block, wsId }: { block: Block; wsId:
     case "orchestration":
       return <div data-orchestration={block.event.status} className="flex items-center gap-2 text-[11px] text-mute"><span className="h-px flex-1 bg-line" />Orbit: {block.event.title ? `${block.event.title} - ` : ""}{block.event.status}{block.event.detail && `: ${block.event.detail}`}<span className="h-px flex-1 bg-line" /></div>;
     case "goal":
-      return <div data-goal={block.event.status} className="flex items-center gap-2 text-[11px] text-mute"><span className="h-px flex-1 bg-line" />Goal {block.event.status === "running" && block.event.turn === 0 ? "started" : block.event.status === "done" ? `met after ${block.event.turn} turns` : block.event.status}{block.event.reason && `: ${block.event.reason}`}<span className="h-px flex-1 bg-line" /></div>;
+      return <div data-goal={block.event.status} className="flex items-center gap-2 text-[11px] text-mute"><span className="h-px flex-1 bg-line" />Goal {block.event.status === "running" && block.event.turn === 0 ? "started" : block.event.status === "done" ? `met after ${block.event.turn} turn${block.event.turn === 1 ? "" : "s"}` : block.event.status}{block.event.reason && `: ${block.event.reason}`}<span className="h-px flex-1 bg-line" /></div>;
     case "checks": {
       const ev = block.event;
       const label = {
