@@ -3,6 +3,7 @@ import { optimisticSettings } from "../lib/secrets";
 import { startScriptEvents } from "./scripts";
 import { archiveWithWorktree } from "../lib/archive";
 import { create } from "zustand";
+import { transcriptLoader } from "../lib/transcriptLoad";
 import {
   api, approvalsApi, goalApi, orchestratorApi, templateApi,
   type Approval,
@@ -263,6 +264,7 @@ function writeFlag(key: string, on: boolean) {
 const changeTimers: Record<string, number> = {};
 // Live plan/boundary events invalidate any older latest_plan response.
 const planLoads = new Map<string, object>();
+const transcripts = transcriptLoader<StoredEvent>();
 
 export const useApp = create<AppState>((set, get) => ({
   repos: [],
@@ -385,8 +387,7 @@ export const useApp = create<AppState>((set, get) => ({
       return { transcriptErrors: rest };
     });
     try {
-      const evs = await api.loadEvents(id);
-      set((s) => ({ transcripts: { ...s.transcripts, [id]: evs } }));
+      await transcripts.load(id, () => api.loadEvents(id), (evs) => set((s) => ({ transcripts: { ...s.transcripts, [id]: evs } })));
     } catch (e) {
       set((s) => ({ transcriptErrors: { ...s.transcriptErrors, [id]: String(e) } }));
     }
@@ -1021,6 +1022,7 @@ function onAgentEvent({ workspaceId: id, seq, ts, event }: AgentEventPayload) {
     set((s) => ({ live: { ...s.live, [id]: (s.live[id] ?? "") + event.text } }));
     return;
   }
+  if (seq !== null) transcripts.received(id, { seq, ts, event });
   const clearsLive = event.type === "message" || event.type === "turnCompleted" || event.type === "exited";
   set((s) => {
     const loaded = s.transcripts[id];
