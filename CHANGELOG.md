@@ -11,6 +11,10 @@ Track active agents in What's cooking, start tasks from New chat and decide what
 - Security: git in a project you have not trusted no longer runs programs named by that repository's own configuration.
 - Security: the Orbit window stays on its own pages and opens no new windows, the live preview can no longer open pop-ups, dialogs or downloads, and links open only if they are web addresses.
 - Security: projects and new attached folders are chosen in a system dialog. Buttons that used to open a file in another program now show it in Explorer.
+- Security: in an untrusted project, git also ignores config-based hooks and signing commands, and is blocked when the repository has settings Orbit can't switch off. Sync now, push and making its folders editable need trust, and an attached subfolder follows its project.
+- Security: testing an MCP server no longer follows redirects, which could send its headers to another host.
+- Fixed: opening Orbit while it is already running no longer disturbs the running turns; it says Orbit is already open.
+- Fixed: unsent messages are no longer removed when Orbit starts with an empty database, a task waiting for a merge starts once its project is trusted, an old session's late exit no longer fails a new turn, a Codex process that closed its output but kept logging is ended, and a chat started from a branch leaves no branch behind when its folder can't be created.
 - Preview: project trust. A newly added repository runs no agents, checks, scripts or terminals until you trust it. Projects you already had stay trusted.
 - Preview: the Code view and terminals only open your projects, workspaces, attached folders and folders you pick with Open folder. A folder opened before this change may need to be picked again.
 - Preview — Windows protects selected credentials with DPAPI. Database upgrades retain snapshots. Settings can copy local diagnostics.
