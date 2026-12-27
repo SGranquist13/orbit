@@ -71,6 +71,14 @@ test("drafts of workspaces that are gone are pruned", () => {
   expect([readDraft("a"), readDraft("b"), local.getItem("lastRepo")]).toEqual(["", "two", "r"]);
 });
 
+test("an empty workspace list, as from a replaced database, prunes nothing", () => {
+  fresh();
+  writeDraft("a", "one");
+  pruneDrafts([]);
+  forgetSession();
+  expect(readDraft("a")).toBe("one");
+});
+
 test("a sessionStorage draft is moved over once", () => {
   fresh();
   old.setItem("draft:a", "from before");

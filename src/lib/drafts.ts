@@ -73,9 +73,11 @@ export function appendDraft(id: string, text: string): boolean {
   return writeDraft(id, draft && !/\s$/.test(draft) ? `${draft} ${text}` : draft + text);
 }
 
-/** Removes drafts of workspaces that no longer exist. */
+/** Removes drafts of workspaces that no longer exist. An empty list removes nothing: it is what a
+ *  fresh database, which replaces an unreadable one, reports. */
 export function pruneDrafts(liveIds: Iterable<string>) {
   const live = new Set(liveIds);
+  if (!live.size) return;
   const stored = quietly(() => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))) ?? [];
   for (const key of stored) {
     if (key?.startsWith(PREFIX) && !live.has(key.slice(PREFIX.length))) removeDraft(key.slice(PREFIX.length));
