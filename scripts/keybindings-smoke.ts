@@ -144,6 +144,8 @@ const expected: Record<string, string> = {
   "editor.foldAll": "ctrl+k ctrl+0",
   "editor.unfoldAll": "ctrl+k ctrl+j",
   "editor.wordWrap": "alt+z",
+  "workbench.searchTranscripts": "ctrl+k ctrl+f",
+  "workbench.shareRun": "",
   "editor.startCompletion": "ctrl+space",
 };
 Object.entries({ inbox: 1, code: 2, routines: 3, issues: 5, review: 6, memory: 7, board: 8 }).forEach(([v, n]) => (expected[`views.${v}`] = `alt+${n}`));
