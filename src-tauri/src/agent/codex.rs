@@ -447,6 +447,8 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
         .await;
 
         let mut stdout_open = true;
+        // Set when stdout closes, so that other traffic can't put it off.
+        let mut kill_at = tokio::time::Instant::now();
         let code = loop {
             tokio::select! {
                 // Our own kill reports no code; a process ended by a signal still counts as a failure.
@@ -454,12 +456,15 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
                 Some(line) = err_rx.recv() => push_tail(&mut tail, line),
                 line = stdout.next_line(), if stdout_open => match line {
                     Ok(Some(line)) => handle_line(&mut rpc, &mut st, &sink, &line).await,
-                    Ok(None) => stdout_open = false,
+                    Ok(None) => {
+                        stdout_open = false;
+                        kill_at = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+                    }
                     // Not UTF-8: skip the line.
                     Err(_) => {}
                 },
                 // A process that closed its output but stays alive can never finish a turn.
-                _ = tokio::time::sleep(std::time::Duration::from_secs(5)), if !stdout_open => {
+                _ = tokio::time::sleep_until(kill_at), if !stdout_open => {
                     let _ = child.kill().await;
                     break Some(-1);
                 }

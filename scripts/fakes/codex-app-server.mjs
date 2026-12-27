@@ -3,7 +3,7 @@
 // an optional `fake-codex.json` in the working folder changes the rest: {"fail": "initialize" | "thread" | "turn"}
 // refuses that step, {"stubborn": true} keeps running after its input closes.
 // Everything received is appended to `codex-received.jsonl` there, and the process id to `codex-pid`.
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const options = existsSync("fake-codex.json") ? JSON.parse(readFileSync("fake-codex.json", "utf8") || "{}") : {};
@@ -69,6 +69,13 @@ function turn(prompt) {
   } else if (has("crash")) {
     say("Starting.");
     process.stderr.write("thread 'main' panicked at core/src/fake.rs: boom\n", () => process.exit(101));
+  } else if (has("mute")) {
+    // Closes its output but stays alive, still logging.
+    say("Going quiet.");
+    process.stdout.write("", () => {
+      closeSync(1);
+      setInterval(() => process.stderr.write("still here\n"), 1000);
+    });
   } else if (has("garbage")) {
     process.stdout.write("not json\n{\"method\":\n[1,2]\nnull\n\n");
     notify("some/unknown/notification", { anything: true });

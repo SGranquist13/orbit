@@ -198,6 +198,19 @@ fn emit_workspace(app: &AppHandle, ws: &Workspace) {
     let _ = app.emit("workspace", ws);
 }
 
+/// The newest session spawned for each workspace.
+static LATEST_SESSIONS: Mutex<std::collections::BTreeMap<String, u64>> = Mutex::new(std::collections::BTreeMap::new());
+
+/// An event from one agent session. A replaced session can report its exit late, and that must not
+/// end the turn its successor is running.
+fn on_session_event(app: &AppHandle, state: &AppState, ws_id: &str, generation: u64, ev: AgentEvent) {
+    let replaced = relock(&LATEST_SESSIONS).get(ws_id).is_some_and(|latest| *latest != generation);
+    if replaced && matches!(ev, AgentEvent::Exited { .. }) {
+        return;
+    }
+    on_agent_event(app, state, ws_id, ev);
+}
+
 /// Handles one normalized event: persist, update workspace status, notify, forward to UI.
 fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent) {
     diagnostics::record(&state.home, &ev);
@@ -536,6 +549,7 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: 
     let config_file = Mutex::new(config_file);
     let (app2, state2, id) = (app.clone(), state.clone(), ws.id.clone());
     let generation = agent::next_generation();
+    relock(&LATEST_SESSIONS).insert(ws.id.clone(), generation);
     if capped {
         // An approval callback can otherwise authorize a sandbox escape.
         if let Some(gate) = cfg.approvals.take() {
@@ -563,7 +577,7 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: 
                 return;
             }
             let exited = matches!(ev, AgentEvent::Exited { .. });
-            on_agent_event(&app2, &state2, &id, ev);
+            on_session_event(&app2, &state2, &id, generation, ev);
             if exited {
                 // Only forget this session if it is still the current one: a restarted or reset
                 // workspace may already have a newer session that must keep running.

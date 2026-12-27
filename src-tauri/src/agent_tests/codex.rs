@@ -261,6 +261,31 @@ async fn compaction_asked_of_a_cold_session_is_not_dropped() {
     rig.close().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replaced_sessions_late_exit_does_not_fail_the_new_turn() {
+    let rig = rig!();
+    rig.send("fake:hang");
+    rig.message("Working.").await;
+    let current = rig.state.sessions_lock()[&rig.ws].generation;
+    let exited = || crate::AgentEvent::Exited { code: Some(1), stderr: String::new() };
+    crate::on_session_event(&rig.handle(), &rig.state, &rig.ws, current - 1, exited());
+    assert_eq!(rig.workspace().status, "running");
+    assert!(rig.turn_ends().is_empty(), "{:#?}", rig.events());
+    crate::on_session_event(&rig.handle(), &rig.state, &rig.ws, current, exited());
+    assert_eq!(rig.workspace().status, "error");
+    rig.close().await;
+}
+
+/// Other output must not keep putting the kill off.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_process_that_closed_its_output_is_killed_though_it_keeps_logging() {
+    let rig = rig!();
+    rig.send("fake:mute");
+    let (is_error, ..) = rig.turn_end(1).await;
+    assert!(is_error);
+    rig.close().await;
+}
+
 /// A fake that outlives its closed input only goes if Orbit kills it.
 #[tokio::test(flavor = "multi_thread")]
 async fn shutting_a_session_down_kills_a_process_that_would_not_leave() {
