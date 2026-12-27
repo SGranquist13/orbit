@@ -7,7 +7,7 @@ import { FolderPlus, Lock, LoaderCircle, ShieldAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type AgentKind, type Profile, type Template } from "../lib/ipc";
 import { IMAGE_INTRO } from "../lib/debugPrompt";
-import { fill, placeholders } from "../lib/templates";
+import { appendPrompt, fill, placeholders } from "../lib/templates";
 import { defaultModelFor, modelLabelFor, modelsFor } from "../lib/settings";
 import { useApp } from "../stores/app";
 import { useTargets } from "../stores/targets";
@@ -143,6 +143,30 @@ export function NewWorkspace() {
     setTvals(next);
     if (template) setPrompt(fill(template.body, next, true));
   };
+
+  // The palette, Debug from clipboard and Ask about selection stay available while this view is
+  // open. Apply what they ask for here, keeping anything already typed.
+  useEffect(() => useApp.subscribe((next, previous) => {
+    if (!next.newWorkspaceOpen || !previous.newWorkspaceOpen) return;
+    const asked = next.newWorkspacePrefill;
+    if (asked && asked !== previous.newWorkspacePrefill) {
+      setOptions(true);
+      if (asked.repoId) setRepoId(asked.repoId);
+      if (asked.prompt) setPrompt(typed => appendPrompt(typed, asked.prompt));
+      if (asked.image) setImage(asked.image);
+      if (asked.profile) { setProfileId(asked.profile); setPickerOpen(true); }
+      if (asked.afterWorkspaceId) setAfterId(asked.afterWorkspaceId);
+      if (asked.pickTemplate) window.setTimeout(() => templateRef.current?.focus(), 0);
+    }
+    if (next.newWorkspaceAttempts > previous.newWorkspaceAttempts) {
+      setCount(next.newWorkspaceAttempts);
+      setOptions(true);
+    }
+    if (next.newOrchestration && !previous.newOrchestration) {
+      setOrchestrate(true);
+      setGoalMode(false);
+    }
+  }), []);
 
   const close = () => useApp.getState().setNewWorkspaceOpen(false);
 
@@ -326,6 +350,7 @@ export function NewWorkspace() {
             </label>
           <Button aria-pressed={orchestrate} className={orchestrate ? "bg-hover text-fg" : ""} onClick={() => {
             setOrchestrate(!orchestrate); setGoalMode(false); ref.current?.focus();
+            useApp.setState({ newOrchestration: false });
           }}><GitFork className="size-3.5" />Split into parts</Button>
           <Button onClick={() => {
             if (repoId) localStorage.setItem("lastRepo",repoId);
@@ -469,7 +494,7 @@ export function NewWorkspace() {
                 <button
                   key={n}
                   data-attempts={n}
-                  onClick={() => setCount(n)}
+                  onClick={() => { setCount(n); useApp.setState({ newWorkspaceAttempts: 1 }); }}
                   className={cn("h-6 w-7 rounded-[2px] text-[12px] font-medium tabular-nums transition-colors", count === n ? "bg-fg text-bg" : "text-mute hover:text-dim")}
                 >
                   {n}

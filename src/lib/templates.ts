@@ -61,3 +61,9 @@ export function rankTemplates(list: Template[], query: string): Template[] {
     .sort((a, b) => a.r - b.r || a.t.name.localeCompare(b.t.name))
     .map((x) => x.t);
 }
+
+/** Adds text handed to an open task box without discarding what was typed. */
+export function appendPrompt(typed: string, added: string): string {
+  if (!typed.trim() || typed === added) return added;
+  return `${typed}\n\n${added}`;
+}

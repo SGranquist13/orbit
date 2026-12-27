@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Template } from "./ipc";
-import { fill, placeholders, rankTemplates } from "./templates";
+import { appendPrompt, fill, placeholders, rankTemplates } from "./templates";
 
 describe("placeholders", () => {
   test("distinct names in order, with defaults", () => {
@@ -43,4 +43,10 @@ describe("rankTemplates", () => {
     expect(rankTemplates(list, "").length).toBe(3);
     expect(rankTemplates(list, "zzz")).toEqual([]);
   });
+});
+
+test("text added to an open task keeps what was typed", () => {
+  expect(appendPrompt("  ", "added")).toBe("added");
+  expect(appendPrompt("same", "same")).toBe("same");
+  expect(appendPrompt("typed", "added")).toBe("typed\n\nadded");
 });
