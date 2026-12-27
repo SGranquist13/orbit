@@ -44,7 +44,7 @@ export function GoalCard({ wsId }: { wsId: string }) {
     <div className="relative flex items-center gap-2">
       <span className={`size-2 shrink-0 rounded-full ${tone}`} />
       <span className="capitalize text-dim">{goal.status}</span>
-      <button className="min-w-0 flex-1 truncate text-left" disabled={goal.status === "blocked"} aria-expanded={!collapsed} onClick={toggleCollapsed}>{collapsed ? goal.objective : "Goal"}</button>
+      <button title={goal.objective} className="min-w-0 flex-1 truncate text-left" disabled={goal.status === "blocked"} aria-expanded={!collapsed} onClick={toggleCollapsed}>{collapsed ? goal.objective : "Goal"}</button>
       {collapsed && goal.status === "running" && <button className={button} onClick={() => act(() => goalApi.pause(goal.id))}>Pause</button>}
       {collapsed && ["paused", "stuck"].includes(goal.status) && <button className={button} onClick={() => act(() => goalApi.resume(goal.id))}>Resume</button>}
       {collapsed && goal.status === "budget" && <button className={button} onClick={() => act(() => goalApi.resume(goal.id, 5))}>+5 turns</button>}

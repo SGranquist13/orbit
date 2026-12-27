@@ -33,7 +33,7 @@ export function Skills() {
         <div key={p.name} className="flex items-center gap-3 border-b border-line py-2 text-[12px]">
           <span className={p.enabled ? "size-2 bg-ok" : "size-2 bg-mute/50"} />
           <span className="font-medium">{p.name}</span>
-          <span className="min-w-0 flex-1 truncate text-[11.5px] text-mute">{p.description}</span>
+          <span title={p.description ?? undefined} className="min-w-0 flex-1 truncate text-[11.5px] text-mute">{p.description}</span>
           <span className="shrink-0 text-[11.5px] tabular-nums text-mute">{p.skillCount + p.commandCount} skills</span>
         </div>
       ))}
@@ -44,7 +44,7 @@ export function Skills() {
         {pins.length === 0 && <p className="py-2.5 text-[12px] text-mute">Nothing pinned.</p>}
         {pins.map((id, i) => (
           <div key={id} className="flex items-center gap-2 border-b border-line py-1.5 text-[12px]">
-            <span className="min-w-0 flex-1 truncate font-medium">/{id}</span>
+            <span title={`/${id}`} className="min-w-0 flex-1 truncate font-medium">/{id}</span>
             <button aria-label={`Move ${id} up`} disabled={saving || i === 0} onClick={() => move(i, -1)} className="grid size-6 place-items-center rounded-[3px] text-mute hover:bg-hover hover:text-fg disabled:opacity-30">
               <ArrowUp className="size-3.5" />
             </button>
@@ -63,7 +63,7 @@ export function Skills() {
             disabled={saving} aria-label="Pin a skill"
             value=""
             onChange={(e) => e.target.value && setPins([...pins, e.target.value])}
-            className="h-7 rounded-[4px] border-[1.5px] border-line-strong bg-raised px-2 text-[12px] font-medium text-fg focus:outline-none"
+            className="h-7 w-full min-w-0 rounded-[4px] border-[1.5px] border-line-strong bg-raised px-2 text-[12px] font-medium text-fg focus:outline-none"
           >
             <option value="">Pin a skill…</option>
             {unpinned.map((s) => (

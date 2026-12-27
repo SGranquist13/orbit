@@ -523,11 +523,12 @@ export function Palette() {
                   <Command.Item
                     key={p.id}
                     value={`Switch profile: ${p.name} ${p.description}`}
+                    title={`${p.name}\n${p.description}`}
                     className={item}
                     onSelect={run(() => void useApp.getState().setProfile(selectedId, p.id))}
                   >
                     <UserRound className="size-3.5 shrink-0" />
-                    <span className="shrink-0">Switch profile: {p.name}</span>
+                    <span className="min-w-0 max-w-[75%] shrink-0 truncate">Switch profile: {p.name}</span>
                     <span className="min-w-0 flex-1 truncate text-[11.5px] text-mute">{p.description}</span>
                   </Command.Item>
                 ))}
@@ -539,11 +540,12 @@ export function Palette() {
                 <Command.Item
                   key={s.id}
                   value={`/${s.id} ${s.description}`}
+                  title={`/${s.id}\n${s.description}`}
                   className={item}
                   onSelect={run(() => void useApp.getState().runSkill(selectedId, s.id))}
                 >
                   <Zap className="size-3.5 shrink-0 text-accent" />
-                  <span className="shrink-0 text-[12px]">/{s.id}</span>
+                  <span className="min-w-0 max-w-[75%] shrink-0 truncate text-[12px]">/{s.id}</span>
                   <span className="min-w-0 flex-1 truncate text-[11.5px] text-mute">{s.description}</span>
                 </Command.Item>
               ))}

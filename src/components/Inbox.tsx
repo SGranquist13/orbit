@@ -365,7 +365,7 @@ function InboxRow({
       <div className="flex items-center gap-2.5">
         <StatusDot status={ws.status} />
         <button className="min-w-0 break-words text-left text-[13px] font-medium hover:underline" onClick={() => useApp.getState().select(ws.id)}>{ws.name}</button>
-        {repo && <span className="truncate text-[12px] text-mute">{repo}</span>}
+        {repo && <span title={repo} className="truncate text-[12px] text-mute">{repo}</span>}
         {(ws.routineId || summary?.routineName) && (
           <span className="flex shrink-0 items-center gap-1 text-[12px] text-mute">
             <Clock className="size-3" /> {routineName ?? "Routine"}
@@ -389,7 +389,7 @@ function InboxRow({
         </span>
       </div>
       {snippet && (
-        <p className={cn("mt-1 truncate pl-[18px] text-[13px]", reason === "error" || reason === "checksFailed" ? "text-bad" : "text-dim")}>
+        <p title={snippet} className={cn("mt-1 truncate pl-[18px] text-[13px]", reason === "error" || reason === "checksFailed" ? "text-bad" : "text-dim")}>
           {snippet.replace(/\s+/g, " ")}
         </p>
       )}

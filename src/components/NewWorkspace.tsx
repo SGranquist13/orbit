@@ -268,7 +268,7 @@ export function NewWorkspace() {
           <div className="flex flex-wrap items-center gap-1.5 px-3 pb-3 pt-1">
           {repos.length > 0 ? (
             <select
-              aria-label="Project" value={repoId}
+              aria-label="Project" value={repoId} title={repos.find((r) => r.id === repoId)?.name}
               onChange={(e) => setRepoId(e.target.value)}
               className="h-7 max-w-40 rounded bg-transparent hover:bg-hover px-2 text-[12px] font-medium text-fg focus:outline-none"
             >
@@ -371,6 +371,7 @@ export function NewWorkspace() {
               <select
                 ref={templateRef}
                 data-testid="template-select"
+                title={template?.name}
                 value={templateId}
                 onChange={(e) => pickTemplate(e.target.value)}
                 className="h-7 min-w-0 flex-1 rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"

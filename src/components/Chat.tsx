@@ -137,7 +137,7 @@ export function Chat({ ws }: { ws: Workspace }) {
           {overflow && <>
             <div className="fixed inset-0 z-20" onMouseDown={() => setOverflow(false)} />
             <Popover onDismiss={() => setOverflow(false)} className="absolute right-0 top-full z-30 mt-1 grid w-64 gap-1 p-2">
-              <div className="truncate px-2 text-[12px] text-dim" title={ws.branch}>{repoName} / {ws.branch}</div>
+              <div className="truncate px-2 text-[12px] text-dim" title={`${repoName} / ${ws.branch}`}>{repoName} / {ws.branch}</div>
         <TargetBadge targetId={ws.targetId} />
         {ws.issueNumber != null && (
           <button
@@ -1000,7 +1000,7 @@ function ProfileMenu({ ws, running }: { ws: Workspace; running: boolean }) {
               <button
                 data-profile={p.id}
                 disabled={running}
-                title={running ? "Wait for the current turn to finish" : undefined}
+                title={running ? "Wait for the current turn to finish" : `${p.name}\n${p.description}`}
                 onClick={() => {
                   setOpen(false);
                   if (p.id !== current?.id) void useApp.getState().setProfile(ws.id, p.id);
@@ -1428,12 +1428,13 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
                     insertMenuItem(s.insert);
                   }}
                   onMouseEnter={() => setHighlight(i)}
+                  title={`${s.label}\n${s.desc}`}
                   className={cn(
                     "flex w-full items-baseline gap-3 rounded-[3px] px-2.5 py-1.5 text-left",
                     i === highlight && "bg-accent [&_span]:text-accent-fg",
                   )}
                 >
-                  <span className="shrink-0 text-[12px] font-semibold text-fg">{s.label}</span>
+                  <span className="min-w-0 max-w-[75%] shrink-0 truncate text-[12px] font-semibold text-fg">{s.label}</span>
                   {s.hint && <span className="shrink-0 text-[11px] text-mute">{s.hint}</span>}
                   <span className="min-w-0 flex-1 truncate text-[11.5px] text-mute">{s.desc}</span>
                   <span className="shrink-0 text-[10px] uppercase text-mute/70">{s.tag}</span>
@@ -1569,9 +1570,9 @@ function EditorButton({ ws }: { ws: Workspace }) {
   const name = editorLabel(editors, command);
   const kb = keyLabel("workbench.openInEditor");
   return (
-    <span className="relative flex shrink-0 items-center" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setMenu(false); }}>
-      <Button title={`Open in ${name}` + (kb ? ` (${kb})` : "")} aria-label="Open in editor" className="px-1.5" onClick={() => open()}>
-        <SquareArrowOutUpRight className="size-3.5" /> Open in {name}
+    <span className="relative flex min-w-0 items-center" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setMenu(false); }}>
+      <Button title={`Open in ${name}` + (kb ? ` (${kb})` : "")} aria-label="Open in editor" className="min-w-0 px-1.5" onClick={() => open()}>
+        <SquareArrowOutUpRight className="size-3.5 shrink-0" /> <span className="truncate">Open in {name}</span>
       </Button>
       {editors.length > 1 && (
         <Button title="Open with another editor" aria-label="Choose editor" className="px-0.5" onClick={() => setMenu((m) => !m)}>

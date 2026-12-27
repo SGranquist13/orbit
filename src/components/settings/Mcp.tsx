@@ -166,7 +166,7 @@ export function Mcp({ onServers }: { onServers?: (rows: McpServer[]) => void } =
             <div className="flex items-center gap-3">
               <span className="text-[13px] font-medium">{s.name}</span>
               <span className="label text-mute">{s.transport}</span>
-              <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-mute">{s.transport === "http" ? s.url : [s.command, ...s.args].join(" ")}</span>
+              <span title={s.transport === "http" ? s.url ?? "" : [s.command, ...s.args].join(" ")} className="min-w-0 flex-1 truncate font-mono text-[11px] text-mute">{s.transport === "http" ? s.url : [s.command, ...s.args].join(" ")}</span>
               <Button variant="outline" onClick={() => void test(s)} disabled={r === "busy"}>{r === "busy" && <LoaderCircle className="size-3.5 animate-spin" />}Test</Button>
               <button aria-label={`Edit ${s.name}`} className="text-mute hover:text-fg" onClick={() => setEditing(toDraft(s))}><Pencil className="size-3.5" /></button>
               <button aria-label={`Delete ${s.name}`} className="text-mute hover:text-fg" onClick={async () => { if (await confirmAction(`Delete the ${s.name} MCP server?`, "Delete")) { try { await api.deleteMcpServer(s.id); await reload(); } catch (e) { setError(String(e)); } } }}><Trash2 className="size-3.5" /></button>

@@ -151,8 +151,8 @@ export function Data() {
           <div key={w.id} className="flex items-center gap-3 border-b border-line py-2 text-[12px]">
             <Archive className="size-3.5 shrink-0 text-mute" />
             <span className="min-w-0 flex-1">
-              <span className="block truncate font-medium">{w.name}</span>
-              <span className="block truncate text-[11.5px] text-mute">
+              <span title={w.name} className="block truncate font-medium">{w.name}</span>
+              <span title={`${repoName(w.repoId)} · ${w.branch}`} className="block truncate text-[11.5px] text-mute">
                 {repoName(w.repoId)} · {w.branch} · {timeAgo(w.updatedAt)}
               </span>
             </span>

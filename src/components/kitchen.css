@@ -157,7 +157,7 @@
 .task-row .task-meta { margin-top: 1px; gap: 10px; }
 .task-row .task-meta .task-status { font-size: 11.5px; }
 .task-row .task-meta .task-source { flex: 0 1 auto; }
-.task-row .task-meta .task-status { flex: 0 1 auto; }
+.task-row .task-meta .task-status { flex: none; }
 .task-row .task-parts { grid-column: 1 / -1; padding: 4px 0 8px 38px; }
 .station-needs .task-main {
   grid-template-columns: 32px minmax(0, 1fr) minmax(152px, 19%) minmax(148px, 17%) 42px;

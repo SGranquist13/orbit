@@ -307,7 +307,7 @@ function Task({ entry, since, refresh }: { entry: Entry; since: number; refresh:
     else useApp.getState().select(id);
   }
   const showParts = !!split?.parts.length;
-  const source = <span className="task-source"><span className="truncate">{entry.repo}</span>
+  const source = <span className="task-source"><span className="truncate" title={entry.repo}>{entry.repo}</span>
     <span aria-hidden>·</span><span>{entry.agent}</span></span>;
   const stats = files?.length ? <DiffStat className="task-diff" {...totals} /> : null;
   const matrix = <SignalMatrix id={id} signal={signal} wide={running} lastActivity={entry.lastActivity} />;
@@ -332,7 +332,7 @@ function Task({ entry, since, refresh }: { entry: Entry; since: number; refresh:
       </> : station === "needs" ? <>
         {matrix}
         <span className="task-copy">{title}
-          {subtitle && <span className={approval ? "task-detail font-mono" : "task-detail"}>{subtitle}</span>}
+          {subtitle && <span title={subtitle} className={approval ? "task-detail font-mono" : "task-detail"}>{subtitle}</span>}
         </span>
         {source}
         <span className="task-status">{status}</span>

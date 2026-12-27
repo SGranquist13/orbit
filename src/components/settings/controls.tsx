@@ -118,7 +118,7 @@ export interface Option<T extends string> {
 
 export function Select<T extends string>({ value, options, onChange, label, className }: { value: T; options: Option<T>[]; onChange: (v: T) => void; label: string; className?: string }) {
   return (
-    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as T)} className={cn(field, "min-w-[150px]", className)}>
+    <select aria-label={label} title={options.find((o) => o.value === value)?.label} value={value} onChange={(e) => onChange(e.target.value as T)} className={cn(field, "min-w-[150px]", className)}>
       {options.map((o) => (
         <option key={o.value} value={o.value}>
           {o.label}

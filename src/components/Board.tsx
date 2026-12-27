@@ -258,7 +258,7 @@ function BoardCard({ card, repo, selected, dragging, onClick, onDragStart, onDra
         <p className="line-clamp-2 text-[12.5px] font-medium text-fg">{item.text}</p>
         <div className="mt-1.5 flex items-center gap-2 text-[11px] text-mute">
           {item.agent && <AgentIcon agent={item.agent} className="size-3" />}
-          <span className="min-w-0 flex-1 truncate">{repo}</span>
+          <span title={repo} className="min-w-0 flex-1 truncate">{repo}</span>
           {item.runAsGoal && <Target className="size-3 shrink-0" aria-label="Runs as a goal" />}
         </div>
       </button>
@@ -268,10 +268,10 @@ function BoardCard({ card, repo, selected, dragging, onClick, onDragStart, onDra
     const { ws } = card;
     return (
       <div data-board-card={ws.id} className={cn(base, "border-dashed border-line-strong")}>
-        <p className="truncate text-[12.5px] font-medium text-dim">{ws.name}</p>
+        <p title={ws.name} className="truncate text-[12.5px] font-medium text-dim">{ws.name}</p>
         <div className="mt-1.5 flex items-center gap-2 text-[11px] text-mute">
           <AgentIcon agent={ws.agent} className="size-3" />
-          <span className="min-w-0 flex-1 truncate">{repo}</span>
+          <span title={repo} className="min-w-0 flex-1 truncate">{repo}</span>
           <span className="shrink-0">Archived {timeAgo(ws.updatedAt)}</span>
         </div>
       </div>
@@ -304,11 +304,11 @@ function WorkspaceCard({ card, repo, selected, dragging, onClick, base, drags }:
     >
       <div className="flex items-center gap-2">
         <StatusDot status={ws.status} />
-        <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-fg">{ws.name}</span>
+        <span title={ws.name} className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-fg">{ws.name}</span>
         <AgentIcon agent={ws.agent} className="size-3" />
       </div>
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-mute">
-        <span className="min-w-0 max-w-full truncate">{repo}</span>
+        <span title={repo} className="min-w-0 max-w-full truncate">{repo}</span>
         <DiffStat additions={totals.additions} deletions={totals.deletions} />
         {pr && pr.state !== "CLOSED" && (
           <span className="inline-flex items-center gap-1 tabular-nums" title={`PR ${pr.state.toLowerCase()}`}>

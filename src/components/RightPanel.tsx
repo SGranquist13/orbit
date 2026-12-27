@@ -96,7 +96,7 @@ export function RightPanel({ ws }: { ws: Workspace }) {
       </div>
       <div className="flex items-center gap-1.5 px-4 pb-2 text-[11px] text-mute">
         <GitBranch className="size-3" />
-        <span className="truncate">→ {repo?.baseBranch ?? "main"}</span>
+        <span className="truncate" title={repo?.baseBranch ?? "main"}>→ {repo?.baseBranch ?? "main"}</span>
       </div>
 
       {alsoEdited.map((o) =>
