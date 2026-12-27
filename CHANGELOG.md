@@ -35,6 +35,7 @@ Track active agents in What's cooking, start tasks from New chat and decide what
 - Fixed: a chat that can't be created no longer leaves a worktree or branch behind.
 - Fixed: messages that arrive while a chat is still loading are no longer lost.
 - Fixed: the live preview loads again once the run script's server is ready.
+- Fixed: the chat says when closing Orbit cut a turn off, an old error goes away once the same action succeeds, and a template value is no longer required after you type over its blank.
 
 ## 0.4.0 - 2026-10-26
 
