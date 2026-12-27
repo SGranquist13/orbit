@@ -1,0 +1,26 @@
+# Testing
+
+| Layer | Command | Needs |
+|---|---|---|
+| Types | `bunx tsc --noEmit` | nothing |
+| UI unit | `bun test` | nothing |
+| UI build | `bun run build` | nothing |
+| Rust | `scripts\cargo.cmd test` (from bash: `cmd //c "scripts\\cargo.cmd test"`) | Windows, MSVC, CMake, LLVM |
+| Lints | `bun run check:guards` | same as Rust |
+| Real app | `bun run e2e` with `bun run dev` running | logged-in agents, model usage |
+| Real GitHub | `bun run e2e:github` | `gh` login and a sandbox repo |
+
+## Running part of the e2e suite
+
+- `bun run e2e:list` lists every step with its tags.
+- `node scripts/e2e.mjs --group <tag>` runs one feature and what it depends on. `--group fake` covers Linear, Slack, local models, SSH, Docker and the phone with fakes from `scripts/fakes/`, no accounts needed.
+- `node scripts/e2e.mjs --from <step>` resumes after a failure.
+- `node scripts/e2e.mjs <step>` runs a single step.
+
+Steps are catalogued in `scripts/e2e-steps.mjs` and `scripts/e2e-github-steps.mjs`; a new step needs a catalog entry with tags and explicit needs.
+
+## Details
+
+- `bun run e2e` — drives the **real** desktop app (debug build + `bun run dev` running) via WebView2 remote debugging, with real agents in a scratch repo under `<os tmpdir>/orbit-e2e` (isolated `ORBIT_HOME`; override with a path arg, which must be outside any git repo: the harness checks). Add a step to `scripts/e2e.mjs` for every user-facing feature. **Keep e2e cheap:** every Claude turn uses `model: "haiku"` (and any model setting a step touches, e.g. `simplifyModel`, is set to haiku for the step), prompts are one-line tasks with a one-word or one-sentence answer, and no step needs more than one or two agent turns. Run it as a background command and watch the log (a `Monitor` grep for `✗|steps passed|EXIT`): that costs no model use. A Haiku runner works for one-shot runs but is poor at waiting on a 20-minute job. Diagnose and fix separately; the e2e state db (`<tmp>/orbit-e2e/home/state.db`, table `events`) holds each workspace's events for post-mortems.
+- `bun run e2e:github` — opt-in GitHub e2e (Ship, CI, merge, Fix CI, issues, write-ticket, preflight) against a private sandbox repo (`ORBIT_GH_SANDBOX`, required unless gh is logged in as the maintainer; the sandbox's CI fails if a `FAIL` file exists). Creates and closes real PRs/issues there.
+- Live Rust tests against real agent CLIs: add `-- --include-ignored`.

@@ -32,7 +32,7 @@ bun run check:guards          # clippy, including the db-lock reentrancy lint
 The e2e suites (`bun run e2e`, `bun run e2e:github`) use real agents and cost model usage; they are maintainer-only. If you change a user-facing feature, describe how you checked it.
 
 ## Using AI coding agents
-If you use coding agents, [CLAUDE.md](CLAUDE.md) is the project brief written for them (architecture, known traps, conventions), and its "Working with Codex" section explains how to hand work to Codex. Agents' changes go through the same checks and e2e as yours.
+If you use coding agents, [AGENTS.md](AGENTS.md) is the project brief written for them (rules, conventions, where to look), and the "Working with Codex" section of [CLAUDE.md](CLAUDE.md) explains how to hand work to Codex. Agents' changes go through the same checks and e2e as yours.
 
 ## Commits
 
@@ -40,7 +40,7 @@ Use conventional commit messages (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`
 
 ## Conventions
 
-- **Colour is reserved for function.** The chrome is greyscale (dark "Void", light "Paper"); hue only means something: working, done, error, warning, merged. No decorative colour (AI teammate avatars are the one exception).
+- **Colour is reserved for function.** The chrome is greyscale (dark "Void", light "Paper"); hue only means something: working, done, error, warning, merged. No decorative colour.
 - **All UI text is Inter.** JetBrains Mono only for literal code. Restrained weights, small radii, 1.5px borders.
 - Use theme tokens (`bg-panel`, `text-mute`, `border-line-strong`, ...), never raw hex in components.
 - Every new action gets a command palette entry; frequent ones get a shortcut.
@@ -50,4 +50,4 @@ Use conventional commit messages (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`
 - Never call a helper that locks `db()` while already holding it (`std::sync::Mutex` is not reentrant); `bun run check:guards` catches the common forms.
 - Update [FEATURES.md](FEATURES.md) when you build or verify a feature: new features start as Preview and become Available once they work end to end in the real app.
 
-More background is in [CLAUDE.md](CLAUDE.md), which doubles as the architecture notes.
+More background is in [docs/architecture.md](docs/architecture.md) and [docs/traps.md](docs/traps.md).

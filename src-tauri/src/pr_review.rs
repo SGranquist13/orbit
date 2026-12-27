@@ -861,7 +861,7 @@ pub async fn pr_review_checkout(app: AppHandle, state: State<'_, AppState>, repo
     let upstream = (!cross).then(|| format!("origin/{}", plan.branch));
     let ws = crate::create_workspace_inner(&app, &state, crate::NewWorkspaceArgs {
         repo_id: local.id, name: title, agent: agent.unwrap_or_else(|| state.settings().default_agent), model: None,
-        issue_number: None, profile: None, routine_id: None, branch_prefix: None, teammate: None,
+        issue_number: None, profile: None, routine_id: None, branch_prefix: None,
         start_ref: plan.start, attempt_group: None, branch_suffix: None, branch: Some(plan.branch), existing_branch: plan.existing,
     }).await?;
     if let Some(upstream) = upstream {

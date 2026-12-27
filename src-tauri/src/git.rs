@@ -155,7 +155,7 @@ pub fn create_worktree(repo: &Path, path: &Path, branch: &str, base: &str) -> an
     Ok(())
 }
 
-/// A new branch at `start` (an existing branch or ref), e.g. a teammate's work handed on for review.
+/// A new branch at `start` (an existing branch or ref), e.g. a branch checked out for review.
 pub fn create_worktree_from(repo: &Path, path: &Path, branch: &str, start: &str) -> anyhow::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;

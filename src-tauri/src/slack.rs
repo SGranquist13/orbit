@@ -280,7 +280,7 @@ pub fn escape(text: &str) -> String {
 
 /// What goes into the thread when a turn ends.
 pub fn report_text(summary: &str, pr_url: Option<&str>, failure: Option<&str>) -> String {
-    let clip = crate::teammates::clip;
+    let clip = crate::report::clip;
     let body = match failure {
         Some(f) => format!("That did not work: {}", clip(f, 300)),
         None => clip(summary, REPORT_CHARS),
@@ -526,7 +526,7 @@ async fn process(app: AppHandle, state: AppState, bot: String, bot_user: String,
         };
         match crate::send(&app, &state, &ws_id, text.clone(), None, text) {
             Ok(()) => post(&bot, &inc.channel, &root, &format!("Sent to {}.", escape(&ws.name))).await,
-            Err(e) => post(&bot, &inc.channel, &root, &format!("Could not send that: {}", escape(&crate::teammates::clip(&e.to_string(), 200)))).await,
+            Err(e) => post(&bot, &inc.channel, &root, &format!("Could not send that: {}", escape(&crate::report::clip(&e.to_string(), 200)))).await,
         }
         return;
     }
@@ -549,18 +549,18 @@ async fn process(app: AppHandle, state: AppState, bot: String, bot_user: String,
     let agent = settings.default_agent.clone();
     let args = NewWorkspaceArgs {
         repo_id, name: title_of(&cmd.task), model: default_model(&state, &agent), agent, issue_number: None, profile: None,
-        routine_id: None, branch_prefix: None, teammate: None, start_ref: None, attempt_group: None,
+        routine_id: None, branch_prefix: None, start_ref: None, attempt_group: None,
         branch_suffix: None, branch: None, existing_branch: false,
     };
     let ws = match crate::create_workspace_inner(&app, &state, args).await {
         Ok(ws) => ws,
-        Err(e) => return post(&bot, &inc.channel, &root, &format!("Could not start a workspace: {}", escape(&crate::teammates::clip(&e, 300)))).await,
+        Err(e) => return post(&bot, &inc.channel, &root, &format!("Could not start a workspace: {}", escape(&crate::report::clip(&e, 300)))).await,
     };
     // The mapping first: a quick turn can end before the reply below is out.
     let _ = state.db().slack_thread_add(&inc.channel, &root, &ws.id, &inc.user);
     post(&bot, &inc.channel, &root, &format!("Started {}", escape(&ws.name))).await;
     if let Err(e) = crate::send(&app, &state, &ws.id, cmd.task.clone(), None, cmd.task) {
-        post(&bot, &inc.channel, &root, &format!("Could not send the task: {}", escape(&crate::teammates::clip(&e.to_string(), 200)))).await;
+        post(&bot, &inc.channel, &root, &format!("Could not send the task: {}", escape(&crate::report::clip(&e.to_string(), 200)))).await;
     }
 }
 
@@ -593,17 +593,17 @@ pub fn on_turn_finished(state: &AppState, ws_id: &str, is_error: bool, error: Op
     });
 }
 
-/// The agent's last message(s) as a short report, through the same task the teammates use.
+/// The agent's last message(s) as a short report, written by the `TurnReport` utility task.
 async fn summarise(state: &AppState, ws_id: &str) -> String {
     let events = state.db().events(ws_id).unwrap_or_default();
     let digest = crate::routines::last_assistant_texts(&events, 3);
     let last = digest.last().cloned();
-    let prompt = crate::teammates::report_prompt("Orbit", &digest, &[]);
-    let schema = crate::teammates::report_schema();
-    let call = crate::llm::complete_json(state, crate::llm::Task::TeammateReport, crate::teammates::REPORT_SYSTEM, &prompt, &schema);
-    let modelled = crate::trunk::bounded(Duration::from_secs(90), call).await.and_then(|v| crate::teammates::parse_report(&v));
-    let report = modelled.unwrap_or_else(|| crate::teammates::fallback_report(last.as_deref()));
-    crate::teammates::report_text(&report)
+    let prompt = crate::report::report_prompt("Orbit", &digest, &[]);
+    let schema = crate::report::report_schema();
+    let call = crate::llm::complete_json(state, crate::llm::Task::TurnReport, crate::report::REPORT_SYSTEM, &prompt, &schema);
+    let modelled = crate::trunk::bounded(Duration::from_secs(90), call).await.and_then(|v| crate::report::parse_report(&v));
+    let report = modelled.unwrap_or_else(|| crate::report::fallback_report(last.as_deref()));
+    crate::report::report_text(&report)
 }
 
 #[cfg(test)]

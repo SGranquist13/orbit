@@ -39,12 +39,11 @@ mod pr_comments;
 mod stacks;
 mod release;
 mod skills;
-mod chief;
 mod orchestrator;
+mod parts;
+mod report;
 mod attempts;
-mod handoff;
 mod handoff_brief;
-mod teammates;
 mod trunk;
 mod targets;
 mod forecast;
@@ -267,9 +266,6 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
     }
     let memory_simplify = matches!(ev, AgentEvent::TurnCompleted { .. }) && simplify::active(ws_id);
     simplify::on_event(ws_id, &ev);
-    if let AgentEvent::UserMessage { text, .. } = &ev {
-        teammates::on_user_message(app, state, ws_id, text);
-    }
     if let AgentEvent::TurnCompleted { is_error, error, interrupted, .. } = &ev {
         let memory_on = { let s = state.settings(); s.memory_enabled && s.memory_suggest != "off" && s.model_memory_suggest != "off" };
         let memory_routine = memory_on && state.db().running_run_for_workspace(ws_id).ok().flatten().is_some();
@@ -281,7 +277,6 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
         deps::on_turn_finished(app, state, ws_id, *is_error, *interrupted);
         pr_comments::finish_turn(app, state, ws_id, *is_error, *interrupted);
         orchestrator::finish_turn(app, state, ws_id, &ev, goal_turn);
-        teammates::finish_turn(app, state, ws_id, *is_error, error.as_deref(), *interrupted);
         slack::on_turn_finished(state, ws_id, *is_error, error.as_deref(), *interrupted);
         if !*is_error && !*interrupted { review::after_ship(app, state, ws_id); }
         // A routine run defers its notification until it knows whether the run was worth reporting.
@@ -332,7 +327,7 @@ pub(crate) fn notify_turn_done(app: &AppHandle, settings: &settings::Settings, w
 }
 
 /// Appended to every agent's system prompt so shipping skills know the branch, base, and issue.
-fn workspace_context(ws: &Workspace, repo: &Repo, attachments: &[Attachment], profile: Option<&skills::Profile>, teammate: Option<&str>, readonly: bool, memory: &str) -> String {
+fn workspace_context(ws: &Workspace, repo: &Repo, attachments: &[Attachment], profile: Option<&skills::Profile>, readonly: bool, memory: &str) -> String {
     let mut s = format!(
         "You are running inside an Orbit workspace named \"{}\".\n\
          - Repository: {}. Your working directory is a dedicated git worktree for this task; work only there.\n\
@@ -369,9 +364,6 @@ fn workspace_context(ws: &Workspace, repo: &Repo, attachments: &[Attachment], pr
         }
     }
     s.push_str(memory);
-    if let Some(t) = teammate {
-        s.push_str(t);
-    }
     s
 }
 
@@ -424,17 +416,8 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace) -> anyhow::
         AgentKind::Codex => vec![],
     };
     let profile = resolve_profile(state, ws);
-    // A teammate's workspace also carries who it is, its memory, and (for Claude) access to its notes folder.
-    let teammate = ws.teammate.as_deref().and_then(|slug| teammates::get(&state.home, slug));
-    let readonly = match &teammate {
-        Some(t) => teammates::effective_readonly(t.readonly, profile.as_ref().is_some_and(|p| p.readonly)),
-        None => profile.as_ref().is_some_and(|p| p.readonly),
-    };
-    let teammate_context = teammate.as_ref().map(|t| teammates::context_section(&state.home, t));
+    let readonly = profile.as_ref().is_some_and(|p| p.readonly);
     let mut add_dirs = add_dirs;
-    if teammate.is_some() && kind == AgentKind::Claude {
-        add_dirs.push(teammates::dir(&state.home));
-    }
     // Attached files live here; always granted so the agent can Read them (also for read-only roles).
     if kind == AgentKind::Claude {
         let files = images::files_dir(&state.home).join(&ws.id);
@@ -462,7 +445,7 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace) -> anyhow::
         resume: ws.agent_session_id.clone(),
         plugin_dirs,
         add_dirs,
-        instructions: Some(workspace_context(ws, &repo, &attachments, profile.as_ref(), teammate_context.as_deref(), readonly, &memory)),
+        instructions: Some(workspace_context(ws, &repo, &attachments, profile.as_ref(), readonly, &memory)),
         readonly,
         permission_mode: settings.claude_permission_mode,
         sandbox: settings.codex_sandbox,
@@ -558,8 +541,6 @@ pub(crate) struct NewWorkspaceArgs {
     pub routine_id: Option<String>,
     /// Replaces the Settings branch prefix for this workspace (Simplify routines use `refactor/`).
     pub branch_prefix: Option<String>,
-    /// Set when a teammate creates the workspace for a task.
-    pub teammate: Option<String>,
     /// Branch or ref the worktree starts from instead of the repo's base (review hand-offs).
     pub start_ref: Option<String>,
     pub attempt_group: Option<String>,
@@ -575,7 +556,7 @@ pub(crate) async fn create_workspace_inner(app: &AppHandle, state: &AppState, ar
 
 /// `create_workspace_inner` with an optional remote target (ssh host or sandbox container).
 pub(crate) async fn create_workspace_on(app: &AppHandle, state: &AppState, args: NewWorkspaceArgs, target_id: Option<String>) -> CmdResult<Workspace> {
-    let NewWorkspaceArgs { repo_id, name, agent, model, issue_number, profile, routine_id, branch_prefix, teammate, start_ref, attempt_group, branch_suffix, branch, existing_branch } = args;
+    let NewWorkspaceArgs { repo_id, name, agent, model, issue_number, profile, routine_id, branch_prefix, start_ref, attempt_group, branch_suffix, branch, existing_branch } = args;
     AgentKind::parse(&agent).ok_or("unknown agent")?;
     let repo = state.db().repo(&repo_id).map_err(err)?;
     let target = match target_id.as_deref().filter(|t| !t.is_empty()) {
@@ -648,7 +629,6 @@ pub(crate) async fn create_workspace_on(app: &AppHandle, state: &AppState, args:
         snoozed_until: 0,
         routine_id,
         attempt_group,
-        teammate,
         ..Default::default()
     };
     state.db().insert_workspace(&ws).map_err(err)?;
@@ -702,7 +682,7 @@ async fn create_workspace(
         _ => None,
     };
     let start_ref = after.as_ref().and_then(|(t, m)| deps::start_ref_for(&state, m, t));
-    let ws = create_workspace_on(&app, &state, NewWorkspaceArgs { repo_id, name, agent, model, issue_number, profile, routine_id: None, branch_prefix: None, teammate: None, start_ref, attempt_group: None, branch_suffix: None, branch: None, existing_branch: false }, target_id).await?;
+    let ws = create_workspace_on(&app, &state, NewWorkspaceArgs { repo_id, name, agent, model, issue_number, profile, routine_id: None, branch_prefix: None, start_ref, attempt_group: None, branch_suffix: None, branch: None, existing_branch: false }, target_id).await?;
     if let (Some((target, mode)), Some(p)) = (after, prompt.as_deref()) {
         if issue_number.is_none() && is_derived_name(&ws.name, p) {
             tauri::async_runtime::spawn(name_workspace(app.clone(), state.inner().clone(), ws.id.clone(), ws.name.clone(), p.to_string()));
@@ -817,7 +797,6 @@ fn set_workspace_profile(app: AppHandle, state: State<AppState>, id: String, pro
     switch_profile(&app, &state, &id, profile.as_deref()).map_err(err)
 }
 
-/// Shared by the command and teammate hand-offs that reuse a workspace.
 pub(crate) fn switch_profile(app: &AppHandle, state: &AppState, id: &str, profile: Option<&str>) -> anyhow::Result<Workspace> {
     // Bind first: the db guard must be dropped before resolve_profile locks it again.
     let current = state.db().workspace(id).ok();
@@ -1794,7 +1773,7 @@ fn set_setting(state: State<AppState>, key: String, value: String) -> CmdResult<
 /// The webview may only touch the keys the UI uses; secrets such as `remote_keypair` stay backend-only.
 fn check_setting_key(key: &str) -> CmdResult<()> {
     const ALLOWED: [&str; 3] = [settings::KEY, "pinned_skills", "disabled_packs"];
-    if ALLOWED.contains(&key) || key.starts_with("teammate_seen:") {
+    if ALLOWED.contains(&key) {
         Ok(())
     } else {
         Err(format!("Setting \"{key}\" is not available to the UI"))
@@ -2103,16 +2082,6 @@ pub fn run() {
             remote::remote_pairing,
             remote::remote_devices,
             remote::remote_revoke,
-            teammates::list_teammates,
-            teammates::get_teammate,
-            teammates::save_teammate,
-            teammates::delete_teammate,
-            teammates::teammate_thread,
-            teammates::teammate_tasks,
-            teammates::teammate_send,
-            teammates::teammate_mark_seen,
-            teammates::teammate_memory,
-            teammates::set_teammate_memory,
             orchestrator::orchestrate_plan,
             orchestrator::orchestrate_edit,
             orchestrator::orchestrate_start,
@@ -2121,11 +2090,6 @@ pub fn run() {
             orchestrator::orchestration_get,
             orchestrator::orchestrations_list,
             orchestrator::orchestration_for_workspace,
-            chief::teammate_plans,
-            chief::chief_plan_start,
-            chief::chief_plan_edit,
-            chief::chief_plan_cancel,
-            handoff::teammate_handoff,
             backlog::template_list,
             backlog::template_save,
             backlog::template_delete,
@@ -2207,7 +2171,7 @@ mod tests {
         assert!(check_setting_key("remote_keypair").is_err());
         assert!(check_setting_key("remote_devices").is_err());
         assert!(check_setting_key("app_settings").is_ok());
-        assert!(check_setting_key("teammate_seen:chief").is_ok());
+        assert!(check_setting_key("teammate_seen:chief").is_err());
         assert!(check_setting_key("random").is_err());
     }
 

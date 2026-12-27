@@ -101,11 +101,6 @@ Agents write the code; Orbit keeps the fleet organised and moving. When you want
 - Bundled **shipkit** pack: `ship`, `preflight`, `fix-ci`, `address-comments`, `rebase`, `write-ticket`, `start-issue`.
 - Codex can run the same packs too: Orbit inlines the skill for it.
 
-### AI teammates
-- **Named teammates** with their own instructions and memory. Hand one a task in chat; it creates its own workspace and reports back.
-- **Chief** turns a vague request into a plan of parts for other teammates. Parts run in dependency order, and you get a combined report.
-- **Hand-off chips** move work along: Planner → Builder → Reviewer → Shipper.
-
 ### Routines and Simplify
 - **Routines:** scheduled agent runs ("every Monday at 9", "weekdays at 17:00", or cron). Runs that find nothing to do archive themselves quietly.
 - **Simplify:** a read-only pass finds cleanups in your diff and applies the low-risk ones one at a time. Each lands in its own commit, and any that breaks your checks is reverted.
@@ -118,8 +113,8 @@ VS Code keybindings throughout, including the editor and `Ctrl+K` chords.
 | `Ctrl+Shift+P` / `F1` | Command palette | `Ctrl+Shift+G` | Ship panel |
 | `Ctrl+N` | New workspace | `Ctrl+1…9` | Jump to workspace |
 | `Alt+1` | Inbox | `Alt+2` | Code view |
-| `Alt+3` | Routines | `Alt+4` | Teammates |
-| `Alt+5` | Issues | `Ctrl+P` | Quick open file |
+| `Alt+3` | Routines | `Alt+5` | Issues |
+| `Ctrl+P` | Quick open file | | |
 | `Ctrl+B` | Toggle sidebar | `Ctrl+K Z` | Focus mode |
 | `Ctrl+K Ctrl+T` | Dark / light theme | `Esc` | Stop the running turn |
 | `Ctrl+Shift+Space` | Dictate (hold to talk) | `Alt+6` | Review |
@@ -152,7 +147,7 @@ bun run dev          # UI-only mock mode at http://localhost:1420: no agents, re
 
 - **Local only, no telemetry.** Orbit has no analytics or crash reporting. Its own network traffic is limited to the agent CLIs it launches, `git` and `gh`, an optional local-model server you configure, Expo push notifications if you pair a phone (device name and status only), and the voice models when you choose to download them (from Hugging Face and GitHub, checked against pinned hashes).
 - **Voice stays on your computer.** Your audio is recognised and spoken locally and never uploaded or saved. Only the optional tidy-up sends text: the transcript, to the model you pick in Settings → Models.
-- **Your data stays in `~/.orbit`:** the state database, worktrees, skill packs and teammate definitions. Your repositories aren't copied; workspaces are worktrees of them.
+- **Your data stays in `~/.orbit`:** the state database, worktrees and skill packs. Your repositories aren't copied; workspaces are worktrees of them.
 - **Agents run unattended by default**, inside their worktree: Claude with `bypassPermissions`, Codex with `danger-full-access`. They can run anything your user can. To tighten that, go to **Settings → Agents** (Claude "Accept edits", Codex "workspace-write"). Read-only profiles are always enforced, and agents are stopped with Orbit even if it crashes.
 - **Skill packs are code.** Only install packs you trust.
 - Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
@@ -183,7 +178,7 @@ The roadmap is in [FEATURES.md](FEATURES.md); ideas and design notes live in [PL
 
 ## Contributing
 
-Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, mock mode and the checks to run. [CLAUDE.md](CLAUDE.md) is the architecture brief; it's written for both humans and coding agents.
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, mock mode and the checks to run. [AGENTS.md](AGENTS.md) is the project brief, with [architecture notes](docs/architecture.md); it's written for both humans and coding agents.
 
 ## License
 

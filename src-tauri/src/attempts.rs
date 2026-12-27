@@ -94,7 +94,7 @@ pub async fn start_attempts(app: AppHandle, state: State<'_, AppState>, repo_id:
         let result = crate::create_workspace_inner(&app, &state, NewWorkspaceArgs {
             branch: None, existing_branch: false,
             repo_id: repo.id.clone(), name: format!("{slug} · {}", letter.to_ascii_uppercase()), agent: a.agent, model: a.model,
-            issue_number: None, profile: args.profile.clone(), routine_id: None, branch_prefix: None, teammate: None,
+            issue_number: None, profile: args.profile.clone(), routine_id: None, branch_prefix: None,
             start_ref: start_ref.clone(), attempt_group: Some(group.id.clone()), branch_suffix: Some(letter.to_string()),
         }).await;
         match result {

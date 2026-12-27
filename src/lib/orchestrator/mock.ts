@@ -10,7 +10,7 @@ export function createOrchestratorMock(workspaces: Workspace[], settings: () => 
   function workspace(title: string, repoId: string, agent: Workspace["agent"], model: string | null) {
     const base = workspaces.find(w => w.repoId === repoId) ?? workspaces[0];
     if (!base) throw "Repository not found";
-    const w: Workspace = { ...structuredClone(base), id: uid(), repoId, name: title, branch: `orch/${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${serial}`, path: `${base.path}/orchestrator-${serial}`, agent, model, status: "idle", agentSessionId: null, attemptGroup: null, routineId: null, teammate: null, seenSeq: 0, dismissedSeq: 0, createdAt: Date.now(), updatedAt: Date.now() };
+    const w: Workspace = { ...structuredClone(base), id: uid(), repoId, name: title, branch: `orch/${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${serial}`, path: `${base.path}/orchestrator-${serial}`, agent, model, status: "idle", agentSessionId: null, attemptGroup: null, routineId: null, seenSeq: 0, dismissedSeq: 0, createdAt: Date.now(), updatedAt: Date.now() };
     Object.assign(w, { issueNumber: null, linearIssue: null, linearUrl: null, targetId: null, profile: null, checksFailed: false, checksOutput: null, syncConflicts: [], behind: 0, ahead: 0, commentsNew: 0, commentsNote: null, afterWorkspaceId: null, afterMode: null, queuedPrompt: null });
     workspaces.push(w); if (!seeding) emit("workspace", structuredClone(w)); return w;
   }

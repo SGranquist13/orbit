@@ -128,8 +128,8 @@ pub struct Settings {
     pub model_commit_message: String,
     pub model_routine_summary: String,
     pub model_pr_description: String,
-    pub model_teammate_report: String,
-    pub model_chief_plan: String,
+    #[serde(alias = "modelTeammateReport")]
+    pub model_turn_report: String,
     pub model_orchestrate_plan: String,
     pub orchestrator_agents: String,
     pub orchestrator_limit_share: u8,
@@ -283,8 +283,7 @@ impl Default for Settings {
             model_commit_message: "default".into(),
             model_routine_summary: "default".into(),
             model_pr_description: "default".into(),
-            model_teammate_report: "default".into(),
-            model_chief_plan: "default".into(),
+            model_turn_report: "default".into(),
             model_orchestrate_plan: "default".into(),
             orchestrator_agents: "both".into(),
             orchestrator_limit_share: 85,
@@ -466,8 +465,7 @@ impl Settings {
         check_task_model("modelCommitMessage", &self.model_commit_message, false)?;
         check_task_model("modelRoutineSummary", &self.model_routine_summary, false)?;
         check_task_model("modelPrDescription", &self.model_pr_description, false)?;
-        check_task_model("modelTeammateReport", &self.model_teammate_report, false)?;
-        check_task_model("modelChiefPlan", &self.model_chief_plan, false)?;
+        check_task_model("modelTurnReport", &self.model_turn_report, false)?;
         check_task_model("modelOrchestratePlan", &self.model_orchestrate_plan, false)?;
         check("orchestratorAgents", &self.orchestrator_agents, &["both", "claude", "codex"])?;
         if !(1..=100).contains(&self.orchestrator_limit_share) || !(1..=100).contains(&self.orchestrator_part_turns) {
@@ -738,10 +736,8 @@ mod tests {
         assert!(d.patched(&json!({ "modelCommitMessage": "off" })).is_err());
         assert!(d.patched(&json!({ "modelRoutineSummary": "local:" })).is_err());
         assert!(d.patched(&json!({ "modelPrDescription": "haiku" })).is_err());
-        assert_eq!(d.patched(&json!({ "modelTeammateReport": "local:llama3.2:3b" })).unwrap().model_teammate_report, "local:llama3.2:3b");
-        assert!(d.patched(&json!({ "modelTeammateReport": "haiku" })).is_err());
-        assert_eq!(d.patched(&json!({ "modelChiefPlan": "local:llama3.2:3b" })).unwrap().model_chief_plan, "local:llama3.2:3b");
-        assert!(d.patched(&json!({ "modelChiefPlan": "off" })).is_err(), "Chief's plan is required, so it cannot be turned off");
+        assert_eq!(d.patched(&json!({ "modelTurnReport": "local:llama3.2:3b" })).unwrap().model_turn_report, "local:llama3.2:3b");
+        assert!(d.patched(&json!({ "modelTurnReport": "haiku" })).is_err());
         assert!(d.patched(&json!({ "localProvider": "vllm" })).is_err());
         assert!(d.patched(&json!({ "localTimeoutSecs": 0 })).is_err());
     }

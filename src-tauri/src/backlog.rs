@@ -382,7 +382,6 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str) -> Result<Workspace
             profile: template.as_ref().and_then(|t| t.profile.clone()),
             routine_id: None,
             branch_prefix: Some(BRANCH_PREFIX.into()),
-            teammate: None,
             start_ref: None,
             attempt_group: None,
             branch_suffix: None,

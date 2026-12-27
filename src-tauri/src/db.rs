@@ -1,7 +1,5 @@
 use crate::agent::AgentEvent;
 use crate::routines::{Mode, Routine, RoutineRun};
-use crate::chief::Plan;
-use crate::teammates::{TeammateMessage, TeammateTask};
 use anyhow::Context;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Serialize;
@@ -89,8 +87,6 @@ pub struct Workspace {
     /// The routine that started this workspace, if any.
     pub routine_id: Option<String>,
     pub attempt_group: Option<String>,
-    /// Slug of the teammate that created this workspace, if any.
-    pub teammate: Option<String>,
     /// Unresolved reviewer threads on the PR that Orbit has not had addressed yet.
     pub comments_new: i64,
     /// "Addressed 3 comments, 1 left open": the last auto-address outcome, cleared on the next run.
@@ -293,44 +289,6 @@ CREATE TABLE IF NOT EXISTS routine_runs (
   summary TEXT
 );
 CREATE INDEX IF NOT EXISTS routine_runs_routine ON routine_runs(routine_id, started_at);
-CREATE TABLE IF NOT EXISTS teammate_messages (
-  id TEXT PRIMARY KEY,
-  slug TEXT NOT NULL,
-  ts INTEGER NOT NULL,
-  role TEXT NOT NULL,
-  text TEXT NOT NULL,
-  workspace_id TEXT,
-  kind TEXT NOT NULL,
-  status TEXT,
-  files INTEGER,
-  meta TEXT
-);
-CREATE INDEX IF NOT EXISTS teammate_messages_slug ON teammate_messages(slug, ts);
-CREATE TABLE IF NOT EXISTS teammate_tasks (
-  id TEXT PRIMARY KEY,
-  slug TEXT NOT NULL,
-  workspace_id TEXT NOT NULL,
-  repo_id TEXT NOT NULL,
-  status TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  finished_at INTEGER,
-  summary TEXT,
-  parent_task_id TEXT,
-  origin_kind TEXT,
-  origin_ref TEXT
-);
-CREATE INDEX IF NOT EXISTS teammate_tasks_slug ON teammate_tasks(slug, created_at);
-CREATE TABLE IF NOT EXISTS teammate_plans (
-  id TEXT PRIMARY KEY,
-  slug TEXT NOT NULL,
-  repo_id TEXT NOT NULL,
-  request TEXT NOT NULL,
-  summary TEXT NOT NULL,
-  parts TEXT NOT NULL,
-  status TEXT NOT NULL,
-  created_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS teammate_plans_slug ON teammate_plans(slug, created_at);
 CREATE TABLE IF NOT EXISTS slack_threads (
   channel TEXT NOT NULL,
   thread_ts TEXT NOT NULL,
@@ -442,7 +400,6 @@ fn workspace_from_row(r: &Row) -> rusqlite::Result<Workspace> {
         ahead: r.get("ahead")?,
         routine_id: r.get("routine_id")?,
         attempt_group: r.get("attempt_group")?,
-        teammate: r.get("teammate")?,
         comments_new: r.get("comments_new")?,
         comments_note: r.get("comments_note")?,
         stack_stuck: r.get::<_, i64>("stack_stuck")? != 0,
@@ -452,54 +409,6 @@ fn workspace_from_row(r: &Row) -> rusqlite::Result<Workspace> {
         linear_issue: r.get("linear_issue")?,
         linear_url: r.get("linear_url")?,
         target_id: r.get("target_id")?,
-    })
-}
-
-const MSG_COLS: &str = "id, slug, ts, role, text, workspace_id, kind, status, files, meta";
-const TASK_COLS: &str = "id, slug, workspace_id, repo_id, status, created_at, finished_at, summary, parent_task_id, origin_kind, origin_ref";
-
-fn plan_from_row(r: &Row) -> rusqlite::Result<Plan> {
-    let parts: String = r.get(5)?;
-    Ok(Plan {
-        id: r.get(0)?,
-        slug: r.get(1)?,
-        repo_id: r.get(2)?,
-        request: r.get(3)?,
-        summary: r.get(4)?,
-        parts: serde_json::from_str(&parts).unwrap_or_default(),
-        status: r.get(6)?,
-        created_at: r.get(7)?,
-    })
-}
-
-fn teammate_message_from_row(r: &Row) -> rusqlite::Result<TeammateMessage> {
-    Ok(TeammateMessage {
-        id: r.get(0)?,
-        slug: r.get(1)?,
-        ts: r.get(2)?,
-        role: r.get(3)?,
-        text: r.get(4)?,
-        workspace_id: r.get(5)?,
-        kind: r.get(6)?,
-        status: r.get(7)?,
-        files: r.get(8)?,
-        meta: r.get(9)?,
-    })
-}
-
-fn teammate_task_from_row(r: &Row) -> rusqlite::Result<TeammateTask> {
-    Ok(TeammateTask {
-        id: r.get(0)?,
-        slug: r.get(1)?,
-        workspace_id: r.get(2)?,
-        repo_id: r.get(3)?,
-        status: r.get(4)?,
-        created_at: r.get(5)?,
-        finished_at: r.get(6)?,
-        summary: r.get(7)?,
-        parent_task_id: r.get(8)?,
-        origin_kind: r.get(9)?,
-        origin_ref: r.get(10)?,
     })
 }
 
@@ -528,7 +437,6 @@ fn routine_from_row(r: &Row) -> rusqlite::Result<Routine> {
         last_run_at: r.get("last_run_at")?,
         next_run_at: r.get("next_run_at")?,
         last_status: r.get("last_status")?,
-        teammate: r.get("teammate")?,
     })
 }
 
@@ -582,7 +490,6 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
         ("ahead", "ALTER TABLE workspaces ADD COLUMN ahead INTEGER NOT NULL DEFAULT 0"),
         ("routine_id", "ALTER TABLE workspaces ADD COLUMN routine_id TEXT"),
         ("attempt_group", "ALTER TABLE workspaces ADD COLUMN attempt_group TEXT"),
-        ("teammate", "ALTER TABLE workspaces ADD COLUMN teammate TEXT"),
         ("comments_seen_at", "ALTER TABLE workspaces ADD COLUMN comments_seen_at TEXT"),
         ("comments_new", "ALTER TABLE workspaces ADD COLUMN comments_new INTEGER NOT NULL DEFAULT 0"),
         ("comments_note", "ALTER TABLE workspaces ADD COLUMN comments_note TEXT"),
@@ -615,16 +522,17 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
 
         ("events", "commit_sha", "ALTER TABLE events ADD COLUMN commit_sha TEXT"),
         ("events", "rewound", "ALTER TABLE events ADD COLUMN rewound INTEGER NOT NULL DEFAULT 0"),
-        ("teammate_messages", "meta", "ALTER TABLE teammate_messages ADD COLUMN meta TEXT"),
-        ("teammate_tasks", "parent_task_id", "ALTER TABLE teammate_tasks ADD COLUMN parent_task_id TEXT"),
-        ("teammate_tasks", "origin_kind", "ALTER TABLE teammate_tasks ADD COLUMN origin_kind TEXT"),
-        ("teammate_tasks", "origin_ref", "ALTER TABLE teammate_tasks ADD COLUMN origin_ref TEXT"),
-        ("routines", "teammate", "ALTER TABLE routines ADD COLUMN teammate TEXT"),
     ] {
         let have: Vec<String> = conn.prepare(&format!("PRAGMA table_info({table})"))?.query_map([], |r| r.get::<_, String>(1))?.collect::<Result<_, _>>()?;
         if !have.iter().any(|c| c == col) {
             conn.execute(ddl, [])?;
         }
+    }
+    // Teammates were removed before 1.0. Their tables and columns stay in older databases, unused. A
+    // routine one of them owned loses its instructions and read-only setting, so it is switched off
+    // rather than left to run as a plain agent.
+    if conn.prepare("SELECT teammate FROM routines").is_ok() {
+        conn.execute("UPDATE routines SET enabled = 0, next_run_at = NULL, teammate = NULL WHERE teammate IS NOT NULL", [])?;
     }
     let repo_cols: Vec<String> = conn
         .prepare("PRAGMA table_info(repos)")?
@@ -758,8 +666,6 @@ impl Db {
         Self::pause_running_goals_on(&conn)?;
         // Agents can't survive an app restart; anything mid-run is now idle.
         conn.execute("UPDATE workspaces SET status = 'idle' WHERE status = 'running'", [])?;
-        // Same for teammate tasks: the workspace can be resumed, so the task waits for the next message.
-        conn.execute("UPDATE teammate_tasks SET status = 'waiting' WHERE status = 'running'", [])?;
         let transcript_fts = crate::transcript_search::initialize(&conn)?;
         Ok(Self { conn, transcript_fts })
     }
@@ -840,11 +746,11 @@ impl Db {
 
     pub fn insert_workspace(&self, ws: &Workspace) -> anyhow::Result<()> {
         self.conn.execute(
-            "INSERT INTO workspaces (id, repo_id, name, branch, path, agent, model, status, issue_number, created_at, updated_at, profile, routine_id, teammate, disabled_packs, disabled_mcp_servers, attempt_group, target_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+            "INSERT INTO workspaces (id, repo_id, name, branch, path, agent, model, status, issue_number, created_at, updated_at, profile, routine_id, disabled_packs, disabled_mcp_servers, attempt_group, target_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
             params![
                 ws.id, ws.repo_id, ws.name, ws.branch, ws.path, ws.agent, ws.model, ws.status,
-                ws.issue_number, ws.created_at, ws.updated_at, ws.profile, ws.routine_id, ws.teammate,
+                ws.issue_number, ws.created_at, ws.updated_at, ws.profile, ws.routine_id,
                 serde_json::to_string(&ws.disabled_packs)?, serde_json::to_string(&ws.disabled_mcp_servers)?, ws.attempt_group, ws.target_id
             ],
         )?;
@@ -1301,152 +1207,15 @@ impl Db {
         Ok(())
     }
 
-    // ---- teammates
-    pub fn insert_teammate_message(&self, m: &TeammateMessage) -> anyhow::Result<()> {
-        self.conn.execute(
-            "INSERT INTO teammate_messages (id, slug, ts, role, text, workspace_id, kind, status, files, meta) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![m.id, m.slug, m.ts, m.role, m.text, m.workspace_id, m.kind, m.status, m.files, m.meta],
-        )?;
-        Ok(())
-    }
-
-    /// The last `limit` messages of a thread, oldest first.
-    pub fn teammate_thread(&self, slug: &str, limit: u32) -> anyhow::Result<Vec<TeammateMessage>> {
-        let mut stmt = self.conn.prepare(&format!("SELECT {MSG_COLS} FROM teammate_messages WHERE slug = ?1 ORDER BY ts DESC, rowid DESC LIMIT ?2"))?;
-        let rows = stmt.query_map(params![slug, limit], teammate_message_from_row)?;
-        let mut out: Vec<TeammateMessage> = rows.collect::<Result<_, _>>()?;
-        out.reverse();
-        Ok(out)
-    }
-
-    pub fn last_teammate_message(&self, slug: &str) -> anyhow::Result<Option<TeammateMessage>> {
-        Ok(self
-            .conn
-            .query_row(
-                &format!("SELECT {MSG_COLS} FROM teammate_messages WHERE slug = ?1 ORDER BY ts DESC, rowid DESC LIMIT 1"),
-                [slug],
-                teammate_message_from_row,
-            )
-            .optional()?)
-    }
-
-    /// When the teammate last reported back (a finished task, a question, or an error).
-    pub fn last_teammate_report_ts(&self, slug: &str) -> anyhow::Result<Option<i64>> {
-        Ok(self.conn.query_row(
-            "SELECT MAX(ts) FROM teammate_messages WHERE slug = ?1 AND kind IN ('task_report', 'error')",
-            [slug],
-            |r| r.get(0),
-        )?)
-    }
-
-    pub fn insert_teammate_task(&self, t: &TeammateTask) -> anyhow::Result<()> {
-        self.conn.execute(
-            "INSERT INTO teammate_tasks (id, slug, workspace_id, repo_id, status, created_at, finished_at, summary, parent_task_id, origin_kind, origin_ref)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-            params![t.id, t.slug, t.workspace_id, t.repo_id, t.status, t.created_at, t.finished_at, t.summary, t.parent_task_id, t.origin_kind, t.origin_ref],
-        )?;
-        Ok(())
-    }
-
-    pub fn update_teammate_task(&self, id: &str, status: &str, summary: Option<&str>, finished_at: Option<i64>) -> anyhow::Result<()> {
-        self.conn.execute(
-            "UPDATE teammate_tasks SET status = ?2, summary = COALESCE(?3, summary), finished_at = ?4 WHERE id = ?1",
-            params![id, status, summary, finished_at],
-        )?;
-        Ok(())
-    }
-
-    pub fn teammate_tasks(&self, slug: &str) -> anyhow::Result<Vec<TeammateTask>> {
-        let mut stmt = self.conn.prepare(&format!("SELECT {TASK_COLS} FROM teammate_tasks WHERE slug = ?1 ORDER BY created_at DESC, rowid DESC"))?;
-        let rows = stmt.query_map([slug], teammate_task_from_row)?;
-        Ok(rows.collect::<Result<_, _>>()?)
-    }
-
-    pub fn teammate_task(&self, id: &str) -> anyhow::Result<Option<TeammateTask>> {
-        Ok(self.conn.query_row(&format!("SELECT {TASK_COLS} FROM teammate_tasks WHERE id = ?1"), [id], teammate_task_from_row).optional()?)
-    }
-
-    /// Tasks started on behalf of a parent (a Chief plan's id, or the task a hand-off came from).
-    pub fn teammate_child_tasks(&self, parent_task_id: &str) -> anyhow::Result<Vec<TeammateTask>> {
-        let mut stmt = self.conn.prepare(&format!("SELECT {TASK_COLS} FROM teammate_tasks WHERE parent_task_id = ?1 ORDER BY created_at, rowid"))?;
-        let rows = stmt.query_map([parent_task_id], teammate_task_from_row)?;
-        Ok(rows.collect::<Result<_, _>>()?)
-    }
-
-    /// The teammate's newest task that is still running or waiting for the user.
-    pub fn open_teammate_task(&self, slug: &str) -> anyhow::Result<Option<TeammateTask>> {
-        Ok(self
-            .conn
-            .query_row(
-                &format!("SELECT {TASK_COLS} FROM teammate_tasks WHERE slug = ?1 AND status IN ('running', 'waiting') ORDER BY created_at DESC, rowid DESC LIMIT 1"),
-                [slug],
-                teammate_task_from_row,
-            )
-            .optional()?)
-    }
-
-    /// The task that owns a workspace (the newest one, when a hand-off reused the workspace).
-    pub fn teammate_task_for_workspace(&self, workspace_id: &str) -> anyhow::Result<Option<TeammateTask>> {
-        Ok(self
-            .conn
-            .query_row(
-                &format!("SELECT {TASK_COLS} FROM teammate_tasks WHERE workspace_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT 1"),
-                [workspace_id],
-                teammate_task_from_row,
-            )
-            .optional()?)
-    }
-
-    pub fn set_workspace_teammate(&self, workspace_id: &str, slug: Option<&str>) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE workspaces SET teammate = ?2 WHERE id = ?1", params![workspace_id, slug])?;
-        Ok(())
-    }
-
-    pub fn delete_teammate_data(&self, slug: &str) -> anyhow::Result<()> {
-        self.conn.execute("DELETE FROM teammate_messages WHERE slug = ?1", [slug])?;
-        self.conn.execute("DELETE FROM teammate_tasks WHERE slug = ?1", [slug])?;
-        self.conn.execute("DELETE FROM teammate_plans WHERE slug = ?1", [slug])?;
-        Ok(())
-    }
-
-    // ---- Chief plans
-
-    pub fn insert_plan(&self, p: &Plan) -> anyhow::Result<()> {
-        self.conn.execute(
-            "INSERT INTO teammate_plans (id, slug, repo_id, request, summary, parts, status, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![p.id, p.slug, p.repo_id, p.request, p.summary, serde_json::to_string(&p.parts)?, p.status, p.created_at],
-        )?;
-        Ok(())
-    }
-
-    /// Rewrites what planning, editing and running change: summary, parts and status.
-    pub fn update_plan(&self, p: &Plan) -> anyhow::Result<()> {
-        self.conn.execute(
-            "UPDATE teammate_plans SET summary = ?2, parts = ?3, status = ?4 WHERE id = ?1",
-            params![p.id, p.summary, serde_json::to_string(&p.parts)?, p.status],
-        )?;
-        Ok(())
-    }
-
-    pub fn plan(&self, id: &str) -> anyhow::Result<Option<Plan>> {
-        Ok(self.conn.query_row("SELECT id, slug, repo_id, request, summary, parts, status, created_at FROM teammate_plans WHERE id = ?1", [id], plan_from_row).optional()?)
-    }
-
-    pub fn plans(&self, slug: &str) -> anyhow::Result<Vec<Plan>> {
-        let mut stmt = self.conn.prepare("SELECT id, slug, repo_id, request, summary, parts, status, created_at FROM teammate_plans WHERE slug = ?1 ORDER BY created_at, rowid")?;
-        let rows = stmt.query_map([slug], plan_from_row)?;
-        Ok(rows.collect::<Result<_, _>>()?)
-    }
-
     // ---- routines
 
     pub fn insert_routine(&self, r: &Routine) -> anyhow::Result<()> {
         self.conn.execute(
-            "INSERT INTO routines (id, repo_id, name, schedule, action, agent, model, profile, mode, standing_workspace_id, enabled, created_at, last_run_at, next_run_at, teammate)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+            "INSERT INTO routines (id, repo_id, name, schedule, action, agent, model, profile, mode, standing_workspace_id, enabled, created_at, last_run_at, next_run_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 r.id, r.repo_id, r.name, serde_json::to_string(&r.schedule)?, serde_json::to_string(&r.action)?, r.agent, r.model,
-                r.profile, r.mode.as_str(), r.standing_workspace_id, r.enabled, r.created_at, r.last_run_at, r.next_run_at, r.teammate
+                r.profile, r.mode.as_str(), r.standing_workspace_id, r.enabled, r.created_at, r.last_run_at, r.next_run_at
             ],
         )?;
         Ok(())
@@ -1456,10 +1225,10 @@ impl Db {
     pub fn update_routine(&self, r: &Routine) -> anyhow::Result<()> {
         self.conn.execute(
             "UPDATE routines SET repo_id = ?2, name = ?3, schedule = ?4, action = ?5, agent = ?6, model = ?7, profile = ?8, mode = ?9,
-             standing_workspace_id = ?10, enabled = ?11, next_run_at = ?12, teammate = ?13 WHERE id = ?1",
+             standing_workspace_id = ?10, enabled = ?11, next_run_at = ?12 WHERE id = ?1",
             params![
                 r.id, r.repo_id, r.name, serde_json::to_string(&r.schedule)?, serde_json::to_string(&r.action)?, r.agent, r.model,
-                r.profile, r.mode.as_str(), r.standing_workspace_id, r.enabled, r.next_run_at, r.teammate
+                r.profile, r.mode.as_str(), r.standing_workspace_id, r.enabled, r.next_run_at
             ],
         )?;
         Ok(())
@@ -1743,6 +1512,27 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upgrading_switches_off_routines_a_teammate_owned() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA).unwrap();
+        conn.execute_batch(
+            "ALTER TABLE routines ADD COLUMN teammate TEXT;
+             INSERT INTO repos (id, name, path, base_branch, created_at) VALUES ('r', 'repo', '/x', 'main', 0);
+             INSERT INTO routines (id, repo_id, name, schedule, action, agent, mode, enabled, created_at, next_run_at, teammate) VALUES
+               ('owned', 'r', 'a', '{}', '{}', 'claude', 'fresh', 1, 0, 5, 'reviewer'), ('plain', 'r', 'b', '{}', '{}', 'claude', 'fresh', 1, 0, 5, NULL);",
+        )
+        .unwrap();
+        migrate(&conn).unwrap();
+        let row = |id: &str| conn.query_row("SELECT enabled, next_run_at FROM routines WHERE id = ?1", [id], |r| Ok((r.get::<_, bool>(0)?, r.get::<_, Option<i64>>(1)?))).unwrap();
+        assert_eq!(row("owned"), (false, None));
+        assert_eq!(row("plain"), (true, Some(5)));
+        // Switching it back on sticks: a second launch leaves it alone.
+        conn.execute("UPDATE routines SET enabled = 1 WHERE id = 'owned'", []).unwrap();
+        migrate(&conn).unwrap();
+        assert!(row("owned").0);
+    }
 
     #[test]
     fn targets_round_trip_and_workspaces_remember_theirs() {

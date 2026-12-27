@@ -67,7 +67,11 @@ export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
     await js(`[...document.querySelectorAll('header button')].find(b => b.textContent.trim().startsWith(${q(text)})).click()`);
   };
   const goalCard = objective => `[...document.querySelectorAll('button')].find(b => b.textContent === ${q(objective)})?.parentElement.parentElement`;
-  const goalStatus = async (objective, status) => waitFor('goal card ' + status, `const c = ${goalCard(objective)}; return !!c && [...c.querySelectorAll('span')].some(s => s.textContent === ${q(status)})`, 180_000);
+  const goalStatus = async (objective, status) => until('goal card ' + status, async () => {
+    const seen = await js(`const c = ${goalCard(objective)}; return !c ? [] : [...c.querySelectorAll('span')].map(s => s.textContent)`);
+    if (status !== 'blocked' && seen.includes('blocked')) throw new Error('fail-fast: goal blocked (the agent asked a question): ' + objective);
+    return seen.includes(status);
+  }, 180_000, 500);
   const goalButton = async (objective, text) => {
     await js(`const c = ${goalCard(objective)}; [...c.querySelectorAll('button')].find(b => b.textContent === ${q(text)}).click()`);
   };
@@ -168,7 +172,7 @@ export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
   await step('goal-ui', async () => scenario(async () => {
     const ws = await openWs('E2E goal UI');
     try {
-      const objective = 'Create done.txt containing ok';
+      const objective = 'Create done.txt containing ok. Do not ask any questions, just do it.';
       await startGoal(objective, `node -e "process.exit(require('fs').readFileSync('done.txt','utf8').trim()==='ok'?0:1)"`, 3);
       await goalStatus(objective, 'done');
       await finished(ws.id);
@@ -395,23 +399,6 @@ export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
       await waitFor('image block in transcript', `return !!document.querySelector('[data-chat-image] img') && !document.querySelector('[data-user-message] [data-chat-image]')`, 10_000);
       if (!/red/i.test(await ui.lastMessage())) throw new Error('Image answer did not identify red');
     } finally { await stop(ws.id); }
-  }));
-
-  await step('codex-teammate-memory', async () => scenario(async () => {
-    const t = await invoke('save_teammate', { input: { name: 'E2E Codex Notes', avatar: '', description: 'Keeps personal notes.', agent: 'codex', model: E2E_CODEX_MODEL, profile: null, repos: [], readonly: false, instructions: 'Only edit your own notes file. Answer in one word.' } });
-    let id;
-    try {
-      const sent = await invoke('teammate_send', { slug: t.slug, text: 'Append the word ORBIT-NOTE to your notes file, then reply done', repoId: null, newTask: null });
-      id = sent.workspaceId;
-      await finished(id);
-      const file = path.join(h.home, 'teammates', t.slug + '.memory.md');
-      if (fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('ORBIT-NOTE')) console.log('      Codex teammate memory: ORBIT-NOTE persisted');
-      else {
-        const summary = await invoke('workspace_summary', { id });
-        if (!/sandbox|permission|denied|read.only|outside.*(workspace|writable)|not.*writ/i.test(summary.lastAssistantText || '')) throw new Error('No memory append or reported sandbox refusal: ' + summary.lastAssistantText);
-        console.log('      Codex teammate memory: agent reported sandbox refusal');
-      }
-    } finally { if (id) await stop(id); await invoke('delete_teammate', { slug: t.slug }); }
   }));
 
   await step('inbox-snooze-menu', async () => scenario(async () => {

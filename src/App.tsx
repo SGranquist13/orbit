@@ -30,8 +30,6 @@ const Packs = lazy(() => import("./components/Packs").then((m) => ({ default: m.
 const Settings = lazy(() => import("./components/Settings").then((m) => ({ default: m.Settings })));
 const Memory = lazy(() => import("./components/Memory").then((m) => ({ default: m.Memory })));
 const Routines = lazy(() => import("./components/Routines").then((m) => ({ default: m.Routines })));
-const Teammates = lazy(() => import("./components/Teammates").then((m) => ({ default: m.Teammates })));
-const TeammateEditor = lazy(() => import("./components/Teammates").then((m) => ({ default: m.TeammateEditor })));
 const ReviewView = lazy(() => import("./components/review/ReviewView").then((m) => ({ default: m.ReviewView })));
 const Board = lazy(() => import("./components/Board").then((m) => ({ default: m.Board })));
 const Attempts = lazy(() => import("./components/Attempts").then((m) => ({ default: m.Attempts })));
@@ -54,7 +52,6 @@ export default function App() {
   const shipOpen = useApp((s) => s.shipOpen);
   const simplifyOpen = useApp((s) => s.simplifyOpen);
   const focusMode = useApp((s) => s.focusMode);
-  const teammateEditor = useApp((s) => s.teammateEditor);
 
   useEffect(() => {
     void initMemory();
@@ -91,8 +88,6 @@ export default function App() {
         <Lazy><Board /></Lazy>
       ) : view === "attempts" ? (
         <Lazy><Attempts /></Lazy>
-      ) : view === "teammate" ? (
-        <Lazy><Teammates /></Lazy>
       ) : ws ? (
         <>
           <Chat key={ws.id} ws={ws} />
@@ -102,11 +97,6 @@ export default function App() {
         <Empty />
       )}
       {newOpen && <NewWorkspace />}
-      {teammateEditor && (
-        <Suspense fallback={null}>
-          <TeammateEditor key={teammateEditor} slug={teammateEditor} />
-        </Suspense>
-      )}
       {paletteOpen && <Palette />}
       <ShareRun />
       <Postmortem />

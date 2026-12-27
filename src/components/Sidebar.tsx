@@ -1,7 +1,7 @@
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { Target, BookOpen, ChevronDown, ChevronRight, Code2, CircleDot, Clock, FolderPlus, GitPullRequest, Inbox, KanbanSquare, PanelLeft, Plus, Search, Settings, Users } from "lucide-react";
+import { Target, BookOpen, ChevronDown, ChevronRight, Code2, CircleDot, Clock, FolderPlus, GitPullRequest, Inbox, KanbanSquare, PanelLeft, Plus, Search, Settings } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { attentionReason, hasApproval, isUnread } from "../lib/attention";
 import { archiveWithWorktree } from "../lib/archive";
@@ -12,7 +12,6 @@ import { diffTotals, useApp } from "../stores/app";
 import { useMemory } from "../stores/memory";
 import { usePrReview } from "../stores/prReview";
 import { useRelease } from "../stores/release";
-import { TeammateLabel } from "./TeammateAvatar";
 import { TargetBadge } from "./TargetBadge";
 import { AgentIcon, DiffStat, Kbd, OrbitMark, StatusDot, ThemeToggle, cn } from "./ui";
 
@@ -36,20 +35,19 @@ export function Sidebar() {
   const summaries = useApp((s) => s.summaries);
   const prs = useApp((s) => s.prs);
   const reviews = useApp((s) => s.reviews);
-  const teammatesNeedYou = useApp((s) => s.teammates.filter((t) => t.status === "needsYou").length);
   const usage = useApp((s) => s.usage);
   const handoffSuggestAt = useApp((s) => s.settings?.handoffSuggestAt ?? 80);
   const goals = useApp((s) => s.goals);
   const orchestrations = useApp(s => s.orchestrations);
   const approvals = useApp((s) => s.approvals);
-  const needsYou = workspaces.filter((w) => attentionReason(w, summaries[w.id], prs[w.id], undefined, reviews[w.id]?.review, { contextTokens: usage[w.id]?.contextTokens ?? null, contextWindow: usage[w.id]?.contextWindow ?? null, suggestAt: handoffSuggestAt }, goals[w.id], Object.values(orchestrations).find(o => o.leadWorkspaceId === w.id), undefined, hasApproval(approvals, w.id))).length + teammatesNeedYou;
+  const needsYou = workspaces.filter((w) => attentionReason(w, summaries[w.id], prs[w.id], undefined, reviews[w.id]?.review, { contextTokens: usage[w.id]?.contextTokens ?? null, contextWindow: usage[w.id]?.contextWindow ?? null, suggestAt: handoffSuggestAt }, goals[w.id], Object.values(orchestrations).find(o => o.leadWorkspaceId === w.id), undefined, hasApproval(approvals, w.id))).length;
   const memoryCount = useMemory((s) => s.proposals.length);
   const activeRoutines = useApp((s) => s.routines.filter((r) => r.enabled).length);
   const reviewRequests = usePrReview((s) => s.queue?.filter((q) => q.sources.includes("requested")).length ?? 0);
   // One quiet GitHub search at startup feeds the Review badge; the view refreshes it when opened.
   useEffect(() => void usePrReview.getState().loadQueue(), []);
   const collapsed = useApp((s) => s.sidebarCollapsed);
-  if (collapsed) return <Rail workspaces={workspaces} needsYou={needsYou} activeRoutines={activeRoutines} memoryCount={memoryCount} teammatesNeedYou={teammatesNeedYou} reviewRequests={reviewRequests} />;
+  if (collapsed) return <Rail workspaces={workspaces} needsYou={needsYou} activeRoutines={activeRoutines} memoryCount={memoryCount} reviewRequests={reviewRequests} />;
 
   return (
     <aside className="relative flex h-full w-[216px] shrink-0 flex-col border-r-[1.5px] border-line bg-panel">
@@ -94,14 +92,6 @@ export function Sidebar() {
           onClick={() => useApp.getState().setView(view === "routines" ? "workspace" : "routines")}
         />
         <NavItem icon={<BookOpen className="size-3.5" />} label="Memory" kbd={keyLabel("views.memory")} active={view === "memory"} count={memoryCount} onClick={() => useApp.getState().setView(view === "memory" ? "workspace" : "memory")} />
-        <NavItem
-          icon={<Users className="size-3.5" strokeWidth={2.5} />}
-          label="Teammates"
-          kbd={keyLabel("views.teammates")}
-          active={view === "teammate"}
-          count={teammatesNeedYou}
-          onClick={() => useApp.getState().setView(view === "teammate" ? "workspace" : "teammate")}
-        />
         <NavItem
           icon={<CircleDot className="size-3.5" strokeWidth={2.5} />}
           label="Issues"
@@ -150,7 +140,7 @@ export function Sidebar() {
 }
 
 /** Icon-only sidebar: nav actions plus one status dot per workspace. */
-function Rail({ workspaces, needsYou, activeRoutines, memoryCount, teammatesNeedYou, reviewRequests }: { workspaces: Workspace[]; needsYou: number; activeRoutines: number; memoryCount: number; teammatesNeedYou: number; reviewRequests: number }) {
+function Rail({ workspaces, needsYou, activeRoutines, memoryCount, reviewRequests }: { workspaces: Workspace[]; needsYou: number; activeRoutines: number; memoryCount: number; reviewRequests: number }) {
   const keyLabel = useKeybindingLabels();
   const view = useApp((s) => s.view);
   const selectedId = useApp((s) => s.selectedId);
@@ -193,18 +183,6 @@ function Rail({ workspaces, needsYou, activeRoutines, memoryCount, teammatesNeed
         <button onClick={() => useApp.getState().setView(view === "memory" ? "workspace" : "memory")} title={"Memory" + (keyLabel("views.memory") ? ` (${keyLabel("views.memory")})` : "")} className={cn(btn, view === "memory" && "bg-raised text-fg")}>
           <BookOpen className="size-3.5" />
           {memoryCount > 0 && <span className="absolute right-0.5 top-0.5 rounded-[3px] bg-fg px-1 text-[9px] font-semibold leading-3.5 tabular-nums text-bg">{memoryCount}</span>}
-        </button>
-        <button
-          onClick={() => useApp.getState().setView(view === "teammate" ? "workspace" : "teammate")}
-          title={"Teammates" + (keyLabel("views.teammates") ? ` (${keyLabel("views.teammates")})` : "")}
-          className={cn(btn, view === "teammate" && "bg-raised text-fg")}
-        >
-          <Users className="size-3.5" strokeWidth={2.5} />
-          {teammatesNeedYou > 0 && (
-            <span className="absolute right-0.5 top-0.5 rounded-[3px] bg-fg px-1 text-[9px] font-semibold leading-3.5 tabular-nums text-bg">
-              {teammatesNeedYou}
-            </span>
-          )}
         </button>
         <button
           onClick={() => useApp.getState().setView(view === "issues" ? "workspace" : "issues")}
@@ -568,7 +546,6 @@ function WorkspaceRow({ ws, label, suffix }: { ws: Workspace; label?: string; su
             Waiting for {waitName ?? "..."}
           </span>
         )}
-        {ws.teammate && <TeammateLabel slug={ws.teammate} className="relative max-w-[72px] truncate" />}
         <TargetBadge targetId={ws.targetId} compact />
         {ws.routineId && (
           <span title="Started by a routine" className="relative shrink-0 text-mute">

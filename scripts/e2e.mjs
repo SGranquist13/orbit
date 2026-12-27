@@ -60,10 +60,6 @@ const turnEnds = TURN_ENDS;
 // Inbox helpers. Alt+1 opens, and a failed earlier step can leave the view open, so open it idempotently.
 const INBOX_JS = `const inbox = [...document.querySelectorAll('h1')].find((h) => h.innerText === 'Inbox')?.closest('.flex-col');
     const rows = () => [...(inbox?.querySelectorAll('li') ?? [])];`;
-// Alt+4 opens the Teammates view, so only press it when the view isn't already open.
-const ensureTeammates = async () => {
-  if (!(await js(`return !!document.querySelector('[data-teammates]')`))) await key("4", { alt: true });
-};
 const ensureInbox = async () => {
   if (!(await js(`${INBOX_JS} return !!inbox`))) await key("1", { alt: true });
   await waitFor("inbox view", `${INBOX_JS} return !!inbox`, 5000);
@@ -1158,7 +1154,7 @@ await step("codex-steer", async () => {
   console.log(`      (codex reply ends: ${JSON.stringify(msg.trim().slice(-40))})`);
 });
 
-// ── Batch 2: packs, skills, attachments, routines, trunk gates, undo, teammates, Chief ──────
+// ── Batch 2: packs, skills, attachments, routines, trunk gates, undo ──────
 const PACK_URL = "https://orbit-e2e.test/e2e-pack"; // rewritten to the local source repo by GIT_CONFIG (see the top of this file)
 const packSrc = path.join(scratch, "packsrc", "e2e-pack");
 const makePackSource = () => {
@@ -1217,10 +1213,6 @@ const paletteRun = async (text, itemText) => {
   await waitFor("palette item", `return [...document.querySelectorAll('[cmdk-item]')].some((i) => i.innerText.includes(${JSON.stringify(itemText)}))`, 5000);
   await key("Enter");
 };
-const throwaway = (name) =>
-  invoke("save_teammate", {
-    input: { name, avatar: "", description: "Throwaway teammate that replies with the one word it is told to. Never edits files.", agent: "claude", model: "haiku", profile: null, repos: [], instructions: "Answer in one word. Never edit files." },
-  });
 const RUN_DONE = (r) => r && r.status !== "running";
 const lastRun = async (routineId) => (await invoke("routine_runs", { routineId, limit: 1 }))[0];
 
@@ -1466,36 +1458,6 @@ await step("routine-standing-workspace", async () => {
   }
 });
 
-await step("routine-owned-by-teammate", async () => {
-  const repoId = (await h.mainRepo()).id;
-  const t = await throwaway("E2E Owner");
-  const routine = await invoke("save_routine", {
-    input: {
-      repoId, name: "e2e owned", schedule: { kind: "daily", time: "03:00" }, agent: "claude", model: "haiku", mode: "fresh", enabled: true, teammate: t.slug,
-      action: { kind: "prompt", text: "Reply with exactly the word: ready. That is the whole task and it is complete once you reply; nothing is needed from anyone. Do not edit files." },
-    },
-  });
-  try {
-    await invoke("run_routine_now", { id: routine.id });
-    const report = await until("owner's report", async () => (await invoke("teammate_thread", { slug: t.slug, limit: 50 })).find((m) => m.kind === "task_report" || m.kind === "error") ?? null, 180_000, 2000);
-    if (report.kind !== "task_report") throw new Error(`owned run failed: ${report.text}`);
-    const [task] = await invoke("teammate_tasks", { slug: t.slug });
-    if (task.originKind !== "routine" || task.originRef !== "e2e owned") throw new Error(`task is not marked as scheduled: ${JSON.stringify(task)}`);
-    const run = await lastRun(routine.id);
-    if (run.workspaceId !== task.workspaceId) throw new Error("the routine run and the teammate task use different workspaces");
-    await ensureTeammates();
-    await waitFor("teammates view", `return !!document.querySelector('[data-teammates] [data-teammate="${t.slug}"]')`, 5000);
-    await js(`document.querySelector('[data-teammates] [data-teammate="${t.slug}"]').click()`);
-    await waitFor("Scheduled label in the thread", `const th = document.querySelector('[data-teammate-thread="${t.slug}"]'); return !!th && /Scheduled/.test(th.innerText) && /ready/i.test(th.innerText)`, 10_000);
-    await shot("24-owned-routine");
-  } finally {
-    await invoke("delete_routine", { id: routine.id });
-    await invoke("delete_teammate", { slug: t.slug });
-    await js(`location.reload()`);
-    await sleep(1500);
-  }
-});
-
 await step("trunk-warn-and-ship-anyway", async () => {
   // Warn mode: a failing check does not stop Ship, but flags the workspace and the inbox offers Ship anyway.
   const repoId = (await h.mainRepo()).id;
@@ -1687,129 +1649,6 @@ await step("undo-last-turn", async () => {
   await h.autoConfirm(false);
 });
 
-await step("teammate-crud-and-memory", async () => {
-  const t = await invoke("save_teammate", { input: { name: "E2E Crud", avatar: "", description: "first", agent: "claude", model: "haiku", profile: null, repos: [], readonly: null, instructions: "Answer in one word." } });
-  const file = path.join(h.home, "teammates", `${t.slug}.md`);
-  try {
-    if (t.slug !== "e2e-crud" || !fs.existsSync(file)) throw new Error(`custom teammate not stored: ${t.slug}`);
-    // Edit.
-    const edited = await invoke("save_teammate", { input: { slug: t.slug, name: "E2E Crud", avatar: "", description: "second", agent: "claude", model: "haiku", profile: null, repos: [], readonly: null, instructions: "Answer in two words." } });
-    if (edited.description !== "second" || !fs.readFileSync(file, "utf8").includes("Answer in two words.")) throw new Error(`edit not saved: ${JSON.stringify(edited)}`);
-
-    // Override a starter, then reset it to its default.
-    const starters = await invoke("list_teammates");
-    const starter = starters.find((x) => x.bundled && x.slug === "builder") ?? starters.find((x) => x.bundled);
-    if (!starter) throw new Error("no starter teammates");
-    const original = starter.description;
-    const over = await invoke("save_teammate", { input: { slug: starter.slug, name: starter.name, avatar: starter.avatar, description: "edited by the e2e", agent: starter.agent, model: starter.model, profile: starter.profile, repos: starter.repos, readonly: starter.readonly ?? null, instructions: starter.instructions } });
-    if (!over.overridden || over.description !== "edited by the e2e") throw new Error(`starter override not applied: ${JSON.stringify(over)}`);
-    await invoke("delete_teammate", { slug: starter.slug });
-    const reset = (await invoke("list_teammates")).find((x) => x.slug === starter.slug);
-    if (reset.overridden || reset.description !== original) throw new Error(`starter was not reset to its default: ${JSON.stringify(reset)}`);
-
-    // Memory tab in the editor writes the notes file on disk.
-    await ensureTeammates();
-    await waitFor("teammate row", `return !!document.querySelector('[data-teammates] [data-teammate="${t.slug}"]')`, 8000);
-    await js(`document.querySelector('[data-teammates] [data-teammate="${t.slug}"]').click()`);
-    await waitFor("thread header", `return !!document.querySelector('[data-teammate-thread="${t.slug}"]')`, 5000);
-    await js(`[...document.querySelectorAll('[data-teammate-thread="${t.slug}"] header button')].find((b) => b.innerText.trim() === 'Edit').click()`);
-    await waitFor("editor", `return !!document.querySelector('[data-teammate-editor]')`, 5000);
-    await js(`[...document.querySelectorAll('[data-teammate-editor] button')].find((b) => b.innerText.trim() === 'Memory').click()`);
-    await waitFor("memory textarea enabled", `const t = document.querySelector('[data-teammate-editor] textarea'); return !!t && !t.disabled`, 5000);
-    await js(`document.querySelector('[data-teammate-editor] textarea').focus()`);
-    await type("- always say PLUM-9\n");
-    await js(`[...document.querySelectorAll('[data-teammate-editor] button')].find((b) => b.innerText.trim() === 'Save memory').click()`);
-    const memFile = path.join(h.home, "teammates", `${t.slug}.memory.md`);
-    await until("memory file written", async () => fs.existsSync(memFile) && fs.readFileSync(memFile, "utf8").includes("PLUM-9"), 8000, 300);
-    if (!(await invoke("teammate_memory", { slug: t.slug })).includes("PLUM-9")) throw new Error("teammate_memory does not read the saved notes");
-    await shot("26-teammate-memory");
-    await js(`[...document.querySelectorAll('[data-teammate-editor] button')].find((b) => b.innerText.trim() === 'Cancel').click()`);
-  } finally {
-    await invoke("delete_teammate", { slug: t.slug });
-  }
-  if (fs.existsSync(file)) throw new Error("deleted teammate's file is still on disk");
-  if ((await invoke("list_teammates")).some((x) => x.slug === t.slug)) throw new Error("deleted teammate still listed");
-  await js(`location.reload()`);
-  await sleep(1500);
-});
-
-await step("chief-edit-cancel", async () => {
-  const [a, b] = await makePair("E2E Edit");
-  await invoke("update_settings", { patch: { suggestionModel: "haiku" } });
-  const sent = await invoke("teammate_send", { slug: "chief", text: `Have ${a} reply "ready" and then ${b} reply "set". Each teammate only replies with that word.`, repoId: null, newTask: null });
-  if (sent.workspaceId !== null) throw new Error("Chief should not open a workspace");
-  try {
-    const plan = await until("Chief's plan", async () => {
-      const p = (await invoke("teammate_plans", { slug: "chief" })).at(-1);
-      return p && p.status !== "planning" ? p : null;
-    }, 150_000, 2000);
-    if (plan.status !== "proposed" || !plan.parts.length) throw new Error(`Chief could not plan: ${JSON.stringify(plan).slice(0, 300)}`);
-    // Retarget: both parts to B, with a new title on the first.
-    await invoke("chief_plan_edit", {
-      planId: plan.id,
-      plan: {
-        summary: "edited summary",
-        parts: [
-          { teammate: b, title: "Retargeted", brief: "Reply with exactly the word: ready.", dependsOn: [] },
-          { teammate: b, title: "Second", brief: "Reply with exactly the word: set.", dependsOn: [0] },
-        ],
-      },
-    });
-    const edited = (await invoke("teammate_plans", { slug: "chief" })).find((p) => p.id === plan.id);
-    if (edited.summary !== "edited summary" || edited.parts[0].teammate !== b || edited.parts[0].title !== "Retargeted" || edited.status !== "proposed") throw new Error(`edit not stored: ${JSON.stringify(edited).slice(0, 300)}`);
-    // An unknown teammate is refused (validation shared with the model's reply).
-    const bad = await invoke("chief_plan_edit", { planId: plan.id, plan: { summary: "x", parts: [{ teammate: "no-such-person", title: "t", brief: "b", dependsOn: [] }] } }).then(() => null, (e) => String(e));
-    if (!bad) throw new Error("a plan with only unknown teammates should be rejected");
-
-    await ensureTeammates();
-    await waitFor("teammates view", `return !!document.querySelector('[data-teammates] [data-teammate="chief"]')`, 5000);
-    await js(`document.querySelector('[data-teammates] [data-teammate="chief"]').click()`);
-    await waitFor("plan card shows the edit", `const c = document.querySelector('[data-plan="${plan.id}"]'); return !!c && c.innerText.includes('Retargeted')`, 10_000);
-
-    // Cancel before Start: nothing runs, and the plan can no longer be started.
-    await invoke("chief_plan_cancel", { planId: plan.id });
-    const cancelled = (await invoke("teammate_plans", { slug: "chief" })).find((p) => p.id === plan.id);
-    if (cancelled.status !== "cancelled") throw new Error(`plan status ${cancelled.status}`);
-    const start = await invoke("chief_plan_start", { planId: plan.id }).then(() => null, (e) => String(e));
-    if (!start) throw new Error("a cancelled plan could be started");
-    await sleep(1500);
-    for (const slug of [a, b]) {
-      if ((await invoke("teammate_tasks", { slug })).length) throw new Error(`teammate ${slug} got a task from a cancelled plan`);
-    }
-    if ((await invoke("list_workspaces")).some((w) => w.teammate === a || w.teammate === b)) throw new Error("a workspace was created by a cancelled plan");
-    await waitFor("card shows cancelled", `const c = document.querySelector('[data-plan="${plan.id}"]'); return !!c && /cancel/i.test(c.innerText)`, 10_000);
-    await shot("27-chief-cancelled");
-  } finally {
-    for (const slug of [a, b]) await invoke("delete_teammate", { slug });
-    await js(`location.reload()`);
-    await sleep(1500);
-  }
-});
-
-await step("teammate-memory-append", async () => {
-  // The teammate is told to remember a code word; its context carries the memory file's path and the
-  // instruction to append to it, so the word must land in the file on disk after its report.
-  const word = `plum-${Date.now().toString(36)}`;
-  const t = await invoke("save_teammate", {
-    input: { name: "E2E Memo", avatar: "", description: "Throwaway teammate that keeps notes.", agent: "claude", model: "haiku", profile: null, repos: [], readonly: null, instructions: "Answer in one word. The only file you may edit is your own memory file." },
-  });
-  try {
-    await invoke("teammate_send", {
-      slug: t.slug,
-      text: `Remember that the code word is ${word}; append it to your memory file (the path is in your context). Then reply with exactly the word: saved. That is the whole task.`,
-      repoId: null,
-      newTask: null,
-    });
-    const report = await until("teammate report", async () => (await invoke("teammate_thread", { slug: t.slug, limit: 50 })).find((m) => m.kind === "task_report" || m.kind === "error") ?? null, 180_000, 2000);
-    if (report.kind !== "task_report") throw new Error(`teammate failed: ${report.text}`);
-    const file = path.join(h.home, "teammates", `${t.slug}.memory.md`);
-    const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
-    if (!text.includes(word)) throw new Error(`memory file lacks the code word ${word}: ${JSON.stringify(text.slice(0, 300))}`);
-  } finally {
-    await invoke("delete_teammate", { slug: t.slug });
-  }
-});
-
 await step("resume-after-restart", async () => {
   await quit();
   await launch();
@@ -1825,128 +1664,6 @@ await step("resume-after-restart", async () => {
   const msg = await js(`return [...document.querySelectorAll('.prose-chat')].at(-1)?.innerText ?? ''`);
   if (!/NOTES\.md/i.test(msg)) throw new Error(`session not resumed; answered: ${msg.slice(0, 120)}`);
   await shot("10-resumed");
-});
-
-await step("teammates", async () => {
-  // A custom teammate (Claude haiku) takes a one-line task: it creates its own workspace, the turn
-  // ends, and a report lands in its thread. Runs last so its workspace cannot disturb earlier steps.
-  const slug = "e2e-helper";
-  const saved = await invoke("save_teammate", {
-    input: { name: "E2E helper", avatar: "E", description: "Throwaway teammate for the e2e", agent: "claude", model: "haiku", profile: null, repos: [], instructions: "Answer in one word. Never edit files." },
-  });
-  if (saved.slug !== slug || saved.bundled) throw new Error(`bad teammate: ${JSON.stringify(saved)}`);
-  const team = await invoke("list_teammates");
-  if (!team.some((t) => t.slug === slug) || !team.some((t) => t.slug === "builder" && t.bundled)) throw new Error(`teammate list wrong: ${team.map((t) => t.slug)}`);
-  const known = new Set((await invoke("list_workspaces")).map((w) => w.id));
-  const sent = await invoke("teammate_send", { slug, text: "Reply with exactly the word: ready. That is the whole task and it is complete once you reply; nothing is needed from anyone. Do not edit files.", repoId: null, newTask: null });
-  if (!sent.newTask || known.has(sent.workspaceId)) throw new Error(`expected a new task workspace: ${JSON.stringify(sent)}`);
-  const report = await until("teammate report in the thread", async () => {
-    const thread = await invoke("teammate_thread", { slug, limit: 50 });
-    return thread.find((m) => m.kind === "task_report" || m.kind === "error") ?? null;
-  }, 180_000, 2000);
-  if (report.kind !== "task_report" || !/ready/i.test(report.text)) throw new Error(`bad report: ${JSON.stringify(report)}`);
-  const ws = (await invoke("list_workspaces")).find((w) => w.teammate === slug);
-  if (!ws || ws.id !== sent.workspaceId || ws.model !== "haiku") throw new Error(`no teammate workspace: ${JSON.stringify(ws)}`);
-  const [task] = await invoke("teammate_tasks", { slug });
-  if (task.workspaceId !== ws.id || !["done", "waiting"].includes(task.status)) throw new Error(`bad task: ${JSON.stringify(task)}`);
-  if (!(await invoke("teammate_memory", { slug })).includes("Memory")) throw new Error("memory file was not created on first use");
-  // Open the Teammates view (Alt+4), pick the teammate in the list and look at its thread.
-  await ensureTeammates();
-  await waitFor("teammates view", `return !!document.querySelector('[data-teammates] [data-teammate="${slug}"]')`, 5000);
-  await js(`document.querySelector('[data-teammates] [data-teammate="${slug}"]').click()`);
-  await waitFor("thread view with the report", `const t = document.querySelector('[data-teammate-thread="${slug}"]'); return !!t && t.innerText.toLowerCase().includes('ready')`, 10_000);
-  await shot("12-teammate-thread");
-  await invoke("delete_teammate", { slug });
-  if ((await invoke("list_teammates")).some((t) => t.slug === slug)) throw new Error("teammate still listed after delete");
-  await js(`location.reload()`);
-  await sleep(1500);
-});
-
-/** Two throwaway Claude-haiku teammates for the hand-off and Chief steps. */
-async function makePair(prefix) {
-  const mk = (name) =>
-    invoke("save_teammate", {
-      input: { name, avatar: "", description: "Throwaway teammate that replies with the one word it is told to. Never edits files.", agent: "claude", model: "haiku", profile: null, repos: [], instructions: "Answer in one word. Never edit files." },
-    });
-  const a = await mk(`${prefix} A`);
-  const b = await mk(`${prefix} B`);
-  return [a.slug, b.slug];
-}
-
-await step("teammates-handoff", async () => {
-  // A finishes a one-word task; its result is handed to B through the command the chips call. B's task
-  // carries the hand-off brief and "from A"; A's thread shows "Handed to B".
-  const [a, b] = await makePair("E2E Hand");
-  await invoke("teammate_send", { slug: a, text: "Reply with exactly the word: ready. That is the whole task and it is complete once you reply; nothing is needed from anyone. Do not edit files.", repoId: null, newTask: null });
-  const report = await until("A's report", async () => (await invoke("teammate_thread", { slug: a, limit: 50 })).find((m) => m.kind === "task_report" || m.kind === "error") ?? null, 180_000, 2000);
-  if (report.kind !== "task_report") throw new Error(`A failed: ${report.text}`);
-  const [task] = await invoke("teammate_tasks", { slug: a });
-  if (!Array.isArray(task.handoffs) || !Array.isArray(task.handedTo)) throw new Error(`tasks lack hand-off fields: ${JSON.stringify(task)}`);
-  const sent = await invoke("teammate_handoff", { fromTaskId: task.id, toSlug: b, note: null });
-  if (!sent.newTask || !sent.workspaceId) throw new Error(`hand-off did not open a task: ${JSON.stringify(sent)}`);
-  await until("B's report", async () => (await invoke("teammate_thread", { slug: b, limit: 50 })).find((m) => m.kind === "task_report" || m.kind === "error") ?? null, 180_000, 2000);
-  const threadB = await invoke("teammate_thread", { slug: b, limit: 50 });
-  const brief = threadB.find((m) => m.kind === "brief");
-  if (!brief || !/handed this to you/i.test(brief.text) || !/ready/i.test(brief.text) || !/Branch:/.test(brief.text)) throw new Error(`bad hand-off brief: ${JSON.stringify(brief)}`);
-  const [taskB] = await invoke("teammate_tasks", { slug: b });
-  if (taskB.originKind !== "handoff" || taskB.parentTaskId !== task.id || taskB.originRef !== a) throw new Error(`bad task origin: ${JSON.stringify(taskB)}`);
-  const after = await invoke("teammate_thread", { slug: a, limit: 50 });
-  if (!after.some((m) => m.kind === "handoff" && /Handed to/.test(m.text) && m.meta === b)) throw new Error("source thread lacks the Handed to line");
-  const [taskA] = await invoke("teammate_tasks", { slug: a });
-  if (!taskA.handedTo.includes(b)) throw new Error(`source task does not list B: ${JSON.stringify(taskA.handedTo)}`);
-  await ensureTeammates();
-  await waitFor("teammates view", `return !!document.querySelector('[data-teammates] [data-teammate="${a}"]')`, 5000);
-  await js(`document.querySelector('[data-teammates] [data-teammate="${a}"]').click()`);
-  await waitFor("Handed to in A's thread", `const t = document.querySelector('[data-teammate-thread="${a}"]'); return !!t && t.innerText.includes('Handed to')`, 10_000);
-  await shot("13-handoff");
-  for (const slug of [a, b]) await invoke("delete_teammate", { slug });
-});
-
-await step("chief", async () => {
-  // Chief plans a trivial request with a real (haiku) planning call; the plan's parts are then pinned to
-  // two throwaway teammates (B after A) so no starter teammate runs a costly turn. Start all runs A, then B
-  // with A's result in its brief, then Chief posts the combined report.
-  const [a, b] = await makePair("E2E Chief");
-  await invoke("update_settings", { patch: { suggestionModel: "haiku" } });
-  const sent = await invoke("teammate_send", { slug: "chief", text: `Have ${a} reply "ready" and then ${b} reply "set". Each teammate only replies with that word.`, repoId: null, newTask: null });
-  if (sent.workspaceId !== null) throw new Error(`Chief should not open a workspace: ${JSON.stringify(sent)}`);
-  const plan = await until("Chief's plan", async () => {
-    const p = (await invoke("teammate_plans", { slug: "chief" })).at(-1);
-    return p && p.status !== "planning" ? p : null;
-  }, 150_000, 2000);
-  if (plan.status !== "proposed" || !plan.parts.length) throw new Error(`Chief could not plan: ${JSON.stringify(plan).slice(0, 400)}`);
-  await invoke("chief_plan_edit", {
-    planId: plan.id,
-    plan: {
-      summary: plan.summary,
-      parts: [
-        { teammate: a, title: "Say ready", brief: "Reply with exactly the word: ready. That is the whole task and it is complete once you reply; nothing is needed from anyone. Do not edit files.", dependsOn: [] },
-        { teammate: b, title: "Say set", brief: "Reply with exactly the word: set. That is the whole task and it is complete once you reply; nothing is needed from anyone. Do not edit files.", dependsOn: [0] },
-      ],
-    },
-  });
-  await invoke("chief_plan_start", { planId: plan.id });
-  await until("plan done", async () => {
-    const p = (await invoke("teammate_plans", { slug: "chief" })).find((x) => x.id === plan.id);
-    if (p?.views.some((v) => v.state === "failed")) throw new Error(`a part failed: ${JSON.stringify(p.views.map((v) => [v.title, v.state, v.summary]))}`);
-    return p?.status === "done" ? p : null;
-  }, 420_000, 3000);
-  const [taskA] = await invoke("teammate_tasks", { slug: a });
-  const [taskB] = await invoke("teammate_tasks", { slug: b });
-  if (taskA.parentTaskId !== plan.id || taskA.originKind !== "chief" || taskB.parentTaskId !== plan.id) throw new Error("child tasks are not linked to the plan");
-  if (taskB.createdAt < taskA.finishedAt) throw new Error("B started before A was done");
-  const briefB = (await invoke("teammate_thread", { slug: b, limit: 50 })).find((m) => m.kind === "brief");
-  if (!briefB || !/Earlier parts of this plan are done/.test(briefB.text)) throw new Error(`B's brief lacks A's result: ${JSON.stringify(briefB)}`);
-  const combined = (await invoke("teammate_thread", { slug: "chief", limit: 50 })).find((m) => m.kind === "task_report" && m.meta === plan.id);
-  if (!combined || !combined.text.trim()) throw new Error("no combined report in Chief's thread");
-  await ensureTeammates();
-  await waitFor("teammates view", `return !!document.querySelector('[data-teammates] [data-teammate="chief"]')`, 5000);
-  await js(`document.querySelector('[data-teammates] [data-teammate="chief"]').click()`);
-  await waitFor("plan card in Chief's thread", `return !!document.querySelector('[data-plan="${plan.id}"]')`, 10_000);
-  await shot("14-chief-plan");
-  for (const slug of [a, b]) await invoke("delete_teammate", { slug });
-  await js(`location.reload()`);
-  await sleep(1500);
 });
 
 // Standalone: node scripts/e2e.mjs open-in-editor (renders only; never launches an editor).
@@ -2413,6 +2130,7 @@ await step("release-helper", async () => {
   gitIn(dir, "add", "-A");
   gitCommit(dir, "feat: add the feature");
   await h.withTempRepo(dir, async (repo) => {
+    await reloadUi(); // the palette lists repos from the store, which only learns of a repo added over IPC on reload
     await h.autoConfirm(true);
     try {
       await paletteRun(`Release ${repo.name}`, `Release ${repo.name}`);
@@ -2459,6 +2177,7 @@ await step("backlog-templates", async () => {
   if (await js(`return !!document.querySelector('[data-code-view]')`)) await key("1", { alt: true });
   await key("n", { ctrl: true });
   await waitFor("template picker", `return !!document.querySelector('[data-testid=template-select]')`, 8000);
+  await waitFor("new template listed in the picker", `return [...document.querySelectorAll('[data-testid=template-select] option')].some((o) => o.value === ${JSON.stringify(tpl.id)})`, 8000);
   await setField("[data-testid=template-select]", tpl.id, "HTMLSelectElement");
   await waitFor("template blank field", `return !!document.querySelector('[data-template-field=word]')`, 5000);
   await setField("[data-template-field=word]", "hello", "HTMLInputElement");
@@ -2707,8 +2426,8 @@ await step("orbit-mcp-server", async () => {
   }
 });
 
-await batchA({ h, ui, mkWs, selectWsInSidebar, withSettings, openSettingsView, closeSettingsView, ensureInbox, ensureTeammates, reloadUi, throwaway, repo });
+await batchA({ h, ui, mkWs, selectWsInSidebar, withSettings, openSettingsView, closeSettingsView, ensureInbox, reloadUi, repo });
 await batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, openSettingsView, closeSettingsView, ensureInbox, reloadUi, scratch, solidPng });
-await batchC({ h, ui, mkWs, selectWsInSidebar, withSettings, ensureInbox, ensureTeammates, reloadUi, withPack, openPacksDialog, closePacksDialog, scratch });
+await batchC({ h, ui, mkWs, selectWsInSidebar, withSettings, ensureInbox, reloadUi, withPack, openPacksDialog, closePacksDialog, scratch });
 await batchD({ h, mkWs, selectWsInSidebar, withSettings, openSettingsView, closeSettingsView, reloadUi, scratch, repo, fakes });
 await h.finish();

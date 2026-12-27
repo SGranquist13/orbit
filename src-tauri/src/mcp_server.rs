@@ -378,12 +378,6 @@ impl Backend for OrbitBackend {
                         result.push(json!({"kind":"workspace","id":ws.id,"name":ws.name,"repo":run.map(|r|&r.repo),"status":ws.status,"agent":ws.agent,"branch":ws.branch,"pr":run.and_then(|r|r.pr.as_ref()),"attentionReason":run.and_then(|r|r.attention.as_ref())}));
                     }
                     if name == "list_inbox" {
-                        for teammate in crate::teammates::list(&st.home) {
-                            let row = crate::teammates::view(st, teammate);
-                            if row.status == crate::teammates::Status::NeedsYou {
-                                result.push(json!({"kind":"teammate","id":row.teammate.slug,"name":row.teammate.name,"status":row.status,"lastMessage":row.last_message}));
-                            }
-                        }
                         let unread = st.db().setting("weekly_digest_unread").map_err(err)?;
                         if unread.as_deref() == Some("true") {
                             result.push(json!({"kind":"digest","id":"weekly-digest","name":"Weekly digest","attentionReason":"Weekly report ready"}));
@@ -443,7 +437,6 @@ impl Backend for OrbitBackend {
                             issue_number: None,
                             profile: None,
                             branch_prefix: None,
-                            teammate: None,
                             start_ref: None,
                             attempt_group: None,
                             branch_suffix: None,

@@ -43,8 +43,8 @@ export function installKeybindings(hint: (message: string) => void) {
   add("workbench.openInEditor", () => openSelectedInEditor());
   add("code.quickOpen", () => void showCode(false, true));
   add("code.focusExplorer", () => void showCode(true));
-  for (const v of ["inbox", "code", "routines", "teammates", "issues", "review", "memory", "board"] as const) {
-    add(`views.${v}`, () => (v === "code" ? void showCode() : useApp.getState().setView(v === "teammates" ? "teammate" : v)));
+  for (const v of ["inbox", "code", "routines", "issues", "review", "memory", "board"] as const) {
+    add(`views.${v}`, () => (v === "code" ? void showCode() : useApp.getState().setView(v)));
   }
   add("workbench.newWorkspace", () => useApp.getState().setNewWorkspaceOpen(true));
   for (let i = 1; i <= 9; i++) {

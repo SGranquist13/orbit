@@ -100,7 +100,8 @@ pub fn install_builtin(home: &Path) -> anyhow::Result<()> {
         std::fs::create_dir_all(p.parent().ok_or_else(|| anyhow!("{} has no parent folder", p.display()))?)?;
         std::fs::write(&p, body)?;
     }
-    crate::teammates::install_bundled(&root)?;
+    // Older versions also wrote teammate definitions here.
+    let _ = std::fs::remove_dir_all(root.join("teammates"));
     Ok(())
 }
 

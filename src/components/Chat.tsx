@@ -60,7 +60,6 @@ import { ContextMeter } from "./ContextMeter";
 import { LimitsBadge } from "./LimitsBadge";
 import { discardReview, sendReview, useReviewComments } from "../stores/review";
 import { SchedulePreview, WhenControl } from "./ScheduleControls";
-import { TeammateLabel } from "./TeammateAvatar";
 import { RunButton, SetupRow } from "./WorktreeScripts";
 import { HandsFreeBar } from "./voice/HandsFreeBar";
 import { HandsFreeButton, MicButton, VoiceNotice } from "./voice/MicButton";
@@ -105,7 +104,6 @@ export function Chat({ ws }: { ws: Workspace }) {
           <GitBranch className="size-3" strokeWidth={2.5} />
           {ws.branch}
         </span>
-        {ws.teammate && <TeammateLabel slug={ws.teammate} className="rounded-[3px] border border-line px-1.5 py-px @max-[560px]:hidden" />}
         <TargetBadge targetId={ws.targetId} />
         {ws.issueNumber != null && (
           <button

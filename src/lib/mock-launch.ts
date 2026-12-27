@@ -206,12 +206,6 @@ export function applyLaunchSeed(d: {
   d.issues.splice(0, d.issues.length, ...ISSUES);
 }
 
-/** Teammate labels in the sidebar, applied after the default mock assigns its own by index. */
-export function launchTeammates(workspaces: Workspace[]) {
-  const by: Record<string, string> = { w2: "builder" };
-  for (const w of workspaces) w.teammate = by[w.id] ?? null;
-}
-
 export const launchEvents = (id: string, fallback: StoredEvent[]) => (id === "w1" ? fallback : TRANSCRIPTS[id] ?? []);
 export const launchChanges = (id: string) => CHANGES[id] ?? [];
 export const launchPr = (id: string) => PRS[id] ?? null;

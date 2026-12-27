@@ -68,6 +68,7 @@ export function NewWorkspace() {
   const [targetId, setTargetId] = useState("");
   useEffect(() => {
     void useTargets.getState().load();
+    void useApp.getState().refreshTemplates(); // templates may have been saved elsewhere since startup
   }, []);
   const remote = targets.some((t) => t.id === targetId) ? targetId : "";
   const ref = useRef<HTMLTextAreaElement>(null);

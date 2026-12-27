@@ -13,7 +13,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 **Next**
 - Linked pull requests across repositories (ship an attached project's changes alongside the main PR)
 - Your installed Claude plugins in `/` autocomplete and as pinnable chips
-- Teammates and archived workspaces mirrored to the phone app
+- Archived workspaces mirrored to the phone app
 - Public release of the iPhone companion app
 
 **Later**
@@ -155,18 +155,6 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Settings > Models: connection status, installed models, Test, per-task choice | 🧪 | |
 | Workspace names from the first prompt | 🧪 | Off by default |
 | Run an agent on a local model (experimental) | 🧪 | Best with larger, tool-capable models |
-
-## AI teammates
-
-| Feature | Status | Notes |
-|---|---|---|
-| **Teammates** (Alt+4): named agents you hand tasks to in a chat thread; each creates its own workspaces and reports back | ✅ | Stops at a draft PR |
-| Starter team (Chief, Builder, Debugger, Planner, Reviewer, Shipper, Ticket writer) and your own custom teammates | ✅ | Saved as markdown files you can edit |
-| Teammate memory: a notes file it reads and adds to | ✅ | Editable in the teammate's Memory tab |
-| **Chief**: splits a request into parts for the team, runs them in order, sends one combined report | ✅ | Edit or cancel the plan before it starts |
-| Hand-off chips on a report (Planner → Builder, Builder → Reviewer, …) plus "Hand to…" | ✅ | |
-| Teammate-owned routines | ✅ | |
-| Avatars: colourful blob faces with shapes, expressions and accessories | 🧪 | |
 
 ## Code view: built-in editor
 

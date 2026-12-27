@@ -6,12 +6,10 @@ Ideas we're exploring and the design behind what's built. Ideas start in the **I
 
 Ideas being considered, unsorted.
 
-- **Teammates on the phone.** Teammate threads and status in the iPhone app, alongside workspaces, with the option to message a teammate from the phone.
 - **Live removal on the phone.** When a workspace is archived (by you, or a routine tidying up after itself), it disappears from the phone right away.
 - **Smarter New workspace dialog.** Attach folders from the dialog itself, choose which action (Create or Start) is the default, tidy up workspaces that were created but never started.
 - **Event-triggered routines.** Run a routine when checks fail, a labelled issue arrives, or the base branch moves.
 - **Stacked branches.** Split a large change into a stack of small PRs; release helpers (version bump, tag, changelog).
-- **Teammate tools beyond code.** Per-teammate MCP connectors.
 - **Profiles → Modes?** Profiles work like the "modes" in other agent tools; the name may change to match.
 - **Kanban board.** Workspaces as cards in To do → Running → Review → Done, drag a card to start it.
 - **Start a task from Slack or Linear.** Mention Orbit where the work arrives; a workspace starts and reports back there.
@@ -19,7 +17,7 @@ Ideas being considered, unsorted.
 - **Approvals inbox.** Risky actions you define (force push, `rm -rf`, writes outside the worktree, network calls) pause the agent and land in the inbox with Allow, Deny and Always allow.
 - **Search all transcripts.** Find which agent touched a file or where a decision was made, across every workspace.
 - **Test-first gate.** The agent writes a failing test before touching source; Orbit checks it failed first and passes after.
-- **Auto-address review comments.** A teammate picks up new PR comments, fixes them, replies and resolves the thread; you see a summary.
+- **Auto-address review comments.** An agent picks up new PR comments, fixes them, replies and resolves the thread; you see a summary.
 - **Release helper.** Version bump, changelog from merged PRs and tag, as a skill and panel.
 - **Maintenance routines.** Bundled templates for dependency audits, unused-dependency cleanup and flaky-test hunting that open draft PRs.
 - **Time-travel scrubber.** Drag through a workspace's turns and the editor shows each file as it was after that turn.
@@ -128,7 +126,7 @@ Default map (Orbit-only commands marked *):
 | Toggle sidebar (Orbit sidebar; in the Code view, the explorer) | Ctrl+B |
 | Toggle Activity column (secondary side bar) | Ctrl+Alt+B |
 | Ship panel* (VS Code's source control key) | Ctrl+Shift+G |
-| Inbox* / Code* / Routines* / Teammates* / Issues* | Alt+1 / Alt+2 / Alt+3 / Alt+4 / Alt+5 |
+| Inbox* / Code* / Routines* / Issues* | Alt+1 / Alt+2 / Alt+3 / Alt+5 |
 | New workspace* (outside the Code view) | Ctrl+N |
 | Jump to the nth workspace* (outside the Code view) | Ctrl+1…9 |
 | Settings | Ctrl+, |
@@ -171,18 +169,9 @@ An editor inside Orbit for working by hand and, above all, for **watching the ag
 
 The New workspace prompt is optional: leave it empty and **Create** gives you an idle worktree with the composer focused, ready to attach folders or pick a profile first; type a task and **Start** runs it as before. An optional name field overrides the automatic name.
 
-### 10. AI teammates
+### 10. AI teammates (removed)
 
-Hand a task to a named teammate, the way you would to a coworker, and get finished work back.
-
-- **A teammate** is a name, avatar, instructions, default agent and model, permissions (read-only enforced where set), skills, the repos it may work in, its own memory file and its own routines. Teammates are markdown files, so they're easy to edit and share.
-- **One thread per teammate** in the Teammates view. You message the teammate; it creates the workspaces it needs and reports back in the thread with links and a result. You can always open those workspaces yourself.
-- **Status like a person:** working, needs you, or idle, feeding the inbox.
-- **Starter team:** Builder, Debugger, Planner, Reviewer, Shipper, Ticket writer, and **Chief**, who splits a vague request into parts for the others, runs them in dependency order and sends one combined report.
-- **Hand-offs:** a finished report offers the natural next step (Planner → Builder, Builder → Reviewer, Reviewer → Builder for fixes, any PR → Shipper) plus "Hand to…".
-- **Autonomy:** teammates stop at a draft PR; merging stays with you.
-- **Avatars** are the one place Orbit uses colour for personality; status always lives in the dots.
-- **Profiles stay** as the per-workspace mode; a teammate can use a profile for its workspaces.
+Named agents with their own threads, and Chief to coordinate them. Removed before 1.0: a workspace with a role, and splitting a task into parts, cover the same need with less to learn.
 
 ### 9. Local models for utility tasks
 
@@ -221,7 +210,7 @@ Every part of this can be adjusted in Settings > Git. Inspired by [addyosmani/ag
 
 Work that runs on a schedule without you starting it: "every weekday at 9: triage new issues", "every Friday: simplify this week's changes".
 
-- **A routine** is a name, repo, schedule, action (a message, a skill, or Simplify), agent or teammate, and where it runs: a **fresh workspace** each run (for jobs that produce a PR) or **one standing workspace** (for running notes).
+- **A routine** is a name, repo, schedule, action (a message, a skill, or Simplify), agent, and where it runs: a **fresh workspace** each run (for jobs that produce a PR) or **one standing workspace** (for running notes).
 - **Schedules:** once, hourly, daily, weekdays, weekly, with cron under Advanced.
 - **Runs while Orbit is open;** a missed run catches up once on launch.
 - **Results land in the inbox** like any finished turn; runs with nothing to do archive themselves.

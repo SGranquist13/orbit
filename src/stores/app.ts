@@ -30,18 +30,16 @@ import {
   type SimplifyState,
   type Skill,
   type StoredEvent,
-  type TeammateView,
   type Summary,
   type Workspace,
   type WorkspaceUsage,
 } from "../lib/ipc";
 import type { ReviewState } from "../lib/ipc";
 import { confirmAction } from "../lib/confirm";
-import { rememberTeammate, rememberedTeammate } from "../lib/lastTeammate";
 import { applyUsage } from "../lib/usage";
 
 export type RoutinesTab = "routines" | "backlog";
-export type View = "memory" | "code" | "workspace" | "inbox" | "issues" | "settings" | "routines" | "teammate" | "attempts" | "review" | "board";
+export type View = "memory" | "code" | "workspace" | "inbox" | "issues" | "settings" | "routines" | "attempts" | "review" | "board";
 
 interface AppState {
   orchestrations: Record<string, OrchestrationView>;
@@ -79,22 +77,11 @@ interface AppState {
   backlogRepo: string | null;
   /** Saved prompts with blanks (Settings > Templates, the new-workspace dialog, the composer's #). */
   templates: Template[];
-  teammates: TeammateView[];
   /** Agent actions held for your answer (approvals mode), oldest first. */
   approvals: Approval[];
   refreshApprovals: () => Promise<void>;
   /** Answers a held action; false (with the error shown) when it fails. */
   decideApproval: (id: string, decision: ApprovalDecision, note?: string, pattern?: string) => Promise<boolean>;
-  /** Thread open in the Teammate view. */
-  selectedTeammate: string | null;
-  /** Bumped on every teammate change, so an open thread refetches. */
-  teammatesTick: number;
-  /** Bumped to focus the open thread's composer ("Ask a teammate"). */
-  teammateFocus: number;
-  /** Teammate in the editor dialog: its slug, "new" for a blank one, or null. */
-  teammateEditor: string | null;
-  /** Palette restricted to teammates ("Ask a teammate…"). */
-  paletteScope: "teammates" | null;
   /** "Schedule message" popover next to the composer. */
   scheduleOpen: boolean;
   /** The view to return to when settings closes. */
@@ -171,11 +158,7 @@ interface AppState {
   /** The bulk bar's "Message all" composer is open. */
   bulkComposer: boolean;
   setBulkComposer: (open: boolean) => void;
-  refreshTeammates: () => Promise<void>;
-  /** Opens a teammate's thread and focuses its composer. */
-  openTeammate: (slug: string) => void;
-  setTeammateEditor: (slug: string | null) => void;
-  openPalette: (scope?: "teammates") => void;
+  openPalette: () => void;
   refreshRoutines: () => Promise<void>;
   refreshTemplates: () => Promise<void>;
   setRoutinesTab: (tab: RoutinesTab) => void;
@@ -312,13 +295,7 @@ export const useApp = create<AppState>((set, get) => ({
   bulkAnchor: null,
   bulkComposer: false,
   templates: [],
-  teammates: [],
   approvals: [],
-  selectedTeammate: rememberedTeammate(),
-  teammatesTick: 0,
-  teammateFocus: 0,
-  teammateEditor: null,
-  paletteScope: null,
   selectedRoutine: null,
   scheduleOpen: false,
   previousView: "workspace",
@@ -441,8 +418,6 @@ export const useApp = create<AppState>((set, get) => ({
       void get().refreshTemplates();
       await approvalsApi.onChanged(() => void get().refreshApprovals());
       void get().refreshApprovals();
-      await events.onTeammateChanged(() => void get().refreshTeammates());
-      void get().refreshTeammates();
       await events.onSimplify(onSimplify);
       startScriptEvents();
       await events.onReview((e) =>
@@ -517,17 +492,7 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 
-  refreshTeammates: async () => {
-    try {
-      const teammates = await api.listTeammates();
-      set((s) => ({ teammates, teammatesTick: s.teammatesTick + 1 }));
-    } catch {
-      // Keep the last known list; the next change event refetches.
-    }
-  },
-  openTeammate: (slug) => (rememberTeammate(slug), set((s) => ({ selectedTeammate: slug, view: "teammate", previousView: "teammate", paletteOpen: false, teammateFocus: s.teammateFocus + 1 }))),
-  setTeammateEditor: (slug) => set({ teammateEditor: slug }),
-  openPalette: (scope) => set({ paletteOpen: true, paletteScope: scope ?? null }),
+  openPalette: () => set({ paletteOpen: true }),
   refreshRoutines: async () => {
     try {
       const routines = await api.listRoutines();
@@ -847,7 +812,7 @@ Uncommitted work is saved as a commit first.`, "Rewind");
       get().setError(String(e));
     }
   },
-  setPaletteOpen: (open) => set(open ? { paletteOpen: true } : { paletteOpen: false, paletteScope: null }),
+  setPaletteOpen: (open) => set({ paletteOpen: open }),
   setShipOpen: (open) => {
     writeFlag("shipOpen", open);
     set(open ? { shipOpen: true, simplifyOpen: false } : { shipOpen: false });

@@ -4,6 +4,7 @@
 
 Agents that remember, keep going until the job is done and work together, plus a fleet board, stacked PRs, approvals, remote workspaces and more.
 
+- Removed: AI teammates, Chief and hand-off chips. Use roles on a workspace, or split a task into parts. A routine that belonged to a teammate is switched off so you can review it before turning it back on.
 - Preview: memory. Your notes and each repository's notes reach every Claude and Codex agent; after a substantial turn Orbit suggests new notes for you to approve (Memory view, Alt+7).
 - Preview: hand-off brief. New session starts the next agent with the goal, decisions, what's done and what's left, and the inbox suggests a fresh session when context is almost full.
 - Preview: checks after every turn. Orbit runs your check command after a turn that changed files and can send failures back to the agent to fix (Settings > Git).

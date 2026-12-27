@@ -18,8 +18,6 @@ assert((await invoke<unknown[]>("list_issues", { repoId: "r1" })).length > 0);
 const fleet = await invoke<Workspace[]>("list_workspaces");
 assert.equal(fleet.length, 8);
 assert(fleet.every(w => w.repoId === repos[0].id));
-const teammates = fleet.flatMap(w => w.teammate ? [w.teammate] : []);
-assert.equal(new Set(teammates).size, teammates.length);
 const plans = await invoke<OrchestrationView[]>("orchestrations_list");
 const running = plans.find(o => o.status === "running")!;
 assert(running.parts.filter(p => fleet.some(w => w.id === p.workspaceId)).some(p => p.agent === "claude"));

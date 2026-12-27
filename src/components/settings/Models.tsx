@@ -9,7 +9,7 @@ import { Dot, Row, Segmented, Select, SubHeading, TextInput, Toggle, save, useSe
 /** Small instruct model that returned valid JSON in our tests, ~2 GB. */
 const SUGGESTED_MODEL = "llama3.2:3b";
 
-type TaskField = "modelPostmortem" | "modelDigest" | "modelPairReview" | "modelOrchestratePlan" | "modelGoalJudge" | "modelStackPlan" | "modelReleaseNotes" | "modelHandoffBrief" | "modelMemorySuggest" | "modelSuggestions" | "modelWorkspaceName" | "modelCommitMessage" | "modelRoutineSummary" | "modelPrDescription" | "modelTeammateReport" | "modelChiefPlan" | "modelVoiceTidy";
+type TaskField = "modelPostmortem" | "modelDigest" | "modelPairReview" | "modelOrchestratePlan" | "modelGoalJudge" | "modelStackPlan" | "modelReleaseNotes" | "modelHandoffBrief" | "modelMemorySuggest" | "modelSuggestions" | "modelWorkspaceName" | "modelCommitMessage" | "modelRoutineSummary" | "modelPrDescription" | "modelTurnReport" | "modelVoiceTidy";
 
 const TASKS: { field: TaskField; label: string; description: string; optional: boolean }[] = [
   { field: "modelOrchestratePlan", label: "Orchestrator plans", description: "Splits one request into independent parts for Claude and Codex, with dependencies and acceptance checks.", optional: false },
@@ -26,9 +26,8 @@ const TASKS: { field: TaskField; label: string; description: string; optional: b
   { field: "modelCommitMessage", label: "Commit messages", description: "Save-point messages, when Settings > Git > Save-point messages is Written by a model.", optional: false },
   { field: "modelRoutineSummary", label: "Routine summaries", description: "The one-line summary of each routine run, and whether it had nothing to do.", optional: false },
   { field: "modelPrDescription", label: "PR description drafts", description: "Only used with a local model: on Ship, Orbit drafts the PR title and body from the diff and hands it to the agent as a starting point. At Default the agent writes the PR itself.", optional: false },
-  { field: "modelTeammateReport", label: "Teammate reports", description: "The short report a teammate posts in its thread when a task turn ends, and whether it needs you.", optional: false },
+  { field: "modelTurnReport", label: "Turn reports", description: "The short report posted back to Slack when a task ends.", optional: false },
   { field: "modelVoiceTidy", label: "Voice tidy-up", description: "Turns dictated speech into a clean prompt: removes filler words, fixes punctuation and file names.", optional: true },
-  { field: "modelChiefPlan", label: "Chief's plans", description: "Splits a request into parts for your teammates when you message Chief. Also used for Chief's combined report (Teammate reports).", optional: false },
 ];
 
 export function formatBytes(n: number): string {
@@ -128,7 +127,7 @@ export function Models() {
   const useLocalForAll = () => {
     if (!defaultLocal) return;
     const value = `local:${defaultLocal}`;
-    void save({ localDefaultModel: defaultLocal, modelPairReview: value, modelSuggestions: value, modelWorkspaceName: value, modelCommitMessage: value, modelRoutineSummary: value, modelPrDescription: value, modelTeammateReport: value, modelChiefPlan: value, modelVoiceTidy: value, modelMemorySuggest: value, modelHandoffBrief: value });
+    void save({ localDefaultModel: defaultLocal, modelPairReview: value, modelSuggestions: value, modelWorkspaceName: value, modelCommitMessage: value, modelRoutineSummary: value, modelPrDescription: value, modelTurnReport: value, modelVoiceTidy: value, modelMemorySuggest: value, modelHandoffBrief: value });
   };
 
   return (

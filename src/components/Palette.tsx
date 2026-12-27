@@ -10,7 +10,7 @@ import { explorerAction, type ExplorerAction } from "./code/Explorer";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { Command } from "cmdk";
 import { useEffect, useState } from "react";
-import { Headphones, Layers, Mic, Volume2, SquareArrowOutUpRight, AlarmClock, Archive, CalendarClock, Check, Cpu, FolderPlus, FolderSymlink, Gauge, GitBranch, GitMerge, GitPullRequest, History, ListChecks, Minimize2, Package, Paperclip, Play, Plug, Plus, Rocket, Server, RotateCcw, ScanSearch, Shrink, Smartphone, Sparkles, Square, Tag, Trash2, Undo2, UserRound, Users, Zap } from "lucide-react";
+import { Headphones, Layers, Mic, Volume2, SquareArrowOutUpRight, AlarmClock, Archive, CalendarClock, Check, Cpu, FolderPlus, FolderSymlink, Gauge, GitBranch, GitMerge, GitPullRequest, History, ListChecks, Minimize2, Package, Paperclip, Play, Plug, Plus, Rocket, Server, RotateCcw, ScanSearch, Shrink, Smartphone, Sparkles, Square, Tag, Trash2, Undo2, UserRound, Zap } from "lucide-react";
 import { snoozeOptions } from "../lib/attention";
 import { confirmAction } from "../lib/confirm";
 import { openSelectedInEditor } from "../lib/openEditor";
@@ -25,10 +25,9 @@ import { startDevServer, stopDevServer } from "../stores/scripts";
 import { useVoice } from "../stores/voice";
 import { pickAttachFolder, requestAttachImage } from "./Chat";
 import { pickRepo } from "./Sidebar";
-import { TeammateAvatar } from "./TeammateAvatar";
 import { cancelWaiting } from "../lib/waiting";
 import { debugFromClipboard } from "../lib/debugPaste";
-import { AgentIcon, StatusDot, TeammateDot } from "./ui";
+import { AgentIcon, StatusDot } from "./ui";
 export function Palette() {
   const keyLabel = useKeybindingLabels();
   const codeView = useApp((s) => s.view === "code");
@@ -39,15 +38,12 @@ export function Palette() {
   const repos = useApp((s) => s.repos);
   const skills = useApp((s) => s.skills);
   const profiles = useApp((s) => s.profiles);
-  const teammates = useApp((s) => s.teammates);
   const orchestrations = useApp(s => s.orchestrations);
   const orchestration = Object.values(orchestrations).find(o => o.leadWorkspaceId === useApp.getState().selectedId);
   const attemptGroups = useApp((s) => s.attemptGroups);
   const bulkCount = useApp((s) => s.bulk.length);
   // The pending approval "Allow / Deny pending action" answers: the open workspace's, else the oldest.
   const pendingApproval = useApp((s) => s.approvals.find((a) => a.workspaceId === s.selectedId) ?? s.approvals[0]);
-  // "Ask a teammate" narrows the palette to teammates; the scope can come from the store (openPalette("teammates")) or the entry.
-  const [scope, setScope] = useState(useApp.getState().paletteScope);
   const [search, setSearch] = useState(() => useTranscriptNavigation.getState().searchRequested ? "?" : "");
   const searchRequested = useTranscriptNavigation(s => s.searchRequested);
   useEffect(() => { if (searchRequested) { setSearch("?"); useTranscriptNavigation.setState({ searchRequested: false }); } }, [searchRequested]);
@@ -90,25 +86,11 @@ export function Palette() {
           autoFocus
           value={search}
           onValueChange={setSearch}
-          placeholder={scope === "teammates" ? "Ask a teammate…" : "Jump to a workspace or run a command…"}
+          placeholder="Jump to a workspace or run a command…"
           className="h-12 w-full border-b-[1.5px] border-line-strong bg-transparent px-4 text-[15px] font-medium placeholder:text-mute focus:outline-none"
         />
         <Command.List className="max-h-[380px] overflow-y-auto p-1.5">
           <Command.Empty className="px-3 py-6 text-center text-[12px] text-mute">No results.</Command.Empty>
-          {teammates.length > 0 && (
-            <Command.Group heading="Teammates" className={heading}>
-              {teammates.map((t) => (
-                <Command.Item key={t.slug} value={`Ask ${t.name} (teammate) ${t.description}`} className={item} onSelect={run(() => useApp.getState().openTeammate(t.slug))}>
-                  <TeammateAvatar avatar={t.avatar} name={t.name} size={20} />
-                  <span className="shrink-0">Ask {t.name}</span>
-                  <span className="min-w-0 flex-1 truncate text-[11.5px] text-mute">{t.description}</span>
-                  <TeammateDot status={t.status} />
-                </Command.Item>
-              ))}
-            </Command.Group>
-          )}
-          {scope !== "teammates" && (
-          <>
           <Command.Group heading="Commands" className={heading}>
             <Command.Item className={item} onSelect={() => setSearch("?")}>Search all transcripts (?)</Command.Item>
             {selectedId && <Command.Item className={item} onSelect={run(() => shareRun(selectedId))}>Share run as HTML...</Command.Item>}
@@ -207,16 +189,6 @@ export function Palette() {
             <Command.Item className={item} value="Refresh model lists" onSelect={run(() => { void useApp.getState().loadModels(true); })}>
               <Cpu className="size-3.5" /> Refresh model lists
             </Command.Item>
-            <Command.Item
-              className={item}
-              value="Ask a teammate… (hand off a task)"
-              onSelect={() => {
-                setScope("teammates");
-                setSearch("");
-              }}
-            >
-              <Users className="size-3.5" /> Ask a teammate…
-            </Command.Item>
             <Command.Item className={item} value="Review changes and pull requests" onSelect={run(() => useApp.getState().setView("review"))}>
               <GitPullRequest className="size-3.5" /> Review changes and pull requests
             </Command.Item>
@@ -232,9 +204,6 @@ export function Palette() {
                 <GitPullRequest className="size-3.5" /> Review this workspace's changes
               </Command.Item>
             )}
-            <Command.Item className={item} value="New teammate" onSelect={run(() => useApp.getState().setTeammateEditor("new"))}>
-              <Plus className="size-3.5" /> New teammate
-            </Command.Item>
             <Command.Item className={item} value="New routine (schedule a message)" onSelect={run(() => useApp.getState().newRoutine())}>
               <Plus className="size-3.5" /> New routine
             </Command.Item>
@@ -575,8 +544,6 @@ export function Palette() {
                 </Command.Item>
               ))}
             </Command.Group>
-          )}
-          </>
           )}
         </Command.List>
       </Command>

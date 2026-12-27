@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export async function batchA({ h, ui, mkWs, selectWsInSidebar, withSettings, openSettingsView, closeSettingsView, ensureInbox, ensureTeammates, reloadUi, throwaway, repo }) {
+export async function batchA({ h, ui, mkWs, selectWsInSidebar, withSettings, openSettingsView, closeSettingsView, ensureInbox, reloadUi, repo }) {
   const { step, invoke, js, waitFor, until, key, type, home } = h;
   const q = JSON.stringify;
   const row = id => `document.querySelector('[data-workspace="${id}"]')`;
@@ -16,7 +16,7 @@ export async function batchA({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
   }, 120_000, 400);
   const tab = async label => {
     await ensureInbox();
-    await js(`[...document.querySelectorAll('header button')].find(b => b.innerText.trim() === ${q(label)}).click()`);
+    await js(`[...document.querySelectorAll('header button')].find(b => b.innerText.trim().startsWith(${q(label)})).click()`);
   };
   const fill = async (selector, value) => {
     await waitFor('field ready', `return !!document.querySelector(${q(selector)})`, 10_000);
@@ -168,26 +168,6 @@ export async function batchA({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
       await closeSettingsView();
       await reloadUi();
     }
-  });
-
-  await step('teammate-avatar-picker', async () => {
-    const t = await throwaway('E2E Avatar');
-    try {
-      await ensureTeammates();
-      const selector = `[data-teammates] [data-teammate="${t.slug}"]`;
-      await waitFor('custom teammate', `return !!document.querySelector(${q(selector)})`, 10_000);
-      await js(`document.querySelector(${q(selector)}).click()`);
-      await waitFor('teammate thread', `return !!document.querySelector('[data-teammate-thread="${t.slug}"]')`, 5000);
-      await js(`[...document.querySelectorAll('[data-teammate-thread="${t.slug}"] header button')].find(b => b.innerText.trim() === 'Edit').click()`);
-      await waitFor('avatar picker', `return !!document.querySelector('[data-avatar-picker]')`, 5000);
-      await js(`[...document.querySelectorAll('[data-avatar-picker] button')].find(b => b.innerText.trim() === 'Shuffle').click()`);
-      await js(`[...document.querySelectorAll('[data-teammate-editor] button')].find(b => b.innerText.trim() === 'Save').click()`);
-      const saved = await until('new avatar persisted', async () => {
-        const v = (await invoke('list_teammates')).find(x => x.slug === t.slug);
-        return v?.avatar && v.avatar !== t.avatar ? v : null;
-      }, 10_000, 200);
-      await waitFor('sidebar avatar re-rendered', `return document.querySelector(${q(selector + ' [data-avatar]')})?.getAttribute('data-avatar') === ${q(saved.avatar)}`, 10_000);
-    } finally { await key('Escape'); await invoke('delete_teammate', { slug: t.slug }); }
   });
 
   await step('start-page', async () => {

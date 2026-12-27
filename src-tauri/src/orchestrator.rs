@@ -1,7 +1,7 @@
 //! One request, parallel worktrees, goals, and a single integrated lead branch.
 use crate::{
     agent::{AgentEvent, AgentKind, Command, RateLimits},
-    chief, db, err, git, goals,
+    db, err, git, goals, parts,
     settings::Settings,
     trunk, AppState, CmdResult, NewWorkspaceArgs,
 };
@@ -86,19 +86,11 @@ pub struct Route {
 }
 
 pub fn parse_orchestration(v: &Value) -> CmdResult<(String, Vec<Part>)> {
-    // Chief owns filtering, index remapping, self/unknown dependencies and cycle rejection.
+    // `parts` owns filtering, index remapping, self/unknown dependencies and cycle rejection.
     let raw = v["parts"].as_array().ok_or("The plan has no parts")?;
-    let adapted: Vec<_> = raw
-        .iter()
-        .map(|p| {
-            let mut p = p.clone();
-            p["teammate"] = p["agent"].clone();
-            p
-        })
-        .collect();
     let known = vec!["claude".into(), "codex".into()];
     let (summary, validated) =
-        chief::parse_plan(&json!({"summary":v["summary"],"parts":adapted}), &known)?;
+        parts::parse_plan(v, &known)?;
     let kept = raw.iter().take(6).filter(|p| {
         !p["brief"].as_str().unwrap_or("").trim().is_empty()
             && known.contains(&p["agent"].as_str().unwrap_or("").trim().to_lowercase())
@@ -126,7 +118,7 @@ pub fn parse_orchestration(v: &Value) -> CmdResult<(String, Vec<Part>)> {
             idx,
             title: core.title,
             brief: core.brief,
-            agent: core.teammate,
+            agent: core.agent,
             depends_on: core.depends_on,
             model: p["model"]
                 .as_str()
@@ -217,7 +209,7 @@ pub fn parse_review(text: &str) -> ReviewVerdict {
             }
             findings.truncate(5);
             for f in &mut findings {
-                *f = crate::teammates::clip(f, 1500);
+                *f = crate::report::clip(f, 1500);
             }
             if findings.is_empty() {
                 ReviewVerdict::Unclear
@@ -302,19 +294,19 @@ fn needs_review(part: &Part, settings: &Settings) -> bool {
         && part.review_rounds < settings.orchestrator_review_rounds
         && !matches!(part.review_verdict.as_deref(), Some("ok" | "unclear"))
 }
-fn states(parts: &[Part]) -> Vec<chief::PartState> {
+fn states(parts: &[Part]) -> Vec<parts::PartState> {
     parts
         .iter()
         .map(|p| match p.status.as_str() {
-            "waiting" => chief::PartState::Pending,
-            "merged" => chief::PartState::Done,
-            "failed" | "cancelled" => chief::PartState::Failed,
-            _ => chief::PartState::Running,
+            "waiting" => parts::PartState::Pending,
+            "merged" => parts::PartState::Done,
+            "failed" | "cancelled" => parts::PartState::Failed,
+            _ => parts::PartState::Running,
         })
         .collect()
 }
 pub fn startable(parts: &[Part]) -> Vec<usize> {
-    chief::startable(
+    parts::startable(
         &states(parts),
         &parts
             .iter()
@@ -447,7 +439,6 @@ fn workspace_args(
         profile: None,
         routine_id: None,
         branch_prefix: Some("orch/".into()),
-        teammate: None,
         start_ref: None,
         attempt_group: None,
         branch_suffix: None,
@@ -482,7 +473,7 @@ pub async fn orchestrate_plan(
         &state,
         workspace_args(
             &repo_id,
-            &crate::teammates::clip(&prompt, 60),
+            &crate::report::clip(&prompt, 60),
             agent.into(),
             Some(model.clone()),
         ),
@@ -505,7 +496,7 @@ pub async fn orchestrate_plan(
     publish(&app, &state, &o, "planning", None, None);
     let repo = state.db().repo(&o.repo_id).map_err(err)?;
     let limits = crate::relock(&state.rate_limits).snapshots();
-    let input = format!("Repository: {}\nShallow files: {}\nAvailable agents: {}\nStrengths: {AGENT_STRENGTHS}\nLimit snapshots (used percent): {}\nReroute threshold: {}\nRequest: {}",repo.name,chief::repo_listing(&repo.path).join(", "),settings.orchestrator_agents,serde_json::to_string(&limits).map_err(err)?,settings.orchestrator_limit_share,o.prompt);
+    let input = format!("Repository: {}\nShallow files: {}\nAvailable agents: {}\nStrengths: {AGENT_STRENGTHS}\nLimit snapshots (used percent): {}\nReroute threshold: {}\nRequest: {}",repo.name,parts::repo_listing(&repo.path).join(", "),settings.orchestrator_agents,serde_json::to_string(&limits).map_err(err)?,settings.orchestrator_limit_share,o.prompt);
     let schema = json!({"type":"object","properties":{"summary":{"type":"string"},"parts":{"type":"array","minItems":1,"maxItems":6,"items":{"type":"object","properties":{"title":{"type":"string"},"brief":{"type":"string"},"agent":{"type":"string","enum":["claude","codex"]},"model":{"type":"string"},"dependsOn":{"type":"array","items":{"type":"integer"}},"files":{"type":"array","items":{"type":"string"}},"checks":{"type":"array","items":{"type":"string"}},"why":{"type":"string"}},"required":["title","brief","agent","dependsOn","files","checks","why"]}}},"required":["summary","parts"]});
     let system = format!("{PLAN_SYSTEM}\n{AGENT_STRENGTHS}");
     let call = crate::llm::complete_json(
@@ -792,9 +783,9 @@ async fn start_part(
                 .workspace_id
                 .as_deref()
                 .and_then(|id| state.db().workspace(id).ok());
-            Some(chief::Prior {
+            Some(parts::Prior {
                 title: p.title.clone(),
-                teammate: p.agent.clone(),
+                agent: p.agent.clone(),
                 summary: format!(
                     "Merged as {}. {}",
                     p.merged_sha.as_deref().unwrap_or("unknown"),
@@ -802,14 +793,14 @@ async fn start_part(
                         .as_deref()
                         .and_then(|id| state.db().summary(id).ok())
                         .and_then(|s| s.last_assistant_text)
-                        .map(|s| crate::teammates::clip(&s, 200))
+                        .map(|s| crate::report::clip(&s, 200))
                         .unwrap_or_else(|| "Finished.".into())
                 ),
                 branch: ws.map(|w| w.branch),
             })
         })
         .collect::<Vec<_>>();
-    let brief=format!("{}\n\nExpected areas: {}\nStay within your part; other parts are running in parallel in other worktrees; don't touch files outside your area unless required, and say so. Do not push or ship; Orbit will merge your branch.",chief::dependency_brief(&p.brief,&priors),p.files.join(", "));
+    let brief=format!("{}\n\nExpected areas: {}\nStay within your part; other parts are running in parallel in other worktrees; don't touch files outside your area unless required, and say so. Do not push or ship; Orbit will merge your branch.",parts::dependency_brief(&p.brief,&priors),p.files.join(", "));
     publish(
         app,
         state,
@@ -1324,7 +1315,7 @@ async fn advance_locked(app: &AppHandle, state: &AppState, id: &str) {
         .workspace(&o.lead_workspace_id)
         .map(|w| w.status != "running")
         .unwrap_or(false);
-    if chief::progress(&states(&o.parts), &deps) == chief::Progress::Done && lead_idle {
+    if parts::progress(&states(&o.parts), &deps) == parts::Progress::Done && lead_idle {
         o.status = "merging".into();
         if save(state, &mut o).is_err() {
             return;
@@ -1758,7 +1749,7 @@ mod tests {
         );
     }
     #[test]
-    fn parsing_validates_and_reuses_chief_dependency_remapping() {
+    fn parsing_validates_and_remaps_dependency_remapping() {
         let p=parse(json!([
             {"agent":"Claude","brief":"First", "files":["a/**"], "checks":["test a"],"model":"haiku","why":"Design"},
             {"agent":"unknown","brief":"Drop"},

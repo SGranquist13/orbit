@@ -1,7 +1,7 @@
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { Hexagon, Moon, Sun } from "lucide-react";
 import { cn } from "../lib/cn";
-import type { AgentKind, TeammateStatus, WorkspaceStatus } from "../lib/ipc";
+import type { AgentKind, WorkspaceStatus } from "../lib/ipc";
 import orbitArt from "../assets/orbit.png";
 import { resolvedTheme, useTheme } from "../lib/theme";
 
@@ -114,10 +114,4 @@ export function OrbitMark({ size, zoom = 1, className }: { size: number; zoom?: 
       />
     </span>
   );
-}
-
-/** Teammate status marker: run = working, warn = needs you, bad = its last message was an error. */
-export function TeammateDot({ status, failed, className }: { status: TeammateStatus; failed?: boolean; className?: string }) {
-  const tone = status === "working" ? "bg-run animate-pulse-dot" : status === "needsYou" ? (failed ? "bg-bad" : "bg-warn") : "bg-mute/50";
-  return <span className={cn("inline-block size-2 shrink-0", tone, className)} title={status === "working" ? "Working" : status === "needsYou" ? "Needs you" : "Idle"} />;
 }

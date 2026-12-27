@@ -26,8 +26,9 @@ export const commands: Command[] = [
   command("code.toggleActivity", "Toggle Activity column", "Code", "global", "ctrl+alt+b"),
   command("workbench.togglePreview", "Toggle preview", "General", "global", "ctrl+k p"),
   command("workbench.toggleShip", "Toggle Ship panel", "General", "global", "ctrl+shift+g"),
-  ...["inbox", "code", "routines", "teammates", "issues", "review", "memory", "board"].map((v, i) =>
-    command(`views.${v}`, `Open ${v}`, "Views", "global", `alt+${i + 1}`),
+  // Alt+4 is free since teammates were removed; the others keep their numbers.
+  ...([["inbox", 1], ["code", 2], ["routines", 3], ["issues", 5], ["review", 6], ["memory", 7], ["board", 8]] as const).map(([v, n]) =>
+    command(`views.${v}`, `Open ${v}`, "Views", "global", `alt+${n}`),
   ),
   command("workbench.newWorkspace", "New workspace", "General", "notEditor", "ctrl+n"),
   ...Array.from({ length: 9 }, (_, i) =>

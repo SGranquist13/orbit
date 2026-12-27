@@ -22,8 +22,7 @@ pub enum Task {
     CommitMessage,
     RoutineSummary,
     PrDescription,
-    TeammateReport,
-    ChiefPlan,
+    TurnReport,
     OrchestratePlan,
     VoiceTidy,
     MemorySuggest,
@@ -52,8 +51,7 @@ impl Task {
             Task::CommitMessage => &s.model_commit_message,
             Task::RoutineSummary => &s.model_routine_summary,
             Task::PrDescription => &s.model_pr_description,
-            Task::TeammateReport => &s.model_teammate_report,
-            Task::ChiefPlan => &s.model_chief_plan,
+            Task::TurnReport => &s.model_turn_report,
             Task::OrchestratePlan => &s.model_orchestrate_plan,
             Task::VoiceTidy => &s.model_voice_tidy,
             Task::HandoffBrief => &s.model_handoff_brief,
@@ -134,9 +132,7 @@ pub fn last_errors() -> HashMap<String, String> {
 /// - `VoiceTidy`: `{"text": string}`; optional, off by default; cleans dictated coding messages.
 /// - `CommitMessage`: `{"subject": string, "body": string}`; required, so `Ok(Some(_))` always (or `Err`).
 /// - `RoutineSummary`: `{"summary": string, "nothingToDo": boolean}`; required.
-/// - `TeammateReport`: `{"summary": string, "needsYou": boolean, "question"?: string}`; required (`teammates::report`).
-/// - `ChiefPlan`: `{"summary": string, "parts": [{"teammate": string, "title": string, "brief": string, "dependsOn"?: integer[]}]}`; required (`chief::plan_request`).
-///   The combined report of a finished plan reuses `TeammateReport`.
+/// - `TurnReport`: `{"summary": string, "needsYou": boolean, "question"?: string}`; required (`report.rs`, used by `slack`).
 /// - `ReleaseNotes`: `{"notes": string}`; optional, off by default (`release::release_polish`).
 /// - `PrDescription`: `{"title": string, "body": string}`; required. Only called when this task is
 ///   set to a local model (see `trunk::pr_draft_enabled`).

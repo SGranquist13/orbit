@@ -214,12 +214,7 @@ fn current(id: &str, generation: u64) -> bool {
 }
 
 fn readonly(state: &AppState, ws: &crate::Workspace) -> bool {
-    let profile = crate::resolve_profile(state, ws).is_some_and(|p| p.readonly);
-    ws.teammate
-        .as_deref()
-        .and_then(|slug| crate::teammates::get(&state.home, slug))
-        .map(|t| crate::teammates::effective_readonly(t.readonly, profile))
-        .unwrap_or(profile)
+    crate::resolve_profile(state, ws).is_some_and(|p| p.readonly)
 }
 
 pub fn run_check(state: &AppState, path: &Path, command: &str) -> checks::CheckResult {

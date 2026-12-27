@@ -220,7 +220,7 @@ export function createHarness({ scratch, port = 9333, only, selected, catalog })
 
   // ── Repo isolation ───────────────────────────────────────────
   // Steps that add an extra repo must remove it again, or later steps that assume "the" scratch repo
-  // (list_repos()[0], teammate sends that need exactly one repo) pick the wrong one.
+  // (list_repos()[0]) pick the wrong one.
   let mainRepoPath = null;
   const norm = (p) => path.resolve(p).split("\\").join("/").toLowerCase();
   const samePath = (a, b) => norm(a) === norm(b);
@@ -306,7 +306,7 @@ export function createHarness({ scratch, port = 9333, only, selected, catalog })
   async function failFastCheck(t0) {
     const goals = (await withLimit(invoke("goals_list"), 5000)) ?? [];
     for (const g of goals) {
-      if (g.updatedAt >= t0 && ["failed", "budget", "stuck"].includes(g.status)) return `fail-fast: goal ${g.status}: ${g.reason ?? g.objective ?? g.id}`;
+      if (g.updatedAt >= t0 && ["failed", "budget", "stuck", "blocked"].includes(g.status)) return `fail-fast: goal ${g.status}: ${g.reason ?? g.objective ?? g.id}`;
     }
     const orchs = (await withLimit(invoke("orchestrations_list"), 5000)) ?? [];
     for (const o of orchs) {

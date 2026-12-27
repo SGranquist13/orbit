@@ -355,7 +355,7 @@ pub async fn start_linear_issue(
         let branch = if attempt == 0 { base.clone() } else { format!("{base}-{}", &uuid::Uuid::new_v4().simple().to_string()[..4]) };
         let args = NewWorkspaceArgs {
             repo_id: repo_id.clone(), name: name.clone(), agent: agent.clone(), model: model.clone(), issue_number: None,
-            profile: profile.clone(), routine_id: None, branch_prefix: None, teammate: None, start_ref: None,
+            profile: profile.clone(), routine_id: None, branch_prefix: None, start_ref: None,
             attempt_group: None, branch_suffix: None, branch: Some(branch), existing_branch: false,
         };
         match crate::create_workspace_inner(&app, &state, args).await {

@@ -73,8 +73,6 @@ export interface Workspace {
   /** The routine that started this workspace, if any. */
   routineId: string | null;
   attemptGroup: string | null;
-  /** Slug of the teammate that created this workspace, if any. */
-  teammate: string | null;
   /** Unresolved reviewer threads on the PR that nobody has addressed yet. */
   commentsNew: number;
   /** "Addressed 3 comments, 1 left open" until the next run. */
@@ -715,8 +713,7 @@ export interface Settings {
   modelCommitMessage: string;
   modelRoutineSummary: string;
   modelPrDescription: string;
-  modelTeammateReport: string;
-  modelChiefPlan: string;
+  modelTurnReport: string;
   modelOrchestratePlan: string;
   orchestratorAgents: "both" | "claude" | "codex";
   orchestratorLimitShare: number;
@@ -918,8 +915,6 @@ export interface Routine {
   lastRunAt: number | null;
   nextRunAt: number | null;
   lastStatus: RunStatus | null;
-  /** Slug of the teammate that owns this routine; its runs are tasks in that teammate's thread. */
-  teammate: string | null;
 }
 
 export interface RoutineRun {
@@ -946,123 +941,9 @@ export interface RoutineInput {
   /** Bind a standing routine to an existing workspace (scheduling from the chat). */
   standingWorkspaceId?: string | null;
   enabled: boolean;
-  /** Owner: a teammate slug (message routines only). */
-  teammate?: string | null;
 }
 
-/** A named coworker you hand tasks to (src-tauri/src/teammates.rs). */
-export interface Teammate {
-  slug: string;
-  name: string;
-  /** One glyph/letter, or the name of a known icon (see `Avatar`). */
-  avatar: string;
-  description: string;
-  agent: AgentKind;
-  model: string | null;
-  /** Profile id for the workspaces it creates. */
-  profile: string | null;
-  /** Repo ids or names it may work in; empty = any. */
-  repos: string[];
-  /** null = follow the profile. */
-  readonly: boolean | null;
-  instructions: string;
-  /** Has a starter definition shipped with Orbit. */
-  bundled: boolean;
-  /** A custom file replaces the starter definition. */
-  overridden: boolean;
-}
-
-export type TeammateStatus = "working" | "needsYou" | "idle";
-export type TeammateTaskStatus = "running" | "done" | "error" | "waiting";
-
-export interface TeammateMessage {
-  id: string;
-  slug: string;
-  ts: number;
-  role: "user" | "teammate" | "system";
-  text: string;
-  workspaceId: string | null;
-  kind: "message" | "task_started" | "task_report" | "error" | "plan" | "brief" | "handoff";
-  /** Task status when a started/report card was posted. */
-  status: TeammateTaskStatus | null;
-  /** Files changed in the task workspace when a report was posted. */
-  files: number | null;
-  /** Plan id (plan card, combined report), target teammate slug (handoff), or origin kind (brief). */
-  meta: string | null;
-}
-
-export interface TeammateTask {
-  id: string;
-  slug: string;
-  workspaceId: string;
-  repoId: string;
-  status: TeammateTaskStatus;
-  createdAt: number;
-  finishedAt: number | null;
-  summary: string | null;
-  /** The Chief plan, or the task a hand-off came from. */
-  parentTaskId: string | null;
-  originKind: "chief" | "handoff" | "routine" | null;
-  /** Delegating teammate slug (chief, handoff) or the routine's name (routine). */
-  originRef: string | null;
-  /** Hand-off chips the finished report offers. */
-  handoffs: HandoffChip[];
-  /** Slugs this task was already handed to. */
-  handedTo: string[];
-}
-
-export interface HandoffChip {
-  to: string;
-  label: string;
-}
-
-export type PartState = "pending" | "running" | "waiting" | "done" | "failed";
-
-export interface PlanPart {
-  teammate: string;
-  title: string;
-  brief: string;
-  dependsOn: number[];
-  taskId: string | null;
-  failed: string | null;
-}
-
-/** Chief's plan: parts per teammate, with live state per part (`views`, same order as `parts`). */
-export interface PlanView {
-  id: string;
-  slug: string;
-  repoId: string;
-  request: string;
-  summary: string;
-  status: "planning" | "proposed" | "running" | "reporting" | "done" | "cancelled" | "failed";
-  createdAt: number;
-  parts: PlanPart[];
-  views: (PlanPart & { state: PartState; summary: string | null; workspaceId: string | null })[];
-}
-
-/** A teammate plus what the sidebar needs: status, last message, unseen report. */
-export interface TeammateView extends Teammate {
-  status: TeammateStatus;
-  lastMessage: TeammateMessage | null;
-  openTasks: number;
-  unseen: boolean;
-}
-
-export interface TeammateInput {
-  /** Set when editing; absent for a new teammate. */
-  slug?: string | null;
-  name: string;
-  avatar: string;
-  description: string;
-  agent: AgentKind;
-  model?: string | null;
-  profile?: string | null;
-  repos: string[];
-  readonly?: boolean | null;
-  instructions: string;
-}
-
-// Commands without a wrapper here (get_setting, set_setting, get_teammate, stop_session, workspace_summary,
+// Commands without a wrapper here (get_setting, set_setting, stop_session, workspace_summary,
 // workspace_usage) are still registered in Rust: the e2e scripts call workspace_summary via raw invoke and the
 // mobile bridge calls the others directly.
 export const api = {
@@ -1072,28 +953,6 @@ export const api = {
   pickAttempt: (groupId: string, workspaceId: string) => invoke<AttemptGroup>("pick_attempt", { groupId, workspaceId }),
   cancelAttempts: (groupId: string) => invoke<AttemptGroup>("cancel_attempts", { groupId }),
   agentModels: (agent: AgentKind, refresh = false) => invoke<ModelInfo[]>("agent_models", { agent, refresh }),
-  listTeammates: () => invoke<TeammateView[]>("list_teammates"),
-  saveTeammate: (input: TeammateInput) => invoke<TeammateView>("save_teammate", { input }),
-  /** Deletes a custom teammate, or resets an overridden starter one to its default. */
-  deleteTeammate: (slug: string) => invoke<void>("delete_teammate", { slug }),
-  teammateThread: (slug: string, limit = 200) => invoke<TeammateMessage[]>("teammate_thread", { slug, limit }),
-  teammateTasks: (slug: string) => invoke<TeammateTask[]>("teammate_tasks", { slug }),
-  /** `newTask`: true forces a new task; omitted continues the open one if there is one. Rejects "Pick a repository…" when it can't choose. */
-  teammateSend: (slug: string, text: string, repoId?: string | null, newTask?: boolean | null) =>
-    invoke<{ workspaceId: string | null; newTask: boolean }>("teammate_send", { slug, text, repoId: repoId ?? null, newTask: newTask ?? null }),
-  /** Chief's plans for its thread (live part state included). */
-  teammatePlans: (slug: string) => invoke<PlanView[]>("teammate_plans", { slug }),
-  chiefPlanStart: (planId: string) => invoke<void>("chief_plan_start", { planId }),
-  /** Replaces a proposed plan's summary and parts (unknown teammates dropped, cycles rejected). */
-  chiefPlanEdit: (planId: string, plan: { summary: string; parts: { teammate: string; title: string; brief: string; dependsOn: number[] }[] }) =>
-    invoke<void>("chief_plan_edit", { planId, plan }),
-  chiefPlanCancel: (planId: string) => invoke<void>("chief_plan_cancel", { planId }),
-  /** Hands a finished task's result to another teammate as a new task. */
-  teammateHandoff: (fromTaskId: string, toSlug: string, note?: string | null) =>
-    invoke<{ workspaceId: string | null; newTask: boolean }>("teammate_handoff", { fromTaskId, toSlug, note: note ?? null }),
-  teammateMarkSeen: (slug: string) => invoke<void>("teammate_mark_seen", { slug }),
-  teammateMemory: (slug: string) => invoke<string>("teammate_memory", { slug }),
-  setTeammateMemory: (slug: string, text: string) => invoke<void>("set_teammate_memory", { slug, text }),
   listRoutines: () => invoke<Routine[]>("list_routines"),
   saveRoutine: (input: RoutineInput) => invoke<Routine>("save_routine", { input }),
   deleteRoutine: (id: string) => invoke<void>("delete_routine", { id }),
@@ -1526,8 +1385,6 @@ export const events = {
   onRoutinesChanged: (cb: () => void): Promise<UnlistenFn> => listen("routines-changed", () => cb()),
   onWorkspaceSetup: (cb: (event: WorkspaceSetupEvent) => void): Promise<UnlistenFn> => listen<WorkspaceSetupEvent>("workspace-setup", (e) => cb(e.payload)),
   onWorkspaceRun: (cb: (event: WorkspaceRunEvent) => void): Promise<UnlistenFn> => listen<WorkspaceRunEvent>("workspace-run", (e) => cb(e.payload)),
-  /** A teammate's definition, thread or tasks changed. */
-  onTeammateChanged: (cb: (slug: string) => void): Promise<UnlistenFn> => listen<string>("teammate-changed", (e) => cb(e.payload)),
   onReview: (cb: (event: ReviewEvent) => void): Promise<UnlistenFn> =>
     listen<ReviewEvent>("review", (e) => cb(e.payload)),
   onReleaseProgress: (cb: (e: { repoId: string; step: string }) => void): Promise<UnlistenFn> =>

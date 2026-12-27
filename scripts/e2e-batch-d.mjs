@@ -173,7 +173,7 @@ export async function batchD({ h, mkWs, selectWsInSidebar, withSettings, openSet
     const user = "U1FAKE";
     const known = new Set((await invoke("list_workspaces")).map((w) => w.id));
     let ws = null;
-    await configured({ ...cheap, defaultAgent: "claude", defaultModelClaude: "haiku", slackChannels: [channel], slackUsers: [user], localProvider: "ollama", localUrl: llm.url, modelTeammateReport: "local:fake", localTimeoutSecs: 30 }, async () => {
+    await configured({ ...cheap, defaultAgent: "claude", defaultModelClaude: "haiku", slackChannels: [channel], slackUsers: [user], localProvider: "ollama", localUrl: llm.url, modelTurnReport: "local:fake", localTimeoutSecs: 30 }, async () => {
       try {
         await invoke("integrations_set_secret", { kind: "slackBot", value: "xoxb-e2efake0000000" });
         await invoke("integrations_set_secret", { kind: "slackApp", value: "xapp-e2efake0000000" });
