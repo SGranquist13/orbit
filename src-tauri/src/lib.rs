@@ -779,7 +779,15 @@ pub(crate) async fn create_workspace_on(app: &AppHandle, state: &AppState, args:
         attempt_group,
         ..Default::default()
     };
-    state.db().insert_workspace(&ws).map_err(err)?;
+    let inserted = state.db().insert_workspace(&ws);
+    if let Err(e) = inserted {
+        // Without its row the new worktree would be invisible in Orbit and left behind.
+        if target.is_none() && !existing_branch {
+            let _git = trunk::lock();
+            git::discard_new_worktree(Path::new(&repo.path), &path, &ws.branch);
+        }
+        return Err(err(e));
+    }
     if let Some(t) = &target {
         agent::transport::register(&ws.path, t.transport_for(&ws.id));
         // Remote workspaces have no attachments, setup scripts or local preview in this Preview.

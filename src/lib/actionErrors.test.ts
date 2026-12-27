@@ -16,3 +16,7 @@ test("recovery hints are specific and avoid duplicate directions", () => {
   expect(recoveryHint("Refresh failed. Reopen Settings.")).toBe("");
   expect(recoveryHint("Unknown status").includes("before trying again")).toBe(true);
 });
+
+test("a locked database says what to close", () => {
+  expect(recoveryHint("database is locked: Error code 5")).toBe("Another program is using Orbit’s database. Close it, then try again.");
+});

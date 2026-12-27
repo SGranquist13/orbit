@@ -325,6 +325,13 @@ pub fn create_worktree_existing(repo: &Path, path: &Path, branch: &str) -> anyho
     Ok(())
 }
 
+/// Undoes a worktree and branch created moments ago, before anything could be written in it.
+pub fn discard_new_worktree(repo: &Path, path: &Path, branch: &str) {
+    if remove_worktree(repo, path).is_ok() {
+        let _ = run(repo, &["branch", "-D", branch]);
+    }
+}
+
 /// Removes the worktree folder. A folder that is already gone is fine: stale records are pruned.
 pub fn remove_worktree(repo: &Path, path: &Path) -> anyhow::Result<()> {
     if !path.exists() {
@@ -516,6 +523,18 @@ mod tests {
         let args = |a: &[&str]| safe_args(a.iter().map(|s| s.to_string()).collect()).join(" ");
         assert_eq!(args(&["-c", "a=b", "diff", "HEAD"]), "-c a=b diff --no-ext-diff --no-textconv --ignore-submodules=dirty HEAD");
         assert_eq!(args(&["fetch", "origin"]), "fetch origin");
+    }
+
+    #[test]
+    fn discarding_a_new_worktree_removes_its_folder_and_branch() {
+        let repo = tmp_repo("discard");
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        commit_all(&repo);
+        run(&repo, &["branch", "-M", "main"]).unwrap();
+        let path = repo.join(".git/wt");
+        create_worktree(&repo, &path, "task", "main").unwrap();
+        discard_new_worktree(&repo, &path, "task");
+        assert!(!path.exists() && !branch_exists(&repo, "task"));
     }
 
     #[test]
