@@ -121,9 +121,10 @@ fn pick(bin: &str, cands: &[PathBuf], version_of: &dyn Fn(&Path) -> Option<Strin
         }
         rejected.get_or_insert(c);
     }
+    let fix = format!("Install {} or add it to PATH, then try again.", id.name);
     Err(match rejected {
-        Some(p) => anyhow!("Couldn't find the {} CLI (found {}, but it isn't {})", id.name, p.display(), id.owner),
-        None => anyhow!("Couldn't find the {} CLI (`{bin}` is not on PATH or in the usual install locations)", id.name),
+        Some(p) => anyhow!("Couldn't find the {} CLI (found {}, but it isn't {}). {fix}", id.name, p.display(), id.owner),
+        None => anyhow!("Couldn't find the {} CLI (`{bin}` is not on PATH or in the usual install locations). {fix}", id.name),
     })
 }
 
