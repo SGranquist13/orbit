@@ -7,6 +7,7 @@ import { asksQuestion, fixChecksPrompt, hasApproval } from "../lib/attention";
 import { modelsFor, modelLabelFor } from "../lib/settings";
 import { Menu, Popover } from "./ui";
 import { shareRun } from "./ShareRun";
+import { historyWindow, PAGE, type TranscriptRange } from "../lib/transcriptWindow";
 import { useTranscriptNavigation } from "../stores/transcriptNavigation";
 import { OrchestrationCard } from "./OrchestrationCard";
 import { PendingApprovals } from "./ApprovalCard";
@@ -468,23 +469,47 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const target = useTranscriptNavigation(s => s.target);
+  const [reading, setReading] = useState<TranscriptRange | null>(null);
+  const jump = useMemo(() => target?.workspaceId === wsId && !loading
+    ? historyWindow(blocks, target.seq) : null, [blocks, loading, target, wsId]);
+  const range = jump ?? (reading && reading.start < blocks.length ? reading : historyWindow(blocks));
+  const start = range.start;
+  const end = Math.min(range.end ?? blocks.length, blocks.length);
+  const atLatest = end === blocks.length;
+  const anchor = useRef<{ row: HTMLElement; top: number } | null>(null);
   useLayoutEffect(() => {
-    if (!target || target.workspaceId !== wsId || loading || !ref.current) return;
-    if (scrollToSeq(ref.current, target.seq)) {
+    if (anchor.current && ref.current) {
+      const { row, top } = anchor.current;
+      if (row.isConnected) ref.current.scrollTop += row.getBoundingClientRect().top - top;
+      anchor.current = null;
+    }
+    if (jump && target && ref.current && scrollToSeq(ref.current, target.seq)) {
       stick.current = false;
+      setReading(jump);
       useTranscriptNavigation.setState({ target: null });
     }
-  }, [target, wsId, blocks, loading]);
+  }, [jump, target, start]);
+
+  const earlier = () => {
+    const row = ref.current?.querySelector<HTMLElement>("[data-event-seq]");
+    if (row) anchor.current = { row, top: row.getBoundingClientRect().top };
+    stick.current = false;
+    setReading({ start: Math.max(0, start - PAGE), end: range.end });
+  };
 
   // Follow the stream only while the user is already at the bottom.
   useLayoutEffect(() => {
     const el = ref.current;
-    if (el && stick.current && target?.workspaceId !== wsId) el.scrollTop = el.scrollHeight;
-  }, [blocks, live, running]);
+    if (el && atLatest && stick.current && target?.workspaceId !== wsId) el.scrollTop = el.scrollHeight;
+  }, [blocks, live, running, atLatest, reading]);
 
   const onScroll = () => {
     const el = ref.current;
-    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (!el) return;
+    stick.current = atLatest && el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    // Freeze the start when scrolling back, so incoming messages cannot push
+    // the row being read out of the mounted window.
+    if (!stick.current && !reading && !jump) setReading(range);
   };
 
   const started = useApp(s => s.transcripts[wsId]?.findLast(e => e.event.type === "userMessage")?.ts);
@@ -506,7 +531,8 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
             <p className="text-[12px] text-mute">Attach folders or switch profile first if you need to; nothing runs until you send.</p>
           </div>
         )}
-        {blocks.map((b) => (
+        {start > 0 && <Button onClick={earlier}>Show earlier messages</Button>}
+        {blocks.slice(start, end).map((b) => (
           <div key={b.key} data-event-seq={b.key}>
             <BlockView block={b} wsId={wsId} />
             {rewound && b.key === String(rewound.seq) && (
@@ -518,10 +544,14 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
             )}
           </div>
         ))}
-        {live && (
+        {!atLatest && <div className="flex gap-2">
+          <Button onClick={() => setReading({ start, end: end + PAGE >= blocks.length ? null : end + PAGE })}>Show newer messages</Button>
+          <Button variant="outline" onClick={() => { stick.current = true; setReading(null); }}>Jump to latest</Button>
+        </div>}
+        {atLatest && live && (
           <div className="prose-chat streaming-caret selectable whitespace-pre-wrap text-fg">{live}</div>
         )}
-        {running && <Activity started={started} step={live ? "Writing a reply" : latest?.kind === "tools" ? latest.calls.at(-1)?.name ?? "Working" : "Thinking"} />}
+        {atLatest && running && <Activity started={started} step={live ? "Writing a reply" : latest?.kind === "tools" ? latest.calls.at(-1)?.name ?? "Working" : "Thinking"} />}
       </div>
     </div>
   );

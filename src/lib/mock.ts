@@ -1072,6 +1072,30 @@ for (const w of workspaces.filter(w => w.id.startsWith("orch-mock-"))) {
 }
 
 /** Opt-in fixture projects, selectable with the normal project filter at ?kitchen. */
+/** Reproducible performance case. Open ?performance, then select the first workspace. */
+function seedPerformance() {
+  workspaces.length = summaries.length = archived.length = mockGoals.length = 0;
+  for (let i = 0; i < 50; i++) {
+    const id = "perf-" + i;
+    const name = i === 0 ? "Long conversation" : "Workspace " + i;
+    const workspace = ws(id, "r1", name, i % 2 ? "codex" : "claude", "done");
+    workspace.createdAt = workspace.updatedAt = now - (i + 1) * min;
+    workspaces.push(workspace);
+    const events: StoredEvent[] = [];
+    const turns = i === 0 ? 1250 : 1;
+    for (let n = 1; n <= turns; n++) {
+      const ts = now - (turns - n + i + 1) * min;
+      const add = (event: AgentEvent) => events.push({ seq: events.length + 1, ts, event });
+      add({ type: "userMessage", text: "Review the invitation flow in batch " + n + "." });
+      add({ type: "turnStarted" });
+      add({ type: "message", text: "Reviewed **batch " + n + "**. The invitation tests pass for expired and invalid tokens." });
+      add({ type: "turnCompleted", durationMs: 2400, costUsd: null, isError: false, error: null });
+    }
+    demoTranscripts.set(id, events);
+    summaries.push(sum(id, i + 1, { lastSeq: events.length, lastTurnSeq: events.length, lastUserText: name }));
+  }
+}
+
 function seedKitchen() {
   const tasks = ["Check invitation expiry", "Rotate refresh tokens", "Add webhook retries", "Index team members", "Export usage"];
   const steps = ["Invite test failed", "Testing concurrent refreshes", "Ready for review", "Waiting for a start", "Export shipped"];
@@ -1116,7 +1140,8 @@ export function installMockBackend() {
     if (missing.has("gh")) environment.gh = { path: null, version: null, user: null, scopes: [] };
     if (missing.has("claude")) environment.claude = { path: null, version: null, ok: false };
     if (missing.has("codex")) environment.codex = { path: null, version: null, loggedIn: false };
-  } else if (params.has("kitchen")) seedKitchen();
+  } else if (params.has("performance")) seedPerformance();
+  else if (params.has("kitchen")) seedKitchen();
   mockIPC(
     async (cmd, args) => {
       const a = (args ?? {}) as { id?: string; slug?: string; workspaceId?: string; repoId?: string; path?: string; editable?: boolean; enabled?: boolean };
