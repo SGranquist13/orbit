@@ -25,7 +25,7 @@ export async function batchA({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
     await type(value);
   };
   const openMemory = async repoId => {
-    if (!(await js(`return !!document.querySelector('[data-memory]')`))) await js(`document.querySelector('[data-nav="Memory"]').click()`);
+    if (!(await js(`return !!document.querySelector('[data-memory]')`))) await key('7', { alt: true });
     await waitFor('Memory view', `return !!document.querySelector('[data-memory]')`, 10_000);
     await js(`document.querySelector('[data-memory-scope="${repoId}"]').click()`);
     // Scope heading and loaded textarea must both belong to the requested repo.
@@ -199,12 +199,12 @@ export async function batchA({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
       const count = (await invoke('memory_proposals', {})).length;
       proposal = await invoke('memory_test_propose', { repoId, text: 'Original E2E proposal.' });
       const selector = `[data-memory-proposal="${proposal}"]`;
-      await waitFor('pending proposal and badge', `return !!document.querySelector(${q(selector)}) && document.querySelector('[data-nav="Memory"] [data-nav-count]')?.textContent === '${count + 1}'`, 10_000);
+      await waitFor('pending proposal and badge', `return !!document.querySelector(${q(selector)}) && document.querySelector('[data-memory-count]')?.textContent === '${count + 1}'`, 10_000);
       await js(`[...document.querySelector(${q(selector)}).querySelectorAll('button')].find(b => b.innerText === 'Edit').click()`);
       await fill('input[aria-label="Edit suggestion"]', 'Edited E2E proposal.');
       await key('Enter');
       await until('edited note appended', async () => fs.readFileSync(file, 'utf8') === '- E2E repo note.\n- Edited E2E proposal.\n', 10_000, 200);
-      await waitFor('proposal removed and badge drops', `return !document.querySelector(${q(selector)}) && Number(document.querySelector('[data-nav="Memory"] [data-nav-count]')?.textContent ?? 0) === ${count}`, 10_000);
+      await waitFor('proposal removed and badge drops', `return !document.querySelector(${q(selector)}) && Number(document.querySelector('[data-memory-count]')?.textContent ?? 0) === ${count}`, 10_000);
       if ((await invoke('memory_proposals', {})).some(p => p.id === proposal)) throw new Error('Approved proposal remains pending');
     } finally {
       if (proposal && (await invoke('memory_proposals', {})).some(p => p.id === proposal)) await invoke('memory_reject', { id: proposal });

@@ -74,6 +74,7 @@ pub struct Workspace {
     /// MCP server IDs disabled only in this workspace.
     pub disabled_mcp_servers: Vec<String>,
     /// Hidden from the inbox until this time (ms epoch); 0 = not snoozed.
+    pub pinned: bool,
     pub snoozed_until: i64,
     /// The last Ship gate / check run failed (cleared by a passing check or a new user message).
     pub checks_failed: bool,
@@ -388,6 +389,7 @@ fn workspace_from_row(r: &Row) -> rusqlite::Result<Workspace> {
         profile: r.get("profile")?,
         disabled_packs: serde_json::from_str(&r.get::<_, String>("disabled_packs")?).unwrap_or_default(),
         disabled_mcp_servers: serde_json::from_str(&r.get::<_, String>("disabled_mcp_servers")?).unwrap_or_default(),
+        pinned: r.get("pinned")?,
         snoozed_until: r.get("snoozed_until")?,
         checks_failed: r.get::<_, i64>("checks_failed")? != 0,
         checks_command: r.get("checks_command")?,
@@ -502,6 +504,9 @@ fn upgrade_040_preserves_data_and_rotates_snapshots() -> anyhow::Result<()> {
     for i in 0..4 {
         let db = Db::open(&path)?;
         db.require_access()?;
+        assert_eq!(db.workspace("w")?.pinned, i != 0);
+        assert!(db.pin_workspace("w",true)?.pinned);
+        assert_eq!(db.workspace("w")?.updated_at,2);
         assert_eq!(db.workspace("w")?.name, "task");
         assert_eq!(db.setting("app_settings")?.as_deref(), Some("{}"));
         assert_eq!(db.conn.query_row("SELECT name FROM routines WHERE id='a'", [], |r| r.get::<_,String>(0))?, "daily");
@@ -520,7 +525,7 @@ fn upgrade_040_preserves_data_and_rotates_snapshots() -> anyhow::Result<()> {
     Ok(())
 }
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 fn backup_before_upgrade(conn: &Connection, path: &Path) -> anyhow::Result<()> {
     // SQLite includes committed WAL pages. Publish only a complete snapshot.
@@ -557,6 +562,7 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
         ("profile", "ALTER TABLE workspaces ADD COLUMN profile TEXT"),
         ("disabled_mcp_servers", "ALTER TABLE workspaces ADD COLUMN disabled_mcp_servers TEXT NOT NULL DEFAULT '[]'"),
         ("disabled_packs", "ALTER TABLE workspaces ADD COLUMN disabled_packs TEXT NOT NULL DEFAULT '[]'"),
+        ("pinned", "ALTER TABLE workspaces ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0"),
         ("snoozed_until", "ALTER TABLE workspaces ADD COLUMN snoozed_until INTEGER NOT NULL DEFAULT 0"),
         ("checks_failed", "ALTER TABLE workspaces ADD COLUMN checks_failed INTEGER NOT NULL DEFAULT 0"),
         ("checks_command", "ALTER TABLE workspaces ADD COLUMN checks_command TEXT"),
@@ -942,6 +948,11 @@ impl Db {
             .prepare("SELECT * FROM workspaces WHERE archived = 1 ORDER BY updated_at DESC")?;
         let rows = stmt.query_map([], workspace_from_row)?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn pin_workspace(&self,id: &str,pinned: bool) -> anyhow::Result<Workspace> {
+        self.conn.execute("UPDATE workspaces SET pinned=?2 WHERE id=?1", params![id,pinned])?;
+        self.workspace(id)
     }
 
     pub fn unarchive_workspace(&self, id: &str) -> anyhow::Result<Workspace> {
@@ -1777,7 +1788,7 @@ mod tests {
         let ws = Workspace {
             id: "w".into(), repo_id: "r".into(), name: "w".into(), branch: "b".into(), path: "/w".into(),
             agent: "claude".into(), model: None, status: "idle".into(), agent_session_id: None, issue_number: None,
-            created_at: 0, updated_at: 0, seen_seq: 0, dismissed_seq: 0, profile: None, snoozed_until: 0,
+            created_at: 0, updated_at: 0, seen_seq: 0, dismissed_seq: 0, profile: None, pinned: false, snoozed_until: 0,
             ..Default::default()
         };
         db.insert_workspace(&ws).unwrap();
@@ -1857,7 +1868,7 @@ mod tests {
             seen_seq: 0,
             dismissed_seq: 0,
             profile: None,
-            snoozed_until: 0,
+            pinned: false, snoozed_until: 0,
             ..Default::default()
         };
         db.insert_workspace(&ws).unwrap();
@@ -1913,7 +1924,7 @@ mod tests {
             seen_seq: 0,
             dismissed_seq: 0,
             profile: None,
-            snoozed_until: 0,
+            pinned: false, snoozed_until: 0,
             ..Default::default()
         };
         db.insert_workspace(&mk("w")).unwrap();
@@ -1977,7 +1988,7 @@ mod tests {
             seen_seq: 0,
             dismissed_seq: 0,
             profile: None,
-            snoozed_until: 0,
+            pinned: false, snoozed_until: 0,
             ..Default::default()
         };
         db.insert_workspace(&ws).unwrap();

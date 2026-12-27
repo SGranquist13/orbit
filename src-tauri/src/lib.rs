@@ -680,7 +680,7 @@ pub(crate) async fn create_workspace_on(app: &AppHandle, state: &AppState, args:
         seen_seq: 0,
         dismissed_seq: 0,
         profile: profile.filter(|p| !p.is_empty()),
-        snoozed_until: 0,
+        pinned: false, snoozed_until: 0,
         routine_id,
         attempt_group,
         ..Default::default()
@@ -1493,6 +1493,13 @@ fn usage_report(state: State<AppState>, since_ms: Option<i64>) -> CmdResult<usag
 
 /// Renames a workspace's display name (the branch and worktree stay as they are).
 #[tauri::command]
+fn pin_workspace(app: AppHandle, state: State<AppState>, id: String, pinned: bool) -> CmdResult<Workspace> {
+    let ws = state.db().pin_workspace(&id,pinned).map_err(err)?;
+    emit_workspace(&app,&ws);
+    Ok(ws)
+}
+
+#[tauri::command]
 fn rename_workspace(app: AppHandle, state: State<AppState>, id: String, name: String) -> CmdResult<()> {
     let name = name.trim().to_string();
     if name.is_empty() {
@@ -2013,6 +2020,7 @@ pub fn run() {
             read_image,
             interrupt,
             stop_session,
+            pin_workspace,
             rename_workspace,
             compact_session,
             new_session,

@@ -41,7 +41,7 @@ export function Memory() {
   const rows = [{ id: null, name: "You" }, ...repos.map((r) => ({ id: r.id, name: r.name }))];
   const lines = draft?.text.split("\n").filter((line) => query && line.toLowerCase().includes(query.toLowerCase())) ?? [];
   return <div data-memory className="flex min-w-0 flex-1 flex-col bg-bg">
-    <header className="flex h-12 shrink-0 items-center px-6"><h1 className="text-[15px] font-semibold">Memory</h1></header>
+    <header className="flex h-12 shrink-0 items-center px-6"><h1 className="text-[15px] font-semibold">Memory</h1><span className="ml-2 text-dim" data-memory-count>{proposals.length}</span></header>
     <div className="border-t-[1.5px] border-line" />
     <div className="flex min-h-0 flex-1">
       <div className="w-[300px] shrink-0 overflow-y-auto border-r-[1.5px] border-line p-2">

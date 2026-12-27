@@ -1495,6 +1495,12 @@ export function installMockBackend() {
         }
         case "get_pins":
           return pins;
+        case "pin_workspace": {
+          const w = workspaces.find(x => x.id === a.id);
+          if (!w) throw new Error("Workspace not found");
+          w.pinned = (args as { pinned: boolean }).pinned;
+          return { ...w };
+        }
         case "rename_workspace": {
           const w = workspaces.find((x) => x.id === a.id);
           if (w) w.name = (args as { name: string }).name;

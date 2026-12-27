@@ -1,8 +1,9 @@
-import { Menu } from "./ui";
+import { recents } from "../lib/recents";
+import { Menu, ListRow } from "./ui";
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { Target, BookOpen, ChevronDown, ChevronRight, Code2, CircleDot, Clock, FolderPlus, GitPullRequest, Inbox, KanbanSquare, PanelLeft, Plus, Search, Settings } from "lucide-react";
+import { Target, Blocks, ChevronDown, ChevronRight,  Clock, FolderPlus,  Inbox,  PanelLeft, Plus, Search, Settings } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { attentionReason, hasApproval, isUnread } from "../lib/attention";
 import { archiveWithWorktree } from "../lib/archive";
@@ -10,11 +11,11 @@ import { confirmAction } from "../lib/confirm";
 import { api, type Repo, type Workspace } from "../lib/ipc";
 import { waitingLabel } from "../lib/forecast";
 import { diffTotals, useApp } from "../stores/app";
-import { useMemory } from "../stores/memory";
+
 import { usePrReview } from "../stores/prReview";
 import { useRelease } from "../stores/release";
 import { TargetBadge } from "./TargetBadge";
-import { AgentIcon, DiffStat, Kbd, OrbitMark, StatusDot, ThemeToggle, cn } from "./ui";
+import {  OrbitMark, StatusDot, ThemeToggle, cn } from "./ui";
 
 export async function pickRepo() {
   const path = await open({ directory: true, title: "Add a git repository" });
@@ -31,7 +32,7 @@ export function Sidebar() {
   const keyLabel = useKeybindingLabels();
   const repos = useApp((s) => s.repos);
   const workspaces = useApp((s) => s.workspaces);
-  const running = workspaces.filter((w) => w.status === "running").length;
+
   const view = useApp((s) => s.view);
   const summaries = useApp((s) => s.summaries);
   const prs = useApp((s) => s.prs);
@@ -42,78 +43,43 @@ export function Sidebar() {
   const orchestrations = useApp(s => s.orchestrations);
   const approvals = useApp((s) => s.approvals);
   const needsYou = workspaces.filter((w) => attentionReason(w, summaries[w.id], prs[w.id], undefined, reviews[w.id]?.review, { contextTokens: usage[w.id]?.contextTokens ?? null, contextWindow: usage[w.id]?.contextWindow ?? null, suggestAt: handoffSuggestAt }, goals[w.id], Object.values(orchestrations).find(o => o.leadWorkspaceId === w.id), undefined, hasApproval(approvals, w.id))).length;
-  const memoryCount = useMemory((s) => s.proposals.length);
-  const activeRoutines = useApp((s) => s.routines.filter((r) => r.enabled).length);
-  const reviewRequests = usePrReview((s) => s.queue?.filter((q) => q.sources.includes("requested")).length ?? 0);
-  // One quiet GitHub search at startup feeds the Review badge; the view refreshes it when opened.
+  const collapsed = useApp(s => s.sidebarCollapsed);
+  const pinned = workspaces.filter(w => w.pinned);
   useEffect(() => void usePrReview.getState().loadQueue(), []);
-  const collapsed = useApp((s) => s.sidebarCollapsed);
-  if (collapsed) return <Rail workspaces={workspaces} needsYou={needsYou} activeRoutines={activeRoutines} memoryCount={memoryCount} reviewRequests={reviewRequests} />;
-
+  const nav = [
+    { label: "New chat", icon: Plus, shortcut: "workbench.newWorkspace", run: () => useApp.getState().setNewWorkspaceOpen(true) },
+    { label: "Search", icon: Search, shortcut: "workbench.commandPalette", run: () => useApp.getState().setPaletteOpen(true) },
+    { label: "Inbox", icon: Inbox, shortcut: "views.inbox", count: needsYou, active: view === "inbox", run: () => useApp.getState().setView(view === "inbox" ? "workspace" : "inbox") },
+    { label: "Plugins", icon: Blocks, shortcut: "", run: () => useApp.getState().setPacksOpen(true) },
+  ];
   return (
-    <aside className="relative flex h-full w-[216px] shrink-0 flex-col border-r-[1.5px] border-line bg-panel">
-      <div className="flex h-12 items-center gap-2 px-3" data-tauri-drag-region>
-        <OrbitMark size={30} className="-ml-1" />
-        <span className="text-[17px] font-semibold tracking-[-0.02em]">orbit</span>
-        {running > 0 && (
-          <span className="ml-auto flex items-center gap-1.5 rounded-[3px] bg-run px-1.5 py-px text-[10px] font-semibold text-accent-fg">
-            <span className="size-1.5 animate-pulse-dot bg-accent-fg" />
-            {running} LIVE
-          </span>
-        )}
-        <button
-          onClick={() => useApp.getState().setSidebarCollapsed(true)}
-          title={"Collapse sidebar" + (keyLabel("workbench.toggleSidebar") ? ` (${keyLabel("workbench.toggleSidebar")})` : "")}
-          className={cn(
-            "grid size-7 shrink-0 place-items-center rounded-[4px] text-mute hover:bg-hover hover:text-fg",
-            running === 0 && "ml-auto",
-          )}
-        >
-          <PanelLeft className="size-3.5" />
+    <aside className={cn("flex h-full shrink-0 flex-col border-r border-line bg-panel", collapsed ? "w-[52px]" : "w-[232px]")}>
+      <div className="flex h-12 shrink-0 items-center gap-2 px-3" data-tauri-drag-region>
+        {!collapsed && <><OrbitMark size={28} /><span className="flex-1 text-[15px] font-semibold tracking-tight">orbit</span></>}
+        <button aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={`${collapsed ? "Expand" : "Collapse"} sidebar (${keyLabel("workbench.toggleSidebar")})`}
+          className="grid size-7 place-items-center rounded text-dim hover:bg-hover" onClick={() => useApp.getState().setSidebarCollapsed(!collapsed)}>
+          <PanelLeft className="size-4" />
         </button>
       </div>
-      <div className="border-t-[1.5px] border-line" />
-
-      <nav className="space-y-0.5 px-2 py-2">
-        <NavItem icon={<Code2 className="size-3.5" />} label="Code" kbd={keyLabel("views.code")} active={view === "code"} onClick={() => useApp.getState().setView(view === "code" ? "workspace" : "code")} />
-        <NavItem
-          icon={<Inbox className="size-3.5" strokeWidth={2.5} />}
-          label="Inbox"
-          kbd={keyLabel("views.inbox")}
-          active={view === "inbox"}
-          count={needsYou}
-          onClick={() => useApp.getState().setView(view === "inbox" ? "workspace" : "inbox")}
-        />
-        <NavItem
-          icon={<Clock className="size-3.5" strokeWidth={2.5} />}
-          label="Routines"
-          kbd={keyLabel("views.routines")}
-          active={view === "routines"}
-          count={activeRoutines}
-          onClick={() => useApp.getState().setView(view === "routines" ? "workspace" : "routines")}
-        />
-        <NavItem icon={<BookOpen className="size-3.5" />} label="Memory" kbd={keyLabel("views.memory")} active={view === "memory"} count={memoryCount} onClick={() => useApp.getState().setView(view === "memory" ? "workspace" : "memory")} />
-        <NavItem
-          icon={<CircleDot className="size-3.5" strokeWidth={2.5} />}
-          label="Issues"
-          kbd={keyLabel("views.issues")}
-          active={view === "issues"}
-          onClick={() => useApp.getState().setView(view === "issues" ? "workspace" : "issues")}
-        />
-        <NavItem
-          icon={<GitPullRequest className="size-3.5" strokeWidth={2.5} />}
-          label="Review"
-          kbd={keyLabel("views.review")}
-          active={view === "review"}
-          count={reviewRequests}
-          onClick={() => useApp.getState().setView(view === "review" ? "workspace" : "review")}
-        />
-        <NavItem icon={<KanbanSquare className="size-3.5" strokeWidth={2.5} />} label="Board" kbd={keyLabel("views.board")} active={view === "board"} onClick={() => useApp.getState().setView(view === "board" ? "workspace" : "board")} />
-        <NavItem icon={<Plus className="size-3.5" strokeWidth={2.5} />} label="New workspace" kbd={keyLabel("workbench.newWorkspace")} onClick={() => useApp.getState().setNewWorkspaceOpen(true)} />
-        <NavItem icon={<Search className="size-3.5" strokeWidth={2.5} />} label="Command palette" kbd={keyLabel("workbench.commandPalette")} onClick={() => useApp.getState().setPaletteOpen(true)} />
+      <nav aria-label="Main" className="shrink-0 space-y-0.5 px-2 py-1">
+        {nav.map(({icon: Icon, label, shortcut, active, count, run}) =>
+          <ListRow key={label} data-nav={label} aria-label={label} aria-current={active ? "page" : undefined} onClick={run}
+            title={label + (shortcut && keyLabel(shortcut) ? " (" + keyLabel(shortcut) + ")" : "")}
+            className={cn("relative gap-3 font-medium text-dim hover:text-fg", active && "bg-raised text-fg", collapsed && "justify-center px-0")}>
+            <Icon className="size-4 shrink-0" />
+            {!collapsed && <span className="flex-1">{label}</span>}
+            {!!count && <span data-nav-count className={cn("rounded bg-hover px-1.5 text-[12px] tabular-nums",collapsed && "absolute top-0 right-0 px-1 text-[10px]")}>{count}</span>}
+          </ListRow>)}
       </nav>
-
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+      {collapsed ? <div className="min-h-0 flex-1 overflow-y-auto px-2">
+        {workspaces.map(ws => <button key={ws.id} title={ws.name} aria-label={ws.name} className="grid h-8 w-full place-items-center rounded hover:bg-hover" onClick={() => useApp.getState().select(ws.id)}><StatusDot status={ws.status} unread={isUnread(ws,summaries[ws.id])} /></button>)}
+      </div> : <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        {[{label:"Pinned",rows:pinned},{label:"Recents",rows:recents(workspaces)}].map(({label,rows}) =>
+          rows.length > 0 && <section key={label} aria-label={label}>
+            <h2 className="mb-1 mt-4 px-2 text-[12px] text-mute">{label}</h2>
+            <ul>{rows.map(ws => <WorkspaceRow key={ws.id} ws={ws} shortcut />)}</ul>
+          </section>)}
+        <h2 className="mt-4 px-2 text-[12px] text-mute">Projects</h2>
         {repos.map((repo) => (
           <RepoGroup key={repo.id} repo={repo} workspaces={workspaces.filter((w) => w.repoId === repo.id)} />
         ))}
@@ -122,113 +88,9 @@ export function Sidebar() {
             Add a repository to start running agents in parallel worktrees.
           </p>
         )}
-      </div>
-
-      <div className="dither-rule rotate-180 bg-line-strong" />
-      <div className="flex items-center gap-2 px-2 py-2">
-        <button
-          onClick={() => void pickRepo()}
-          title="Add repository"
-          className="flex h-7 flex-1 items-center gap-2 rounded-[4px] px-2 text-[12.5px] font-medium text-dim hover:bg-hover hover:text-fg"
-        >
-          <FolderPlus className="size-3.5" strokeWidth={2.25} /> Add repo
-        </button>
-        <SettingsButton />
-        <ThemeToggle />
-      </div>
-    </aside>
-  );
-}
-
-/** Icon-only sidebar: nav actions plus one status dot per workspace. */
-function Rail({ workspaces, needsYou, activeRoutines, memoryCount, reviewRequests }: { workspaces: Workspace[]; needsYou: number; activeRoutines: number; memoryCount: number; reviewRequests: number }) {
-  const keyLabel = useKeybindingLabels();
-  const view = useApp((s) => s.view);
-  const selectedId = useApp((s) => s.selectedId);
-  const summaries = useApp((s) => s.summaries);
-  const btn = "relative grid size-9 place-items-center rounded-[4px] hover:bg-hover hover:text-fg";
-  return (
-    <aside className="flex h-full w-[52px] shrink-0 flex-col items-center border-r-[1.5px] border-line bg-panel">
-      <div className="grid h-12 place-items-center" data-tauri-drag-region>
-        <button onClick={() => useApp.getState().setSidebarCollapsed(false)} title={"Expand sidebar" + (keyLabel("workbench.toggleSidebar") ? ` (${keyLabel("workbench.toggleSidebar")})` : "")}>
-          <OrbitMark size={30} />
-        </button>
-      </div>
-      <div className="dither-rule w-full bg-line-strong" />
-      <nav className="flex flex-col items-center gap-0.5 py-2 text-dim">
-        <button title={"Code" + (keyLabel("views.code") ? ` (${keyLabel("views.code")})` : "")} onClick={() => useApp.getState().setView(view === "code" ? "workspace" : "code")} className={cn(btn, view === "code" && "bg-raised text-fg")}><Code2 className="size-3.5" /></button>
-        <button
-          onClick={() => useApp.getState().setView(view === "inbox" ? "workspace" : "inbox")}
-          title={"Inbox" + (keyLabel("views.inbox") ? ` (${keyLabel("views.inbox")})` : "")}
-          className={cn(btn, view === "inbox" && "bg-raised text-fg")}
-        >
-          <Inbox className="size-3.5" strokeWidth={2.5} />
-          {needsYou > 0 && (
-            <span className="absolute right-0.5 top-0.5 rounded-[3px] bg-fg px-1 text-[9px] font-semibold leading-3.5 tabular-nums text-bg">
-              {needsYou}
-            </span>
-          )}
-        </button>
-        <button
-          onClick={() => useApp.getState().setView(view === "routines" ? "workspace" : "routines")}
-          title={"Routines" + (keyLabel("views.routines") ? ` (${keyLabel("views.routines")})` : "")}
-          className={cn(btn, view === "routines" && "bg-raised text-fg")}
-        >
-          <Clock className="size-3.5" strokeWidth={2.5} />
-          {activeRoutines > 0 && (
-            <span className="absolute right-0.5 top-0.5 rounded-[3px] bg-fg px-1 text-[9px] font-semibold leading-3.5 tabular-nums text-bg">
-              {activeRoutines}
-            </span>
-          )}
-        </button>
-        <button onClick={() => useApp.getState().setView(view === "memory" ? "workspace" : "memory")} title={"Memory" + (keyLabel("views.memory") ? ` (${keyLabel("views.memory")})` : "")} className={cn(btn, view === "memory" && "bg-raised text-fg")}>
-          <BookOpen className="size-3.5" />
-          {memoryCount > 0 && <span className="absolute right-0.5 top-0.5 rounded-[3px] bg-fg px-1 text-[9px] font-semibold leading-3.5 tabular-nums text-bg">{memoryCount}</span>}
-        </button>
-        <button
-          onClick={() => useApp.getState().setView(view === "issues" ? "workspace" : "issues")}
-          title={"Issues" + (keyLabel("views.issues") ? ` (${keyLabel("views.issues")})` : "")}
-          className={cn(btn, view === "issues" && "bg-raised text-fg")}
-        >
-          <CircleDot className="size-3.5" strokeWidth={2.5} />
-        </button>
-        <button
-          onClick={() => useApp.getState().setView(view === "review" ? "workspace" : "review")}
-          title={"Review" + (keyLabel("views.review") ? ` (${keyLabel("views.review")})` : "")}
-          className={cn(btn, view === "review" && "bg-raised text-fg")}
-        >
-          <GitPullRequest className="size-3.5" strokeWidth={2.5} />
-          {reviewRequests > 0 && (
-            <span className="absolute right-0.5 top-0.5 rounded-[3px] bg-fg px-1 text-[9px] font-semibold leading-3.5 tabular-nums text-bg">
-              {reviewRequests}
-            </span>
-          )}
-        </button>
-        <button onClick={() => useApp.getState().setView(view === "board" ? "workspace" : "board")} title={"Board" + (keyLabel("views.board") ? ` (${keyLabel("views.board")})` : "")} className={cn(btn, view === "board" && "bg-raised text-fg")}>
-          <KanbanSquare className="size-3.5" strokeWidth={2.5} />
-        </button>
-        <button onClick={() => useApp.getState().setNewWorkspaceOpen(true)} title={"New workspace" + (keyLabel("workbench.newWorkspace") ? ` (${keyLabel("workbench.newWorkspace")})` : "")} className={btn}>
-          <Plus className="size-3.5" strokeWidth={2.5} />
-        </button>
-        <button onClick={() => useApp.getState().setPaletteOpen(true)} title={"Command palette" + (keyLabel("workbench.commandPalette") ? ` (${keyLabel("workbench.commandPalette")})` : "")} className={btn}>
-          <Search className="size-3.5" strokeWidth={2.5} />
-        </button>
-      </nav>
-      <div className="dither-rule w-full bg-line-strong" />
-      <div className="flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto py-2">
-        {workspaces.map((ws) => (
-          <button
-            key={ws.id}
-            onClick={() => useApp.getState().select(ws.id)}
-            title={ws.name}
-            className={cn(btn, view === "workspace" && selectedId === ws.id && "bg-raised")}
-          >
-            <StatusDot status={ws.status} unread={isUnread(ws, summaries[ws.id])} />
-          </button>
-        ))}
-      </div>
-      <div className="dither-rule w-full rotate-180 bg-line-strong" />
-      <div className="flex flex-col items-center gap-0.5 py-2">
+      </div>}
+      <div className={cn("flex shrink-0 items-center gap-1 border-t border-line p-2", collapsed && "flex-col")}>
+        {!collapsed && <button aria-label="Add repository" title="Add repository" onClick={() => void pickRepo()} className="flex flex-1 items-center gap-2 rounded px-2 py-1 text-[12px] text-dim hover:bg-hover"><FolderPlus className="size-4"/>Add repo</button>}
         <SettingsButton />
         <ThemeToggle />
       </div>
@@ -247,42 +109,6 @@ function SettingsButton() {
       className={cn("grid size-7 shrink-0 place-items-center rounded-[4px] hover:bg-hover hover:text-fg", active ? "bg-raised text-fg" : "text-dim")}
     >
       <Settings className="size-3.5" />
-    </button>
-  );
-}
-
-function NavItem({
-  icon,
-  label,
-  kbd,
-  active,
-  count,
-  onClick,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  kbd?: string;
-  active?: boolean;
-  count?: number;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      data-nav={label}
-      title={kbd ? `${label} (${kbd})` : undefined}
-      className={cn(
-        "flex h-7 w-full items-center gap-2.5 rounded-[4px] px-2 text-[12.5px] font-medium transition-colors",
-        active ? "bg-raised text-fg" : "text-dim hover:bg-hover hover:text-fg",
-      )}
-    >
-      {icon}
-      <span className="min-w-0 flex-1 truncate text-left">{label}</span>
-      {!!count && (
-        <span data-nav-count className="rounded-[3px] bg-fg px-1.5 text-[10px] font-semibold leading-4 tabular-nums text-bg">{count}</span>
-      )}
-      {/* With a count badge there is no room for the shortcut too; it moves to the tooltip. */}
-      {kbd && !count && <Kbd>{kbd}</Kbd>}
     </button>
   );
 }
@@ -336,7 +162,7 @@ function OrchestrationRow({ ws, members }: { ws: Workspace; members: Workspace[]
   const o = useApp(s => Object.values(s.orchestrations).find(x => x.leadWorkspaceId === ws.id));
   const [open, setOpen] = useState(true);
   if (!o) return <WorkspaceRow ws={ws} />;
-  return <li><div className="flex items-center"><button className="px-1 text-mute" onClick={() => setOpen(!open)} aria-label={open ? "Collapse orchestration" : "Expand orchestration"}>{open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}</button><ul className="min-w-0 flex-1"><WorkspaceRow ws={ws} suffix="Orchestration" /></ul></div>{open && <ul className="ml-4 space-y-px border-l border-line pl-1">{o.parts.map(p => { const child = members.find(w => w.id === p.workspaceId); return child ? <WorkspaceRow key={p.id} ws={child} label={`Part ${p.idx + 1}`} /> : null; })}</ul>}</li>;
+  return <li><div className="flex items-center"><button className="px-1 text-mute" onClick={() => setOpen(!open)} aria-label={open ? "Collapse orchestration" : "Expand orchestration"}>{open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}</button><ul className="min-w-0 flex-1"><WorkspaceRow ws={ws} suffix={`${o.parts.filter(p => p.status === "merged").length}/${o.parts.length}`} /></ul></div>{open && <ul className="ml-4 space-y-px border-l border-line pl-1">{o.parts.map(p => { const child = members.find(w => w.id === p.workspaceId); return child ? <WorkspaceRow key={p.id} ws={child} label={`Part ${p.idx + 1}`} /> : null; })}</ul>}</li>;
 }
 
 function AttemptGroupRow({ id, members }: { id: string; members: Workspace[] }) {
@@ -353,7 +179,7 @@ function AttemptGroupRow({ id, members }: { id: string; members: Workspace[] }) 
         </button>
         <button data-attempt-group={id} onClick={() => useApp.getState().openAttempts(id)} className="relative flex min-w-0 flex-1 items-center gap-2 text-left">
           {selected && <span className="absolute inset-y-0 -left-6 w-[3px] bg-accent" />}
-          {running && <span className="dither-sweep bg-run opacity-30" />}
+          {running && <span className="size-2 shrink-0 bg-run" aria-label="Running" />}
           <span className="relative min-w-0 flex-1 truncate">{title}</span>
           <span className="relative shrink-0 text-[11px] text-mute">Best of {members.length}</span>
         </button>
@@ -385,6 +211,7 @@ function RepoMenu({ repo, x, y, onClose }: { repo: Repo; x: number; y: number; o
 function WorkspaceMenu({ ws, x, y, onRename, onClose }: { ws: Workspace; x: number; y: number; onRename: () => void; onClose: () => void }) {
   const fail = (e: unknown) => useApp.getState().setError(String(e));
   const items: MenuItem[] = [
+    { label: ws.pinned ? "Unpin workspace" : "Pin workspace", run: () => void togglePin(ws) },
     { label: "Rename", run: onRename },
     { label: "Reveal in Explorer", run: () => void revealItemInDir(ws.path).catch(fail) },
     { label: "Copy branch name", run: () => void navigator.clipboard.writeText(ws.branch).catch(fail) },
@@ -467,7 +294,7 @@ function PopMenu({ items, x, y, onClose }: { items: MenuItem[]; x: number; y: nu
   );
 }
 
-function WorkspaceRow({ ws, label, suffix }: { ws: Workspace; label?: string; suffix?: string }) {
+function WorkspaceRow({ ws, label, suffix, shortcut }: { shortcut?: boolean; ws: Workspace; label?: string; suffix?: string }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(ws.name);
@@ -517,7 +344,8 @@ function WorkspaceRow({ ws, label, suffix }: { ws: Workspace; label?: string; su
         />
       )}
       <button
-        data-workspace={ws.id}
+        data-workspace={shortcut ? undefined : ws.id} data-shortcut-id={shortcut ? ws.id : undefined}
+        title={`${ws.name} · ${ws.agent} · ${ws.branch} · +${totals.additions} −${totals.deletions}`}
         onClick={(e) => (e.ctrlKey || e.metaKey ? useApp.getState().toggleBulk(ws.id) : useApp.getState().select(ws.id))}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -530,13 +358,6 @@ function WorkspaceRow({ ws, label, suffix }: { ws: Workspace; label?: string; su
           picked && "bg-hover text-fg ring-[1.5px] ring-inset ring-fg",
         )}
       >
-        {selected && (
-          <>
-            <span className="absolute inset-y-0 left-0 w-[3px] bg-accent" />
-            <span className="dither-fade-x absolute inset-y-0 left-[3px] w-24 bg-accent opacity-[0.14]" />
-          </>
-        )}
-        {running && <span className="dither-sweep bg-run opacity-30" />}
         {/* A running goal replaces the status dot so the narrow row keeps room for the name. */}
         {goal?.status === "running" ? <Target className="relative size-3 shrink-0 text-run" aria-label="Goal running" /> : <StatusDot status={ws.status} unread={unread} />}
         <span className={cn("relative min-w-0 flex-1 truncate", unread && "text-fg")}>{label ?? ws.name}</span>
@@ -544,23 +365,27 @@ function WorkspaceRow({ ws, label, suffix }: { ws: Workspace; label?: string; su
         {ws.afterWorkspaceId && (
           <span data-testid="waiting-chip" title={waitingLabel(ws, () => waitName) ?? ""} className="relative flex max-w-[96px] shrink-0 items-center gap-1 truncate text-[10px] text-mute">
             <Clock className="size-3" />
-            Waiting for {waitName ?? "..."}
+            Waiting
           </span>
         )}
-        <TargetBadge targetId={ws.targetId} compact />
-        {ws.routineId && (
+        {!suffix && !ws.afterWorkspaceId && <TargetBadge targetId={ws.targetId} compact />}
+        {!suffix && !ws.targetId && !ws.afterWorkspaceId && ws.routineId && (
           <span title="Started by a routine" className="relative shrink-0 text-mute">
             <Clock className="size-3" />
           </span>
         )}
-        {running && plan && plan.items.length > 0 && (
+        {!suffix && !ws.targetId && !ws.afterWorkspaceId && !ws.routineId && running && plan && plan.items.length > 0 && (
           <span title="Plan progress" className="relative shrink-0 text-[10.5px] font-medium tabular-nums text-mute">
             {planDone}/{plan.items.length}
           </span>
         )}
-        <DiffStat {...totals} className={cn("relative", !selected && "hidden group-hover:inline")} />
-        <AgentIcon agent={ws.agent} className="relative size-3 opacity-70" />
       </button>
     </li>
   );
+}
+
+
+export async function togglePin(ws: Workspace) {
+  try { useApp.getState().upsertWorkspace(await api.pinWorkspace(ws.id,!ws.pinned)); }
+  catch (e) { useApp.getState().setError(String(e)); }
 }

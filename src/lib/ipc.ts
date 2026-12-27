@@ -60,6 +60,7 @@ export interface Workspace {
   disabledPacks: string[];
   disabledMcpServers: string[];
   /** Hidden from the inbox until this time (ms epoch); 0 = not snoozed. */
+  pinned?: boolean;
   snoozedUntil: number;
   /** The last Ship gate / check run failed (cleared by a pass or a new message). */
   checksFailed: boolean;
@@ -1000,6 +1001,7 @@ export const api = {
   /** A data: URL for an image the workspace may show. */
   readImage: (workspaceId: string, path: string) => invoke<string>("read_image", { workspaceId, path }),
   interrupt: (id: string) => invoke<void>("interrupt", { id }),
+  pinWorkspace: (id: string, pinned: boolean) => invoke<Workspace>("pin_workspace", { id, pinned }),
   renameWorkspace: (id: string, name: string) => invoke<void>("rename_workspace", { id, name }),
   /** Summarise the conversation to free context (`/compact`). */
   compactSession: (id: string) => invoke<void>("compact_session", { id }),
