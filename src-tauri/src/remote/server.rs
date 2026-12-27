@@ -161,14 +161,19 @@ pub async fn start(cfg: ServerConfig, backend: Arc<dyn Backend>, hub: Arc<Hub>) 
     let addr = listener.local_addr()?;
     let (shutdown, mut stop) = watch::channel(false);
     let cfg = Arc::new(cfg);
+    let mut rate = crate::listener_limit::Limit::new(24);
+    let slots = Arc::new(tokio::sync::Semaphore::new(32));
     tokio::spawn(async move {
         loop {
             tokio::select! {
                 _ = stop.changed() => break,
                 accepted = listener.accept() => {
                     let Ok((stream, _)) = accepted else { continue };
+                    if !rate.accept() { continue; }
+                    let Ok(slot) = slots.clone().try_acquire_owned() else { continue };
                     let (cfg, backend, hub, stop) = (cfg.clone(), backend.clone(), hub.clone(), stop.clone());
                     tokio::spawn(async move {
+                        let _slot = slot;
                         let _ = handle_connection(stream, cfg, backend, hub, stop).await;
                     });
                 }
@@ -177,6 +182,8 @@ pub async fn start(cfg: ServerConfig, backend: Arc<dyn Backend>, hub: Arc<Hub>) 
     });
     Ok(RunningServer { addr, shutdown })
 }
+
+const MAX_INBOUND: usize = 1024 * 1024;
 
 type Ws = WebSocketStream<TcpStream>;
 
@@ -191,6 +198,11 @@ async fn send_error(ws: &mut Ws, code: &str, message: &str) {
 
 #[allow(clippy::result_large_err)] // the signature is fixed by tungstenite's handshake callback
 fn check_path(req: &Request, resp: Response) -> Result<Response, ErrorResponse> {
+    if req.headers().contains_key("origin") {
+        let mut r = ErrorResponse::new(Some("native clients only".into()));
+        *r.status_mut() = StatusCode::FORBIDDEN;
+        return Err(r);
+    }
     if req.uri().path() == "/v1" {
         Ok(resp)
     } else {
@@ -212,7 +224,12 @@ async fn handle_connection(
     hub: Arc<Hub>,
     mut stop: watch::Receiver<bool>,
 ) -> Result<(), ()> {
-    let mut ws = tokio_tungstenite::accept_hdr_async(stream, check_path).await.map_err(|_| ())?;
+    let limits = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
+        .max_message_size(Some(MAX_INBOUND)).max_frame_size(Some(MAX_INBOUND));
+    let mut ws = tokio::time::timeout(HANDSHAKE_TIMEOUT,
+        tokio_tungstenite::accept_hdr_async_with_config(stream, check_path, Some(limits)))
+        .await.map_err(|_| ())?.map_err(|_| ())?;
+    let mut rate = crate::listener_limit::Limit::new(64);
     // Subscribe before the handshake completes so nothing is missed between `ready` and the loop.
     let mut messages = hub.messages.subscribe();
     let mut revoked = hub.revoked.subscribe();
@@ -266,6 +283,7 @@ async fn handle_connection(
             }
             frame = ws.next() => {
                 let Some(Ok(frame)) = frame else { break };
+                if !rate.accept() { break; }
                 match frame {
                     Message::Text(t) => {
                         let Some(req) = open_box_frame(&cfg.keypair, &peer, t.as_str()) else {
@@ -441,6 +459,23 @@ mod tests {
         backend: Arc<Fake>,
         hub: Arc<Hub>,
         orbit: Keypair,
+    }
+
+    #[tokio::test]
+    async fn rejects_browser_origins_and_oversize_before_auth() {
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        let r = rig().await;
+        let mut req = format!("ws://{}/v1",r.server.addr).into_client_request().unwrap();
+        req.headers_mut().insert("Origin","http://localhost:1420".parse().unwrap());
+        assert!(matches!(tokio_tungstenite::connect_async(req).await,
+            Err(tokio_tungstenite::tungstenite::Error::Http(r)) if r.status() == StatusCode::FORBIDDEN));
+        let mut ws = connect(&r,"/v1").await.unwrap();
+        recv_json(&mut ws).await;
+        let sent = ws.send(Message::text("x".repeat(MAX_INBOUND+1))).await;
+        if sent.is_ok() {
+            let next = tokio::time::timeout(Duration::from_secs(5),ws.next()).await.unwrap();
+            assert!(matches!(next,None|Some(Err(_))|Some(Ok(Message::Close(_)))));
+        }
     }
 
     async fn rig() -> Rig {

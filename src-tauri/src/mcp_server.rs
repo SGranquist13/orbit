@@ -137,18 +137,8 @@ pub fn authorized(auth: Option<&str>, origin: Option<&str>, token: &str) -> bool
     if token.is_empty() || auth != Some(expected.as_str()) {
         return false;
     }
-    origin.is_none_or(|origin| {
-        let Ok(url) = reqwest::Url::parse(origin) else {
-            return false;
-        };
-        matches!(url.scheme(), "http" | "https")
-            && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.path() == "/"
-            && url.query().is_none()
-            && url.fragment().is_none()
-    })
+    // Native clients omit Origin. Even a loopback web page may be an untrusted preview.
+    origin.is_none()
 }
 // One request per connection. Bounds apply before allocation; no additional HTTP crate/features.
 async fn line(
@@ -300,6 +290,12 @@ async fn connection(stream: tokio::net::TcpStream, token: Arc<String>, backend: 
     let response=format!("HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",status.as_u16(),status.canonical_reason().unwrap_or(""),body.len(),body);
     let _ = reader.get_mut().write_all(response.as_bytes()).await;
     let _ = reader.get_mut().shutdown().await;
+    // Avoid a Windows TCP reset masking the 413 while the peer is still uploading.
+    if status == StatusCode::PAYLOAD_TOO_LARGE {
+        let mut rest = reader.take((MAX_BODY * 2) as u64);
+        let mut sink = tokio::io::sink();
+        let _ = tokio::time::timeout(Duration::from_millis(250), tokio::io::copy(&mut rest, &mut sink)).await;
+    }
 }
 pub struct RunningServer {
     pub addr: SocketAddr,
@@ -333,6 +329,7 @@ pub async fn start(
     let (tx, mut rx) = oneshot::channel();
     let token = Arc::new(token);
     let task = tokio::spawn(async move {
+        let mut rate = crate::listener_limit::Limit::new(64);
         let mut connections = tokio::task::JoinSet::new();
         loop {
             tokio::select! {
@@ -340,7 +337,7 @@ pub async fn start(
                 Some(_)=connections.join_next(),if !connections.is_empty()=>{},
                 accepted=listener.accept()=>{
                     let Ok((stream,_))=accepted else{break;};
-                    if connections.len()>=32 {continue;}
+                    if !rate.accept() || connections.len()>=32 {continue;}
                     let (token,backend)=(token.clone(),backend.clone());
                     connections.spawn(async move {
                         let _=tokio::time::timeout(Duration::from_secs(120),connection(stream,token,backend)).await;
@@ -554,7 +551,7 @@ mod tests {
             "https://127.0.0.1",
             "http://[::1]:1420",
         ] {
-            assert!(authorized(Some("Bearer secret"), Some(host), "secret"));
+            assert!(!authorized(Some("Bearer secret"), Some(host), "secret"));
         }
         for host in [
             "null",

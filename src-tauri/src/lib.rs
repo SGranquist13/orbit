@@ -52,6 +52,7 @@ mod deps;
 mod usage;
 mod insights;
 mod mcp_server;
+mod listener_limit;
 mod voice;
 
 use agent::{AgentEvent, AgentKind, Command, FileRef, ImageRef, SessionConfig, SessionHandle};
