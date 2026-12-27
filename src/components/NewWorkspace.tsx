@@ -214,17 +214,17 @@ export function NewWorkspace() {
         if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void create(); }
       }}>
       {explicit && <IconButton label="Close new chat" className="absolute right-4 top-4" onClick={close} />}
-      <div className="flex max-h-full w-full max-w-[720px] flex-col">
+      <div className="flex max-h-full w-full max-w-[680px] flex-col">
         {!options && <div className="mb-6 flex shrink-0 flex-col items-center">
-          <OrbitHero size={160} />
+          <OrbitHero size={132} />
           <h1 className="-mt-3 text-[20px] font-semibold tracking-tight">What would you like to work on?</h1>
         </div>}
-        <div className="orbit-composer shrink-0 rounded-[10px] border border-line-strong bg-raised shadow-hard focus-within:border-dim">
+        <div className="orbit-composer shrink-0 rounded-[10px] border border-line-strong bg-raised shadow-sm focus-within:border-dim">
         <textarea
           aria-label="Task" ref={ref}
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
-          rows={4}
+          rows={3}
           placeholder="Describe the task…"
           className="block w-full resize-none bg-transparent px-4 py-3 text-[13px] leading-relaxed placeholder:text-mute focus:outline-none"
         />
@@ -238,11 +238,28 @@ export function NewWorkspace() {
             </button>
           </div>
         )}
-          <div className="flex flex-wrap items-center gap-2 p-3 pt-1">
-          <div className="flex rounded-[4px] bg-panel p-0.5">
+          <div className="flex flex-wrap items-center gap-1.5 px-3 pb-3 pt-1">
+          {repos.length > 0 ? (
+            <select
+              aria-label="Project" value={repoId}
+              onChange={(e) => setRepoId(e.target.value)}
+              className="h-7 max-w-40 rounded bg-transparent hover:bg-hover px-2 text-[12px] font-medium text-fg focus:outline-none"
+            >
+              {repos.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <Button variant="outline" onClick={() => void pickRepo().then((r) => r && setRepoId(r.id))}>
+              <FolderPlus className="size-3.5" /> Add repository
+            </Button>
+          )}
+          <div aria-label="Agent" role="group" className="flex rounded-[4px] bg-panel p-0.5">
             {(["claude", "codex"] as const).map((a) => (
               <button
-                key={a}
+                key={a} aria-pressed={agent === a}
                 onClick={() => {
                   setAgent(a);
                   setModel(defaultModelFor(a, settings));
@@ -258,6 +275,23 @@ export function NewWorkspace() {
             ))}
           </div>
 
+          <span className="flex-1" />
+          <Button data-testid="workspace-options" aria-expanded={options} aria-controls="workspace-options" className="text-dim" onClick={() => setOptions(!options)}>
+            <SlidersHorizontal className="size-3.5" />Options
+          </Button>
+          <Button variant="primary" title="Ctrl+Enter" onClick={() => void create()} disabled={(goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || !repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (!!after && !goalMode && !orchestrate && !prompt.trim())}>
+            {busy && <LoaderCircle className="size-3.5 animate-spin" />}
+            {orchestrate ? "Plan parts" : waiting ? "Queue" : attempts ? `Start ${count} attempts` : prompt.trim() || withImage ? "Start" : "Create"}
+          </Button>
+          </div>
+        </div>
+        {orchestrate && <p className="px-2 py-2 text-[12px] text-dim">Review the proposed parts, agents and dependencies before starting.</p>}
+        {!options && (model && model !== defaultModelFor(agent, settings) || name || template || profile || remote || after || goalMode || count > 1) && <button className="truncate text-left text-[12px] text-dim" onClick={() => setOptions(true)}>
+          {[model && model !== defaultModelFor(agent, settings) && (modelLabelFor(agent,model,modelLists) || model),name,template?.name,profile?.name,remote && "Remote",after && "Waiting",goalMode && "Goal",count > 1 && count+" attempts"].filter(Boolean).join(" · ")}
+        </button>}
+        <section id="workspace-options" aria-label="Workspace options" hidden={!options} className="mt-3 min-h-0 overflow-y-auto rounded-md border border-line bg-raised">
+          <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+            <label className="mr-auto flex items-center gap-2 text-[12px] text-dim">Model
           <select
             aria-label="Model" value={model}
             onChange={(e) => setModel(e.target.value)}
@@ -279,32 +313,7 @@ export function NewWorkspace() {
             )}
           </select>
 
-          <span className="flex-1" />
-          <Button variant="primary" title="Ctrl+Enter" onClick={() => void create()} disabled={(goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || !repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (!!after && !goalMode && !orchestrate && !prompt.trim())}>
-            {busy && <LoaderCircle className="size-3.5 animate-spin" />}
-            {orchestrate ? "Plan parts" : waiting ? "Queue" : attempts ? `Start ${count} attempts` : prompt.trim() || withImage ? "Start" : "Create"}
-          </Button>
-          </div>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-1 py-2 text-dim">
-          {repos.length > 0 ? (
-            <select
-              aria-label="Project" value={repoId}
-              onChange={(e) => setRepoId(e.target.value)}
-              className="h-7 max-w-40 rounded bg-transparent hover:bg-hover px-2 text-[12px] font-medium text-fg focus:outline-none"
-            >
-              {repos.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <Button variant="outline" onClick={() => void pickRepo().then((r) => r && setRepoId(r.id))}>
-              <FolderPlus className="size-3.5" /> Add repository
-            </Button>
-          )}
-
+            </label>
           <Button aria-pressed={orchestrate} className={orchestrate ? "bg-hover text-fg" : ""} onClick={() => {
             setOrchestrate(!orchestrate); setGoalMode(false); ref.current?.focus();
           }}><GitFork className="size-3.5" />Split into parts</Button>
@@ -312,15 +321,7 @@ export function NewWorkspace() {
             if (repoId) localStorage.setItem("lastRepo",repoId);
             close(); useApp.getState().setView("issues");
           }}><CircleDot className="size-3.5" />Start from issue</Button>
-          <Button data-testid="workspace-options" aria-expanded={options} aria-controls="workspace-options" className="ml-auto" onClick={() => setOptions(!options)}>
-            <SlidersHorizontal className="size-3.5" />Options
-          </Button>
-        </div>
-        {orchestrate && <p className="px-2 pb-2 text-[12px] text-dim">Review the proposed parts, agents and dependencies before starting.</p>}
-        {!options && (name || template || profile || remote || after || goalMode || count > 1) && <button className="truncate text-left text-[12px] text-dim" onClick={() => setOptions(true)}>
-          {[name,template?.name,profile?.name,remote && "Remote",after && "Waiting",goalMode && "Goal",count > 1 && count+" attempts"].filter(Boolean).join(" · ")}
-        </button>}
-        <section id="workspace-options" aria-label="Workspace options" hidden={!options} className="min-h-0 overflow-y-auto rounded-md border border-line bg-raised">
+          </div>
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}

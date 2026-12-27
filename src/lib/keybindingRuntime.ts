@@ -1,3 +1,4 @@
+import { workspaceShortcutOrder } from "./recents";
 import { openTranscriptSearch } from "../stores/transcriptNavigation";
 import { shareRun } from "../components/ShareRun";
 import { usePreview } from "../stores/preview";
@@ -49,10 +50,14 @@ export function installKeybindings(hint: (message: string) => void) {
   add("workbench.newWorkspace", () => useApp.getState().setNewWorkspaceOpen(true));
   for (let i = 1; i <= 9; i++) {
     add(`workbench.workspace${i}`, () => {
-      const s = useApp.getState(),
-        ws = s.repos.flatMap((r) => s.workspaces.filter((w) => w.repoId === r.id))[i - 1];
-      if (!ws) return false;
-      s.select(ws.id);
+      const s = useApp.getState();
+      const visible = [...document.querySelectorAll<HTMLElement>("aside [data-shortcut-id], aside [data-workspace]")]
+        .filter(el => el.getClientRects().length)
+        .map(el => el.dataset.shortcutId ?? el.dataset.workspace!);
+      const projectOrder = s.repos.flatMap(r => s.workspaces.filter(w => w.repoId === r.id).map(w => w.id));
+      const id = workspaceShortcutOrder(visible, projectOrder)[i - 1];
+      if (!id) return false;
+      s.select(id);
     });
   }
   add("review.send", () => {

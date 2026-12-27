@@ -45,7 +45,7 @@
 }
 .station-counts button:hover:enabled { background: var(--hover); color: var(--fg); }
 .station-counts button:disabled { color: var(--mute); }
-.station-counts strong, .station h2 span, .task-age, .task-progress {
+.station-counts strong, .task-age, .task-progress {
   font-variant-numeric: tabular-nums;
 }
 .station-counts strong { font-size: 13px; font-weight: 600; }
@@ -60,7 +60,6 @@
   font-weight: 600;
   color: var(--fg);
 }
-.station h2 span { color: var(--mute); font-weight: 500; font-size: 12px; }
 .station-needs {
   flex-shrink: 0;
   overflow-y: auto;

@@ -63,12 +63,12 @@ On a new desktop installation of this build, choose **Ask before risky actions**
 
 ### New chat and navigation (preview)
 
-- **New chat** (`Ctrl+N`) lets you choose a model, split a task into parts or start from an issue. Open **Options** for a role, template, goal or delayed start. Leave the prompt empty to create an idle workspace.
-- Right-click a workspace to **pin** it above Recents. Open **Search** for commands and workspaces, or type `?` there to search conversations.
+- **New chat** (`Ctrl+N`) starts with a project, agent and prompt. Open **Options** to choose a model, split a task, start from an issue, use a role or template, or set a goal or delayed start. Leave the prompt empty to create an idle workspace.
+- Switch between **Recents** and **Projects** to browse your chats. Right-click a workspace to **pin** it above Recents. Open **Search** for commands and workspaces, or type `?` there to search conversations.
 - **What's cooking** (`Alt+4`) puts approvals and failures first. Active cards show the latest activity and progress when a plan, goal check or split provides a total. Use the arrow keys to move between tasks. Choose a project and switch to **Board** (`Alt+8`) to see the same project as columns.
-- **Inbox → Library** finds finished and archived workspaces. **Plugins** brings skills, installed packs and MCP servers together.
+- **Inbox → Library** finds finished and archived workspaces. **Plugins** beside Settings brings skills, installed packs and MCP servers together.
 
-![New chat in the light theme with project and model selectors, Split into parts, Start from issue and Options](docs/new-chat-light.png)
+![New chat in Paper with the new Orbit mark, a prompt, project and agent choices, Options and Create](docs/new-chat-light.png)
 
 ### Fleet of workspaces
 - One **git worktree + branch per task**. Claude Code and Codex run side by side, with streaming chat, tool-call groups, interrupt, and resume after restart.

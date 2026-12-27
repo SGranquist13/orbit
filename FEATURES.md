@@ -30,14 +30,14 @@ What Orbit does today and where it's heading. For how features were designed, an
 |---|---|---|
 | What's cooking | 🧪 | Alt+4 opens the live dashboard. Jump to approvals, watch active agents, review finished work or start queued tasks. Filter by project or switch to Board with Alt+8. |
 | One git worktree + branch per task | ✅ | Agents never touch your main checkout |
-| **New chat** | 🧪 | Ctrl+N, then choose a project, agent and model. Start from an issue, split a task into parts or open Options. Ctrl+Enter submits. |
+| **New chat** | 🧪 | Ctrl+N, then choose a project and agent. Open Options for the model, Split into parts and Start from issue. Ctrl+Enter submits. |
 | First project setup | 🧪 | Choose an access level on first launch. Check for Git and the agent CLIs before starting. Existing users retain their settings. |
 | Create a workspace without a task | 🧪 | Empty prompt = **Create** (idle worktree, composer focused); optional name |
 | Open a workspace in VS Code, Cursor, Zed, Windsurf or JetBrains | 🧪 | Header button and palette; pick the editor in Settings > Editor |
 | Per-repo setup and run scripts; `.env` and other ignored files are copied into new worktrees | 🧪 | Settings > Git > Worktree setup. The first message waits for setup; Run / Stop dev server in the chat header |
 | Many workspaces running in parallel, Claude and Codex side by side | ✅ | |
 | Best of N: run one prompt as 2-4 attempts (different agents or models) and keep the best | 🧪 | Compare view with checks, diff size, cost and time per attempt; keep one, the rest are archived |
-| Sidebar with Pinned, Recents and Projects | 🧪 | Right-click a workspace to pin it. Ctrl+B collapses the sidebar. |
+| Sidebar with Pinned, Recents and Projects | 🧪 | Switch between Recents and Projects. Right-click a workspace to pin it. Ctrl+B collapses the sidebar. |
 | Inbox → Library | 🧪 | Search finished and archived work by project, name, branch or agent and restore archived workspaces. |
 | Rename a workspace; right-click menu (rename, reveal in Explorer, archive) | 🧪 | |
 | Unread marker when a background workspace finishes | 🧪 | |
@@ -124,7 +124,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | **AI review after Ship**: a read-only Claude pass over the PR diff; findings in the Ship panel and inbox, sent to the agent or posted to the PR | 🧪 | Settings > Git > Review; off by default |
 | GitHub Issues panel (Alt+5): search, labels, Start or Plan from an issue | ✅ | Branch `<n>-slug`, `Closes #n` in the PR |
 | New ticket: rough notes → a well-formed GitHub issue | ✅ | |
-| `#n` chip in the header opens the linked issue | ✅ | |
+| `#n` in Workspace actions opens the linked issue | ✅ | |
 | **Preflight**: checks boundary changes against consumers in this repo and attached projects (Safe / Risky / Breaking) | ✅ | |
 | Auto-address new PR review comments: the agent fixes them, replies on each thread and resolves what it fixed | 🧪 | Off / Suggest / Auto per repo (Settings > Git) |
 | Split a large change into a stack of small PRs; Orbit restacks as lower PRs merge | 🧪 | "Split into stack" in the Ship panel |
@@ -143,7 +143,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Per-repo check command, auto-detected or set by you | ✅ | Timeout and one-time dependency install |
 | Checks after each agent turn, with optional automatic fix retries | 🧪 | Opt in under Settings > Git; reports results in the transcript |
 | **Goal mode**: give a workspace an objective and acceptance checks; it keeps going until they pass, within a turn, token and time budget, and stops when stuck or when it needs you | 🧪 | **+** → Goal or New chat → Options → Run as goal; goal card with pause, resume, stop and +5 turns; typing in the workspace takes over |
-| **Orchestrator**: one prompt becomes a plan of parts that run on Claude and Codex in parallel worktrees, each reviewed by the other agent and merged into a lead workspace | 🧪 | New chat → Split into parts; edit agents and models before Start; parts move to the other agent when one hits its plan limit (Settings > Agents) |
+| **Orchestrator**: one prompt becomes a plan of parts that run on Claude and Codex in parallel worktrees, each reviewed by the other agent and merged into a lead workspace | 🧪 | New chat → Options → Split into parts; edit agents and models before Start; parts move to the other agent when one hits its plan limit (Settings > Agents) |
 | Ship gate: checks run before Ship (Off / Warn / Block) with "Ship anyway" | ✅ | |
 | After merge: archive, remove the worktree, delete the branch | ✅ | Each step is a setting |
 | Auto-sync idle workspaces onto the latest base; conflicts land in the inbox | 🧪 | Never while an agent is running |
@@ -219,7 +219,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Focus layout: Ship panel on demand, wide chat column | ✅ | |
 | Focus mode: hide everything but the chat | ✅ | Ctrl+K Z |
 | **VS Code keybindings everywhere**, rebindable in Settings > Keyboard shortcuts (record keys and chords, conflicts, reset) | 🧪 | |
-| Black-hole brand mark and animated New chat screen | 🧪 | The sidebar uses a simplified mark at small sizes. |
+| Black-hole brand mark and animated New chat screen | 🧪 | The sidebar uses a small silhouette. Paper uses a vector orbit. The animated satellite respects reduced motion. |
 
 ## Phone companion
 

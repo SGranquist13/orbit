@@ -1087,8 +1087,9 @@ await step("plan-limits", async () => {
 
 await step("ui-shortcuts", async () => {
   while ((await invoke("list_workspaces")).length < 2) await mkWs(`shortcut ws ${Date.now() % 1000}`);
-  await waitFor("sidebar rows", `return document.querySelectorAll('aside li button').length >= 2`, 10_000);
-  const rowNames = await js(`return [...document.querySelectorAll('aside li button')].map((b) => b.innerText)`);
+  const visibleRows = "[...document.querySelectorAll('aside [data-shortcut-id],aside [data-workspace]')].filter(b => b.getClientRects().length)";
+  await waitFor("sidebar rows", `return ${visibleRows}.length >= 2`, 10_000);
+  const rowNames = await js(`return ${visibleRows}.map(b => b.innerText)`);
   const sw = `(() => { const a = [...document.querySelectorAll('aside')].find((a) => a.getBoundingClientRect().left < 5); return a ? Math.round(a.getBoundingClientRect().width) : 0; })()`;
   const sidebarW = `return ${sw}`;
   const h1 = `return document.querySelector('header h1')?.innerText ?? ''`;
@@ -1096,7 +1097,7 @@ await step("ui-shortcuts", async () => {
   if (await js(`return [...document.querySelectorAll('h1')].some((h) => h.innerText === 'Inbox')`)) await ui.workspaceView();
 
   // Ctrl+1 selects the first workspace in sidebar order (go to the last one first).
-  await js(`[...document.querySelectorAll('aside li button')].at(-1).click()`);
+  await js(`${visibleRows}.at(-1).click()`);
   await sleep(300);
   const lastName = await js(h1);
   await key("1", { ctrl: true });

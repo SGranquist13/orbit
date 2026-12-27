@@ -46,6 +46,8 @@ export function Sidebar() {
   const needsYou = workspaces.filter((w) => attentionReason(w, summaries[w.id], prs[w.id], undefined, reviews[w.id]?.review, { contextTokens: usage[w.id]?.contextTokens ?? null, contextWindow: usage[w.id]?.contextWindow ?? null, suggestAt: handoffSuggestAt }, goals[w.id], Object.values(orchestrations).find(o => o.leadWorkspaceId === w.id), undefined, hasApproval(approvals, w.id))).length;
   const collapsed = useApp(s => s.sidebarCollapsed);
   const pinned = workspaces.filter(w => w.pinned);
+  const [byProject, setByProject] = useState(false);
+  const projects = byProject || !workspaces.length;
   useEffect(() => void usePrReview.getState().loadQueue(), []);
   const nav = [
     { label: "New chat", icon: Plus, shortcut: "workbench.newWorkspace", run: () => useApp.getState().setNewWorkspaceOpen(true) },
@@ -54,7 +56,6 @@ export function Sidebar() {
     { label: "What's cooking", icon: GripHorizontal, shortcut: "views.cooking",
       count: workspaces.filter(w => w.status === "running" || goals[w.id]?.status === "running").length,
       active: view === "cooking" || view === "board", run: () => useApp.getState().setView("cooking") },
-    { label: "Plugins", icon: Blocks, shortcut: "", active: view === "plugins", run: () => useApp.getState().openPlugins() },
   ];
   return (
     <aside className={cn("flex h-full shrink-0 flex-col border-r border-line bg-panel", collapsed ? "w-[52px]" : "w-[232px]")}>
@@ -76,17 +77,23 @@ export function Sidebar() {
           </ListRow>)}
       </nav>
       {collapsed ? <div className="min-h-0 flex-1 overflow-y-auto px-2">
-        {workspaces.map(ws => <button key={ws.id} title={ws.name} aria-label={ws.name} className="grid h-8 w-full place-items-center rounded hover:bg-hover" onClick={() => useApp.getState().select(ws.id)}><StatusDot status={ws.status} unread={isUnread(ws,summaries[ws.id])} /></button>)}
+        {workspaces.map(ws => <button key={ws.id} data-shortcut-id={ws.id} title={ws.name} aria-label={ws.name} className="grid h-8 w-full place-items-center rounded hover:bg-hover" onClick={() => useApp.getState().select(ws.id)}><StatusDot status={ws.status} unread={isUnread(ws,summaries[ws.id])} /></button>)}
       </div> : <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        {[{label:"Pinned",rows:pinned},{label:"Recents",rows:recents(workspaces)}].map(({label,rows}) =>
+        {workspaces.length > 0 && <div role="group" aria-label="Browse chats" className="mb-2 mt-4 flex items-center gap-1 border-b border-line">
+          {(["Recents", "Projects"] as const).map(label => <button key={label}
+            className={cn("flex-1 border-b-2 py-2 text-[12px] font-medium", byProject === (label === "Projects") ? "border-fg text-fg" : "border-transparent text-mute hover:text-fg")}
+            aria-pressed={byProject === (label === "Projects")} onClick={() => setByProject(label === "Projects")}>{label}</button>)}
+        </div>}
+        {!projects && [{label:"Pinned",rows:pinned},{label:"Recents",rows:recents(workspaces)}].map(({label,rows}) =>
           rows.length > 0 && <section key={label} aria-label={label}>
-            <h2 className="mb-1 mt-4 px-2 text-[12px] text-mute">{label}</h2>
+            {pinned.length > 0 && <h2 className="mb-1 mt-3 px-2 text-[12px] text-mute">{label}</h2>}
             <ul>{rows.map(ws => <WorkspaceRow key={ws.id} ws={ws} shortcut />)}</ul>
           </section>)}
-        <h2 className="mt-4 px-2 text-[12px] text-mute">Projects</h2>
+        <div hidden={!projects} aria-label="Workspaces by project">
         {repos.map((repo) => (
           <RepoGroup key={repo.id} repo={repo} workspaces={workspaces.filter((w) => w.repoId === repo.id)} />
         ))}
+        </div>
         {repos.length === 0 && (
           <p className="px-2 pt-6 text-center text-[12px] leading-relaxed text-mute">
             Add a repository to start running agents in parallel worktrees.
@@ -95,6 +102,11 @@ export function Sidebar() {
       </div>}
       <div className={cn("flex shrink-0 items-center gap-1 border-t border-line p-2", collapsed && "flex-col")}>
         {!collapsed && <button aria-label="Add repository" title="Add repository" onClick={() => void pickRepo()} className="flex flex-1 items-center gap-2 rounded px-2 py-1 text-[12px] text-dim hover:bg-hover"><FolderPlus className="size-4"/>Add repo</button>}
+        <button data-nav="Plugins" aria-label="Plugins" title="Plugins" aria-current={view === "plugins" ? "page" : undefined}
+          onClick={() => useApp.getState().openPlugins()}
+          className={cn("grid size-7 place-items-center rounded hover:bg-hover", view === "plugins" ? "bg-raised text-fg" : "text-dim")}>
+          <Blocks className="size-4" />
+        </button>
         <SettingsButton />
         <ThemeToggle />
       </div>

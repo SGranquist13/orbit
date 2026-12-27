@@ -33,47 +33,21 @@ Paper and Void use independently tuned neutral surfaces. Keep the dark core and 
 
 ## Sidebar
 
-```
- orbit                    [collapse]
- + New chat
-   Search
-   Inbox                           3
-   What's cooking                  5
-   Plugins
+Show New chat (Ctrl+N), Search, Inbox (Alt+1) and What's cooking (Alt+4). Keep Plugins beside Settings and the theme switch in the footer. Search includes commands, workspaces and transcripts. Preserve shortcuts and palette routes to every view.
 
- Pinned
-   Fix onboarding crash
- Recents
-   Billing webhooks
-   Landing page copy
- Projects
- v relay
-     Refactor auth               1/3
- > orbit-site
+Switch between Recents and Projects. Recents shows pinned chats first, then up to eight recent unpinned chats. Projects shows the expandable tree with attempts and split parts. A workspace occurs only once on screen. Number shortcuts follow visible rows first. Use Ctrl+B for the compact sidebar.
 
- [settings]  [theme]
-```
-
-- **New chat** opens the centered start screen. `Ctrl+N`.
-- **Search** is one box for workspaces, commands and past conversations, combining the palette and transcript search.
-- **Inbox** is what needs you, then a Library tab for finished and archived work.
-- **What's cooking** is described below. `Alt+4`.
-- **Plugins** is one page with Skills, MCP servers and Installed packs.
-- **Pinned** is chosen by the user from a workspace's context menu. **Recents** is the last 8 by activity, leaving out pinned ones. **Projects** are the repositories, with their workspaces and split parts nested.
-- Rows show a status mark, the name, and one quiet detail at most. Everything else is in the context menu and tooltip.
-- Collapsed, the sidebar is an icon rail with the same order.
-
-Issues, Review, Board, Routines and Memory leave the sidebar but keep their views, shortcuts and palette entries. Issues is also "Start from issue" in New chat, and Review opens from a workspace. No feature becomes unreachable.
+Keep one quiet detail per row. Right-click for pinning and other actions. Inbox includes a Library for finished and archived work. Plugins includes Skills, MCP servers and Installed packs.
 
 ## New chat
 
-A centered column about 720px wide: the Orbit mark, one short line, and the composer. Under it, a quiet row for project, **Split into parts** and **Start from issue**. Name, template, role, where it runs, start after, attempts and goal live in an Options menu. Create and Start stay reachable at 960x600.
+Keep the project, agent and start action beside the prompt. Paper uses a sharp vector disk, ring and circular satellite. Void retains the original stippled artwork. Respect reduced motion. Options holds the model, Split into parts, Start from issue, name, template, role, execution target, start after, attempts and goal. Keep Create and Start reachable at 960×600. Show selected overrides when Options closes.
 
-**Split into parts** proposes 2 to 6 editable parts, each with an agent and its dependencies. Start runs them, and they nest under the parent in the sidebar.
+Split into parts proposes two to six editable parts with agents and dependencies. After Start, they appear under their parent in Projects.
 
 ## Workspace header
 
-One line: name, then project and branch in `dim`, then one status in plain words ("Working", "Needs you", "2 checks failing"). On the right: the view switch **Chat, Changes, Code**, then **Ship** as the primary once there is something to ship, then a menu with everything else (open in editor, preview, run script, Simplify, stack, share, archive).
+Keep the name, a plain status, review, Code, Ship and workspace menu on one line. Chat returns from the open side panel. Show the project and branch under the composer. The menu contains the linked issue, attachments, external editor, preview, run script, Simplify, stack, share and archive. Keep goals compact with the next useful action visible. Always show blocked questions.
 
 ## Composer
 
@@ -101,7 +75,7 @@ One rounded container on `raised`, anchored to the bottom, centered with the tra
 - While it works, show one live line with the current step and elapsed time.
 - Tokens, cost and timings move to the turn's menu.
 - An approval, a question or a failed check is a clear block with its actions, never a line of log.
-- After a turn, offer at most three next actions, chosen from the state: Review changes, Ship, Fix checks.
+- Keep review and Ship in the header. Offer Fix checks near the composer for a failure and Reply for a question.
 
 ## What's cooking
 

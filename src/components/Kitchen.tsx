@@ -193,7 +193,7 @@ export function Kitchen(props: KitchenProps) {
     const entries = groups[station];
     if (!entries.length) return null;
     return <section aria-label={stations[station]} className={"station station-" + station}>
-      <h2>{stations[station]} <span>{entries.length}</span></h2>
+      <h2>{stations[station]}</h2>
       <ul className="task-list">
         {entries.map(entry => {
           const previous = positions.current.get(entry.id);

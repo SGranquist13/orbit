@@ -100,20 +100,15 @@
   --pop-shadow: 0 12px 36px -8px rgb(0 0 0 / 0.2), 0 0 0 1px var(--line);
 }
 
-/* The original stipple supplies coverage. Paper keeps a dark event horizon
-   and prints the crossing disk in negative space. */
+/* Keep the stippled original on Void. Paper has its own vector drawing. */
+.orbit-paper, [data-theme="light"] .orbit-dark { display: none; }
+[data-theme="light"] .orbit-paper { display: block; }
 .orbit-art {
   mask: url("./assets/orbit.png") center / contain no-repeat;
   mask-mode: luminance;
   background: var(--fg);
 }
 .orbit-core { background: var(--ink); }
-.orbit-crossing { display: none; }
-[data-theme="light"] .orbit-crossing {
-  display: block;
-  clip-path: circle(13% at 52% 47.5%);
-  background: var(--paper);
-}
 html,
 body,
 #root {

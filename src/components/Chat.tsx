@@ -96,7 +96,7 @@ export function Chat({ ws }: { ws: Workspace }) {
   const summary = useApp(s => s.summaries[ws.id]);
   const pendingApproval = useApp(s => hasApproval(s.approvals,ws.id));
   const failed = useApp(s => s.prs[ws.id]?.checks.failed ?? 0);
-  const changed = useApp(s => !!s.changes[ws.id]?.length);
+  const shipOpen = useApp(s => s.shipOpen);
   const question = !running && asksQuestion(summary?.lastAssistantText ?? null);
   const status = pendingApproval ? "Needs approval" : running ? "Working" : failed ? failed + (failed === 1 ? " check failing" : " checks failing") :
     ws.checksFailed ? "Checks failed" : ws.status === "error" ? "Failed" : question ? "Needs you" : ws.status === "done" ? "Finished" : "Idle";
@@ -122,12 +122,11 @@ export function Chat({ ws }: { ws: Workspace }) {
     >
       <header data-running={running || undefined} className="@container relative flex h-12 shrink-0 items-center gap-2 px-4" data-tauri-drag-region>
         <h1 title={ws.name} className="min-w-12 truncate text-[15px] font-semibold @max-[460px]:text-[13px]">{ws.name}</h1>
-        <span className="min-w-0 flex-1 truncate text-[12px] text-dim @max-[640px]:hidden" title={ws.branch}>{repoName} / {ws.branch}</span>
         <span className={cn("mr-auto shrink-0 text-[12px] @max-[520px]:hidden",running ? "text-run" : failed || ws.checksFailed || ws.status === "error" ? "text-bad" : "text-dim")}>{status}</span>
         {focusMode ? <Button onClick={() => useApp.getState().setFocusMode(false)}>Exit focus</Button> :
           <div className="flex shrink-0 items-center gap-1">
-            <Button className="bg-panel @max-[500px]:hidden" aria-pressed onClick={() => useApp.getState().setShipOpen(false)}>Chat</Button>
-            <Button onClick={review}>Changes</Button>
+            {shipOpen && <Button className="@max-[500px]:hidden" onClick={() => useApp.getState().setShipOpen(false)}>Chat</Button>}
+            <Button onClick={review} title="Review changes"><span className="@max-[650px]:hidden">Review</span> Changes</Button>
             <Button title={ws.targetId ? REMOTE_NOTE : "Open in Code "+keyLabel("views.code")} disabled={!!ws.targetId}
               onClick={() => void useCode.getState().openRoot(ws.path,{workspaceId:ws.id}).then(()=>useApp.getState().setView("code")).catch(e=>useApp.getState().setError(String(e)))}>
               <Code2 className="size-3.5 @max-[460px]:hidden" />Code
@@ -203,10 +202,8 @@ export function Chat({ ws }: { ws: Workspace }) {
         <button className="ml-auto hover:text-fg" aria-label="Dismiss memory suggestions" onClick={() => setDismissed(pending.map((p) => p.id))}>Dismiss</button>
       </div>}
       {question && <div className="mx-auto flex w-full max-w-[760px] items-center justify-between px-4 py-2 text-[13px]"><span>Waiting for your answer</span><Button variant="outline" onClick={() => document.querySelector<HTMLTextAreaElement>(".orbit-composer textarea")?.focus()}>Reply</Button></div>}
-      {!running && !question && !pendingApproval && (changed || failed > 0 || ws.checksFailed) && blocks.some(b => b.kind === "turnEnd") && (
+      {!running && !question && !pendingApproval && (failed > 0 || !!ws.checksFailed) && blocks.some(b => b.kind === "turnEnd") && (
         <div className="mx-auto flex w-full max-w-[760px] flex-wrap gap-2 px-4 py-1">
-          {changed && <Button onClick={review}>Review changes</Button>}
-          {failed || ws.checksFailed ? (
             <Button variant="outline" onClick={() => {
               const field = document.querySelector<HTMLTextAreaElement>(".orbit-composer textarea");
               if (!field) return;
@@ -215,10 +212,6 @@ export function Chat({ ws }: { ws: Workspace }) {
               window.dispatchEvent(new CustomEvent("orbit-set-draft", { detail: { workspaceId: ws.id, text } }));
               field.focus();
             }}>Fix checks</Button>
-          ) : <Button onClick={() => {
-            usePreview.getState().setTab(ws.id, false);
-            useApp.getState().setShipOpen(true);
-          }}>Ship</Button>}
         </div>
       )}
       <PendingApprovals workspaceId={ws.id} />
@@ -419,7 +412,7 @@ function ShipButton({ ws }: { ws: Workspace }) {
   const fileCount = useApp((s) => s.changes[ws.id]?.length ?? 0);
   return (
     <Button
-      variant={fileCount || pr ? "primary" : "ghost"}
+      variant={fileCount || pr ? "outline" : "ghost"}
       onClick={() => {usePreview.getState().setTab(ws.id,false);useApp.getState().setShipOpen(!open);}}
       title={"Toggle Ship panel" + (keyLabel("workbench.toggleShip") ? ` (${keyLabel("workbench.toggleShip")})` : "")}
       className={cn("relative shrink-0",open && "ring-1 ring-dim")}

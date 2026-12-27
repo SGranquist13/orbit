@@ -29,7 +29,8 @@ const collapsedGoals: Record<string, boolean> = {};
 
 export function GoalCard({ wsId }: { wsId: string }) {
   const goal = useApp(s => s.goals[wsId]);
-  const [collapsed, setCollapsed] = useState(() => !!collapsedGoals[wsId]);
+  const [compact, setCollapsed] = useState(() => collapsedGoals[wsId] ?? true);
+  const collapsed = compact && goal?.status !== "blocked";
   const toggleCollapsed = () => setCollapsed(value => (collapsedGoals[wsId] = !value));
   const [expanded, setExpanded] = useState(false);
   const [answer, setAnswer] = useState("");
@@ -40,7 +41,15 @@ export function GoalCard({ wsId }: { wsId: string }) {
   const button = "rounded-[3px] border-[1.5px] border-line-strong px-2 py-1 text-[12px] text-dim hover:bg-hover";
   return <div className="relative overflow-hidden border-b-[1.5px] border-line px-4 py-2 text-[12px]">
     {goal.status === "running" && <span className="dither-sweep bg-run opacity-20" />}
-    <div className="relative flex items-center gap-2"><span className={`size-2 shrink-0 rounded-full ${tone}`} /><span className="capitalize text-dim">{goal.status}</span><button className="min-w-0 flex-1 truncate text-left text-fg" onClick={toggleCollapsed}>{collapsed ? goal.objective : "Goal"}</button><button className="text-mute hover:text-fg" onClick={toggleCollapsed}>{collapsed ? "Expand" : "Collapse"}</button></div>
+    <div className="relative flex items-center gap-2">
+      <span className={`size-2 shrink-0 rounded-full ${tone}`} />
+      <span className="capitalize text-dim">{goal.status}</span>
+      <button className="min-w-0 flex-1 truncate text-left" disabled={goal.status === "blocked"} aria-expanded={!collapsed} onClick={toggleCollapsed}>{collapsed ? goal.objective : "Goal"}</button>
+      {collapsed && goal.status === "running" && <button className={button} onClick={() => act(() => goalApi.pause(goal.id))}>Pause</button>}
+      {collapsed && ["paused", "stuck"].includes(goal.status) && <button className={button} onClick={() => act(() => goalApi.resume(goal.id))}>Resume</button>}
+      {collapsed && goal.status === "budget" && <button className={button} onClick={() => act(() => goalApi.resume(goal.id, 5))}>+5 turns</button>}
+      {goal.status !== "blocked" && <button className="text-mute hover:text-fg" aria-expanded={!collapsed} onClick={toggleCollapsed}>{collapsed ? "Details" : "Collapse"}</button>}
+    </div>
     {!collapsed && <div className="relative mt-2 space-y-2"><button className={`block text-left text-fg ${expanded ? "" : "line-clamp-2"}`} onClick={() => setExpanded(!expanded)}>{goal.objective}</button><div className="tabular-nums text-mute">Turn {goal.turnsUsed} of {goal.maxTurns} {"\u00b7"} {Math.round(goal.tokensUsed / 1000)}k tokens {"\u00b7"} {Math.max(0, Math.floor((Date.now() - goal.startedAt) / 60000))} min</div>
       <div className="flex flex-wrap gap-3 text-dim"><span>{goal.phase === "test" ? "Writing a failing test" : "Implementing"}</span>{goal.redSha && <span className="text-ok"><span aria-hidden="true">{"\u2713"}</span> Test failed first</span>}</div>
       {goal.lastCheck?.map((check, i) => <div key={i} className="text-dim"><span className={`mr-2 inline-block size-1.5 rounded-full ${check.ok ? "bg-ok" : "bg-bad"}`} />{check.command}{!check.ok && check.tail && <details className="ml-4"><summary className="cursor-pointer text-mute">Output</summary><pre className="whitespace-pre-wrap font-mono text-[11px]">{check.tail}</pre></details>}</div>)}

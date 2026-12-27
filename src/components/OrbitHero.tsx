@@ -18,7 +18,7 @@ export function OrbitHero({ size }: { size: number }) {
   useEffect(() => {
     const el = planet.current;
     if (!el) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     let frame = 0;
     const start = performance.now();
 
@@ -34,23 +34,30 @@ export function OrbitHero({ size }: { size: number }) {
       el.style.zIndex = near ? "4" : "1";
     };
 
-    if (reduced) {
-      place(0.5);
-      return;
-    }
     const tick = (now: number) => {
-      place(((now - start) / PERIOD_MS) * Math.PI * 2);
+      place(0.45 + ((now - start) / PERIOD_MS) * Math.PI * 2);
       frame = requestAnimationFrame(tick);
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    const sync = () => {
+      cancelAnimationFrame(frame);
+      place(0.45);
+      if (!motion.matches && !document.hidden) frame = requestAnimationFrame(tick);
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    motion.addEventListener("change", sync);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("visibilitychange", sync);
+      motion.removeEventListener("change", sync);
+    };
   }, [size]);
 
   const p = PLANET * size;
   return (
     <div data-orbit-hero className="pointer-events-none relative" style={{ width: size, height: size }} aria-hidden>
       {/* Faint dotted orbit path. */}
-      <svg className="absolute inset-0 z-0 text-line-strong" width={size} height={size}>
+      <svg className="orbit-dark absolute inset-0 z-0 text-line-strong" width={size} height={size}>
         <ellipse
           cx={CENTER.x * size}
           cy={CENTER.y * size}
@@ -64,15 +71,24 @@ export function OrbitHero({ size }: { size: number }) {
         />
       </svg>
 
-      {/* Planet: a lit sphere with a stippled terminator. z-index flips with the orbit side. */}
-      <span ref={planet} className="absolute left-0 top-0 block overflow-hidden rounded-full bg-fg" style={{ width: p, height: p }}>
-        <span className="dither-50 absolute inset-0 translate-x-[38%] translate-y-[30%] rounded-full bg-bg" />
-        <span className="absolute inset-0 translate-x-[58%] translate-y-[48%] rounded-full bg-bg" />
-      </span>
+      {/* Paper uses paths at display resolution. The near arc cuts a clean
+          channel through the disk. Both arcs follow the satellite's ellipse. */}
+      <svg viewBox="0 0 200 200" width={size} height={size} fill="none"
+        className="orbit-paper absolute inset-0 z-[2] text-fg">
+        <g transform="translate(104 95) rotate(-15)" stroke="currentColor">
+          <path d="M-88 0 A88 22 0 0 1 88 0" strokeWidth="2.5" />
+          <circle r="36" fill="var(--bg)" strokeWidth="1.6" />
+          <circle r="32" stroke="none" fill="currentColor" />
+          <path d="M-74 12 A88 22 0 0 0 74 12" stroke="var(--bg)" strokeWidth="9" />
+          <path d="M-88 0 A88 22 0 0 0 88 0" strokeWidth="3.5" strokeLinecap="round" />
+        </g>
+      </svg>
+      <span ref={planet} className="absolute left-0 top-0 rounded-full bg-fg ring-2 ring-bg"
+        style={{ width: p, height: p }} />
 
       {/* Event horizon: hides the planet while it's behind the hole. */}
       <span
-        className="orbit-core absolute z-[2] rounded-full"
+        className="orbit-dark orbit-core absolute z-[2] rounded-full"
         style={{
           left: (CENTER.x - HORIZON_R) * size,
           top: (CENTER.y - HORIZON_R) * size,
@@ -81,8 +97,7 @@ export function OrbitHero({ size }: { size: number }) {
         }}
       />
 
-      <span className="orbit-art absolute inset-0 z-[3]" />
-      <span className="orbit-art orbit-crossing absolute inset-0 z-[3]" />
+      <span className="orbit-dark orbit-art absolute inset-0 z-[3]" />
     </div>
   );
 }

@@ -73,6 +73,7 @@ export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
     return seen.includes(status);
   }, 180_000, 500);
   const goalButton = async (objective, text) => {
+    await js(`const c = ${goalCard(objective)}; if (![...c.querySelectorAll('button')].some(b => b.textContent === ${q(text)})) [...c.querySelectorAll('button')].find(b => b.textContent === 'Details')?.click()`);
     await js(`const c = ${goalCard(objective)}; [...c.querySelectorAll('button')].find(b => b.textContent === ${q(text)}).click()`);
   };
   const startGoal = async (objective, check, turns) => {
@@ -215,6 +216,7 @@ export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
       try {
         await leaveCode(); await key('n', { ctrl: true });
         await fill('textarea[placeholder^="Describe the task"]', 'Create x.txt containing X and y.txt containing Y as two separate parts');
+        await js(`document.querySelector('[data-testid=workspace-options][aria-expanded=false]')?.click()`);
         await js(`const b = [...document.querySelectorAll('[data-testid=new-workspace] button')].find(b => b.innerText.includes('Split into parts')); if (b.getAttribute('aria-pressed') !== 'true') b.click()`);
         await click('[data-testid=new-workspace]', 'Plan parts');
         orchestration = await until('new proposed plan', async () => (await invoke('orchestrations_list')).find(o => !known.has(o.id) && o.status !== 'planning'), 150_000, 250);
