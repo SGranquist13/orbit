@@ -5,6 +5,7 @@ import { mockReviewCommand } from "./review/mock";
 import { mockInsightsCommand } from "./insights/mock";
 import { BUILTIN_MODELS } from "./settings";
 import { commentsSummary } from "./comments";
+import { trustRefusal } from "./trust";
 // Browser-only mock backend: `bun run dev` + open http://localhost:1420 to iterate on UI
 // without building the Rust app. Never loaded inside Tauri.
 import { emit } from "@tauri-apps/api/event";
@@ -32,7 +33,7 @@ const workspaceRuns: Record<string, WorkspaceRunStatus> = {};
 const mockPreviewTargets: Record<string, { path: string; width: number }> = {};
 const now = Date.now();
 const repos: Repo[] = [
-  { id: "r1", name: "relay", path: "C:/code/relay", baseBranch: "main" },
+  { id: "r1", name: "relay", path: "C:/code/relay", baseBranch: "main", trusted: true },
 ];
 
 const ws = (id: string, repoId: string, name: string, agent: "claude" | "codex", status: Workspace["status"]): Workspace => ({
@@ -1127,8 +1128,8 @@ function seedDashboard(state: string | null) {
   workspaces.length = summaries.length = archived.length = mockGoals.length = 0;
   mockBacklog = [];
   mockApprovals = [];
-  repos.push({ id: "api", name: "gateway", path: "C:/code/gateway", baseBranch: "main" },
-    { id: "web", name: "console", path: "C:/code/console", baseBranch: "main" });
+  repos.push({ id: "api", name: "gateway", path: "C:/code/gateway", baseBranch: "main", trusted: true },
+    { id: "web", name: "console", path: "C:/code/console", baseBranch: "main", trusted: true });
   if (state === "empty") return;
   const names = [
     "Publish the billing client", "Backfill missing receipt IDs", "Fix the invitation redirect", "Restore the audit trail",
@@ -1200,7 +1201,7 @@ function seedKitchen() {
   for (const size of [0, 1, 8, 50]) {
     const repoId = "kitchen-" + size;
     if (repos.some(r => r.id === repoId)) continue;
-    repos.push({ id: repoId, name: "Kitchen · " + size, path: "C:/mock/" + repoId, baseBranch: "main" });
+    repos.push({ id: repoId, name: "Kitchen · " + size, path: "C:/mock/" + repoId, baseBranch: "main", trusted: true });
     for (let i = 0; i < size; i++) {
       const index = i % tasks.length;
       const id = repoId + "-" + i;
@@ -1247,6 +1248,15 @@ export function installMockBackend() {
       if (failOnce.delete(cmd)) throw new Error("Mock failure in " + cmd);
       const a = (args ?? {}) as { id?: string; slug?: string; workspaceId?: string; repoId?: string; path?: string; editable?: boolean; enabled?: boolean };
       const id = a.id ?? "";
+      const refusal = trustRefusal(cmd, a, {
+        repos, workspaces,
+        owner: (command, input) =>
+          command === "backlog_start_now" ? mockBacklog.find((i) => i.id === input.id)?.repoId
+          : command === "run_routine_now" ? routines.find((r) => r.id === input.id)?.repoId
+          : command === "goal_resume" ? workspaces.find((w) => w.id === mockGoals.find((g) => g.id === input.id)?.workspaceId)?.repoId
+          : undefined,
+      });
+      if (refusal) throw new Error(refusal);
       if (cmd === "export_run") return "C:/mock/exports/orbit-run.html";
       if (cmd === "code_file_at_commit") {
         const input = args as { root: string; sha: string; rel: string };
@@ -1384,8 +1394,15 @@ export function installMockBackend() {
           if (!a.path) throw new Error("Choose a folder.");
           const existing = repos.find(r => r.path === a.path);
           if (existing) return { ...existing };
-          const repo = { id: "r" + (repos.length + 1), name: a.path.split("/").pop() || "project", path: a.path, baseBranch: "main" };
+          const repo = { id: "r" + (repos.length + 1), name: a.path.split("/").pop() || "project", path: a.path, baseBranch: "main", trusted: false };
           repos.push(repo);
+          return { ...repo };
+        }
+        case "set_repo_trusted": {
+          const input = args as unknown as { repoId: string; trusted: boolean };
+          const repo = repos.find((r) => r.id === input.repoId);
+          if (!repo) throw new Error("Unknown repository");
+          repo.trusted = input.trusted;
           return { ...repo };
         }
         case "list_targets":

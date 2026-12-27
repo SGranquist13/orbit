@@ -114,6 +114,7 @@ async fn execute(app: &AppHandle, state: &AppState, id: &str, automatic: bool) -
     if ws.status == "running" {
         return Err("Wait for the workspace agent to finish before reviewing".into());
     }
+    state.db().require_trusted_repo(&ws.repo_id, "reviewing with an agent").map_err(err)?;
     let settings = state.settings();
     let base = state.db().repo(&ws.repo_id).map_err(err)?.base_branch;
     let path = ws.path.clone();
@@ -251,7 +252,7 @@ mod tests {
     #[test]
     fn stored_reviews_are_unique_per_head_and_latest_is_ordered() {
         let db = db::Db::memory();
-        db.insert_repo(&db::Repo { id: "r".into(), name: "repo".into(), path: "/r".into(), base_branch: "main".into() }).unwrap();
+        db.insert_repo(&db::Repo { id: "r".into(), name: "repo".into(), path: "/r".into(), base_branch: "main".into(), trusted: true }).unwrap();
         db.insert_workspace(&db::Workspace { id: "w".into(), repo_id: "r".into(), name: "workspace".into(), ..Default::default() }).unwrap();
         assert!(db.review("w", None).unwrap().is_none());
         let mut review = Review { workspace_id: "w".into(), pr_number: 7, head_sha: "a".into(), created_at: 1, summary: "first".into(), findings: vec![] };

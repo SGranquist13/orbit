@@ -1244,7 +1244,7 @@ mod tests {
     #[test]
     fn db_round_trip_runs_and_stale_cleanup() {
         let db = Db::memory();
-        db.insert_repo(&db::Repo { id: "r".into(), name: "repo".into(), path: "/x".into(), base_branch: "main".into() }).unwrap();
+        db.insert_repo(&db::Repo { id: "r".into(), name: "repo".into(), path: "/x".into(), base_branch: "main".into(), trusted: true }).unwrap();
         let mut r = routine("rt1", true, Some(1_000));
         r.repo_id = "r".into();
         r.schedule = cron("*/5 * * * *");

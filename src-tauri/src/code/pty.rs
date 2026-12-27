@@ -12,6 +12,7 @@ struct Terminal {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
+    cwd: std::path::PathBuf,
 }
 fn terminals() -> &'static Mutex<HashMap<String, Terminal>> {
     static TERMINALS: OnceLock<Mutex<HashMap<String, Terminal>>> = OnceLock::new();
@@ -90,6 +91,7 @@ fn open(
 ) -> Result<String> {
     crate::agent::transport::refuse_remote(Path::new(cwd), crate::agent::transport::Feature::Terminal)?;
     let cwd = resolve_inside(Path::new(cwd), "")?;
+    let started_in = cwd.clone();
     let pair = native_pty_system().openpty(size(cols, rows)).map_err(error)?;
     let mut cmd = shell(config)?;
     cmd.cwd(cwd);
@@ -112,6 +114,7 @@ fn open(
             master: pair.master,
             writer,
             killer,
+            cwd: started_in,
         },
     );
     let wait_id = id.clone();
@@ -151,6 +154,7 @@ fn open(
 }
 #[tauri::command]
 pub fn pty_open(app: AppHandle, state: State<'_, crate::AppState>, cwd: String, cols: u16, rows: u16) -> Result<String> {
+    let cwd = crate::trust::allowed_terminal(&state, &cwd)?.to_string_lossy().into_owned();
     let config = state.settings().terminal_shell;
     let exit_app = app.clone();
     open(
@@ -188,6 +192,15 @@ pub fn pty_close(id: String) -> Result<()> {
         drop(terminal);
     }
     Ok(())
+}
+/// Ends shells whose folder belongs to a project that is no longer trusted.
+pub(crate) fn close_untrusted(state: &crate::AppState) {
+    let open: Vec<(String, std::path::PathBuf)> = crate::relock(terminals()).iter().map(|(id, t)| (id.clone(), t.cwd.clone())).collect();
+    for (id, cwd) in open {
+        if crate::trust::allowed_terminal(state, &cwd.to_string_lossy()).is_err() {
+            let _ = pty_close(id);
+        }
+    }
 }
 pub fn close_all() {
     let all = std::mem::take(&mut *crate::relock(terminals()));

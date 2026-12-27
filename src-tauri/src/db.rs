@@ -45,6 +45,8 @@ pub struct Repo {
     pub name: String,
     pub path: String,
     pub base_branch: String,
+    /// Whether code from this project may run (`trust.rs`).
+    pub trusted: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -477,7 +479,7 @@ fn attachment_from_row(r: &Row) -> rusqlite::Result<Attachment> {
 #[test]
 fn model_changes_require_an_idle_workspace() {
     let db = Db::memory();
-    db.insert_repo(&Repo{id:"r".into(),name:"repo".into(),path:"dir".into(),base_branch:"main".into()}).unwrap();
+    db.insert_repo(&Repo{id:"r".into(),name:"repo".into(),path:"dir".into(),base_branch:"main".into(), trusted: true}).unwrap();
     db.insert_workspace(&Workspace{id:"w".into(),repo_id:"r".into(),status:"idle".into(),..Default::default()}).unwrap();
     assert!(db.change_model("w",Some("--invalid")).is_err());
     assert_eq!(db.change_model("w",Some("sonnet")).unwrap().model.as_deref(),Some("sonnet"));
@@ -538,7 +540,7 @@ fn upgrade_040_preserves_data_and_rotates_snapshots() -> anyhow::Result<()> {
     Ok(())
 }
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 fn backup_before_upgrade(conn: &Connection, path: &Path) -> anyhow::Result<()> {
     // SQLite includes committed WAL pages. Publish only a complete snapshot.
@@ -643,6 +645,11 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
     }
     if !repo_cols.iter().any(|c| c == "auto_address") {
         conn.execute("ALTER TABLE repos ADD COLUMN auto_address TEXT", [])?;
+    }
+    // Projects added before trust existed keep working; rows inserted later start untrusted.
+    if !repo_cols.iter().any(|c| c == "trusted") {
+        conn.execute("ALTER TABLE repos ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0", [])?;
+        conn.execute("UPDATE repos SET trusted = 1", [])?;
     }
     Ok(())
 }
@@ -857,23 +864,23 @@ impl Db {
 
     pub fn insert_repo(&self, repo: &Repo) -> anyhow::Result<()> {
         self.conn.execute(
-            "INSERT INTO repos (id, name, path, base_branch, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![repo.id, repo.name, repo.path, repo.base_branch, now()],
+            "INSERT INTO repos (id, name, path, base_branch, created_at, trusted) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![repo.id, repo.name, repo.path, repo.base_branch, now(), repo.trusted],
         )?;
         Ok(())
     }
 
     pub fn repos(&self) -> anyhow::Result<Vec<Repo>> {
-        let mut stmt = self.conn.prepare("SELECT id, name, path, base_branch FROM repos ORDER BY name")?;
+        let mut stmt = self.conn.prepare("SELECT id, name, path, base_branch, trusted FROM repos ORDER BY name")?;
         let rows = stmt.query_map([], |r| {
-            Ok(Repo { id: r.get(0)?, name: r.get(1)?, path: r.get(2)?, base_branch: r.get(3)? })
+            Ok(Repo { id: r.get(0)?, name: r.get(1)?, path: r.get(2)?, base_branch: r.get(3)?, trusted: r.get(4)? })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
     pub fn repo(&self, id: &str) -> anyhow::Result<Repo> {
-        Ok(self.conn.query_row("SELECT id, name, path, base_branch FROM repos WHERE id = ?1", [id], |r| {
-            Ok(Repo { id: r.get(0)?, name: r.get(1)?, path: r.get(2)?, base_branch: r.get(3)? })
+        Ok(self.conn.query_row("SELECT id, name, path, base_branch, trusted FROM repos WHERE id = ?1", [id], |r| {
+            Ok(Repo { id: r.get(0)?, name: r.get(1)?, path: r.get(2)?, base_branch: r.get(3)?, trusted: r.get(4)? })
         })?)
     }
 
@@ -1701,7 +1708,7 @@ mod tests {
     fn targets_round_trip_and_workspaces_remember_theirs() {
         let db = Db::memory();
         let t = crate::targets::Target { id: "t1".into(), kind: "ssh".into(), name: "devbox".into(), ssh_host: Some("me@devbox".into()), ssh_port: Some(2222), docker_image: None, remote_root: "~/orbit".into(), created_at: 5 };
-        db.insert_repo(&Repo { id: "r".into(), name: "r".into(), path: "/r".into(), base_branch: "main".into() }).unwrap();
+        db.insert_repo(&Repo { id: "r".into(), name: "r".into(), path: "/r".into(), base_branch: "main".into(), trusted: true }).unwrap();
         db.save_target(&t).unwrap();
         db.save_target(&crate::targets::Target { name: "renamed".into(), ..t.clone() }).unwrap();
         assert_eq!(db.targets().unwrap(), vec![crate::targets::Target { name: "renamed".into(), ..t.clone() }]);
@@ -1825,7 +1832,7 @@ mod tests {
     #[test]
     fn archive_and_restore() {
         let db = Db::memory();
-        db.insert_repo(&Repo { id: "r".into(), name: "r".into(), path: "/r".into(), base_branch: "main".into() })
+        db.insert_repo(&Repo { id: "r".into(), name: "r".into(), path: "/r".into(), base_branch: "main".into(), trusted: true })
             .unwrap();
         let ws = Workspace {
             id: "w".into(), repo_id: "r".into(), name: "w".into(), branch: "b".into(), path: "/w".into(),
@@ -1850,7 +1857,7 @@ mod tests {
     #[test]
     fn linear_columns_and_slack_threads_round_trip() {
         let db = Db::memory();
-        db.insert_repo(&Repo { id: "r".into(), name: "r".into(), path: "/r".into(), base_branch: "main".into() }).unwrap();
+        db.insert_repo(&Repo { id: "r".into(), name: "r".into(), path: "/r".into(), base_branch: "main".into(), trusted: true }).unwrap();
         db.insert_workspace(&Workspace { id: "w".into(), repo_id: "r".into(), name: "w".into(), branch: "b".into(), path: "/w".into(), agent: "claude".into(), status: "idle".into(), ..Default::default() }).unwrap();
         assert_eq!(db.workspace("w").unwrap().linear_issue, None);
         let ws = db.set_linear("w", "ENG-123", "https://linear.app/a/issue/ENG-123").unwrap();
@@ -1865,7 +1872,7 @@ mod tests {
     #[test]
     fn latest_plan_persists_and_respects_turn_and_session_boundaries() {
         let db = Db::memory();
-        db.insert_repo(&Repo { id: "r".into(), name: "r".into(), path: "/r".into(), base_branch: "main".into() }).unwrap();
+        db.insert_repo(&Repo { id: "r".into(), name: "r".into(), path: "/r".into(), base_branch: "main".into(), trusted: true }).unwrap();
         db.insert_workspace(&Workspace {
             id: "w".into(), repo_id: "r".into(), name: "w".into(), branch: "b".into(),
             path: "/w".into(), agent: "claude".into(), status: "idle".into(), ..Default::default()
@@ -1895,7 +1902,7 @@ mod tests {
     #[test]
     fn events_round_trip() {
         let db = Db::memory();
-        db.insert_repo(&Repo { id: "r".into(), name: "r".into(), path: "/r".into(), base_branch: "main".into() })
+        db.insert_repo(&Repo { id: "r".into(), name: "r".into(), path: "/r".into(), base_branch: "main".into(), trusted: true })
             .unwrap();
         let ws = Workspace {
             id: "w".into(),
@@ -1958,7 +1965,7 @@ mod tests {
     #[test]
     fn usage_rows_and_session_clear() {
         let db = Db::memory();
-        db.insert_repo(&Repo { id: "r".into(), name: "r".into(), path: "/r".into(), base_branch: "main".into() })
+        db.insert_repo(&Repo { id: "r".into(), name: "r".into(), path: "/r".into(), base_branch: "main".into(), trusted: true })
             .unwrap();
         let mk = |id: &str| Workspace {
             id: id.into(),
@@ -2022,7 +2029,7 @@ mod tests {
     #[test]
     fn attachments_and_related_defaults() {
         let db = Db::memory();
-        db.insert_repo(&Repo { id: "r".into(), name: "r".into(), path: "/r".into(), base_branch: "main".into() })
+        db.insert_repo(&Repo { id: "r".into(), name: "r".into(), path: "/r".into(), base_branch: "main".into(), trusted: true })
             .unwrap();
         let ws = Workspace {
             id: "w".into(),

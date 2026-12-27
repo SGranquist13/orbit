@@ -301,6 +301,11 @@ pub fn save_point(app: &AppHandle, state: &AppState, ws_id: &str) -> Option<Stri
         Ok(w) => w,
         Err(_) => return None,
     };
+    // Committing runs the repository's hooks, so an untrusted project gets no save point.
+    let trusted = state.db().require_trusted_repo(&ws.repo_id, "saving a commit");
+    if trusted.is_err() {
+        return None;
+    }
     // A Simplify step commits (or reverts) its own result. Prepare the
     // optional message before taking the Git guard, outside any model wait.
     let path = Path::new(&ws.path);
@@ -407,6 +412,8 @@ pub async fn sync_repo(app: &AppHandle, state: &AppState, repo_id: &str, priorit
         Ok(r) => r,
         Err(_) => return,
     };
+    // A rebase can run the repository's hooks and filters: an untrusted project only gets its counts.
+    let mode = if only.is_none() && !repo.trusted && mode == "auto" { "suggest".to_string() } else { mode };
     let (rp, base) = (PathBuf::from(&repo.path), repo.base_branch.clone());
     let _ = tauri::async_runtime::spawn_blocking(move || git::run(&rp, &["fetch", "origin", &base, "--quiet"])).await;
     let mut list: Vec<Workspace> = state.db().workspaces().unwrap_or_default();
@@ -585,9 +592,10 @@ pub fn run_options(state: &AppState) -> checks::RunOptions {
 }
 
 async fn run_and_record(app: &AppHandle, state: &AppState, ws: &Workspace, cmd: String, flag_on_fail: bool) -> CmdResult<CheckResult> {
+    state.db().require_trusted_repo(&ws.repo_id, "running checks").map_err(err)?;
     let wt = PathBuf::from(&ws.path);
-    let opts = run_options(state);
-    let result = tauri::async_runtime::spawn_blocking(move || checks::run(&wt, &cmd, opts)).await.map_err(err)?;
+    let st = state.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || crate::turn_checks::run_check(&st, &wt, &cmd)).await.map_err(err)?;
     let failed = flag_on_fail && !result.ok;
     let updated = state.db().set_checks(&ws.id, failed, &result.command, &result.output_tail).map_err(err)?;
     emit_workspace(app, &updated);

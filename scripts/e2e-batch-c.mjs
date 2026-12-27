@@ -45,6 +45,7 @@ export async function batchC({ h, ui, mkWs, selectWsInSidebar, withSettings, ens
     fs.writeFileSync(path.join(dir, 'shared.txt'), 'first\n' + 'unchanged\n'.repeat(20) + 'last\n');
     commit(dir, 'Initial fixture');
     const row = await invoke('add_repo', { path: dir });
+    await invoke('set_repo_trusted', { repoId: row.id, trusted: true });
     made.push(row.id);
     return { dir, repoId: row.id };
   };

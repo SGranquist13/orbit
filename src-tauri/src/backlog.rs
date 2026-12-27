@@ -429,7 +429,10 @@ pub async fn pickup(app: &AppHandle, state: &AppState) {
     if !settings.backlog_auto_start {
         return;
     }
-    let queued = state.db().backlog_queued().unwrap_or_default();
+    let mut queued = state.db().backlog_queued().unwrap_or_default();
+    // Untrusted projects' items wait in the queue (the Backlog says why) instead of failing every round.
+    let repos = state.db().repos().unwrap_or_default();
+    queued.retain(|i| repos.iter().any(|r| r.id == i.repo_id && r.trusted));
     let limited = rate_limited(&crate::relock(&state.rate_limits).snapshots());
     let busy = state.db().fleet_busy().unwrap_or_default();
     let mut fleet = Fleet {
@@ -796,7 +799,7 @@ mod tests {
 
     fn db_with_repo() -> Db {
         let db = Db::memory();
-        db.insert_repo(&Repo { id: "r".into(), name: "r".into(), path: "/r".into(), base_branch: "main".into() }).unwrap();
+        db.insert_repo(&Repo { id: "r".into(), name: "r".into(), path: "/r".into(), base_branch: "main".into(), trusted: true }).unwrap();
         db
     }
 

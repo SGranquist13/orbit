@@ -218,6 +218,10 @@ fn readonly(state: &AppState, ws: &crate::Workspace) -> bool {
 }
 
 pub fn run_check(state: &AppState, path: &Path, command: &str) -> checks::CheckResult {
+    let trusted = state.db().require_trusted_worktree(path, "running checks");
+    if let Err(e) = trusted {
+        return checks::CheckResult { ok: false, kind: CheckKind::Fail, command: command.into(), output_tail: e.to_string(), duration_ms: 0 };
+    }
     checks::run(path, command, crate::trunk::run_options(state))
 }
 
@@ -230,6 +234,11 @@ fn run_job(app: &AppHandle, state: &AppState, id: &str, job: Job) {
         return;
     }
     if readonly(state, &ws) {
+        return;
+    }
+    // Saving a file in an untrusted project is allowed; its checks do not run.
+    let trusted = state.db().require_trusted_repo(&ws.repo_id, "running checks");
+    if trusted.is_err() {
         return;
     }
     let wt = Path::new(&ws.path);

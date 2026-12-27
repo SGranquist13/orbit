@@ -188,6 +188,10 @@ interface AppState {
   handoffWriting: Record<string, boolean>;
   newSession: (id: string, withBrief?: boolean) => Promise<void>;
   addRepo: (path: string) => Promise<Repo>;
+  /** The project the trust dialog is asking about. */
+  trustRepoId: string | null;
+  /** False when the change failed; the error is already shown. */
+  setRepoTrusted: (repoId: string, trusted: boolean) => Promise<boolean>;
   refreshChanges: (id: string) => Promise<void>;
   refreshPr: (id: string, manual?: boolean) => Promise<void>;
   refreshAttachments: (workspaceId: string) => Promise<void>;
@@ -587,6 +591,18 @@ export const useApp = create<AppState>((set, get) => ({
       else await api.newSession(id);
     } catch (e) {
       get().setError(String(e));
+    }
+  },
+
+  trustRepoId: null,
+  setRepoTrusted: async (repoId, trusted) => {
+    try {
+      const repo = await api.setRepoTrusted(repoId, trusted);
+      set((s) => ({ repos: s.repos.map((r) => (r.id === repo.id ? repo : r)) }));
+      return true;
+    } catch (e) {
+      get().setError(actionFailure("Couldn’t change project trust.", e, "Try again."));
+      return false;
     }
   },
 

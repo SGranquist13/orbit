@@ -1049,6 +1049,7 @@ mod tests {
             name: "repo".into(),
             path: "/repo".into(),
             base_branch: "main".into(),
+            trusted: true,
         })
         .unwrap();
         for id in ["w1", "w2"] {

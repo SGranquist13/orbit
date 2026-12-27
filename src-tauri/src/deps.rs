@@ -145,6 +145,12 @@ fn start_dependents(app: &AppHandle, state: &AppState, target_id: &str, mode: &s
 fn start_one(app: &AppHandle, state: &AppState, id: &str, target_branch: Option<&str>) {
     let ws = state.db().workspace(id);
     let Ok(ws) = ws else { return };
+    // Claiming would drop the prompt: it stays queued until the project is trusted.
+    let trusted = state.db().require_trusted_repo(&ws.repo_id, "starting the waiting task");
+    if let Err(e) = trusted {
+        eprintln!("{e:#}");
+        return;
+    }
     let mode = ws.after_mode.clone().unwrap_or_default();
     let base = state.db().repo(&ws.repo_id).map(|r| r.base_branch).unwrap_or_default();
     // Claim first so a merge event and a sweep cannot both send the prompt.

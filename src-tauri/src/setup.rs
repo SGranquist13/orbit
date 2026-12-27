@@ -305,6 +305,7 @@ pub async fn start_run(app: AppHandle, state: State<'_, AppState>, workspace_id:
     // A development server must see copied configuration and installed dependencies too.
     wait_complete(&workspace_id).await;
     let ws = state.db().workspace(&workspace_id).map_err(err)?;
+    state.db().require_trusted_repo(&ws.repo_id, "running the project's run script").map_err(err)?;
     let scripts = state.db().repo_scripts(&ws.repo_id).map_err(err)?;
     let script = scripts.run_script.filter(|s| !s.trim().is_empty()).ok_or("No run script configured")?;
     let mut map = relock(runs());
@@ -440,7 +441,7 @@ mod tests {
         let path = dir.path().join("state.db");
         let db = crate::db::Db::open(&path).unwrap();
         for id in ["one", "two"] {
-            db.insert_repo(&crate::db::Repo { id: id.into(), name: id.into(), path: dir.path().join(id).to_string_lossy().into(), base_branch: "main".into() }).unwrap();
+            db.insert_repo(&crate::db::Repo { id: id.into(), name: id.into(), path: dir.path().join(id).to_string_lossy().into(), base_branch: "main".into(), trusted: true }).unwrap();
         }
         assert!(db.repo_scripts("one").unwrap().setup_script.is_none());
         let scripts = RepoScripts { setup_script: Some("echo setup".into()), run_script: Some("echo run".into()), copy_globs: vec![".env*".into(), "config/**".into()] };

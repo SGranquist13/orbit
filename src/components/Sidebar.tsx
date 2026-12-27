@@ -16,13 +16,16 @@ import { diffTotals, useApp } from "../stores/app";
 import { usePrReview } from "../stores/prReview";
 import { useRelease } from "../stores/release";
 import { TargetBadge } from "./TargetBadge";
+import { askToTrust } from "./ProjectTrust";
 import {  OrbitMark, StatusDot, ThemeToggle, cn } from "./ui";
 
 export async function pickRepo() {
   try {
     const path = import.meta.env.DEV && !isTauri() ? "C:/code/relay" : await open({ directory: true, title: "Add a git repository" });
     if (typeof path !== "string") return null;
-    return await useApp.getState().addRepo(path);
+    const repo = await useApp.getState().addRepo(path);
+    if (!repo.trusted) askToTrust(repo.id);
+    return repo;
   } catch (e) {
     useApp.getState().setError(`Couldn’t add project. ${String(e)} Choose a local Git repository and try again.`);
     return null;

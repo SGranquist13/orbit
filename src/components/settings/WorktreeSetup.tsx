@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type RepoScripts } from "../../lib/ipc";
 import { useApp } from "../../stores/app";
-import { cn } from "../ui";
+import { Button, cn } from "../ui";
+import { askToTrust } from "../ProjectTrust";
 import { Row, Select, SubHeading, save, useSettings } from "./controls";
 
 const area =
@@ -81,6 +82,19 @@ export function WorktreeSetup() {
 
   return (
     <>
+      {repos.length > 0 && (
+        <>
+          <SubHeading>Trust</SubHeading>
+          {repos.map((r) => (
+            <Row key={r.id} label={r.name} description={r.trusted ? "Trusted: its agents, checks and scripts can run." : "Not trusted: files can be read and edited, but nothing from it runs."}>
+              <Button variant="outline" data-testid={`trust-${r.id}`} title={r.trusted ? "Also stops its agents, run scripts and terminals" : r.path}
+                onClick={() => (r.trusted ? void useApp.getState().setRepoTrusted(r.id, false) : askToTrust(r.id))}>
+                {r.trusted ? "Stop trusting" : "Trust project"}
+              </Button>
+            </Row>
+          ))}
+        </>
+      )}
       <SubHeading>Worktree setup</SubHeading>
       {repos.length === 0 ? (
         <p className="py-3 text-[12px] text-mute">Add a repository to set up its worktrees.</p>

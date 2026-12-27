@@ -615,7 +615,7 @@ mod tests {
     }
 
     fn repo(id: &str, name: &str) -> Repo {
-        Repo { id: id.into(), name: name.into(), path: format!("/{name}"), base_branch: "main".into() }
+        Repo { id: id.into(), name: name.into(), path: format!("/{name}"), base_branch: "main".into(), trusted: true }
     }
 
     fn event(ev: Value) -> Value {

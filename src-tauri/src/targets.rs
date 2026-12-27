@@ -324,7 +324,7 @@ mod tests {
     use super::*;
 
     fn repo() -> Repo {
-        Repo { id: "r".into(), name: "my repo".into(), path: "C:/src/my repo".into(), base_branch: "main".into() }
+        Repo { id: "r".into(), name: "my repo".into(), path: "C:/src/my repo".into(), base_branch: "main".into(), trusted: true }
     }
 
     fn placement<'a>(repo: &'a Repo, existing: bool, start: Option<&'a str>) -> Placement<'a> {

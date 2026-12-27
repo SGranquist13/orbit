@@ -83,6 +83,7 @@ pub async fn start_attempts(app: AppHandle, state: State<'_, AppState>, repo_id:
     if args.prompt.trim().is_empty() { return Err("Prompt is required".into()); }
     for a in &args.attempts { AgentKind::parse(&a.agent).ok_or("unknown agent")?; }
     let repo = state.db().repo(&args.repo_id).map_err(err)?;
+    state.db().require_trusted_repo(&args.repo_id, "starting attempts").map_err(err)?;
     let group = AttemptGroup { id: uuid::Uuid::new_v4().to_string(), prompt: args.prompt.clone(), repo_id: args.repo_id.clone(), created_at: db::now(), status: "running".into(), winner_workspace_id: None, workspace_ids: vec![], attempts: vec![] };
     state.db().insert_attempt_group(&group, args.attempts.len()).map_err(err)?;
     let slug = git::slugify(&args.prompt);
@@ -137,7 +138,6 @@ pub fn finish_turn(app: &AppHandle, state: &AppState, workspace: &str, event: &A
         let group = state.db().attempt_group(&id);
         let Ok(group) = group else { return };
         if group.status != "running" { return; }
-        let options = trunk::run_options(&state);
         let mut jobs = vec![];
         for attempt in group.attempts {
             let ws = state.db().workspace(&attempt.workspace_id);
@@ -145,10 +145,11 @@ pub fn finish_turn(app: &AppHandle, state: &AppState, workspace: &str, event: &A
             let command = trunk::resolve_command(&state, &ws);
             let base = state.db().repo(&ws.repo_id).map(|r| r.base_branch);
             let Ok(base) = base else { continue };
+            let st = state.clone();
             jobs.push(tauri::async_runtime::spawn_blocking(move || {
                 let checks = match command {
                     None => CheckStatus::None,
-                    Some(cmd) => match checks::run(Path::new(&ws.path), &cmd, options).kind {
+                    Some(cmd) => match crate::turn_checks::run_check(&st, Path::new(&ws.path), &cmd).kind {
                         checks::CheckKind::Pass => CheckStatus::Pass,
                         checks::CheckKind::TimedOut => CheckStatus::TimedOut,
                         _ => CheckStatus::Fail,
@@ -310,7 +311,7 @@ mod tests {
     #[test]
     fn cancelled_group_ignores_late_completion_and_workspace_link_round_trips() {
         let db = db::Db::memory();
-        db.insert_repo(&db::Repo { id: "r".into(), name: "repo".into(), path: "repo".into(), base_branch: "main".into() }).unwrap();
+        db.insert_repo(&db::Repo { id: "r".into(), name: "repo".into(), path: "repo".into(), base_branch: "main".into(), trusted: true }).unwrap();
         db.insert_workspace(&db::Workspace { id: "a".into(), repo_id: "r".into(), attempt_group: Some("g".into()), ..Default::default() }).unwrap();
         assert_eq!(db.workspace("a").unwrap().attempt_group.as_deref(), Some("g"));
         let group = AttemptGroup { id: "g".into(), prompt: "fix".into(), repo_id: "r".into(), created_at: 1, status: "running".into(), winner_workspace_id: None, workspace_ids: vec![], attempts: vec![] };

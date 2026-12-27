@@ -242,6 +242,7 @@ export function createHarness({ scratch, port = 9333, only, selected, catalog })
   async function withTempRepo(dir, fn) {
     const existing = (await invoke("list_repos")).some((r) => samePath(r.path, dir));
     const row = await invoke("add_repo", { path: dir });
+    await invoke("set_repo_trusted", { repoId: row.id, trusted: true });
     try { return await fn(row); }
     finally { if (!existing) await removeRepo(row.id); }
   }

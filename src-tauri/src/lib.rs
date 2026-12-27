@@ -47,6 +47,7 @@ mod report;
 mod attempts;
 mod handoff_brief;
 mod trunk;
+mod trust;
 mod targets;
 mod forecast;
 mod deps;
@@ -411,6 +412,7 @@ fn automation_defaults_to_limited_access_and_quotes_external_data() {
 
 fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: bool) -> anyhow::Result<SessionHandle> {
     state.db().require_access()?;
+    state.db().require_trusted_repo(&ws.repo_id, "starting an agent")?;
     let mut settings = state.settings();
     let capped = cap_automation(&mut settings, automated);
     {
@@ -580,6 +582,7 @@ async fn add_repo(state: State<'_, AppState>, path: String) -> CmdResult<Repo> {
             name,
             base_branch: git::default_branch(&top),
             path: top.to_string_lossy().to_string(),
+            trusted: false,
         })
     })
     .await
@@ -589,6 +592,26 @@ async fn add_repo(state: State<'_, AppState>, path: String) -> CmdResult<Repo> {
         return Ok(existing);
     }
     db.insert_repo(&repo).map_err(err)?;
+    Ok(repo)
+}
+
+/// Records the user's trust decision. Withdrawing it also stops what the project is running.
+#[tauri::command]
+async fn set_repo_trusted(app: AppHandle, state: State<'_, AppState>, repo_id: String, trusted: bool) -> CmdResult<Repo> {
+    let repo = state.db().set_repo_trusted(&repo_id, trusted).map_err(err)?;
+    if !trusted {
+        let mut workspaces = state.db().all_workspaces().map_err(err)?;
+        workspaces.retain(|w| w.repo_id == repo_id);
+        for ws in workspaces {
+            goals::pause_workspace(&app, &state, &ws.id, "Project no longer trusted");
+            stop_session(state.clone(), ws.id.clone());
+            setup::stop_run(app.clone(), ws.id.clone());
+            if ws.status == "running" {
+                on_agent_event(&app, &state, &ws.id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: true, error: Some("Stopped: the project is no longer trusted.".into()), interrupted: true });
+            }
+        }
+        code::pty::close_untrusted(&state);
+    }
     Ok(repo)
 }
 
@@ -626,6 +649,8 @@ pub(crate) async fn create_workspace_on(app: &AppHandle, state: &AppState, args:
     let NewWorkspaceArgs { repo_id, name, agent, model, issue_number, profile, routine_id, branch_prefix, start_ref, attempt_group, branch_suffix, branch, existing_branch } = args;
     AgentKind::parse(&agent).ok_or("unknown agent")?;
     let repo = state.db().repo(&repo_id).map_err(err)?;
+    // Before any worktree exists.
+    state.db().require_trusted_repo(&repo_id, "creating a workspace").map_err(err)?;
     let target = match target_id.as_deref().filter(|t| !t.is_empty()) {
         Some(id) => Some(state.db().target(id).map_err(|_| "That target no longer exists".to_string())?),
         None => None,
@@ -1039,6 +1064,8 @@ fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: 
     let _sending = updates::sending()?;
     let automated = origin.as_deref() == Some("slack") || skill.as_deref() == Some(pr_comments::ORBIT_SKILL);
     let ws = state.db().workspace(id)?;
+    // Refused before the message is recorded, and before a setup wait.
+    state.db().require_trusted_repo(&ws.repo_id, "sending to the agent")?;
     let split_or_goal = matches!(skill.as_deref(), Some(orchestrator::ORBIT_SKILL | goals::ORBIT_SKILL));
     let payload = if origin.as_deref() == Some("slack") { external_data("Slack", &payload) } else { payload };
     on_agent_event(app, state, id, AgentEvent::UserMessage { text: display, skill, images: images.clone(), files: files.clone(), origin });
@@ -1396,6 +1423,7 @@ async fn compact_session(app: AppHandle, state: State<'_, AppState>, id: String)
     if ws.agent_session_id.is_none() {
         return Err("Nothing to compact yet".into());
     }
+    state.db().require_trusted_repo(&ws.repo_id, "compacting the session").map_err(err)?;
     on_agent_event(&app, &state, &id, AgentEvent::UserMessage { text: "/compact".into(), skill: None, images: vec![], files: vec![], origin: None });
     let handle = ensure_session(&app, &state, &ws, false).map_err(err)?;
     if !handle.send(Command::Compact) {
@@ -1823,6 +1851,8 @@ async fn restore_workspace(app: AppHandle, state: State<'_, AppState>, id: Strin
         return Err(format!("{}: restoring an archived remote workspace", agent::transport::NOT_AVAILABLE));
     }
     if !Path::new(&ws.path).is_dir() {
+        // A new worktree runs the repository's checkout hooks and filters.
+        state.db().require_trusted_repo(&ws.repo_id, "recreating the worktree").map_err(err)?;
         let repo = state.db().repo(&ws.repo_id).map_err(err)?;
         let (repo_path, wt, branch) = (PathBuf::from(repo.path), PathBuf::from(&ws.path), ws.branch.clone());
         tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
@@ -2065,6 +2095,7 @@ pub fn run() {
             attempts::cancel_attempts,
             list_repos,
             add_repo,
+            set_repo_trusted,
             list_workspaces,
             create_workspace,
             send_message,
@@ -2339,7 +2370,7 @@ mod tests {
         std::fs::write(wt.join("scratch.txt"), "precious").unwrap();
 
         let db = Db::memory();
-        db.insert_repo(&Repo { id: "r".into(), name: "repo".into(), base_branch: "main".into(), path: repo.to_string_lossy().to_string() }).unwrap();
+        db.insert_repo(&Repo { id: "r".into(), name: "repo".into(), base_branch: "main".into(), path: repo.to_string_lossy().to_string(), trusted: true }).unwrap();
         let ws = Workspace {
             id: "w".into(), repo_id: "r".into(), name: "task".into(), branch: "w".into(), path: wt.to_string_lossy().to_string(),
             agent: "claude".into(), status: "idle".into(), ..Default::default()

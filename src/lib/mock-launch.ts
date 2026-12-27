@@ -19,7 +19,7 @@ const min = 60_000;
 const hour = 3_600_000;
 
 const REPOS: Repo[] = [
-  { id: "r1", name: "relay", path: "C:/code/relay", baseBranch: "main" },
+  { id: "r1", name: "relay", path: "C:/code/relay", baseBranch: "main", trusted: true },
 ];
 
 // [id, repo, name, agent, status, profile, issue, ageMin, seenSeq]

@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowUp, GripVertical, Play, Plus, Trash2 } from "lucide-react";
+import { UNTRUSTED_NOTE } from "../lib/trust";
 import { useCallback, useEffect, useState } from "react";
 import { backlogApi, type AgentKind, type BacklogItem } from "../lib/ipc";
 import { timeAgo } from "../lib/attention";
@@ -107,6 +108,9 @@ export function Backlog() {
         ) : (
           <div className="mx-auto max-w-[760px] space-y-5">
             <AddItem repoId={repoId} onAdded={() => void refresh()} />
+            {repos.find((r) => r.id === repoId)?.trusted === false && (
+              <p className="text-[12px] text-warn">{UNTRUSTED_NOTE} Queued items wait here.</p>
+            )}
             <section>
               <h2 className="mb-2 text-[13px] font-semibold text-fg">Queue</h2>
               {queued.length === 0 ? (

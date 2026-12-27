@@ -336,7 +336,7 @@ mod tests {
     #[test]
     fn install_is_refused_while_an_agent_runs() {
         let db = crate::db::Db::memory();
-        db.insert_repo(&crate::db::Repo { id: "r".into(), name: "repo".into(), base_branch: "main".into(), path: "p".into() }).unwrap();
+        db.insert_repo(&crate::db::Repo { id: "r".into(), name: "repo".into(), base_branch: "main".into(), path: "p".into(), trusted: true }).unwrap();
         let ws = Workspace { id: "w".into(), repo_id: "r".into(), name: "Fix login".into(), agent: "claude".into(), status: "idle".into(), ..Default::default() };
         db.insert_workspace(&ws).unwrap();
         assert!(refuse_running(&db.workspaces().unwrap()).is_ok());

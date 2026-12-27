@@ -1,6 +1,7 @@
 import { actionFailure, errorDetail, recoveryHint } from "./lib/actionErrors";
 import { Button } from "./components/ui";
 import { Postmortem } from "./components/Postmortem";
+import { TrustDialog } from "./components/ProjectTrust";
 import { ShareRun } from "./components/ShareRun";
 import { X } from "lucide-react";
 import { Suspense, lazy, useEffect, useState } from "react";
@@ -147,6 +148,7 @@ export default function App() {
 
       {paletteOpen && <Palette />}
       <ShareRun />
+      <TrustDialog />
       <Postmortem />
       <ReleasePanel />
       {ticketOpen && <Lazy fallback={null}><NewTicket /></Lazy>}

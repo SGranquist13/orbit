@@ -11,7 +11,7 @@ import { explorerAction, type ExplorerAction } from "./code/Explorer";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { Command } from "cmdk";
 import { useEffect, useState } from "react";
-import { Headphones, Layers, Mic, Volume2, SquareArrowOutUpRight, AlarmClock, Archive, CalendarClock, Check, Cpu, FolderPlus, FolderSymlink, Gauge, GitBranch, GitMerge, GitPullRequest, History, ListChecks, Minimize2, Package, Paperclip, Play, Plug, Plus, Rocket, Server, RotateCcw, ScanSearch, Shrink, Smartphone, Sparkles, Square, Tag, Trash2, Undo2, UserRound, Zap, Download } from "lucide-react";
+import { Headphones, Layers, Mic, Volume2, SquareArrowOutUpRight, AlarmClock, Archive, CalendarClock, Check, Cpu, FolderPlus, FolderSymlink, Gauge, GitBranch, GitMerge, GitPullRequest, History, ListChecks, Minimize2, Package, Paperclip, Play, Plug, Plus, Rocket, Server, RotateCcw, ScanSearch, Shrink, Smartphone, Sparkles, Square, Tag, Trash2, Undo2, UserRound, Zap, Download, ShieldCheck } from "lucide-react";
 import { snoozeOptions } from "../lib/attention";
 import { confirmAction } from "../lib/confirm";
 import { openSelectedInEditor } from "../lib/openEditor";
@@ -26,6 +26,7 @@ import { startDevServer, stopDevServer } from "../stores/scripts";
 import { useVoice } from "../stores/voice";
 import { pickAttachFolder, requestAttachImage } from "./Chat";
 import { pickRepo } from "./Sidebar";
+import { askToTrust } from "./ProjectTrust";
 import { cancelWaiting } from "../lib/waiting";
 import { debugFromClipboard } from "../lib/debugPaste";
 import { AgentIcon, StatusDot } from "./ui";
@@ -224,6 +225,11 @@ export function Palette() {
             <Command.Item className={item} onSelect={run(() => void pickRepo())}>
               <FolderPlus className="size-3.5" /> Add repository
             </Command.Item>
+            {repos.filter((r) => !r.trusted).map((r) => (
+              <Command.Item key={r.id} className={item} value={`Trust project ${r.name} ${r.path}`} onSelect={run(() => askToTrust(r.id))}>
+                <ShieldCheck className="size-3.5" /> Trust project: {r.name}
+              </Command.Item>
+            ))}
             {selectedId && (
               <>
                 <Command.Item

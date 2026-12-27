@@ -6,7 +6,7 @@
 //! per workspace and is lost on restart.
 
 use crate::agent::{AgentEvent, Command};
-use crate::checks::{self, CheckKind, CheckResult};
+use crate::checks::{CheckKind, CheckResult};
 use crate::db::Workspace;
 use crate::trunk;
 use crate::{emit_workspace, err, git, AppState, CmdResult};
@@ -702,12 +702,12 @@ async fn apply_loop(app: AppHandle, state: AppState, ws_id: String, ids: Vec<Str
 
         set_row(&app, &ws_id, &id, |r| r.status = "checking".into());
         let (wt2, pre2, title, cmd2) = (wt.clone(), pre.clone(), c.title.clone(), cmd.clone());
-        let opts = trunk::run_options(&state);
+        let st = state.clone();
         let step = tauri::async_runtime::spawn_blocking(move || {
             finish_step(&wt2, &pre2, &title, || match &cmd2 {
                 None => (CheckOutcome::NotConfigured, None),
                 Some(cmd) => {
-                    let r = checks::run(&wt2, cmd, opts);
+                    let r = crate::turn_checks::run_check(&st, &wt2, cmd);
                     (CheckOutcome::Ran(r.kind), Some(r))
                 }
             })
@@ -786,6 +786,7 @@ fn begin_find(app: &AppHandle, state: &AppState, ws: &Workspace) -> CmdResult<St
     if matches!(snapshot(&ws.id).phase, Phase::Finding | Phase::Applying) {
         return Err("Simplify is already running for this workspace".into());
     }
+    state.db().require_trusted_repo(&ws.repo_id, "running Simplify").map_err(err)?;
     let base = state.db().repo(&ws.repo_id).map_err(err)?.base_branch;
     let cmd = trunk::resolve_command(state, ws);
     update(app, &ws.id, |r| {
@@ -846,6 +847,7 @@ pub async fn simplify_apply(app: AppHandle, state: State<'_, AppState>, workspac
 /// Everything before the first edit turn: guards, a clean tree, and the state flipped to Applying.
 async fn begin_apply(app: &AppHandle, state: &AppState, ws: &Workspace, candidate_ids: &[String]) -> CmdResult<(Vec<String>, Arc<AtomicBool>, Arc<Notify>)> {
     let workspace_id = ws.id.clone();
+    state.db().require_trusted_repo(&ws.repo_id, "running Simplify").map_err(err)?;
     if ws.status == "running" {
         return Err("Wait for the current turn to finish before applying".into());
     }

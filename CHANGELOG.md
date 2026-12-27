@@ -8,6 +8,7 @@ Track active agents in What's cooking, start tasks from New chat and decide what
 - Preview — Choose a project and agent in New chat. Open Options for model, issue and split controls. The sidebar shows Recents or Projects at a time. Pin frequent workspaces, search commands and chats together, find previous work in Inbox → Library and manage tools from Plugins.
 - Preview — Paper and Void have separate surface and text colours. The composer shows the current access level and lets you change models between turns.
 - Preview — New installations require an access choice. Existing installations keep their settings. Slack and automatic review comment tasks start with limited permissions unless explicitly allowed to use the normal access setting.
+- Preview: project trust. A newly added repository runs no agents, checks, scripts or terminals until you trust it. Projects you already had stay trusted.
 - Preview — Windows protects selected credentials with DPAPI. Database upgrades retain snapshots. Settings can copy local diagnostics.
 - Preview — Long conversations load in pages. Failed sends preserve drafts, and interrupted split tasks can recover after a restart.
 - Preview: in-app updates, off by default, for builds made with an update signing key. Settings > About can check GitHub for a newer version and install it after you confirm.

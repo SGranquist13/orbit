@@ -272,7 +272,8 @@ export async function batchD({ h, mkWs, selectWsInSidebar, withSettings, openSet
       git(dir, "remote", "add", "origin", bare);
       git(dir, "push", "-q", "origin", "main");
     }
-    return (await invoke("list_repos")).find((r) => path.resolve(r.path) === path.resolve(dir)) ?? (await invoke("add_repo", { path: dir }));
+    const found = (await invoke("list_repos")).find((r) => path.resolve(r.path) === path.resolve(dir)) ?? (await invoke("add_repo", { path: dir }));
+    return invoke("set_repo_trusted", { repoId: found.id, trusted: true });
   };
   const remoteTurn = async (targetInput, workspaceName, onWorkspace) => {
     const row = await remoteRepo();

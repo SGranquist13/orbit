@@ -93,7 +93,8 @@ await h.launch();
     await h.js(`document.querySelector('[data-access-choice="full"]').click()`);
     await h.until("scratch access saved", async () => !(await h.invoke("get_settings")).accessPending, 10000, 200);
   }
-await h.invoke("add_repo", { path: repo });
+const added = await h.invoke("add_repo", { path: repo });
+await h.invoke("set_repo_trusted", { repoId: added.id, trusted: true });
 h.setMainRepo(repo);
 await h.js(`location.reload()`);
 await sleep(1500);

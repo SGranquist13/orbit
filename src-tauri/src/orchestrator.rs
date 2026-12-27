@@ -670,6 +670,7 @@ pub async fn orchestrate_start(
         let _guard = ADVANCE.lock().await;
         let mut o = load(&state, &id)?;
         state.db().require_access().map_err(err)?;
+        state.db().require_trusted_repo(&o.repo_id, "starting the split").map_err(err)?;
         let resume = if o.status == "paused" {
             state.db().live_workspace(&o.lead_workspace_id).map_err(err)?;
             prepare_resume(&mut o)?

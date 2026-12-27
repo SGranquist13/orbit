@@ -132,7 +132,8 @@ await step("boots-real-backend", async () => {
 }, { always: true });
 
 await step("add-repo", async () => {
-  await invoke("add_repo", { path: repo }); // the UI path uses a native folder picker
+  const added = await invoke("add_repo", { path: repo }); // the UI path uses a native folder picker
+  await invoke("set_repo_trusted", { repoId: added.id, trusted: true });
   h.setMainRepo(repo);
   await js(`location.reload()`);
   await sleep(1500);

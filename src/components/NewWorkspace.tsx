@@ -3,7 +3,7 @@ import { OrbitHero } from "./OrbitHero";
 import { GitFork, CircleDot, SlidersHorizontal } from "lucide-react";
 import { GoalFields, goalChecks } from "./Goal";
 import { goalApi, orchestratorApi } from "../lib/ipc";
-import { FolderPlus, Lock, LoaderCircle, X } from "lucide-react";
+import { FolderPlus, Lock, LoaderCircle, ShieldAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type AgentKind, type Profile, type Template } from "../lib/ipc";
 import { IMAGE_INTRO } from "../lib/debugPrompt";
@@ -13,6 +13,8 @@ import { useApp } from "../stores/app";
 import { useTargets } from "../stores/targets";
 import { REMOTE_NOTE } from "./TargetBadge";
 import { pickRepo } from "./Sidebar";
+import { askToTrust } from "./ProjectTrust";
+import { UNTRUSTED_NOTE } from "../lib/trust";
 import { AgentIcon, Button, IconButton, agentLabel, cn } from "./ui";
 
 /** First line of the prompt, trimmed to a sidebar-friendly title. */
@@ -99,6 +101,7 @@ export function NewWorkspace() {
   const waiting = !!after && !orchestrate && !goalMode && !!prompt.trim();
   const withImage = !!image && !orchestrate && !goalMode && !waiting;
   const attempts = !orchestrate && !goalMode && !waiting && !withImage && count > 1 && !!prompt.trim();
+  const untrusted = repos.find((r) => r.id === repoId)?.trusted === false;
 
   useEffect(() => {
     if (!repos.some((r) => r.id === repoId)) setRepoId(selectedRepo ?? repos[0]?.id ?? "");
@@ -144,7 +147,7 @@ export function NewWorkspace() {
   const close = () => useApp.getState().setNewWorkspaceOpen(false);
 
   const create = async () => {
-    if (!repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || (!!after && !goalMode && !orchestrate && !prompt.trim())) return;
+    if (!repoId || untrusted || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || (!!after && !goalMode && !orchestrate && !prompt.trim())) return;
     if (remote && (orchestrate || goalMode || count > 1 || !!image || !!after)) {
       useApp.getState().setError(`${REMOTE_NOTE}: goals, orchestration, several attempts, screenshots and "start after" run on this PC only`);
       return;
@@ -279,12 +282,19 @@ export function NewWorkspace() {
           <Button data-testid="workspace-options" aria-expanded={options} aria-controls="workspace-options" className="text-dim" onClick={() => setOptions(!options)}>
             <SlidersHorizontal className="size-3.5" />Options
           </Button>
-          <Button variant="primary" title="Ctrl+Enter" onClick={() => void create()} disabled={(goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || !repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (!!after && !goalMode && !orchestrate && !prompt.trim())}>
+          <Button variant="primary" title={untrusted ? UNTRUSTED_NOTE : "Ctrl+Enter"} onClick={() => void create()} disabled={untrusted || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || !repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (!!after && !goalMode && !orchestrate && !prompt.trim())}>
             {busy && <LoaderCircle className="size-3.5 animate-spin" />}
             {orchestrate ? "Plan parts" : waiting ? "Queue" : attempts ? `Start ${count} attempts` : prompt.trim() || withImage ? "Start" : "Create"}
           </Button>
           </div>
         </div>
+        {untrusted && (
+          <div data-testid="untrusted-project" className="flex shrink-0 items-center gap-2 px-2 py-2 text-[12px] text-dim">
+            <ShieldAlert className="size-3.5 shrink-0 text-warn" />
+            <span className="min-w-0 flex-1">{UNTRUSTED_NOTE}</span>
+            <Button variant="outline" onClick={() => askToTrust(repoId)}>Trust project</Button>
+          </div>
+        )}
         {orchestrate && <p className="px-2 py-2 text-[12px] text-dim">Review the proposed parts, agents and dependencies before starting.</p>}
         {!options && (model && model !== defaultModelFor(agent, settings) || name || template || profile || remote || after || goalMode || count > 1) && <button className="truncate text-left text-[12px] text-dim" onClick={() => setOptions(true)}>
           {[model && model !== defaultModelFor(agent, settings) && (modelLabelFor(agent,model,modelLists) || model),name,template?.name,profile?.name,remote && "Remote",after && "Waiting",goalMode && "Goal",count > 1 && count+" attempts"].filter(Boolean).join(" · ")}

@@ -43,6 +43,8 @@ export interface Repo {
   name: string;
   path: string;
   baseBranch: string;
+  /** Agents, checks, scripts and terminals only run for trusted projects. */
+  trusted: boolean;
 }
 
 export interface Workspace {
@@ -1017,6 +1019,7 @@ export const api = {
   cleanupMergedWorktrees: (dryRun: boolean) => invoke<CleanupCandidate[]>("cleanup_merged_worktrees", { dryRun }),
   listRepos: () => invoke<Repo[]>("list_repos"),
   addRepo: (path: string) => invoke<Repo>("add_repo", { path }),
+  setRepoTrusted: (repoId: string, trusted: boolean) => invoke<Repo>("set_repo_trusted", { repoId, trusted }),
   listWorkspaces: () => invoke<Workspace[]>("list_workspaces"),
   createWorkspace: (args: CreateWorkspaceArgs) => invoke<Workspace>("create_workspace", { ...args }),
   sendMessage: (id: string, text: string, images?: ImageRef[], files?: FileRef[]) =>
