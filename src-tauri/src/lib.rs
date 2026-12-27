@@ -2151,6 +2151,43 @@ fn a_busy_port_says_how_to_free_it() {
     assert_eq!(port_hint("permission denied"), "");
 }
 
+/// Takes the home's lock, held while the returned file is open; the OS releases it if Orbit crashes.
+/// None when another Orbit has it. Waits a moment, for a process that is still closing.
+fn lock_home(home: &Path, wait: std::time::Duration) -> anyhow::Result<Option<std::fs::File>> {
+    use anyhow::Context;
+    std::fs::create_dir_all(home).with_context(|| format!("could not create {}", home.display()))?;
+    let path = home.join("orbit.lock");
+    let file = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(&path)
+        .with_context(|| format!("could not open {}", path.display()))?;
+    let start = std::time::Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(std::fs::TryLockError::WouldBlock) if start.elapsed() < wait => std::thread::sleep(std::time::Duration::from_millis(100)),
+            Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
+            Err(std::fs::TryLockError::Error(e)) => return Err(anyhow::Error::new(e).context(format!("could not lock {}", path.display()))),
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn only_one_orbit_can_hold_a_home() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (home, other) = (tmp.path().join("a"), tmp.path().join("b"));
+    let now = std::time::Duration::ZERO;
+    let first = lock_home(&home, now).unwrap().unwrap();
+    assert!(lock_home(&home, now).unwrap().is_none());
+    assert!(lock_home(&other, now).unwrap().is_some(), "each home has its own lock");
+    // A restart: the old process lets go while the new one waits.
+    let closing = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        drop(first);
+    });
+    assert!(lock_home(&home, std::time::Duration::from_secs(5)).unwrap().is_some());
+    closing.join().unwrap();
+}
+
 /// A native dialog for failures that happen before any window exists.
 fn startup_dialog(app: &tauri::App<Runtime>, kind: tauri_plugin_dialog::MessageDialogKind, message: String) {
     use tauri_plugin_dialog::DialogExt;
@@ -2198,7 +2235,15 @@ pub fn run() {
             let started = std::env::var_os("ORBIT_HOME")
                 .map(|h| Ok(PathBuf::from(h)))
                 .unwrap_or_else(default_home)
-                .and_then(|home| open_db(&home).map(|(db, aside)| (home, db, aside)));
+                .and_then(|home| {
+                    // Before anything touches the home: a second Orbit would end the first one's turns.
+                    let Some(lock) = lock_home(&home, std::time::Duration::from_secs(5))? else {
+                        startup_dialog(app, tauri_plugin_dialog::MessageDialogKind::Info, "Orbit is already open.".into());
+                        std::process::exit(0);
+                    };
+                    app.manage(lock);
+                    open_db(&home).map(|(db, aside)| (home, db, aside))
+                });
             let (home, db, aside) = match started {
                 Ok(v) => v,
                 Err(e) => {
