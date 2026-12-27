@@ -747,6 +747,8 @@ pub async fn sync_now(app: AppHandle, state: State<'_, AppState>, workspace_id: 
     if ws.status == "running" {
         return Err("Wait for the current turn to finish before syncing".into());
     }
+    // A rebase runs the repository's hooks and filters.
+    state.db().require_trusted_repo(&ws.repo_id, "syncing this chat").map_err(err)?;
     sync_repo(&app, &state, &ws.repo_id, &[], Some(&ws.id)).await;
     let latest = state.db().workspace(&workspace_id).map_err(err);
     latest

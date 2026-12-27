@@ -140,6 +140,13 @@ async fn run_checks() {
     assert!(!rig.work("ran.txt").exists());
 }
 
+/// Sync rebases, which runs the project's hooks and filters.
+#[tokio::test(flavor = "multi_thread")]
+async fn sync_now() {
+    let rig = untrusted();
+    refused(crate::trunk::sync_now(rig.handle(), rig.state_of(), rig.ws.clone()).await, "syncing this chat");
+}
+
 /// A commit runs the project's hooks, so the end of a turn must not save one.
 #[tokio::test(flavor = "multi_thread")]
 async fn save_point() {
