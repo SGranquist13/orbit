@@ -477,6 +477,33 @@ fn attachment_from_row(r: &Row) -> rusqlite::Result<Attachment> {
 
 /// Additive schema changes for databases created by older builds.
 #[test]
+fn startup_records_each_cut_off_turn_once() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("state.db");
+    let db = Db::open(&path)?;
+    db.insert_repo(&Repo{id:"r".into(),name:"repo".into(),path:"dir".into(),base_branch:"main".into(), trusted: true})?;
+    for (id, status) in [("cut", "running"), ("done", "done"), ("idle", "idle"), ("goal", "running"), ("lead", "running"), ("part", "running")] {
+        db.insert_workspace(&Workspace{id:id.into(),repo_id:"r".into(),status:status.into(),..Default::default()})?;
+    }
+    db.conn.execute_batch("INSERT INTO goals (id,workspace_id,objective,status,started_at,updated_at) VALUES ('g','goal','x','running',0,0);
+        INSERT INTO orchestrations VALUES ('o','r','lead','p','s','running',0,0,NULL);
+        INSERT INTO orchestration_parts (id,orchestration_id,idx,title,brief,agent,depends_on,files,checks,workspace_id,status,attempts,created_at,updated_at) VALUES ('p','o',0,'t','b','claude','[]','[]','[]','part','running',1,0,0);")?;
+    drop(db);
+    drop(Db::open(&path)?);
+    let db = Db::open(&path)?;
+    let events = db.events("cut")?;
+    assert_eq!(events.len(), 1);
+    assert!(matches!(&events[0].event, AgentEvent::TurnCompleted { interrupted: true, is_error: false, error: Some(e), .. } if e.starts_with("Orbit closed")));
+    assert_eq!(db.workspace("cut")?.status, "idle");
+    for id in ["done", "idle", "lead", "part"] {
+        assert!(db.events(id)?.is_empty(), "{id}");
+    }
+    let goal = db.events("goal")?;
+    assert!(matches!(goal.as_slice(), [StoredEvent { event: AgentEvent::Goal { .. }, .. }]));
+    Ok(())
+}
+
+#[test]
 fn model_changes_require_an_idle_workspace() {
     let db = Db::memory();
     db.insert_repo(&Repo{id:"r".into(),name:"repo".into(),path:"dir".into(),base_branch:"main".into(), trusted: true}).unwrap();
@@ -657,6 +684,20 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
 impl Db {
     fn pause_interrupted_work_on(conn: &Connection) -> anyhow::Result<()> {
         let tx = conn.unchecked_transaction()?;
+        // Say why each cut-off turn ended. Running goals and splits record their own restart message.
+        // Written straight to the transcript so nothing notifies, checks or saves.
+        let cut_off = AgentEvent::TurnCompleted {
+            duration_ms: None, cost_usd: None, is_error: false, interrupted: true,
+            error: Some("Orbit closed before this turn finished. Send a message to continue the session.".into()),
+        };
+        tx.execute(
+            "INSERT INTO events (workspace_id,ts,payload) SELECT w.id, ?1, ?2 FROM workspaces w
+             WHERE w.status='running'
+               AND NOT EXISTS (SELECT 1 FROM goals g WHERE g.workspace_id=w.id AND g.status='running')
+               AND NOT EXISTS (SELECT 1 FROM orchestrations o WHERE o.status IN ('running','merging','planning')
+                 AND (o.lead_workspace_id=w.id OR o.id IN (SELECT orchestration_id FROM orchestration_parts p WHERE p.workspace_id=w.id OR p.reviewer_workspace_id=w.id)))",
+            params![now(), serde_json::to_string(&cut_off)?],
+        )?;
         let running = tx
             .prepare("SELECT * FROM goals WHERE status='running'")?
             .query_map([], Self::goal_row)?
@@ -679,6 +720,9 @@ impl Db {
         // explicit Resume command can continue work on the saved branches.
         tx.execute("UPDATE orchestrations SET status='paused', error='Orbit restarted. Review the saved work before resuming. Resume can run agents and checks.', updated_at=?1 WHERE status IN ('running','merging')", [now()])?;
         tx.execute("UPDATE orchestrations SET status='failed', error='Orbit restarted before the plan was ready. Start a new split.', updated_at=?1 WHERE status='planning'", [now()])?;
+        // Agents can't survive an app restart; anything mid-run is now idle. Same transaction as the
+        // transcript line above, so each cut-off turn is recorded exactly once.
+        tx.execute("UPDATE workspaces SET status = 'idle' WHERE status = 'running'", [])?;
         tx.commit()?;
         Ok(())
     }
@@ -790,8 +834,6 @@ impl Db {
         let settings: Option<String> = conn.query_row("SELECT value FROM settings WHERE key='app_settings'", [], |r| r.get(0)).optional()?;
         if let Some(value) = settings { crate::secrets::open("app_settings", value)?; }
         Self::pause_interrupted_work_on(&conn)?;
-        // Agents can't survive an app restart; anything mid-run is now idle.
-        conn.execute("UPDATE workspaces SET status = 'idle' WHERE status = 'running'", [])?;
         let transcript_fts = crate::transcript_search::initialize(&conn)?;
         Ok(Self { conn, transcript_fts })
     }

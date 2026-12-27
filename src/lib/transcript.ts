@@ -30,6 +30,8 @@ export type Block =
       tokens: number | null;
       error: string | null;
       interrupted: boolean;
+      /** Why the turn was cut off, when the user didn't stop it. */
+      note?: string;
     }
   | { kind: "plan"; key: string; done: number; total: number }
   | { kind: "handoffBrief"; key: string; text: string; fallback: boolean }
@@ -129,6 +131,7 @@ export function fold(events: StoredEvent[]): Block[] {
           tokens: turnTokens,
           error: ev.isError ? withNextStep(ev.error ?? "Turn failed") : null,
           interrupted: !!ev.interrupted,
+          note: ev.interrupted && !ev.isError ? (ev.error ?? undefined) : undefined,
         });
         turnTokens = null;
         break;

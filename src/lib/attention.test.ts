@@ -102,3 +102,8 @@ test("a held approval outranks everything, even while the workspace reads runnin
   expect(hasApproval(pending, "other")).toBe(false);
   expect(hasApproval([], "w")).toBe(false);
 });
+
+test("an interrupted turn is not reported as finished", () => {
+  const unseen = { ...summary, lastSeq: 11, lastTurnSeq: 11, lastTurnInterrupted: true };
+  expect(attentionReason({ ...ws, status: "idle" }, unseen, null, undefined, null)).toBeNull();
+});

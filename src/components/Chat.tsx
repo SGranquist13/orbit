@@ -619,7 +619,7 @@ const BlockView = memo(function BlockView({ block, wsId }: { block: Block; wsId:
         <div data-turn-end className="flex items-center gap-3 text-[11px] font-medium tabular-nums text-mute">
           {block.interrupted ? (
             <span className="flex items-center gap-1.5 text-mute">
-              <Square className="size-2.5 fill-current" /> Interrupted
+              <Square className="size-2.5 fill-current" /> {block.note ?? "Interrupted"}
             </span>
           ) : block.error ? (
             <span role="alert" className="selectable flex flex-1 items-start gap-2 rounded-md border-l-2 border-bad bg-panel p-3 text-[13px] text-bad">

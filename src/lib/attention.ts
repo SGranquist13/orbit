@@ -129,7 +129,7 @@ export function attentionReason(
   if (reviewBugCount(review) > 0) return "review";
   if (summary.lastTurnSeq > 0 && contextAlmostFull(context)) return "contextFull";
   if (goal?.status === "done" && unseen) return "goalDone";
-  if (unseen && summary.lastTurnSeq > ws.seenSeq) return "done";
+  if (unseen && summary.lastTurnSeq > ws.seenSeq && !summary.lastTurnInterrupted) return "done";
   if (isStale(ws, staleLimits)) return "stale";
   return null;
 }

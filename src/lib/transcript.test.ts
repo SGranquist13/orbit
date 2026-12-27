@@ -109,3 +109,9 @@ test("a failed turn is shown once, with a next step", () => {
   expect(errors[0].includes("Sign in again")).toBe(true);
   expect(errors[1].includes("Send a message to try again")).toBe(true);
 });
+
+test("a turn cut off by closing Orbit says why; a stopped turn stays plain", () => {
+  const end = (error: string | null) => ({ type: "turnCompleted" as const, durationMs: null, costUsd: null, isError: false, interrupted: true, error });
+  const blocks = fold([{ seq: 1, ts: 0, event: end("Orbit closed before this turn finished.") }, { seq: 2, ts: 0, event: end(null) }]);
+  expect(blocks.map((b) => (b.kind === "turnEnd" ? b.note : ""))).toEqual(["Orbit closed before this turn finished.", undefined]);
+});
