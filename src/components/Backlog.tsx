@@ -101,14 +101,14 @@ export function Backlog() {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
         {!repoId ? (
-          <p className="text-[12.5px] text-mute">Add a repository first.</p>
+          <p className="text-[13px] text-mute">Add a repository first.</p>
         ) : (
           <div className="mx-auto max-w-[760px] space-y-5">
             <AddItem repoId={repoId} onAdded={() => void refresh()} />
             <section>
-              <h2 className="label mb-1.5 text-mute">Queue</h2>
+              <h2 className="mb-2 text-[13px] font-semibold text-fg">Queue</h2>
               {queued.length === 0 ? (
-                <p className="text-[12.5px] leading-relaxed text-mute">Nothing queued. Add tasks you want done someday; Orbit picks them up when you and your agents are quiet.</p>
+                <p className="text-[13px] leading-relaxed text-mute">Nothing queued. Add tasks you want done someday; Orbit picks them up when you and your agents are quiet.</p>
               ) : (
                 <ul className="space-y-1" data-testid="backlog-queue">
                   {queued.map((it, i) => (
@@ -120,17 +120,17 @@ export function Backlog() {
                       onDragEnd={() => setDragging(null)}
                       onDragOver={(e) => dragging && e.preventDefault()}
                       onDrop={() => dropOn(it.id)}
-                      className={cn("rounded-[4px] border-[1.5px] border-line px-2 py-2", dragging === it.id && "opacity-40")}
+                      className={cn("rounded-md bg-panel px-3 py-3", dragging === it.id && "opacity-40")}
                     >
                       <div className="flex items-start gap-2">
                         <GripVertical className="mt-0.5 size-3.5 shrink-0 cursor-grab text-mute" aria-hidden />
-                        <span className="mt-0.5 w-4 shrink-0 text-right text-[11.5px] tabular-nums text-mute">{i + 1}</span>
+                        <span className="mt-0.5 w-4 shrink-0 text-right text-[12px] tabular-nums text-mute">{i + 1}</span>
                         {editing === it.id ? (
                           <EditItem item={it} onDone={() => (setEditing(null), void refresh())} />
                         ) : (
                           <button className="min-w-0 flex-1 text-left" onClick={() => setEditing(it.id)} title="Edit">
-                            <div className="line-clamp-2 whitespace-pre-wrap text-[12.5px] font-medium">{it.text}</div>
-                            <div className="mt-0.5 text-[11.5px] text-mute">
+                            <div className="line-clamp-2 whitespace-pre-wrap text-[13px] font-medium">{it.text}</div>
+                            <div className="mt-0.5 text-[12px] text-mute">
                               {it.agent ? agentLabel[it.agent] : "Default agent"}
                               {it.runAsGoal && " · goal"}
                               {it.templateId && " · from a template"}
@@ -161,18 +161,18 @@ export function Backlog() {
             </section>
             {earlier.length > 0 && (
               <section>
-                <h2 className="label mb-1.5 text-mute">Earlier</h2>
+                <h2 className="mb-2 text-[13px] font-semibold text-fg">Earlier</h2>
                 <ul className="space-y-0.5" data-testid="backlog-earlier">
                   {earlier.map((it) => (
                     <li key={it.id} data-backlog-item={it.id} className="flex items-center gap-2.5 rounded-[4px] px-2 py-1.5 hover:bg-hover/70">
                       <span className={cn("size-2 shrink-0", statusTone[it.status])} title={statusLabel[it.status]} />
-                      <span className={cn("min-w-0 flex-1 truncate text-[12.5px]", it.status === "dropped" && "text-mute line-through")}>{it.text.split("\n")[0]}</span>
-                      <span className="shrink-0 text-[11.5px] tabular-nums text-mute">
+                      <span className={cn("min-w-0 flex-1 truncate text-[13px]", it.status === "dropped" && "text-mute line-through")}>{it.text.split("\n")[0]}</span>
+                      <span className="shrink-0 text-[12px] tabular-nums text-mute">
                         {statusLabel[it.status]}
                         {it.startedAt ? ` · ${timeAgo(it.startedAt)}` : ""}
                       </span>
                       {it.workspaceId && (
-                        <button className="shrink-0 text-[11.5px] font-medium text-dim underline-offset-2 hover:text-fg hover:underline" onClick={() => openWorkspace(it.workspaceId!)}>
+                        <button className="shrink-0 text-[12px] font-medium text-dim underline-offset-2 hover:text-fg hover:underline" onClick={() => openWorkspace(it.workspaceId!)}>
                           Open
                         </button>
                       )}
@@ -295,7 +295,7 @@ function AddItem({ repoId, onAdded }: { repoId: string; onAdded: () => void }) {
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-2">
             {slots.map((p) => (
-              <label key={p.name} className="min-w-0 text-[11.5px] font-medium text-mute">
+              <label key={p.name} className="min-w-0 text-[12px] font-medium text-mute">
                 {p.name}
                 <input data-backlog-field={p.name} value={vals[p.name] ?? ""} onChange={(e) => setVals({ ...vals, [p.name]: e.target.value })} placeholder={p.def ?? "required"} className={cn(inputCls, "mt-0.5 block w-full")} />
               </label>

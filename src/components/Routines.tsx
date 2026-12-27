@@ -9,7 +9,7 @@ import { useApp } from "../stores/app";
 import { Segmented, Select, Toggle } from "./settings/controls";
 import { WhenControl, SchedulePreview, field } from "./ScheduleControls";
 import { Backlog } from "./Backlog";
-import { Button, agentLabel, cn } from "./ui";
+import { Button, Tabs, ErrorState, Skeleton, agentLabel, cn } from "./ui";
 
 const runTone: Record<RunStatus, string> = {
   running: "bg-run animate-pulse-dot",
@@ -40,41 +40,26 @@ export function Routines() {
   }, []);
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col bg-bg">
-      <header className="relative flex h-12 shrink-0 items-center gap-4 px-6" data-tauri-drag-region>
-        <div className="flex items-center gap-4" role="tablist">
-          {(["routines", "backlog"] as const).map((t) => (
-            <button
-              key={t}
-              role="tab"
-              aria-selected={tab === t}
-              data-tab={t}
-              onClick={() => useApp.getState().setRoutinesTab(t)}
-              className={cn("text-[15px] font-semibold tracking-[-0.02em] transition-colors", tab === t ? "text-fg" : "text-mute hover:text-dim")}
-            >
-              {t === "routines" ? "Routines" : "Backlog"}
-            </button>
-          ))}
-        </div>
-        <span className="text-[12px] text-mute">
-          {tab === "routines" ? "Messages that run on a schedule, while Orbit is open" : "Someday tasks Orbit starts when everything is quiet"}
-        </span>
-        {tab === "routines" && (
-          <Button variant="outline" className="ml-auto" onClick={() => useApp.getState().newRoutine()}>
+    <div className="@container/routines flex min-w-0 flex-1 flex-col bg-bg">
+      <header className="flex shrink-0 flex-wrap items-center gap-4 border-b border-line px-6 py-3" data-tauri-drag-region>
+        <Tabs value={tab === "routines" ? "Routines" : "Backlog"} options={["Routines","Backlog"] as const}
+          onChange={next => useApp.getState().setRoutinesTab(next === "Routines" ? "routines" : "backlog")} />
+        {tab === "routines" && <>
+          <span className="text-[12px] text-dim">Runs while Orbit is open</span>
+          <Button variant="primary" className="ml-auto" onClick={() => useApp.getState().newRoutine()}>
             <Plus className="size-3.5" /> New routine
           </Button>
-        )}
+        </>}
       </header>
-      <div className="border-t-[1.5px] border-line" />
       {tab === "backlog" ? (
         <Backlog />
       ) : (
       <div className="flex min-h-0 flex-1">
-        <div className="w-[360px] shrink-0 overflow-y-auto border-r-[1.5px] border-line">
+        <div className={cn("w-[320px] shrink-0 overflow-y-auto border-r border-line @max-[848px]/routines:w-full", (selected === "new" || current) && "@max-[848px]/routines:hidden")}>
           {routines.length === 0 ? (
             <div className="px-6 py-10 text-center">
-              <p className="label text-mute">No routines yet</p>
-              <p className="mt-1.5 text-[12.5px] leading-relaxed text-mute">
+              <p className="text-[13px] font-medium text-dim">No routines yet</p>
+              <p className="mt-1.5 text-[13px] leading-relaxed text-mute">
                 "Every Monday at 9, triage issues" or "tomorrow at 3pm, run the checks". You can also schedule a message straight from the chat.
               </p>
             </div>
@@ -86,14 +71,15 @@ export function Routines() {
             </ul>
           )}
         </div>
-        <div className="min-w-0 flex-1 overflow-y-auto">
+        <div className={cn("min-w-0 flex-1 overflow-y-auto", selected !== "new" && !current && "@max-[848px]/routines:hidden")}>
+          <Button className="ml-4 mt-3 @min-[848px]/routines:hidden" onClick={() => useApp.getState().setSelectedRoutine(null)}>Back to routines</Button>
           {selected === "new" ? (
             <Editor key="new" routine={null} />
           ) : current ? (
             <Editor key={current.id} routine={current} />
           ) : (
             <div className="grid h-full place-items-center">
-              <p className="text-[12.5px] text-mute">Pick a routine, or create one.</p>
+              <p className="text-[13px] text-mute">Pick a routine, or create one.</p>
             </div>
           )}
         </div>
@@ -120,21 +106,21 @@ function RoutineRow({ routine: r, repo, selected, now }: { routine: Routine; rep
   return (
     <li>
       <div
-        onClick={() => useApp.getState().setSelectedRoutine(r.id)}
         className={cn(
           "group flex cursor-default items-center gap-2.5 rounded-[4px] px-2.5 py-2 transition-colors",
-          selected ? "bg-raised" : "hover:bg-hover/70",
+          selected ? "bg-hover" : "hover:bg-panel",
         )}
       >
         <RunDot status={r.lastStatus} />
-        <div className={cn("min-w-0 flex-1", !r.enabled && "opacity-60")}>
-          <div className="truncate text-[12.5px] font-medium">{r.name}</div>
-          <div className="truncate text-[11.5px] tabular-nums text-mute">
+        <button aria-label={"Edit " + r.name} aria-pressed={selected} onClick={() => useApp.getState().setSelectedRoutine(r.id)}
+          className={cn("min-w-0 flex-1 rounded text-left", !r.enabled && "text-dim")}>
+          <div className="break-words text-[13px] font-medium">{r.name}</div>
+          <div className="break-words text-[12px] tabular-nums text-mute">
             {describeSchedule(r.schedule)}
             {repo && <> · {repo}</>}
           </div>
-          <div className="text-[11.5px] tabular-nums text-mute">{next}</div>
-        </div>
+          <div className="text-[12px] tabular-nums text-mute">{next}</div>
+        </button>
         <button
           title="Run now"
           aria-label={`Run ${r.name} now`}
@@ -254,7 +240,7 @@ function Editor({ routine }: { routine: Routine | null }) {
       )}
 
       <div className="flex items-center gap-2.5">
-        <span className="label text-mute">What</span>
+        <span className="text-[13px] font-medium text-dim">What</span>
         <Segmented<"message" | "simplify">
           label="What the routine does"
           value={what}
@@ -277,7 +263,7 @@ function Editor({ routine }: { routine: Routine | null }) {
           className="block w-full resize-y rounded-[6px] border-[1.5px] border-line-strong bg-raised px-3.5 py-3 text-[13.5px] font-medium leading-relaxed text-fg placeholder:text-mute focus:border-fg focus:outline-none"
         />
       ) : (
-        <p className="rounded-[6px] border-[1.5px] border-line bg-raised px-3.5 py-3 text-[12.5px] leading-relaxed text-dim">
+        <p className="rounded-[6px] border-[1.5px] border-line bg-raised px-3.5 py-3 text-[13px] leading-relaxed text-dim">
           Looks over what landed on the base branch in the last 7 days and applies the low-risk simplifications, each one checked and committed on its own. If
           anything stuck, it opens a draft PR from a <span className="font-medium text-fg">refactor/</span> branch. Nothing to simplify means a quiet run.
         </p>
@@ -287,7 +273,7 @@ function Editor({ routine }: { routine: Routine | null }) {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Select
             label="Repository"
-            className="min-w-[140px]"
+            className="min-w-[140px] max-w-full"
             value={repoId}
             options={repos.map((r) => ({ value: r.id, label: r.name }))}
             onChange={setRepoId}
@@ -307,7 +293,7 @@ function Editor({ routine }: { routine: Routine | null }) {
       />
 
       <div>
-        <button onClick={() => setAdvanced((a) => !a)} className="flex items-center gap-1 text-[12px] font-medium text-mute hover:text-dim">
+        <button aria-expanded={advanced} onClick={() => setAdvanced((a) => !a)} className="flex items-center gap-1 text-[12px] font-medium text-mute hover:text-dim">
           <ChevronRight className={cn("size-3 transition-transform", advanced && "rotate-90")} strokeWidth={3} /> Advanced
         </button>
         {advanced && (
@@ -327,7 +313,7 @@ function Editor({ routine }: { routine: Routine | null }) {
             <Labeled label="Profile">
               <Select
                 label="Profile"
-                className="min-w-[220px]"
+                className="min-w-0 max-w-full"
                 value={profile}
                 options={[{ value: "", label: "No role" }, ...profiles.map((p) => ({ value: p.id, label: p.name }))]}
                 onChange={setProfile}
@@ -344,7 +330,7 @@ function Editor({ routine }: { routine: Routine | null }) {
                 onChange={setMode}
               />
             </Labeled>
-            <p className="text-[11.5px] leading-relaxed text-mute">
+            <p className="text-[12px] leading-relaxed text-mute">
               {mode === "fresh"
                 ? "Each run gets its own worktree and branch. Runs that change nothing archive themselves."
                 : "Every run continues in the same workspace, so the agent sees earlier runs. Skipped if the last run is still going."}
@@ -359,7 +345,7 @@ function Editor({ routine }: { routine: Routine | null }) {
                   const v = e.target.value;
                   setSchedule(v.trim() ? { kind: "cron", cron: v } : defaultSchedule("weekdays"));
                 }}
-                className={cn(field, "w-[320px] font-mono placeholder:font-sans placeholder:text-mute")}
+                className={cn(field, "w-full max-w-[320px] font-mono placeholder:font-sans placeholder:text-mute")}
               />
             </Labeled>
           </div>
@@ -393,7 +379,7 @@ function Labeled({ label, children }: { label: string; children: React.ReactNode
   return (
     <div className="flex items-center gap-3">
       <span className="w-[72px] shrink-0 text-[12px] font-medium text-dim">{label}</span>
-      <div className="flex flex-wrap items-center gap-2">{children}</div>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 [&>select]:max-w-full">{children}</div>
     </div>
   );
 }
@@ -401,13 +387,14 @@ function Labeled({ label, children }: { label: string; children: React.ReactNode
 function History({ routine }: { routine: Routine }) {
   const tick = useApp((s) => s.routinesTick);
   const workspaces = useApp((s) => s.workspaces);
+  const [error, setError] = useState("");
   const [runs, setRuns] = useState<RoutineRun[] | null>(null);
   useEffect(() => {
     let live = true;
     api
       .routineRuns(routine.id, 8)
-      .then((r) => live && setRuns(r))
-      .catch(() => live && setRuns([]));
+      .then(r => { if (live) { setError(""); setRuns(r); } })
+      .catch(e => { if (live) setError("Could not load history. Reopen this routine to retry. " + String(e)); });
     return () => {
       live = false;
     };
@@ -415,6 +402,8 @@ function History({ routine }: { routine: Routine }) {
   return (
     <section className="pt-3">
       <h3 className="label border-b-[1.5px] border-line pb-1.5 text-mute">History</h3>
+      {error && <ErrorState>{error}</ErrorState>}
+      {!runs && !error && <Skeleton label="Loading history" />}
       {runs && runs.length === 0 && <p className="py-3 text-[12px] text-mute">No runs yet.</p>}
       <ul>
         {(runs ?? []).map((run) => {
