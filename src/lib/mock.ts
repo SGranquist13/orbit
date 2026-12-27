@@ -1069,7 +1069,42 @@ for (const w of workspaces.filter(w => w.id.startsWith("orch-mock-"))) {
   demoTranscripts.set(w.id, [e({ type: "userMessage", text: "Extract session restore and expiry handling; preserve legacy cookies." }), e({ type: "message", text: "Extracted src/auth/session.ts and kept the legacy cookie adapter. All 21 auth tests pass. Waiting for cross-review before integration." }), e({ type: "turnCompleted", durationMs: 94000, costUsd: 0.24, isError: false, error: null })]);
 }
 
+/** Opt-in fixture projects, selectable with the normal project filter at ?kitchen. */
+function seedKitchen() {
+  const tasks = ["Check invitation expiry", "Rotate refresh tokens", "Add webhook retries", "Index team members", "Export usage"];
+  const steps = ["Invite test failed", "Testing concurrent refreshes", "Ready for review", "Waiting for a start", "Export shipped"];
+  const statuses = ["error", "running", "done", "idle", "done"] as const;
+  for (const size of [0, 1, 8, 50]) {
+    const repoId = "kitchen-" + size;
+    if (repos.some(r => r.id === repoId)) continue;
+    repos.push({ id: repoId, name: "Kitchen · " + size, path: "C:/mock/" + repoId, baseBranch: "main" });
+    for (let i = 0; i < size; i++) {
+      const index = i % tasks.length;
+      const id = repoId + "-" + i;
+      const task = tasks[index] + (i >= tasks.length ? " · batch " + (1 + Math.floor(i / tasks.length)) : "");
+      const entry = ws(id, repoId, task, i % 2 ? "codex" : "claude", statuses[index]);
+      entry.createdAt = entry.updatedAt = now - (i + 1) * min;
+      if (index === 4) {
+        archived.push(entry);
+        continue;
+      }
+      workspaces.push(entry);
+      const finished = index === 0 || index === 2;
+      summaries.push(sum(id, i + 1, {
+        lastSeq: finished ? 3 : index === 1 ? 2 : 0, lastTurnSeq: finished ? 3 : 0,
+        lastAssistantText: index === 3 ? null : steps[index],
+        lastTurnError: index === 0 ? steps[index] : null,
+        lastUserText: task,
+      }));
+      const events = [e({ type: "userMessage", text: task }), e({ type: "message", text: steps[index] })];
+      if (finished) events.push(e({ type: "turnCompleted", durationMs: 26000, costUsd: null, isError: index === 0, error: index === 0 ? steps[index] : null }));
+      demoTranscripts.set(id, index === 3 ? [] : events);
+    }
+  }
+}
+
 export function installMockBackend() {
+  if (new URLSearchParams(location.search).has("kitchen")) seedKitchen();
   mockIPC(
     async (cmd, args) => {
       const a = (args ?? {}) as { id?: string; slug?: string; workspaceId?: string; repoId?: string; path?: string; editable?: boolean; enabled?: boolean };
@@ -1269,6 +1304,8 @@ export function installMockBackend() {
           return { ...source };
         }
         case "workspace_changes":
+          if (id.startsWith("kitchen-")) return workspaces.find(w => w.id === id)?.status === "done"
+            ? [{ path: "src/webhooks.ts", additions: 37, deletions: 12, untracked: false }] : [];
           return id === "w3" ? bigChanges : id.startsWith("orch-mock-") ? [{ path: "src/auth/session.ts", additions: 42, deletions: 28, untracked: false }] : launchChanges(id);
         case "interrupt": {
           const workspace = workspaces.find((w) => w.id === id);
@@ -1843,6 +1880,7 @@ Thanks to everyone who contributed.`;
           if (LAUNCH) { launchMerge(id); return { archived: false }; }
           return { archived: settings.archiveOnMerge };
         case "pr_status":
+          if (id.startsWith("kitchen-")) return null;
           if (id === "w7") return mockReadyPr;
           if (id === "w2") return mockCommentsPr;
           if (id === "w3") return { number: 833, title: "refactor(auth): split session and token modules", url: "https://github.com/acme/relay/pull/833", state: "OPEN", isDraft: true, mergeable: "MERGEABLE", reviewDecision: "REVIEW_REQUIRED", checks: { passed: 7, failed: 0, pending: 0, failing: [] } } satisfies PrStatus;
