@@ -147,6 +147,43 @@ async fn sync_now() {
     refused(crate::trunk::sync_now(rig.handle(), rig.state_of(), rig.ws.clone()).await, "syncing this chat");
 }
 
+/// A tracked subfolder of an untrusted project, attached to a chat in a trusted one.
+#[tokio::test(flavor = "multi_thread")]
+async fn set_attachment_editable() {
+    let rig = Rig::new(true);
+    let other = rig.tmp.path().join("other");
+    std::fs::create_dir_all(other.join("packages/x")).unwrap();
+    std::fs::write(other.join("packages/x/a.txt"), "x").unwrap();
+    for args in [&["init", "-q"][..], &["add", "-A"], &["-c", "user.name=t", "-c", "user.email=t@e.x", "-c", "commit.gpgsign=false", "commit", "-qm", "init"]] {
+        crate::git::run(&other, args).unwrap();
+    }
+    let path = other.to_string_lossy().into_owned();
+    rig.state.db().insert_repo(&crate::db::Repo { id: "b".into(), name: "other".into(), path, base_branch: "main".into(), trusted: false }).unwrap();
+    let attachment = rig.state.db().add_attachment(&rig.ws, &other.join("packages/x").to_string_lossy()).unwrap();
+    refused(crate::set_attachment_editable(rig.state_of(), attachment.id, true).await, "making this folder editable");
+    assert!(!rig.state.home.join("worktrees").exists());
+}
+
+/// The merge is announced once, while the project is still untrusted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_waiting_on_a_merge_starts_once_the_project_is_trusted() {
+    if !super::node_present() {
+        return;
+    }
+    let rig = untrusted();
+    let target = crate::db::Workspace { id: "target".into(), repo_id: "r".into(), ..Default::default() };
+    rig.state.db().insert_workspace(&target).unwrap();
+    rig.state.db().set_waiting(&rig.ws, "target", crate::deps::MODE_MERGED, "go").unwrap();
+    crate::insights::mark_merged(&rig.state, "target");
+    crate::deps::on_merged(&rig.handle(), &rig.state, "target");
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert!(rig.workspace().queued_prompt.is_some() && rig.pids().is_empty());
+    crate::set_repo_trusted(rig.handle(), rig.state_of(), "r".into(), true).await.unwrap();
+    rig.turn_end(1).await;
+    assert_eq!(rig.workspace().queued_prompt, None);
+    rig.close().await;
+}
+
 /// A commit runs the project's hooks, so the end of a turn must not save one.
 #[tokio::test(flavor = "multi_thread")]
 async fn save_point() {

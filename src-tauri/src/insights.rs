@@ -41,6 +41,11 @@ pub fn observe_pr(state: &AppState, id: &str, pr: Option<&crate::gh::PrStatus>) 
         let _ = db.set_setting(&key, &value.to_string());
     }
 }
+/// Whether the workspace's PR has been seen merged.
+pub fn is_merged(state: &AppState, id: &str) -> bool {
+    let raw = state.db().setting(&format!("insights_pr:{id}")).ok().flatten();
+    raw.and_then(|s| serde_json::from_str::<Value>(&s).ok()).is_some_and(|v| !v["mergedAt"].is_null())
+}
 pub fn mark_merged(state: &AppState, id: &str) {
     let key = format!("insights_pr:{id}");
     let db = state.db();

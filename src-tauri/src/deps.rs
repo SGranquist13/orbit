@@ -183,6 +183,19 @@ pub fn on_turn_finished(app: &AppHandle, state: &AppState, ws_id: &str, is_error
     start_dependents(app, state, ws_id, MODE_DONE, TargetState { merged: false, done: true });
 }
 
+/// A project was just trusted: starts what its distrust held back. A merge is only announced once,
+/// so merged targets are looked up.
+pub fn on_trusted(app: &AppHandle, state: &AppState, repo_id: &str) {
+    let all = state.db().workspaces().unwrap_or_default();
+    for w in all.iter().filter(|w| w.repo_id == repo_id && w.after_mode.as_deref() == Some(MODE_MERGED)) {
+        let Some(target) = w.after_workspace_id.as_deref() else { continue };
+        if crate::insights::is_merged(state, target) {
+            on_merged(app, state, target);
+        }
+    }
+    sweep(app, state);
+}
+
 /// Catches "finishes" dependents whose target was already done when they were created or missed the event.
 pub fn sweep(app: &AppHandle, state: &AppState) {
     let all = state.db().workspaces().unwrap_or_default();

@@ -17,6 +17,14 @@ pub struct Place {
     repo: Option<String>,
 }
 
+/// The deepest registered project containing `path`: a folder inside one is governed by it.
+pub(crate) fn owner<'a>(repos: &'a [crate::db::Repo], path: &Path) -> Option<&'a crate::db::Repo> {
+    let canonical = |p: &Path| dunce::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let path = canonical(path);
+    let roots = repos.iter().map(|r| (canonical(Path::new(&r.path)), r));
+    roots.filter(|(root, _)| path.starts_with(root)).max_by_key(|(root, _)| root.components().count()).map(|(_, r)| r)
+}
+
 impl Db {
     pub fn set_repo_trusted(&self, repo_id: &str, trusted: bool) -> anyhow::Result<crate::db::Repo> {
         self.conn.execute("UPDATE repos SET trusted = ?2 WHERE id = ?1", rusqlite::params![repo_id, trusted])?;
@@ -63,7 +71,7 @@ impl Db {
     /// Every folder Code and terminals may open. Remote workspaces are not on this PC.
     pub fn places(&self) -> anyhow::Result<Vec<Place>> {
         let repos = self.repos()?;
-        let owner = |path: &str| repos.iter().find(|r| Path::new(&r.path) == Path::new(path)).map(|r| r.id.clone());
+        let owner = |path: &str| owner(&repos, Path::new(path)).map(|r| r.id.clone());
         let mut places: Vec<Place> = repos.iter().map(|r| Place { path: r.path.clone(), repo: Some(r.id.clone()) }).collect();
         for ws in self.all_workspaces()? {
             if ws.target_id.is_some() {
@@ -186,6 +194,23 @@ mod tests {
         state.db().add_picked_folder(&text(&picked)).unwrap();
         assert!(allowed_root(&state, &at("picked")).is_ok());
         assert!(allowed_terminal(&state, &at("picked")).is_ok());
+    }
+
+    #[test]
+    fn a_folder_inside_an_untrusted_project_stays_untrusted_when_attached() {
+        let (tmp, state) = fixture(true);
+        let at = |p: &str| tmp.path().join(p);
+        for dir in ["other/packages/x", "copy/packages/x"] {
+            std::fs::create_dir_all(at(dir)).unwrap();
+        }
+        state.db().insert_repo(&Repo { id: "b".into(), name: "other".into(), path: text(&at("other")), base_branch: "main".into(), trusted: false }).unwrap();
+        let a = state.db().add_attachment("w", &text(&at("other/packages/x"))).unwrap();
+        state.db().set_attachment_editable(&a.id, true, Some((text(&at("copy/packages/x")).as_str(), "b1"))).unwrap();
+        let folders = state.db().project_folders().unwrap();
+        for dir in ["other/packages/x", "copy/packages/x"] {
+            assert!(folders.contains(&(at(dir), false)), "{dir}: {folders:?}");
+            assert!(allowed_terminal(&state, &text(&at(dir))).is_err(), "{dir}");
+        }
     }
 
     #[test]

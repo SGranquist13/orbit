@@ -668,6 +668,9 @@ fn unreadable_repo_keeps_gits_reason() {
 async fn set_repo_trusted(app: AppHandle, state: State<'_, AppState>, repo_id: String, trusted: bool) -> CmdResult<Repo> {
     let repo = state.db().set_repo_trusted(&repo_id, trusted).map_err(err)?;
     trust::sync_git(&state);
+    if trusted {
+        deps::on_trusted(&app, &state, &repo_id);
+    }
     if !trusted {
         let mut workspaces = state.db().all_workspaces().map_err(err)?;
         workspaces.retain(|w| w.repo_id == repo_id);
@@ -1091,6 +1094,11 @@ async fn set_attachment_editable(state: State<'_, AppState>, id: String, editabl
         let origin = PathBuf::from(&a.path);
         // The folder must be a repo root, or a subfolder the repo tracks (monorepo package).
         let (top, rel) = git::editable_location(&origin)?;
+        // Making the copy checks files out, so the project the folder belongs to must be trusted.
+        let repos = state.db().repos().map_err(err)?;
+        if let Some(repo) = trust::owner(&repos, &origin) {
+            state.db().require_trusted_repo(&repo.id, "making this folder editable").map_err(err)?;
+        }
         let repo_name = top.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| a.name.clone());
         // Same naming as `create_workspace`: unique suffix, worktree under ~/.orbit/worktrees/<repo>.
         let suffix = &uuid::Uuid::new_v4().simple().to_string()[..4];
