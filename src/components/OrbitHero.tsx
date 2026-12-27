@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import orbitArt from "../assets/orbit.png";
+
 
 // Geometry as fractions of the hero size, measured against assets/orbit.png.
 const CENTER = { x: 0.52, y: 0.475 };
@@ -72,7 +72,7 @@ export function OrbitHero({ size }: { size: number }) {
 
       {/* Event horizon: hides the planet while it's behind the hole. */}
       <span
-        className="absolute z-[2] rounded-full bg-bg"
+        className="orbit-core absolute z-[2] rounded-full"
         style={{
           left: (CENTER.x - HORIZON_R) * size,
           top: (CENTER.y - HORIZON_R) * size,
@@ -81,7 +81,8 @@ export function OrbitHero({ size }: { size: number }) {
         }}
       />
 
-      <img src={orbitArt} alt="" draggable={false} className="orbit-art absolute inset-0 z-[3] size-full" />
+      <span className="orbit-art absolute inset-0 z-[3]" />
+      <span className="orbit-art orbit-crossing absolute inset-0 z-[3]" />
     </div>
   );
 }

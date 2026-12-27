@@ -52,7 +52,7 @@ export function Sidebar() {
   return (
     <aside className="relative flex h-full w-[216px] shrink-0 flex-col border-r-[1.5px] border-line bg-panel">
       <div className="flex h-12 items-center gap-2 px-3" data-tauri-drag-region>
-        <OrbitMark size={30} zoom={1.75} className="-ml-1" />
+        <OrbitMark size={30} className="-ml-1" />
         <span className="text-[17px] font-semibold tracking-[-0.02em]">orbit</span>
         {running > 0 && (
           <span className="ml-auto flex items-center gap-1.5 rounded-[3px] bg-run px-1.5 py-px text-[10px] font-semibold text-accent-fg">
@@ -150,7 +150,7 @@ function Rail({ workspaces, needsYou, activeRoutines, memoryCount, reviewRequest
     <aside className="flex h-full w-[52px] shrink-0 flex-col items-center border-r-[1.5px] border-line bg-panel">
       <div className="grid h-12 place-items-center" data-tauri-drag-region>
         <button onClick={() => useApp.getState().setSidebarCollapsed(false)} title={"Expand sidebar" + (keyLabel("workbench.toggleSidebar") ? ` (${keyLabel("workbench.toggleSidebar")})` : "")}>
-          <OrbitMark size={30} zoom={1.75} />
+          <OrbitMark size={30} />
         </button>
       </div>
       <div className="dither-rule w-full bg-line-strong" />

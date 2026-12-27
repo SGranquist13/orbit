@@ -37,78 +37,83 @@
    run (working), ok (done / additions), bad (error / deletions), warn, info, merged.
    `accent` is the neutral emphasis colour (the brightest ink), not a brand hue. */
 
-/* ── Void (dark) ───────────────────────────────────────────── */
+/* â”€â”€ Void (dark) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg: #050506;
-  --panel: #0b0b0d;
-  --raised: #121215;
-  --hover: #19191d;
-  --line: #1f1f24;
-  --line-strong: #34343b;
-  --fg: #ececef;
-  --dim: #a2a2aa;
-  --mute: #63636c;
-  --ink: #050506;
-  --paper: #ececef;
-  --accent: #ececef;
-  --accent-fg: #050506;
+  --bg: #151618;
+  --panel: #1c1d20;
+  --raised: #242528;
+  --hover: #2c2d31;
+  --line: #323337;
+  --line-strong: #484a50;
+  --fg: #f1f1f2;
+  --dim: #c3c4c7;
+  --mute: #a0a2a9;
+  --ink: #111214;
+  --paper: #f3f3f4;
+  --accent: #ededef;
+  --accent-fg: #17181a;
 
-  --run: #f2b53a;
-  --ok: #3fd88a;
-  --warn: #f2b53a;
-  --bad: #ff5468;
-  --info: #72a2ff;
-  --merged: #b28cff;
+  --run: #f4bf63;
+  --ok: #60d9a0;
+  --warn: #f5c772;
+  --bad: #ff8793;
+  --info: #94baff;
+  --merged: #c2a5ff;
 
-  --overlay: rgb(0 0 0 / 0.7);
+  --overlay: rgb(0 0 0 / 0.52);
 
-  --hard-shadow: 4px 4px 0 0 #000, 4px 4px 0 1px var(--line-strong);
-  --hard-shadow-sm: 2px 2px 0 0 #000, 2px 2px 0 1px var(--line-strong);
-  --pop-shadow: 0 24px 60px -12px rgb(0 0 0 / 0.85), 0 0 0 1px var(--line-strong);
+  --hard-shadow: 0 2px 8px rgb(0 0 0 / 0.06);
+  --hard-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.12);
+  --pop-shadow: 0 12px 36px -8px rgb(0 0 0 / 0.2), 0 0 0 1px var(--line);
 }
 
-/* ── Paper (light) ─────────────────────────────────────────── */
+/* â”€â”€ Paper (light) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #f3f3f1;
-  --panel: #eaeae7;
-  --raised: #fbfbfa;
-  --hover: #e0e0dc;
-  --line: #d4d4cf;
-  --line-strong: #111113;
-  --fg: #111113;
-  --dim: #46464c;
-  --mute: #84848a;
-  --ink: #111113;
-  --paper: #fbfbfa;
-  --accent: #111113;
-  --accent-fg: #fbfbfa;
+  --bg: #fafaf9;
+  --panel: #f1f1ef;
+  --raised: #ffffff;
+  --hover: #e7e7e5;
+  --line: #e0e0dd;
+  --line-strong: #c4c5c3;
+  --fg: #202122;
+  --dim: #464849;
+  --mute: #616364;
+  --ink: #171819;
+  --paper: #ffffff;
+  --accent: #242526;
+  --accent-fg: #ffffff;
 
-  --run: #b57900;
-  --ok: #0b8a4a;
-  --warn: #b57900;
-  --bad: #d4183c;
-  --info: #2a55e8;
-  --merged: #7440e6;
+  --run: #865100;
+  --ok: #126641;
+  --warn: #895000;
+  --bad: #b02b40;
+  --info: #2854ab;
+  --merged: #6944aa;
 
-  --overlay: rgb(243 243 241 / 0.75);
+  --overlay: rgb(20 21 23 / 0.23);
 
-  --hard-shadow: 4px 4px 0 0 var(--ink);
-  --hard-shadow-sm: 2px 2px 0 0 var(--ink);
-  --pop-shadow: 6px 6px 0 0 var(--ink), 0 0 0 1.5px var(--ink);
+  --hard-shadow: 0 2px 8px rgb(0 0 0 / 0.06);
+  --hard-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.12);
+  --pop-shadow: 0 12px 36px -8px rgb(0 0 0 / 0.2), 0 0 0 1px var(--line);
 }
 
-/* The black-hole art is white-on-black: screen it onto dark, invert + multiply onto light. */
+/* The original stipple supplies coverage. Paper keeps a dark event horizon
+   and prints the crossing disk in negative space. */
 .orbit-art {
-  mix-blend-mode: screen;
+  mask: url("./assets/orbit.png") center / contain no-repeat;
+  mask-mode: luminance;
+  background: var(--fg);
 }
-[data-theme="light"] .orbit-art {
-  filter: invert(1);
-  mix-blend-mode: multiply;
+.orbit-core { background: var(--ink); }
+.orbit-crossing { display: none; }
+[data-theme="light"] .orbit-crossing {
+  display: block;
+  clip-path: circle(13% at 52% 47.5%);
+  background: var(--paper);
 }
-
 html,
 body,
 #root {
@@ -169,7 +174,7 @@ input:focus-visible {
   text-transform: uppercase;
 }
 
-/* ── Dither ────────────────────────────────────────────────────
+/* â”€â”€ Dither â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
    1-bit ordered-dither textures. They are masks, so the element's
    background colour (usually bg-current / a token) shows through.
    Gradient masks (--dither-*) are generated at boot by lib/dither.ts. */
@@ -228,7 +233,7 @@ input:focus-visible {
   .dither-sweep, .dither-march, .animate-pulse-dot, .streaming-caret::after { animation: none; }
 }
 
-/* ── Markdown in assistant messages ─────────────────────────── */
+/* â”€â”€ Markdown in assistant messages â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .prose-chat {
   line-height: 1.65;
   font-size: 14px;

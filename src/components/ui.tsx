@@ -2,7 +2,7 @@ import { useKeybindingLabels } from "../lib/useKeybinding";
 import { Hexagon, Moon, Sun } from "lucide-react";
 import { cn } from "../lib/cn";
 import type { AgentKind, WorkspaceStatus } from "../lib/ipc";
-import orbitArt from "../assets/orbit.png";
+
 import { resolvedTheme, useTheme } from "../lib/theme";
 
 export { cn };
@@ -98,20 +98,14 @@ export function ThemeToggle() {
   );
 }
 
-/**
- * Orbit's mark: the user's dithered black hole. `zoom` crops into the centre so small
- * renders keep the horizon and disk readable instead of the empty margins.
- */
-export function OrbitMark({ size, zoom = 1, className }: { size: number; zoom?: number; className?: string }) {
+/** Simplified silhouette for small sizes, with a clear gap across the disk. */
+export function OrbitMark({ size, className }: { size: number; className?: string }) {
   return (
-    <span className={cn("relative inline-block shrink-0 overflow-hidden", className)} style={{ width: size, height: size }}>
-      <img
-        src={orbitArt}
-        alt=""
-        draggable={false}
-        className="orbit-art absolute left-1/2 top-1/2 max-w-none -translate-x-1/2 -translate-y-1/2"
-        style={{ width: size * zoom, height: size * zoom }}
-      />
-    </span>
+    <svg aria-hidden width={size} height={size} viewBox="0 0 32 32" className={cn("shrink-0 text-fg", className)} fill="currentColor">
+      <g transform="rotate(-23 16 16)">
+        <path d="M6 16a10 10 0 0 1 20 0c-4 1.9-16 1.9-20 0Zm1 4c4 1.2 14 1.2 18 0a10 10 0 0 1-18 0Z" />
+        <path d="M8 12C-5 14 0 20 16 20s21-6 8-8v1.5c8 1.7 6 4.9-8 4.9S0 15.2 8 13.5Z" />
+      </g>
+    </svg>
   );
 }
