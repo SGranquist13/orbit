@@ -1,3 +1,4 @@
+import { Dialog } from "./ui";
 import { GoalFields, goalChecks } from "./Goal";
 import { goalApi, orchestratorApi } from "../lib/ipc";
 import { FolderPlus, Lock, LoaderCircle, X } from "lucide-react";
@@ -10,7 +11,7 @@ import { useApp } from "../stores/app";
 import { useTargets } from "../stores/targets";
 import { REMOTE_NOTE } from "./TargetBadge";
 import { pickRepo } from "./Sidebar";
-import { AgentIcon, Button, Kbd, agentLabel, cn } from "./ui";
+import { AgentIcon, Button, IconButton, Kbd, agentLabel, cn } from "./ui";
 
 /** First line of the prompt, trimmed to a sidebar-friendly title. */
 function titleFrom(prompt: string) {
@@ -191,9 +192,9 @@ export function NewWorkspace() {
   };
 
   return (
-    <div data-testid="new-workspace" data-repo-id={repoId} data-profile-id={profile?.id ?? ""} className="fixed inset-0 z-50 grid place-items-start justify-center bg-overlay pt-[12vh]" onMouseDown={close}>
+    <Dialog aria-label="New workspace" data-testid="new-workspace" data-repo-id={repoId} data-profile-id={profile?.id ?? ""} className="fixed inset-0 z-50 grid place-items-center bg-overlay " onDismiss={close}>
       <div
-        className="w-[600px] overflow-hidden rounded-[6px] border-[1.5px] border-line-strong bg-raised shadow-pop"
+        className="flex max-h-[calc(100dvh-32px)] w-[min(640px,95vw)] flex-col overflow-hidden rounded-[6px] border-[1.5px] border-line-strong bg-raised shadow-pop"
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           if (e.key === "Escape") close();
@@ -205,8 +206,10 @@ export function NewWorkspace() {
           <span className="text-[12px] text-mute">
             {prompt.trim() ? "— fresh worktree + branch, agent starts immediately" : "— fresh worktree + branch; add a task now or later"}
           </span>
+          <IconButton label="Close new workspace" className="ml-auto" onClick={close} />
         </div>
 
+        <div className="min-h-0 flex-1 overflow-y-auto">
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -344,7 +347,7 @@ export function NewWorkspace() {
                 data-testid="start-after-mode"
                 value={afterMode}
                 onChange={(e) => setAfterMode(e.target.value as "merged" | "done")}
-                className="h-7 rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
+                className="h-7 max-w-48 rounded border border-line bg-bg px-2 text-[12px] text-fg"
               >
                 <option value="merged">merges</option>
                 <option value="done">finishes</option>
@@ -404,7 +407,8 @@ export function NewWorkspace() {
             ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2.5">
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line px-3 py-2.5">
           {repos.length > 0 ? (
             <select
               value={repoId}
@@ -474,6 +478,6 @@ export function NewWorkspace() {
           </Button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

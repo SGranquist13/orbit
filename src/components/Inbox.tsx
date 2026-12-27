@@ -1,3 +1,4 @@
+import { Popover } from "./ui";
 import { DigestInboxItem } from "./WeeklyDigest";
 import { Clock } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -472,7 +473,7 @@ function Expanded({
           {menu && (
             <>
               <div className="fixed inset-0 z-10" onMouseDown={() => setMenu(false)} />
-              <div
+              <Popover onDismiss={() => setMenu(false)}
                 className="absolute bottom-full right-0 z-20 mb-1 w-[176px] rounded-[4px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard-sm"
                 onKeyDown={(e) => e.key === "Escape" && setMenu(false)}
               >
@@ -488,7 +489,7 @@ function Expanded({
                     {o.label}
                   </button>
                 ))}
-              </div>
+              </Popover>
             </>
           )}
         </div>

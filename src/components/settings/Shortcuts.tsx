@@ -1,3 +1,4 @@
+import { Dialog } from "../ui";
 import { useEffect, useRef, useState } from "react";
 import { Pencil } from "lucide-react";
 import { commands, bindings, conflicts, displayBinding, normalizeEvent, type Command } from "../../lib/keybindings";
@@ -212,7 +213,7 @@ export function Shortcuts() {
         </tbody>
       </table>
       {record && (
-        <div className="fixed inset-0 z-[80] grid place-items-center bg-overlay" onMouseDown={closeRecorder}>
+        <Dialog aria-label="Record shortcut" className="fixed inset-0 z-[80] grid place-items-center bg-overlay" onDismiss={closeRecorder}>
           <div
             role="dialog"
             aria-modal="true"
@@ -233,7 +234,7 @@ export function Shortcuts() {
               Cancel
             </Button>
           </div>
-        </div>
+        </Dialog>
       )}
     </>
   );

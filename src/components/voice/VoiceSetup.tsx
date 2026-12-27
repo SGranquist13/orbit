@@ -1,3 +1,4 @@
+import { Dialog } from "../ui";
 import { Check } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -65,7 +66,7 @@ function SetupDialog() {
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-overlay p-4" onMouseDown={close}>
+    <Dialog aria-label="Voice setup" className="fixed inset-0 z-[100] flex items-center justify-center bg-overlay p-4" onDismiss={close}>
       <div ref={panel} role="dialog" aria-modal="true" aria-label="Set up voice" onMouseDown={(e) => e.stopPropagation()}
         className="w-full max-w-[420px] rounded-[6px] border-[1.5px] border-line-strong bg-raised p-5 text-fg shadow-hard">
         <h2 className="text-[16px] font-semibold">Set up voice</h2>
@@ -122,6 +123,6 @@ function SetupDialog() {
           </Button>
         </div>
       </div>
-    </div>, document.body,
+    </Dialog>, document.body,
   );
 }

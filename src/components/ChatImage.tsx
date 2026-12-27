@@ -1,3 +1,4 @@
+import { Dialog } from "./ui";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { FileText, ImageOff, LoaderCircle, X } from "lucide-react";
@@ -89,7 +90,7 @@ export function Lightbox({ src, name, onClose }: { src: string; name: string; on
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
   return createPortal(
-    <div data-lightbox className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-3 bg-overlay p-6" onMouseDown={onClose}>
+    <Dialog aria-label="Image viewer" data-lightbox className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-3 bg-overlay p-6" onDismiss={onClose}>
       <button
         onClick={onClose}
         aria-label="Close"
@@ -104,7 +105,7 @@ export function Lightbox({ src, name, onClose }: { src: string; name: string; on
         className="max-h-[90vh] max-w-[90vw] rounded-[4px] border-[1.5px] border-line-strong bg-panel object-contain shadow-hard"
       />
       <span className="rounded-[3px] bg-raised px-2 py-0.5 text-[11.5px] font-medium text-dim">{name}</span>
-    </div>,
+    </Dialog>,
     document.body,
   );
 }

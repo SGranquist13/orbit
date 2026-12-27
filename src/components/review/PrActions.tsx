@@ -1,3 +1,4 @@
+import { Popover } from "../ui";
 import { ChevronDown, GitBranch, GitMerge, Plus, RotateCw, UserPlus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { MergeMethod, PrDetail } from "../../lib/ipc";
@@ -22,7 +23,7 @@ function Pop({ label, icon, title, disabled, variant = "ghost", testid, children
       <Button variant={variant} title={title} disabled={disabled} onClick={() => setOpen((o) => !o)} data-testid={testid}>
         {icon} {label} <ChevronDown className="size-3" />
       </Button>
-      {open && <div className="absolute right-0 top-9 z-30 w-[300px] rounded-[6px] border-[1.5px] border-line-strong bg-panel p-3 shadow-pop">{children(() => setOpen(false))}</div>}
+      {open && <Popover onDismiss={() => setOpen(false)} className="absolute right-0 top-9 z-30 w-[300px] rounded-[6px] border-[1.5px] border-line-strong bg-panel p-3 shadow-pop">{children(() => setOpen(false))}</Popover>}
     </div>
   );
 }

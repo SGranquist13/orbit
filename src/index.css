@@ -361,3 +361,21 @@ input:focus-visible {
 .rv-code .tok-meta, .rv-code .tok-heading { color: var(--fg); font-weight: 500; }
 /* Transparent-image backdrop for the Review view's image diffs. */
 .checker { background: repeating-conic-gradient(var(--raised) 0% 25%, var(--panel) 0% 50%) 0 0 / 14px 14px; }
+
+.orbit-dialog { padding: 12px; grid-template-rows: minmax(0,1fr); }
+.orbit-dialog > :is(div,section,[cmdk-root]), .orbit-popover {
+  max-width: min(96vw, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 6px;
+}
+.orbit-dialog[data-testid="new-workspace"] > div { overflow: hidden; }
+.orbit-popover { background: var(--raised); box-shadow: var(--pop-shadow); }
+:where(input,textarea,select,button,a,[tabindex]):focus-visible {
+  outline: 2px solid var(--dim) !important;
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation: none !important; scroll-behavior: auto !important; }
+}

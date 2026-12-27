@@ -1,3 +1,4 @@
+import { Popover } from "../ui";
 import { useEffect, useState } from "react";
 import { samePath } from "../../lib/code/agentEdits";
 import { useCode } from "../../stores/code";
@@ -40,7 +41,7 @@ export function AgentStrip() {
               Watch an agent ▾
             </Button>
             {picking && (
-              <div className="absolute left-0 top-full z-30 mt-1 min-w-56 rounded-[4px] border border-line bg-raised p-1 shadow-pop">
+              <Popover onDismiss={() => setPicking(false)} className="absolute left-0 top-full z-30 mt-1 min-w-56 rounded-[4px] border border-line bg-raised p-1 shadow-pop">
                 {choices.map((w) => (
                   <button
                     key={w.id}
@@ -57,7 +58,7 @@ export function AgentStrip() {
                     {w.name}
                   </button>
                 ))}
-              </div>
+              </Popover>
             )}
           </>
         ) : (

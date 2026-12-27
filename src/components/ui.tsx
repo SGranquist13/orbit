@@ -5,6 +5,99 @@ import type { AgentKind, WorkspaceStatus } from "../lib/ipc";
 
 import { resolvedTheme, useTheme } from "../lib/theme";
 
+import { fitOffset } from "../lib/fitOffset";
+import { useLayoutEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
+
+type SurfaceProps = React.HTMLAttributes<HTMLDivElement> & {
+  onDismiss: () => void;
+  ref?: React.Ref<HTMLDivElement>;
+};
+
+function Surface({ onDismiss, ref, onKeyDown, className, modal, ...props }: SurfaceProps & { modal?: boolean }) {
+  const root = useRef<HTMLDivElement>(null);
+  const [previous] = useState(() => document.activeElement);
+  useLayoutEffect(() => {
+    const el = root.current!;
+    const fit = () => {
+      if (modal) return;
+      el.style.translate = "none";
+      const rect = el.getBoundingClientRect();
+      const dx = fitOffset(rect.left, rect.right, innerWidth);
+      const dy = fitOffset(rect.top, rect.bottom, innerHeight);
+      el.style.translate = dx + "px " + dy + "px";
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    window.addEventListener("resize", fit);
+    fit();
+    if (!el.contains(document.activeElement)) (focusTargets(el)[0] ?? el).focus({ preventScroll: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", fit);
+      queueMicrotask(() => {
+        if (!el.isConnected && previous instanceof HTMLElement && previous.isConnected && document.activeElement === document.body) previous.focus({ preventScroll: true });
+      });
+    };
+  }, [modal, previous]);
+  return <div {...props} tabIndex={-1} ref={node => {
+    root.current = node;
+    if (typeof ref === "function") ref(node);
+    else if (ref) ref.current = node;
+  }} className={cn(modal ? "orbit-dialog" : "orbit-popover", className)} onKeyDown={event => {
+    onKeyDown?.(event);
+    if (event.defaultPrevented) return;
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      event.preventDefault();
+      onDismiss();
+    } else if (event.key === "Tab" || (props.role === "menu" && ["ArrowUp","ArrowDown"].includes(event.key))) {
+      const items = focusTargets(event.currentTarget);
+      const index = items.indexOf(document.activeElement as HTMLElement);
+      const direction = event.shiftKey || event.key === "ArrowUp" ? -1 : 1;
+      event.preventDefault();
+      if (items.length) items[(index + direction + items.length) % items.length].focus();
+    }
+  }} />;
+}
+
+function focusTargets(root: HTMLElement) {
+  return Array.from(root.querySelectorAll<HTMLElement>("button, a[href], input, textarea, select, [tabindex], [contenteditable=true]"))
+    .filter(el => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length && getComputedStyle(el).visibility !== "hidden");
+}
+
+export function Dialog(props: SurfaceProps) {
+  return <Surface modal role="dialog" aria-modal="true" {...props} onMouseDown={event => {
+    if (event.target === event.currentTarget) props.onDismiss();
+    props.onMouseDown?.(event);
+  }} />;
+}
+export function Popover(props: SurfaceProps) { return <Surface {...props} />; }
+export function Menu(props: SurfaceProps) { return <Surface role="menu" {...props} />; }
+
+export function Tooltip({ label, children }: { label: string; children: React.ReactNode }) {
+  return <span title={label} className="inline-flex shrink-0">{children}</span>;
+}
+export function IconButton({ label, children, className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+  return <Tooltip label={label}><Button type="button" {...props} aria-label={label} className={cn("size-7 justify-center p-0", className)}>{children ?? <X className="size-4" />}</Button></Tooltip>;
+}
+export function Tabs<T extends string>({ value, options, onChange }: { value: T; options: readonly T[]; onChange: (next: T) => void }) {
+  return <div className="inline-flex gap-1 rounded-md bg-panel p-1">{options.map(option =>
+    <Button key={option} aria-pressed={value === option} className={value === option ? "bg-raised text-fg shadow-hard-sm" : ""} onClick={() => onChange(option)}>{option}</Button>)}</div>;
+}
+export function ListRow({ className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type="button" className={cn("flex min-h-8 w-full items-center gap-2 rounded px-2 text-left text-[13px] hover:bg-hover",className)} {...props} />;
+}
+export function EmptyState({ children }: { children: React.ReactNode }) {
+  return <div className="mx-auto max-w-md p-6 text-center text-[13px] text-dim">{children}</div>;
+}
+export function ErrorState({ children }: { children: React.ReactNode }) {
+  return <div role="alert" className="break-words p-3 text-[13px] text-bad">{children}</div>;
+}
+export function Skeleton({ label }: { label: string }) {
+  return <div role="status" className="h-6 rounded bg-hover motion-safe:animate-pulse"><span className="sr-only">{label}</span></div>;
+}
+
 export { cn };
 
 const statusColor: Record<WorkspaceStatus, string> = {
@@ -68,12 +161,12 @@ export function Button({
   return (
     <button
       className={cn(
-        "inline-flex h-7 items-center gap-1.5 rounded-[4px] px-2.5 text-[12px] font-medium transition-[background-color,color,box-shadow,transform] duration-100 disabled:pointer-events-none disabled:opacity-40",
-        // Primary buttons sit on a hard shadow and press down into it; disabled ones go flat.
+        "inline-flex h-7 items-center gap-1.5 rounded-[4px] px-2.5 text-[13px] font-medium transition-colors duration-150 disabled:pointer-events-none disabled:opacity-40",
+        // Retain legacy variant names while sharing the new button styles.
         variant === "primary" &&
-          "bg-accent text-accent-fg shadow-hard-sm hover:brightness-110 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none disabled:bg-hover disabled:text-mute disabled:opacity-100 disabled:shadow-none",
+          "bg-accent text-accent-fg hover:opacity-90 active:opacity-80 disabled:bg-hover disabled:text-mute disabled:opacity-100 disabled:shadow-none",
         variant === "ghost" && "text-dim hover:bg-hover hover:text-fg",
-        variant === "outline" && "border-[1.5px] border-line-strong text-fg hover:bg-fg hover:text-bg",
+        variant === "outline" && "bg-hover text-fg hover:bg-line",
         className,
       )}
       {...props}
@@ -90,6 +183,7 @@ export function ThemeToggle() {
   return (
     <button
       onClick={toggle}
+      aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
       title={`Switch to ${dark ? "light" : "dark"} mode${keyLabel("workbench.theme") ? ` (${keyLabel("workbench.theme")})` : ""}`}
       className="grid size-7 place-items-center rounded-[4px] text-dim hover:bg-hover hover:text-fg"
     >

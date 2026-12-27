@@ -1,3 +1,4 @@
+import { Menu } from "./ui";
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -434,7 +435,7 @@ function PopMenu({ items, x, y, onClose }: { items: MenuItem[]; x: number; y: nu
   }, [x, y, onClose]);
 
   return (
-    <div
+    <Menu onDismiss={() => onClose()}
       ref={ref}
       role="menu"
       style={{ left: pos.x, top: pos.y }}
@@ -462,7 +463,7 @@ function PopMenu({ items, x, y, onClose }: { items: MenuItem[]; x: number; y: nu
           </button>
         ),
       )}
-    </div>
+    </Menu>
   );
 }
 

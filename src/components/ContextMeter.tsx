@@ -1,3 +1,4 @@
+import { Popover } from "./ui";
 import { Minimize2, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Workspace } from "../lib/ipc";
@@ -61,7 +62,7 @@ export function ContextMeter({ ws, running }: { ws: Workspace; running: boolean 
         </span>
       </button>
       {open && (
-        <div
+        <Popover onDismiss={() => setOpen(false)}
           data-context-popover
           className="absolute bottom-full right-0 z-20 mb-2 w-[272px] rounded-[6px] border-[1.5px] border-line-strong bg-raised p-3 shadow-hard"
         >
@@ -104,7 +105,7 @@ export function ContextMeter({ ws, running }: { ws: Workspace; running: boolean 
               <RotateCcw className="size-3" /> New session
             </button>
           </div>
-        </div>
+        </Popover>
       )}
     </span>
   );

@@ -1,3 +1,4 @@
+import { Popover } from "../ui";
 import { useState } from "react";
 import type { EditorView } from "@codemirror/view";
 import { selectionMessage } from "../../lib/code/helpers";
@@ -58,7 +59,7 @@ export function AskSelection({ selection, close }: { selection: SelectionQuestio
     }
   };
   return (
-    <div
+    <Popover onDismiss={() => close()}
       role="dialog"
       aria-label="Ask about selection"
       style={{ left: selection.x, top: selection.y }}
@@ -108,6 +109,6 @@ export function AskSelection({ selection, close }: { selection: SelectionQuestio
           {target === "new" ? "Continue" : "Send"}
         </Button>
       </div>
-    </div>
+    </Popover>
   );
 }

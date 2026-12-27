@@ -1,3 +1,4 @@
+import { Menu } from "../ui";
 import { open } from "@tauri-apps/plugin-dialog";
 import { ChevronDown, FolderOpen, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -56,7 +57,7 @@ export function FolderSwitcher() {
         <ChevronDown className="size-3 text-mute" />
       </button>
       {expanded && (
-        <div
+        <Menu onDismiss={() => setExpanded(false)}
           role="menu"
           className="absolute left-0 top-full z-30 mt-1 max-h-[70vh] w-80 overflow-y-auto rounded-[4px] border-[1.5px] border-line-strong bg-raised p-1.5 shadow-hard"
         >
@@ -115,7 +116,7 @@ export function FolderSwitcher() {
             <FolderOpen className="size-3.5" />
             Open folder…
           </button>
-        </div>
+        </Menu>
       )}
     </div>
   );

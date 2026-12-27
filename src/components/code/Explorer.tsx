@@ -1,3 +1,4 @@
+import { Menu } from "../ui";
 import { useTimeTravel } from "../../stores/timeTravel";
 import { AgentDot } from "./AgentActivity";
 import { ChevronDown, ChevronRight, File, Folder } from "lucide-react";
@@ -243,7 +244,7 @@ export function Explorer() {
         {root && !dirs[bufferKey(root.path, "")] && <p className="px-3 py-2 text-[12px] text-mute">Loading folder…</p>}
       </div>
       {menu && (
-        <div
+        <Menu onDismiss={() => setMenu(null)}
           role="menu"
           aria-label="File actions"
           style={{ left: menu.x, top: menu.y }}
@@ -273,7 +274,7 @@ export function Explorer() {
               {label}
             </button>
           ))}
-        </div>
+        </Menu>
       )}
     </div>
   );

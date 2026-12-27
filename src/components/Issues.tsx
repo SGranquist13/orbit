@@ -1,3 +1,4 @@
+import { Dialog } from "./ui";
 import { CircleDot, LoaderCircle, MessageSquare, Plus, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { timeAgo } from "../lib/attention";
@@ -352,7 +353,7 @@ export function NewTicket() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-start justify-center bg-overlay pt-[14vh]" onMouseDown={close}>
+    <Dialog aria-label="New ticket" className="fixed inset-0 z-50 grid place-items-center bg-overlay " onDismiss={close}>
       <div
         className="w-[560px] overflow-hidden rounded-[6px] border-[1.5px] border-line-strong bg-raised shadow-pop"
         onMouseDown={(e) => e.stopPropagation()}
@@ -402,6 +403,6 @@ export function NewTicket() {
           </Button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

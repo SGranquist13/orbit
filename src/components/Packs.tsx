@@ -1,3 +1,4 @@
+import { Dialog } from "./ui";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { LoaderCircle, Package, Pin, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -46,7 +47,7 @@ export function Packs() {
   }, [skills, query, pins]);
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-overlay" onMouseDown={close}>
+    <Dialog aria-label="Skill packs" className="fixed inset-0 z-50 grid place-items-center bg-overlay" onDismiss={close}>
       <div
         className="flex h-[min(720px,88vh)] w-[min(980px,92vw)] overflow-hidden rounded-[6px] border-[1.5px] border-line-strong bg-raised shadow-pop"
         onMouseDown={(e) => e.stopPropagation()}
@@ -163,7 +164,7 @@ export function Packs() {
           </ul>
         </section>
       </div>
-    </div>
+    </Dialog>
   );
 }
 

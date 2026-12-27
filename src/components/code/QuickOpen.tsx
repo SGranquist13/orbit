@@ -1,3 +1,4 @@
+import { Dialog } from "../ui";
 import { Command } from "cmdk";
 import { useEffect, useState } from "react";
 import { fuzzyScore } from "../../lib/code/helpers";
@@ -17,7 +18,7 @@ export function QuickOpen() {
     .sort((a, b) => b.score - a.score || a.rel.localeCompare(b.rel))
     .slice(0, 150);
   return (
-    <div className="fixed inset-0 z-50 grid place-items-start justify-center bg-overlay pt-[14vh]" onMouseDown={close}>
+    <Dialog aria-label="Quick open" className="fixed inset-0 z-50 grid place-items-center bg-overlay " onDismiss={close}>
       <Command
         loop
         shouldFilter={false}
@@ -57,6 +58,6 @@ export function QuickOpen() {
           ))}
         </Command.List>
       </Command>
-    </div>
+    </Dialog>
   );
 }

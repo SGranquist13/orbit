@@ -1,3 +1,4 @@
+import { Popover } from "../ui";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ChevronDown, ExternalLink, GitBranch, MessageSquareText, RefreshCw, Send } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -178,7 +179,7 @@ function SubmitReview({ pr }: { opened: Opened; pr: PrDetail }) {
         Review{drafts.length ? ` (${drafts.length})` : ""} <ChevronDown className="size-3.5" />
       </Button>
       {open && (
-        <div className="absolute right-0 top-9 z-30 w-[420px] rounded-[6px] border-[1.5px] border-line-strong bg-panel p-3 shadow-pop">
+        <Popover onDismiss={() => setOpen(false)} className="absolute right-0 top-9 z-30 w-[420px] rounded-[6px] border-[1.5px] border-line-strong bg-panel p-3 shadow-pop">
           <div className="mb-2 flex items-baseline justify-between">
             <span className="text-[13px] font-semibold">Finish your review</span>
             <span className="text-[11.5px] text-mute tabular-nums">
@@ -233,7 +234,7 @@ function SubmitReview({ pr }: { opened: Opened; pr: PrDetail }) {
               {busy === "submit" ? "Submitting…" : "Submit review"}
             </Button>
           </div>
-        </div>
+        </Popover>
       )}
     </div>
   );

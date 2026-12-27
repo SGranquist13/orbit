@@ -1,3 +1,4 @@
+import { Dialog } from "./ui";
 import { useEffect, useMemo, useState } from "react";
 import { Command } from "cmdk";
 import { api, historyApi, type StoredEvent, type TranscriptFilters, type TranscriptHit } from "../lib/ipc";
@@ -35,7 +36,7 @@ export function TranscriptSearch({ initialQuery = "", close }: { initialQuery?: 
     } catch (e) { setError(String(e)); }
   };
   const control = "min-w-0 rounded-[3px] border border-line bg-panel px-2 py-1 text-[12px] text-dim";
-  return <div className="fixed inset-0 z-50 grid place-items-start justify-center bg-overlay pt-[10vh]" onMouseDown={close}>
+  return <Dialog aria-label="Search conversations" className="fixed inset-0 z-50 grid place-items-center bg-overlay " onDismiss={close}>
     <Command shouldFilter={false} loop label="Search all transcripts" onMouseDown={e => e.stopPropagation()} onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); if (archived) setArchived(null); else close(); } }} className="flex max-h-[80vh] w-[700px] max-w-[95vw] flex-col overflow-hidden rounded-[6px] border-[1.5px] border-line-strong bg-raised shadow-pop">
       {archived ? <>
         <div className="flex shrink-0 items-center gap-3 border-b border-line p-3 text-[13px]"><Button autoFocus onClick={() => setArchived(null)}>Back</Button><span className="flex-1 truncate">{archived.hit.workspaceName} - Archived, read-only</span><Button onClick={() => { shareRun(archived.hit.workspaceId); close(); }}>Share</Button><Button onClick={() => void api.restoreWorkspace(archived.hit.workspaceId).then(ws => { useApp.setState(s => ({ workspaces: [...s.workspaces.filter(w => w.id !== ws.id), ws] })); useApp.getState().select(ws.id); close(); }).catch(e => setError(String(e)))}>Restore</Button></div>
@@ -63,5 +64,5 @@ export function TranscriptSearch({ initialQuery = "", close }: { initialQuery?: 
       </>}
       {error && <p role="alert" className="p-3 text-[12px] text-bad">{error}</p>}
     </Command>
-  </div>;
+  </Dialog>;
 }

@@ -1,3 +1,4 @@
+import { Dialog } from "./ui";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, ExternalLink, LoaderCircle, Sparkles, X } from "lucide-react";
 import { useState } from "react";
@@ -23,7 +24,7 @@ export function ReleasePanel() {
   const busy = useRelease((s) => s.busy);
   if (!repoId) return null;
   return (
-    <div className="fixed inset-0 z-50 grid place-items-start justify-center bg-overlay pt-[8vh]" onMouseDown={() => useRelease.getState().close()}>
+    <Dialog aria-label="ReleasePanel" className="fixed inset-0 z-50 grid place-items-center bg-overlay " onDismiss={() => useRelease.getState().close()}>
       <div
         data-release
         role="dialog"
@@ -47,7 +48,7 @@ export function ReleasePanel() {
           <ReleaseForm key={info.repoId} info={info} />
         )}
       </div>
-    </div>
+    </Dialog>
   );
 }
 

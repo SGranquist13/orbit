@@ -1,3 +1,4 @@
+import { Popover } from "./ui";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ChevronRight, Play, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -102,10 +103,10 @@ export function RunButton({ ws }: { ws: Workspace }) {
       {logOpen && (
         <>
           <div className="fixed inset-0 z-20" onMouseDown={() => setLogOpen(false)} />
-          <div className="fixed right-6 top-[56px] z-30 w-[460px] max-w-[80vw] rounded-[6px] border-[1.5px] border-line-strong bg-raised p-2 shadow-hard">
+          <Popover onDismiss={() => setLogOpen(false)} className="fixed right-6 top-[56px] z-30 w-[460px] max-w-[80vw] rounded-[6px] border-[1.5px] border-line-strong bg-raised p-2 shadow-hard">
             <div className="label px-1 pb-1.5 text-mute">Dev server output</div>
             <LogLines lines={run?.lines ?? []} empty="No output yet." />
-          </div>
+          </Popover>
         </>
       )}
     </div>

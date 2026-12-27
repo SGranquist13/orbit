@@ -4,6 +4,7 @@ Module-by-module notes for people and coding agents. Start with [AGENTS.md](../A
 
 ## Core
 
+- `src/components/ui.tsx` shares Dialog, Menu and Popover focus cycling, Escape dismissal, focus return and viewport fitting. New workspace scrolls independently of the action row.
 - `src/lib/keybindings.ts` — pure command registry, effective bindings, context resolution and chord dispatcher. `keybindingRuntime.ts` registers app handlers; `lib/code/keymap.ts` generates live CodeMirror bindings. Settings `keybindings` stores full-map overrides, including empty arrays to unbind.
 - `src-tauri/src/agent/` — each agent CLI is driven over stdio and normalized into `AgentEvent` (`mod.rs`). **The UI never sees agent-specific shapes.**
   - `claude.rs`: `claude -p --input-format stream-json --output-format stream-json …`, one long-lived process per workspace; interrupt = stdin `control_request`.

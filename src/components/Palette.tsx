@@ -1,3 +1,4 @@
+import { Dialog } from "./ui";
 import { openPostmortem } from "./Postmortem";
 import { TranscriptSearch } from "./TranscriptSearch";
 import { shareRun } from "./ShareRun";
@@ -75,7 +76,7 @@ export function Palette() {
     "[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-[10.5px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-mute";
   if (search.startsWith("?")) return <TranscriptSearch initialQuery={search.slice(1).trimStart()} close={close} />;
   return (
-    <div className="fixed inset-0 z-50 grid place-items-start justify-center bg-overlay pt-[14vh]" onMouseDown={close}>
+    <Dialog aria-label="Command palette" className="fixed inset-0 z-50 grid place-items-center bg-overlay " onDismiss={close}>
       <Command
         loop
         onMouseDown={(e) => e.stopPropagation()}
@@ -548,6 +549,6 @@ export function Palette() {
           )}
         </Command.List>
       </Command>
-    </div>
+    </Dialog>
   );
 }

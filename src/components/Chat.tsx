@@ -1,3 +1,4 @@
+import { Menu, Popover } from "./ui";
 import { shareRun } from "./ShareRun";
 import { useTranscriptNavigation } from "../stores/transcriptNavigation";
 import { OrchestrationCard } from "./OrchestrationCard";
@@ -140,7 +141,7 @@ export function Chat({ ws }: { ws: Workspace }) {
         <span className="flex-1" />
         <div className="relative shrink-0">
           <Button aria-label="Workspace actions" title="More actions" aria-expanded={overflow} onClick={() => setOverflow(!overflow)} className="px-1.5"><MoreHorizontal className="size-3.5" /></Button>
-          {overflow && <div role="menu" className="absolute right-0 top-full z-30 mt-1 w-48 rounded-[4px] border-[1.5px] border-line-strong bg-panel p-1 shadow-hard-sm" onKeyDown={e => { if (e.key === "Escape") setOverflow(false); }}><button autoFocus role="menuitem" className="w-full px-2 py-2 text-left text-[12px] hover:bg-hover" onClick={() => { setOverflow(false); shareRun(ws.id); }}>Share run as HTML...</button></div>}
+          {overflow && <Menu onDismiss={() => setOverflow(false)} role="menu" className="absolute right-0 top-full z-30 mt-1 w-48 rounded-[4px] border-[1.5px] border-line-strong bg-panel p-1 shadow-hard-sm" onKeyDown={e => { if (e.key === "Escape") setOverflow(false); }}><button autoFocus role="menuitem" className="w-full px-2 py-2 text-left text-[12px] hover:bg-hover" onClick={() => { setOverflow(false); shareRun(ws.id); }}>Share run as HTML...</button></Menu>}
         </div>
         {!ws.targetId && <RunButton ws={ws} />}
         <Button title={ws.targetId ? REMOTE_NOTE : "Open in Code" + (keyLabel("views.code") ? ` (${keyLabel("views.code")})` : "")} disabled={!!ws.targetId} className="relative shrink-0 px-1.5" onClick={() => void useCode.getState().openRoot(ws.path, { workspaceId: ws.id }).then(() => useApp.getState().setView("code"))}><Code2 className="size-3.5" /></Button>
@@ -279,7 +280,7 @@ function RelatedPopover({ ws }: { ws: Workspace }) {
   return (
     <>
       <div className="fixed inset-0 z-20" onMouseDown={close} />
-      <div className="absolute left-6 top-[52px] z-30 w-[420px] max-w-[calc(100%-3rem)] rounded-[6px] border-[1.5px] border-line-strong bg-raised p-1.5 shadow-hard">
+      <Popover onDismiss={() => close()} className="absolute left-6 top-[52px] z-30 w-[420px] max-w-[calc(100%-3rem)] rounded-[6px] border-[1.5px] border-line-strong bg-raised p-1.5 shadow-hard">
         <div className="flex items-center gap-2 px-2 py-1.5">
           <span className="label flex-1 text-mute">Related projects</span>
           {suggestions.length > 1 && (
@@ -335,7 +336,7 @@ function RelatedPopover({ ws }: { ws: Workspace }) {
             </ul>
           </>
         )}
-      </div>
+      </Popover>
     </>
   );
 }
@@ -807,7 +808,7 @@ function SkillChips({ ws, text, onRun }: { ws: Workspace; text: string; onRun: (
       {preview && (
         <>
           <div className="fixed inset-0 z-10" onMouseDown={() => setPreview(null)} />
-          <div className="absolute bottom-full left-0 z-20 mb-2 w-[420px] max-w-full space-y-2.5 rounded-[6px] border-[1.5px] border-line-strong bg-raised p-3.5 shadow-hard" data-skill-preview={preview.id}>
+          <Popover onDismiss={() => setPreview(null)} className="absolute bottom-full left-0 z-20 mb-2 w-[420px] max-w-full space-y-2.5 rounded-[6px] border-[1.5px] border-line-strong bg-raised p-3.5 shadow-hard" data-skill-preview={preview.id}>
             <div className="flex items-center gap-2">
               <Zap className="size-3.5 text-accent" strokeWidth={2.75} />
               <span className="text-[13px] font-semibold">{preview.name}</span>
@@ -830,7 +831,7 @@ function SkillChips({ ws, text, onRun }: { ws: Workspace; text: string; onRun: (
                 Cancel
               </Button>
             </div>
-          </div>
+          </Popover>
         </>
       )}
       <div className="flex flex-wrap items-center gap-1.5">
@@ -898,7 +899,7 @@ function ProfileMenu({ ws, running }: { ws: Workspace; running: boolean }) {
         {current?.name ?? "No role"}
       </button>
       {open && (
-        <ul className="absolute bottom-full left-0 z-20 mb-2 w-[320px] overflow-hidden rounded-[6px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard">
+        <Popover onDismiss={() => setOpen(false)} className="absolute bottom-full left-0 z-20 mb-2 w-[320px] overflow-hidden rounded-[6px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard">
           {current && (
             <li>
               <button
@@ -938,7 +939,7 @@ function ProfileMenu({ ws, running }: { ws: Workspace; running: boolean }) {
               </button>
             </li>
           ))}
-        </ul>
+        </Popover>
       )}
     </span>
   );
@@ -994,7 +995,7 @@ function ScheduleButton({ ws, text, onScheduled }: { ws: Workspace; text: string
       {open && (
         <>
           <div className="fixed inset-0 z-10" onMouseDown={close} />
-          <div
+          <Popover onDismiss={() => close()}
             className="absolute bottom-full right-0 z-20 mb-2 w-[420px] space-y-3 rounded-[6px] border-[1.5px] border-line-strong bg-raised p-3.5 shadow-hard"
             onKeyDown={(e) => e.key === "Escape" && close()}
           >
@@ -1012,7 +1013,7 @@ function ScheduleButton({ ws, text, onScheduled }: { ws: Workspace; text: string
                 Cancel
               </Button>
             </div>
-          </div>
+          </Popover>
         </>
       )}
     </div>
@@ -1466,13 +1467,13 @@ function EditorButton({ ws }: { ws: Workspace }) {
         </Button>
       )}
       {menu && (
-        <div role="menu" className="absolute right-0 top-full z-30 mt-1 min-w-[150px] rounded-[4px] border-[1.5px] border-line-strong bg-panel p-1 shadow-hard-sm">
+        <Menu onDismiss={() => setMenu(false)} role="menu" className="absolute right-0 top-full z-30 mt-1 min-w-[150px] rounded-[4px] border-[1.5px] border-line-strong bg-panel p-1 shadow-hard-sm">
           {editors.map((e) => (
             <button key={e.id} role="menuitem" onClick={() => open(e.id)} className="block w-full rounded-[3px] px-2 py-1 text-left text-[12px] hover:bg-hover">
               {e.name}
             </button>
           ))}
-        </div>
+        </Menu>
       )}
     </span>
   );
