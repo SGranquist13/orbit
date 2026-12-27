@@ -357,6 +357,10 @@ input:focus-visible {
 /* Transparent-image backdrop for the Review view's image diffs. */
 .checker { background: repeating-conic-gradient(var(--raised) 0% 25%, var(--panel) 0% 50%) 0 0 / 14px 14px; }
 
+@layer base {
+  /* The default half-opacity placeholder falls to about 3:1 in Paper. */
+  ::placeholder { color: var(--mute); }
+}
 .orbit-composer:focus-within { border-color: var(--dim); }
 textarea[data-composer-input]:focus-visible { outline: none !important; }
 .orbit-dialog { padding: 12px; grid-template-rows: minmax(0,1fr); }
