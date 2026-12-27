@@ -1,17 +1,16 @@
 import { REMOTE_NOTE } from "../TargetBadge";
 import { Menu } from "../ui";
-import { open } from "@tauri-apps/plugin-dialog";
 import { ChevronDown, FolderOpen, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { isTauri } from "../../lib/env";
+import { codeApi } from "../../lib/ipc";
 import { useApp } from "../../stores/app";
 import { useCode } from "../../stores/code";
 import { StatusDot } from "../ui";
 
 export async function openCodeFolder() {
   try {
-    const path = isTauri() ? await open({ directory: true, title: "Open folder in Code" }) : "C:/code/relay";
-    if (typeof path === "string") {
+    const path = await codeApi.pickFolder();
+    if (path) {
       useApp.getState().setView("code");
       await useCode.getState().openRoot(path);
     }

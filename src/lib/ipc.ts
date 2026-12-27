@@ -1508,6 +1508,8 @@ export interface PtyExit {
 export const CONFLICT_PREFIX = "conflict:";
 
 export const codeApi = {
+  /** Native folder dialog opened by Rust, which also approves the folder. */
+  pickFolder: () => invoke<string | null>("code_pick_folder"),
   listDir: (root: string, rel: string) => invoke<DirEntry[]>("code_list_dir", { root, rel }),
   readFile: (root: string, rel: string) => invoke<FileContent>("code_read_file", { root, rel }),
   /** Returns the new mtime. Rejects with `conflict: …` when `expectedMtime` is stale; pass null to overwrite. */

@@ -782,6 +782,12 @@ export const useCode = create<CodeState>((set, get) => {
               if (r.workspaceId) await restorePairNotes(r.path, r.workspaceId);
               for (const t of r.tabs) await get().reloadFromDisk(t.rel, r.path);
             } catch (e) {
+              // A folder saved earlier that Orbit no longer knows is closed rather than left broken.
+              if (errorDetail(e).includes("is not a folder Orbit knows"))
+                set((s) => {
+                  const roots = s.roots.filter((x) => x.path !== r.path);
+                  return { roots, activeRoot: s.activeRoot === r.path ? (roots[0]?.path ?? null) : s.activeRoot };
+                });
               error(e);
             }
           }),

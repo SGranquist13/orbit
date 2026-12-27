@@ -2085,6 +2085,7 @@ pub fn run() {
             code::watch::code_unwatch,
             code::search::code_search,
             code::pty::pty_open,
+            code::fs::code_pick_folder,
             code::pty::pty_write,
             code::pty::pty_resize,
             code::pty::pty_close,

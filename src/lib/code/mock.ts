@@ -263,6 +263,7 @@ export async function mockCodeCommand(cmd: string, args: unknown): Promise<unkno
     id: string;
     data: string;
   };
+  if (cmd === "code_pick_folder") return "C:/code/relay";
   if (cmd === "pty_open") {
     const id = `mock-pty-${++terminal}`;
     shells.set(id, { root: a.cwd, line: "" });

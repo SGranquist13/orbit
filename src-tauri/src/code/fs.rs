@@ -1,4 +1,7 @@
 use super::{error, relative, resolve_inside, Result};
+use crate::{trust::allowed_root, AppState};
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::DialogExt;
 use serde::Serialize;
 use std::{fs, path::Path, time::UNIX_EPOCH};
 
@@ -24,8 +27,7 @@ fn mtime(meta: &fs::Metadata) -> Result<i64> {
     Ok(meta.modified().map_err(error)?.duration_since(UNIX_EPOCH).map_err(error)?.as_millis() as i64)
 }
 
-#[tauri::command]
-pub fn code_list_dir(root: String, rel: String) -> Result<Vec<DirEntry>> {
+pub(crate) fn list_dir(root: String, rel: String) -> Result<Vec<DirEntry>> {
     let base = resolve_inside(Path::new(&root), "")?;
     let path = resolve_inside(&base, &rel)?;
     // WalkBuilder handles nested .gitignore rules and parent exclusions identically to quick open.
@@ -63,8 +65,7 @@ pub(super) fn walker(root: &Path) -> ignore::WalkBuilder {
     w.hidden(false).require_git(false).filter_entry(|e| e.file_name() != ".git");
     w
 }
-#[tauri::command]
-pub fn code_list_files(root: String) -> Result<Vec<String>> {
+pub(crate) fn list_files(root: String) -> Result<Vec<String>> {
     let base = resolve_inside(Path::new(&root), "")?;
     Ok(walker(&base)
         .build()
@@ -75,8 +76,7 @@ pub fn code_list_files(root: String) -> Result<Vec<String>> {
         .map(|e| relative(&base, e.path()))
         .collect())
 }
-#[tauri::command]
-pub fn code_read_file(root: String, rel: String) -> Result<FileContent> {
+pub(crate) fn read_file(root: String, rel: String) -> Result<FileContent> {
     let path = resolve_inside(Path::new(&root), &rel)?;
     // Review can show a deletion only for a missing path. Permission and I/O
     // errors must not look like the user deleted every line.
@@ -107,8 +107,7 @@ pub fn code_read_file(root: String, rel: String) -> Result<FileContent> {
         too_large,
     })
 }
-#[tauri::command]
-pub fn code_write_file(root: String, rel: String, text: String, expected_mtime: Option<i64>) -> Result<i64> {
+pub(crate) fn write_file(root: String, rel: String, text: String, expected_mtime: Option<i64>) -> Result<i64> {
     let path = resolve_inside(Path::new(&root), &rel)?;
     if let Some(expected) = expected_mtime {
         match fs::metadata(&path) {
@@ -135,8 +134,7 @@ pub fn code_write_file(root: String, rel: String, text: String, expected_mtime: 
     }
     result
 }
-#[tauri::command]
-pub fn code_create(root: String, rel: String, dir: bool) -> Result<()> {
+pub(crate) fn create(root: String, rel: String, dir: bool) -> Result<()> {
     let p = resolve_inside(Path::new(&root), &rel)?;
     if p.exists() {
         return Err("target exists".into());
@@ -156,8 +154,7 @@ fn mutation_path(root: &str, rel: &str) -> Result<std::path::PathBuf> {
     }
     Ok(path)
 }
-#[tauri::command]
-pub fn code_rename(root: String, from: String, to: String) -> Result<()> {
+pub(crate) fn rename(root: String, from: String, to: String) -> Result<()> {
     let from = mutation_path(&root, &from)?;
     let to = mutation_path(&root, &to)?;
     if to.symlink_metadata().is_ok() {
@@ -165,12 +162,10 @@ pub fn code_rename(root: String, from: String, to: String) -> Result<()> {
     }
     fs::rename(from, to).map_err(error)
 }
-#[tauri::command]
-pub fn code_delete(root: String, rel: String) -> Result<()> {
+pub(crate) fn delete(root: String, rel: String) -> Result<()> {
     trash::delete(mutation_path(&root, &rel)?).map_err(error)
 }
-#[tauri::command]
-pub fn code_file_at(root: String, rel: String, rev: String) -> Result<Option<String>> {
+pub(crate) fn file_at(root: String, rel: String, rev: String) -> Result<Option<String>> {
     let base = resolve_inside(Path::new(&root), "")?;
     let file = resolve_inside(&base, &rel)?;
     let Ok(top) = crate::git::run(&base, &["rev-parse", "--show-toplevel"]) else {
@@ -196,8 +191,7 @@ fn commit_sha(sha: &str) -> Result<()> {
     if !(7..=64).contains(&sha.len()) || !sha.bytes().all(|b| b.is_ascii_hexdigit()) { return Err("invalid commit SHA".into()); }
     Ok(())
 }
-#[tauri::command]
-pub fn code_file_at_commit(root: String, rel: String, sha: String) -> Result<Option<String>> {
+pub(crate) fn file_at_commit(root: String, rel: String, sha: String) -> Result<Option<String>> {
     commit_sha(&sha)?;
     let base = resolve_inside(Path::new(&root), "")?;
     let file = resolve_inside(&base, &rel)?;
@@ -210,8 +204,7 @@ pub fn code_file_at_commit(root: String, rel: String, sha: String) -> Result<Opt
 }
 #[derive(Serialize)]
 pub struct TurnChanges { pub files: Vec<String>, pub diff: String }
-#[tauri::command]
-pub fn code_turn_changes(root: String, sha: String, previous: Option<String>, rel: Option<String>) -> Result<TurnChanges> {
+pub(crate) fn turn_changes(root: String, sha: String, previous: Option<String>, rel: Option<String>) -> Result<TurnChanges> {
     commit_sha(&sha)?;
     let base = resolve_inside(Path::new(&root), "")?;
     let previous = match previous { Some(s) => { commit_sha(&s)?; s }, None => format!("{sha}^") };
@@ -220,6 +213,68 @@ pub fn code_turn_changes(root: String, sha: String, previous: Option<String>, re
     if let Some(r) = rel.as_deref() { resolve_inside(&base, r)?; args.push(r); }
     let diff = crate::git::run_raw(&base, &args).map_err(error)?;
     Ok(TurnChanges { files: files.lines().map(str::to_owned).collect(), diff })
+}
+// The commands: each checks the root once, then calls the function above.
+#[tauri::command]
+pub fn code_list_dir(state: State<AppState>, root: String, rel: String) -> Result<Vec<DirEntry>> {
+    allowed_root(&state, &root)?;
+    list_dir(root, rel)
+}
+#[tauri::command]
+pub fn code_list_files(state: State<AppState>, root: String) -> Result<Vec<String>> {
+    allowed_root(&state, &root)?;
+    list_files(root)
+}
+#[tauri::command]
+pub fn code_read_file(state: State<AppState>, root: String, rel: String) -> Result<FileContent> {
+    allowed_root(&state, &root)?;
+    read_file(root, rel)
+}
+#[tauri::command]
+pub fn code_write_file(state: State<AppState>, root: String, rel: String, text: String, expected_mtime: Option<i64>) -> Result<i64> {
+    allowed_root(&state, &root)?;
+    write_file(root, rel, text, expected_mtime)
+}
+#[tauri::command]
+pub fn code_create(state: State<AppState>, root: String, rel: String, dir: bool) -> Result<()> {
+    allowed_root(&state, &root)?;
+    create(root, rel, dir)
+}
+#[tauri::command]
+pub fn code_rename(state: State<AppState>, root: String, from: String, to: String) -> Result<()> {
+    allowed_root(&state, &root)?;
+    rename(root, from, to)
+}
+#[tauri::command]
+pub fn code_delete(state: State<AppState>, root: String, rel: String) -> Result<()> {
+    allowed_root(&state, &root)?;
+    delete(root, rel)
+}
+#[tauri::command]
+pub fn code_file_at(state: State<AppState>, root: String, rel: String, rev: String) -> Result<Option<String>> {
+    allowed_root(&state, &root)?;
+    file_at(root, rel, rev)
+}
+#[tauri::command]
+pub fn code_file_at_commit(state: State<AppState>, root: String, rel: String, sha: String) -> Result<Option<String>> {
+    allowed_root(&state, &root)?;
+    file_at_commit(root, rel, sha)
+}
+#[tauri::command]
+pub fn code_turn_changes(state: State<AppState>, root: String, sha: String, previous: Option<String>, rel: Option<String>) -> Result<TurnChanges> {
+    allowed_root(&state, &root)?;
+    turn_changes(root, sha, previous, rel)
+}
+/// Opens the native folder dialog from Rust, so the approval never comes from a webview path.
+#[tauri::command]
+pub async fn code_pick_folder(app: AppHandle) -> Result<Option<String>> {
+    let Some(picked) = app.dialog().file().set_title("Open folder in Code").blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let path = dunce::canonicalize(picked.into_path().map_err(error)?).map_err(error)?;
+    let path = path.to_string_lossy().into_owned();
+    app.state::<AppState>().db().add_picked_folder(&path).map_err(error)?;
+    Ok(Some(path))
 }
 #[cfg(test)]
 mod tests {
@@ -231,23 +286,23 @@ mod tests {
     fn only_missing_files_report_missing_to_review() {
         let t = tempfile::tempdir().unwrap();
         let r = root(&t);
-        assert!(code_read_file(r.clone(), "gone.txt".into()).unwrap_err().starts_with("missing:"));
-        assert!(!code_read_file(r, "../outside".into()).unwrap_err().starts_with("missing:"));
+        assert!(read_file(r.clone(), "gone.txt".into()).unwrap_err().starts_with("missing:"));
+        assert!(!read_file(r, "../outside".into()).unwrap_err().starts_with("missing:"));
     }
     #[test]
     fn write_read_conflict() {
         let t = tempfile::tempdir().unwrap();
         let r = root(&t);
-        let m = code_write_file(r.clone(), "new/a.txt".into(), "hello\n".into(), None).unwrap();
-        let f = code_read_file(r.clone(), "new/a.txt".into()).unwrap();
+        let m = write_file(r.clone(), "new/a.txt".into(), "hello\n".into(), None).unwrap();
+        let f = read_file(r.clone(), "new/a.txt".into()).unwrap();
         assert_eq!(f.text.as_deref(), Some("hello\n"));
         assert_eq!(f.mtime, m);
         assert_eq!(f.size, 6);
-        let e = code_write_file(r.clone(), "new/a.txt".into(), "bad".into(), Some(m - 100)).unwrap_err();
+        let e = write_file(r.clone(), "new/a.txt".into(), "bad".into(), Some(m - 100)).unwrap_err();
         assert!(e.starts_with("conflict:"));
         assert_eq!(fs::read_to_string(t.path().join("new/a.txt")).unwrap(), "hello\n");
-        code_write_file(r.clone(), "new/a.txt".into(), "next".into(), Some(m + 1)).unwrap();
-        assert_eq!(code_read_file(r, "new/a.txt".into()).unwrap().text.as_deref(), Some("next"));
+        write_file(r.clone(), "new/a.txt".into(), "next".into(), Some(m + 1)).unwrap();
+        assert_eq!(read_file(r, "new/a.txt".into()).unwrap().text.as_deref(), Some("next"));
     }
     #[test]
     fn binary_and_large() {
@@ -255,13 +310,13 @@ mod tests {
         let r = root(&t);
         for (name, bytes) in [("nul-byte", vec![b'a', 0]), ("invalid", vec![0xff])] {
             fs::write(t.path().join(name), bytes).unwrap();
-            let f = code_read_file(r.clone(), name.into()).unwrap();
+            let f = read_file(r.clone(), name.into()).unwrap();
             assert!(f.binary && f.text.is_none());
         }
         let f = fs::File::create(t.path().join("large")).unwrap();
         f.set_len(5 * 1024 * 1024 + 1).unwrap();
         drop(f);
-        let f = code_read_file(r, "large".into()).unwrap();
+        let f = read_file(r, "large".into()).unwrap();
         assert!(f.too_large && f.text.is_none());
     }
     #[test]
@@ -276,15 +331,15 @@ mod tests {
         }
         fs::write(t.path().join(".gitignore"), "skip.txt\n*.txt\n!a.txt\n!Z.txt\n").unwrap();
         fs::write(t.path().join("nested/.gitignore"), "!yes.rs\n").unwrap();
-        let list = code_list_dir(r.clone(), "".into()).unwrap();
+        let list = list_dir(r.clone(), "".into()).unwrap();
         let dirs: Vec<_> = list.iter().filter(|e| e.dir).map(|e| e.name.as_str()).collect();
         assert_eq!(dirs, ["adir", "nested", "Zdir"]);
         assert!(list.iter().find(|e| e.name == "skip.txt").unwrap().ignored);
         assert!(!list.iter().find(|e| e.name == "a.txt").unwrap().ignored);
         assert!(!list.iter().any(|e| e.name == ".git"));
-        let nested = code_list_dir(r.clone(), "nested".into()).unwrap();
+        let nested = list_dir(r.clone(), "nested".into()).unwrap();
         assert!(nested.iter().find(|e| e.name == "no.txt").unwrap().ignored);
-        let files = code_list_files(r).unwrap();
+        let files = list_files(r).unwrap();
         assert!(files.contains(&".hidden".into()));
         assert!(!files.contains(&"skip.txt".into()));
         assert!(files.contains(&"nested/yes.rs".into()));
@@ -293,20 +348,20 @@ mod tests {
     fn create_rename_guards() {
         let t = tempfile::tempdir().unwrap();
         let r = root(&t);
-        code_create(r.clone(), "dir".into(), true).unwrap();
-        code_create(r.clone(), "dir/a".into(), false).unwrap();
-        code_create(r.clone(), "dir/b".into(), false).unwrap();
-        assert!(code_rename(r.clone(), "dir/a".into(), "dir/b".into()).is_err());
-        code_rename(r.clone(), "dir/a".into(), "dir/c".into()).unwrap();
-        assert!(code_delete(r.clone(), "../outside".into()).is_err());
-        assert!(code_delete(r.clone(), "".into()).is_err());
-        assert!(code_rename(r, "".into(), "other".into()).is_err());
+        create(r.clone(), "dir".into(), true).unwrap();
+        create(r.clone(), "dir/a".into(), false).unwrap();
+        create(r.clone(), "dir/b".into(), false).unwrap();
+        assert!(rename(r.clone(), "dir/a".into(), "dir/b".into()).is_err());
+        rename(r.clone(), "dir/a".into(), "dir/c".into()).unwrap();
+        assert!(delete(r.clone(), "../outside".into()).is_err());
+        assert!(delete(r.clone(), "".into()).is_err());
+        assert!(rename(r, "".into(), "other".into()).is_err());
     }
     #[test]
     fn revisions_from_subfolder() {
         let t = tempfile::tempdir().unwrap();
         let r = root(&t);
-        assert!(code_file_at(r.clone(), "missing".into(), "HEAD".into()).unwrap().is_none());
+        assert!(file_at(r.clone(), "missing".into(), "HEAD".into()).unwrap().is_none());
         let git = |args: &[&str]| crate::git::run(t.path(), args).unwrap();
         git(&["init", "-q", "-b", "main"]);
         fs::create_dir(t.path().join("sub")).unwrap();
@@ -318,9 +373,9 @@ mod tests {
         git(&["add", "."]);
         git(&["-c", "user.name=t", "-c", "user.email=t@e.x", "commit", "-qm", "head"]);
         let sub = t.path().join("sub").to_string_lossy().into_owned();
-        assert_eq!(code_file_at(sub.clone(), "a".into(), "HEAD".into()).unwrap().as_deref(), Some("head\n"));
-        assert_eq!(code_file_at(sub.clone(), "a".into(), "base".into()).unwrap().as_deref(), Some("base\n\n"));
-        assert!(code_file_at(sub, "missing".into(), "HEAD".into()).unwrap().is_none());
+        assert_eq!(file_at(sub.clone(), "a".into(), "HEAD".into()).unwrap().as_deref(), Some("head\n"));
+        assert_eq!(file_at(sub.clone(), "a".into(), "base".into()).unwrap().as_deref(), Some("base\n\n"));
+        assert!(file_at(sub, "missing".into(), "HEAD".into()).unwrap().is_none());
     }
     #[test]
     fn historical_files_are_guarded_and_do_not_change_worktree() {
@@ -334,14 +389,14 @@ mod tests {
         git(&["-c","user.name=t","-c","user.email=t@e.x","commit","-qm","second"]);
         let second=git(&["rev-parse","HEAD"]);
         fs::write(t.path().join("a.txt"),"unsaved on disk\n").unwrap();
-        assert_eq!(code_file_at_commit(r.clone(),"a.txt".into(),first.clone()).unwrap().as_deref(),Some("before\n"));
-        assert!(code_file_at_commit(r.clone(),"missing.txt".into(),first.clone()).unwrap().is_none());
-        assert!(code_file_at_commit(r.clone(),"../escape".into(),first.clone()).is_err());
-        for sha in ["HEAD", "--help", "abc:foo", "123456g"] { assert!(code_file_at_commit(r.clone(),"a.txt".into(),sha.into()).is_err()); }
-        let changes=code_turn_changes(r.clone(),second.clone(),Some(first),Some("a.txt".into())).unwrap();
+        assert_eq!(file_at_commit(r.clone(),"a.txt".into(),first.clone()).unwrap().as_deref(),Some("before\n"));
+        assert!(file_at_commit(r.clone(),"missing.txt".into(),first.clone()).unwrap().is_none());
+        assert!(file_at_commit(r.clone(),"../escape".into(),first.clone()).is_err());
+        for sha in ["HEAD", "--help", "abc:foo", "123456g"] { assert!(file_at_commit(r.clone(),"a.txt".into(),sha.into()).is_err()); }
+        let changes=turn_changes(r.clone(),second.clone(),Some(first),Some("a.txt".into())).unwrap();
         assert_eq!(changes.files,vec!["a.txt"]); assert!(changes.diff.contains("+after")); assert!(changes.diff.contains("-before"));
-        assert!(code_turn_changes(r.clone(),second.clone(),Some(second.clone()),None).unwrap().files.is_empty());
-        assert!(code_turn_changes(r,second,None,Some("../escape".into())).is_err());
+        assert!(turn_changes(r.clone(),second.clone(),Some(second.clone()),None).unwrap().files.is_empty());
+        assert!(turn_changes(r,second,None,Some("../escape".into())).is_err());
         assert_eq!(fs::read_to_string(t.path().join("a.txt")).unwrap(),"unsaved on disk\n");
     }
 

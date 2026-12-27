@@ -34,7 +34,8 @@ pub struct SearchResult {
     pub generation: u64,
 }
 #[tauri::command]
-pub async fn code_search(root: String, query: String, options: SearchOptions, generation: u64) -> Result<SearchResult> {
+pub async fn code_search(state: tauri::State<'_, crate::AppState>, root: String, query: String, options: SearchOptions, generation: u64) -> Result<SearchResult> {
+    crate::trust::allowed_root(&state, &root)?;
     LATEST.fetch_max(generation, Ordering::SeqCst);
     tauri::async_runtime::spawn_blocking(move || search_inner(&root, &query, &options, generation, 2000, &LATEST))
         .await

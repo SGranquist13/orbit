@@ -268,7 +268,7 @@ pub async fn export_run(
         if options.include_diffs {
             for e in &events {
                 if let Some(sha) = &e.commit_sha {
-                    let diff = crate::code::fs::code_turn_changes(
+                    let diff = crate::code::fs::turn_changes(
                         git_root.clone(),
                         sha.clone(),
                         previous.clone(),
