@@ -474,6 +474,7 @@ export function uiHelpers(h) {
     });
     await h.js(`document.querySelector('textarea[placeholder^="Describe the task"]').focus()`);
     await h.type(prompt);
+    if (name || profile) await h.js(`document.querySelector('[data-testid=workspace-options][aria-expanded=false]')?.click()`);
     if (name) {
       await h.js(`document.querySelector('input[placeholder="Name (optional)"]').focus()`);
       await h.type(name);

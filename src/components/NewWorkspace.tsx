@@ -1,4 +1,5 @@
-import { Dialog } from "./ui";
+import { OrbitHero } from "./OrbitHero";
+import { GitFork, CircleDot, SlidersHorizontal } from "lucide-react";
 import { GoalFields, goalChecks } from "./Goal";
 import { goalApi, orchestratorApi } from "../lib/ipc";
 import { FolderPlus, Lock, LoaderCircle, X } from "lucide-react";
@@ -11,7 +12,7 @@ import { useApp } from "../stores/app";
 import { useTargets } from "../stores/targets";
 import { REMOTE_NOTE } from "./TargetBadge";
 import { pickRepo } from "./Sidebar";
-import { AgentIcon, Button, IconButton, Kbd, agentLabel, cn } from "./ui";
+import { AgentIcon, Button, IconButton, agentLabel, cn } from "./ui";
 
 /** First line of the prompt, trimmed to a sidebar-friendly title. */
 function titleFrom(prompt: string) {
@@ -20,6 +21,8 @@ function titleFrom(prompt: string) {
 }
 
 export function NewWorkspace() {
+  const explicit = useApp(s => s.newWorkspaceOpen);
+  const [options, setOptions] = useState(() => !!useApp.getState().newWorkspacePrefill || useApp.getState().newWorkspaceAttempts > 1);
   const repos = useApp((s) => s.repos);
   const selectedRepo = useApp((s) => s.workspaces.find((w) => w.id === s.selectedId)?.repoId);
   const [repoId, setRepoId] = useState(() => useApp.getState().newWorkspacePrefill?.repoId ?? localStorage.getItem("lastRepo") ?? "");
@@ -192,24 +195,120 @@ export function NewWorkspace() {
   };
 
   return (
-    <Dialog aria-label="New workspace" data-testid="new-workspace" data-repo-id={repoId} data-profile-id={profile?.id ?? ""} className="fixed inset-0 z-50 grid place-items-center bg-overlay " onDismiss={close}>
-      <div
-        className="flex max-h-[calc(100dvh-32px)] w-[min(640px,95vw)] flex-col overflow-hidden rounded-[6px] border-[1.5px] border-line-strong bg-raised shadow-pop"
-        onMouseDown={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") close();
-          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void create();
-        }}
-      >
-        <div className="flex items-center gap-2 border-b border-line px-4 py-3">
-          <span className="text-[14px] font-semibold tracking-[-0.01em]">New workspace</span>
-          <span className="text-[12px] text-mute">
-            {prompt.trim() ? "— fresh worktree + branch, agent starts immediately" : "— fresh worktree + branch; add a task now or later"}
-          </span>
-          <IconButton label="Close new workspace" className="ml-auto" onClick={close} />
-        </div>
+    <main data-explicit={explicit} data-testid="new-workspace" data-repo-id={repoId} data-profile-id={profile?.id ?? ""}
+      className="relative flex min-w-0 flex-1 flex-col items-center justify-center overflow-y-auto bg-bg p-4"
+      onKeyDown={e => {
+        if (e.key === "Escape") close();
+        if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void create(); }
+      }}>
+      {explicit && <IconButton label="Close new chat" className="absolute right-4 top-4" onClick={close} />}
+      <div className="flex max-h-full w-full max-w-[720px] flex-col">
+        {!options && <div className="mb-6 flex shrink-0 flex-col items-center">
+          <OrbitHero size={160} />
+          <h1 className="-mt-3 text-[20px] font-semibold tracking-tight">What would you like to work on?</h1>
+        </div>}
+        <div className="orbit-composer shrink-0 rounded-[10px] border border-line-strong bg-raised shadow-hard focus-within:border-dim">
+        <textarea
+          aria-label="Task" ref={ref}
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          rows={4}
+          placeholder="Describe the task…"
+          className="block w-full resize-none bg-transparent px-4 py-3 text-[13px] leading-relaxed placeholder:text-mute focus:outline-none"
+        />
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        {image && (
+          <div data-testid="pasted-image" className="flex items-center gap-2 border-t border-line px-4 py-2 text-[12px] text-dim">
+            <img src={`data:${image.mediaType};base64,${image.data}`} alt="Pasted screenshot" className="h-10 max-w-[96px] rounded-[3px] border border-line object-cover" />
+            <span className="flex-1">Screenshot attached to the first message</span>
+            <button onClick={() => setImage(null)} title="Remove the screenshot" className="grid size-6 place-items-center rounded-[4px] text-mute hover:bg-hover hover:text-fg">
+              <X className="size-3.5" />
+            </button>
+          </div>
+        )}
+          <div className="flex flex-wrap items-center gap-2 p-3 pt-1">
+          <div className="flex rounded-[4px] bg-panel p-0.5">
+            {(["claude", "codex"] as const).map((a) => (
+              <button
+                key={a}
+                onClick={() => {
+                  setAgent(a);
+                  setModel(defaultModelFor(a, settings));
+                }}
+                className={cn(
+                  "flex h-6 items-center gap-1.5 rounded-[2px] px-2 text-[12px] font-medium transition-colors",
+                  agent === a ? "bg-fg text-bg [&_svg]:text-bg" : "text-mute hover:text-dim",
+                )}
+              >
+                <AgentIcon agent={a} className="size-3" />
+                {agentLabel[a]}
+              </button>
+            ))}
+          </div>
+
+          <select
+            aria-label="Model" value={model}
+            onChange={(e) => setModel(e.target.value)}
+            className="h-7 min-w-0 max-w-44 truncate rounded bg-transparent hover:bg-hover px-2 text-[12px] font-medium text-fg focus:outline-none"
+          >
+            {models.map((m) => (
+              <option key={m} value={m}>
+                {modelLabelFor(agent, m, modelLists) || "default model"}
+              </option>
+            ))}
+            {localModels.length > 0 && (
+              <optgroup label="Local (Ollama) · Experimental">
+                {localModels.map((m) => (
+                  <option key={m} value={`local:${m}`}>
+                    Local: {m} (experimental)
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+
+          <span className="flex-1" />
+          <Button variant="primary" title="Ctrl+Enter" onClick={() => void create()} disabled={(goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || !repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (!!after && !goalMode && !orchestrate && !prompt.trim())}>
+            {busy && <LoaderCircle className="size-3.5 animate-spin" />}
+            {orchestrate ? "Plan parts" : waiting ? "Queue" : attempts ? `Start ${count} attempts` : prompt.trim() || withImage ? "Start" : "Create"}
+          </Button>
+          </div>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-1 py-2 text-dim">
+          {repos.length > 0 ? (
+            <select
+              aria-label="Project" value={repoId}
+              onChange={(e) => setRepoId(e.target.value)}
+              className="h-7 max-w-40 rounded bg-transparent hover:bg-hover px-2 text-[12px] font-medium text-fg focus:outline-none"
+            >
+              {repos.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <Button variant="outline" onClick={() => void pickRepo().then((r) => r && setRepoId(r.id))}>
+              <FolderPlus className="size-3.5" /> Add repository
+            </Button>
+          )}
+
+          <Button aria-pressed={orchestrate} className={orchestrate ? "bg-hover text-fg" : ""} onClick={() => {
+            setOrchestrate(!orchestrate); setGoalMode(false); ref.current?.focus();
+          }}><GitFork className="size-3.5" />Split into parts</Button>
+          <Button onClick={() => {
+            if (repoId) localStorage.setItem("lastRepo",repoId);
+            close(); useApp.getState().setView("issues");
+          }}><CircleDot className="size-3.5" />Start from issue</Button>
+          <Button data-testid="workspace-options" aria-expanded={options} aria-controls="workspace-options" className="ml-auto" onClick={() => setOptions(!options)}>
+            <SlidersHorizontal className="size-3.5" />Options
+          </Button>
+        </div>
+        {orchestrate && <p className="px-2 pb-2 text-[12px] text-dim">Review the proposed parts, agents and dependencies before starting.</p>}
+        {!options && (name || template || profile || remote || after || goalMode || count > 1) && <button className="truncate text-left text-[12px] text-dim" onClick={() => setOptions(true)}>
+          {[name,template?.name,profile?.name,remote && "Remote",after && "Waiting",goalMode && "Goal",count > 1 && count+" attempts"].filter(Boolean).join(" · ")}
+        </button>}
+        <section id="workspace-options" aria-label="Workspace options" hidden={!options} className="min-h-0 overflow-y-auto rounded-md border border-line bg-raised">
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -255,26 +354,8 @@ export function NewWorkspace() {
           </div>
         )}
 
-        <textarea
-          ref={ref}
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          rows={6}
-          placeholder="Describe the task, or leave empty to set the workspace up first…"
-          className="block w-full resize-none bg-transparent px-4 py-3 text-[15px] font-medium leading-relaxed placeholder:text-mute focus:outline-none"
-        />
-
-        <div className="flex items-center gap-4 border-t border-line px-4 py-2 text-[12px] text-dim"><label><input type="checkbox" checked={goalMode} onChange={e => { setGoalMode(e.target.checked); if (e.target.checked) setOrchestrate(false); }} /> Run as goal</label><label><input type="checkbox" checked={orchestrate} onChange={e => { setOrchestrate(e.target.checked); if (e.target.checked) setGoalMode(false); }} /> Orchestrate</label>{orchestrate && <span className="text-mute">Split into parts that run on Claude and Codex in parallel</span>}</div>
+        <label className="flex items-center gap-2 border-t border-line px-4 py-2 text-[13px]"><input type="checkbox" checked={goalMode} onChange={e => {setGoalMode(e.target.checked); if(e.target.checked) setOrchestrate(false);}} />Run as goal</label>
         {goalMode && <GoalFields testFirst={testFirst} setTestFirst={setTestFirst} checks={checks} setChecks={setChecks} turns={turns} setTurns={setTurns} minutes={minutes} setMinutes={setMinutes} repoId={repoId} />}
-        {image && (
-          <div data-testid="pasted-image" className="flex items-center gap-2 border-t border-line px-4 py-2 text-[12px] text-dim">
-            <img src={`data:${image.mediaType};base64,${image.data}`} alt="Pasted screenshot" className="h-10 max-w-[96px] rounded-[3px] border border-line object-cover" />
-            <span className="flex-1">Screenshot attached to the first message</span>
-            <button onClick={() => setImage(null)} title="Remove the screenshot" className="grid size-6 place-items-center rounded-[4px] text-mute hover:bg-hover hover:text-fg">
-              <X className="size-3.5" />
-            </button>
-          </div>
-        )}
         {profiles.length > 0 && !pickerOpen && (
           <div className="flex items-center gap-2 border-t border-line px-4 py-2 text-[12px] text-mute">
             <button data-testid="profile-change" onClick={() => setPickerOpen(true)} className="font-medium text-dim underline-offset-2 hover:text-fg hover:underline">
@@ -407,77 +488,8 @@ export function NewWorkspace() {
             ))}
         </div>
 
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line px-3 py-2.5">
-          {repos.length > 0 ? (
-            <select
-              value={repoId}
-              onChange={(e) => setRepoId(e.target.value)}
-              className="h-7 rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
-            >
-              {repos.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <Button variant="outline" onClick={() => void pickRepo().then((r) => r && setRepoId(r.id))}>
-              <FolderPlus className="size-3.5" /> Add repository
-            </Button>
-          )}
-
-          <div className="flex rounded-[4px] border-[1.5px] border-line-strong p-0.5">
-            {(["claude", "codex"] as const).map((a) => (
-              <button
-                key={a}
-                onClick={() => {
-                  setAgent(a);
-                  setModel(defaultModelFor(a, settings));
-                }}
-                className={cn(
-                  "flex h-6 items-center gap-1.5 rounded-[2px] px-2 text-[12px] font-medium transition-colors",
-                  agent === a ? "bg-fg text-bg [&_svg]:text-bg" : "text-mute hover:text-dim",
-                )}
-              >
-                <AgentIcon agent={a} className="size-3" />
-                {agentLabel[a]}
-              </button>
-            ))}
-          </div>
-
-          <select
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            className="h-7 rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
-          >
-            {models.map((m) => (
-              <option key={m} value={m}>
-                {modelLabelFor(agent, m, modelLists) || "default model"}
-              </option>
-            ))}
-            {localModels.length > 0 && (
-              <optgroup label="Local (Ollama) · Experimental">
-                {localModels.map((m) => (
-                  <option key={m} value={`local:${m}`}>
-                    Local: {m} (experimental)
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
-
-          <span className="flex-1" />
-          <span className="flex items-center gap-1 text-[11px] text-mute">
-            <Kbd>Ctrl</Kbd>
-            <Kbd>Enter</Kbd>
-          </span>
-          <Button variant="primary" onClick={() => void create()} disabled={!repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (!!after && !goalMode && !orchestrate && !prompt.trim())}>
-            {busy && <LoaderCircle className="size-3.5 animate-spin" />}
-            {orchestrate ? "Plan orchestration" : waiting ? "Queue" : attempts ? `Start ${count} attempts` : prompt.trim() || withImage ? "Start" : "Create"}
-          </Button>
-        </div>
+        </section>
       </div>
-    </Dialog>
+    </main>
   );
 }

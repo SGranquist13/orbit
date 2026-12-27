@@ -446,6 +446,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   select: (id) => {
+    if (get().newWorkspaceOpen) get().setNewWorkspaceOpen(false);
     set({ selectedId: id, view: "workspace", previousView: "workspace" });
     if (!id) return;
     void markSeen(id);
@@ -471,7 +472,10 @@ export const useApp = create<AppState>((set, get) => ({
   setBulk: (ids, anchor) => set((s) => ({ bulk: ids, bulkAnchor: anchor === undefined ? s.bulkAnchor : anchor })),
   clearBulk: () => set({ bulk: [], bulkAnchor: null, bulkComposer: false }),
   setBulkComposer: (open) => set({ bulkComposer: open }),
-  setView: (view) => set((s) => ({ view, previousView: view === "settings" ? s.previousView : view })),
+  setView: (view) => {
+    if (get().newWorkspaceOpen) get().setNewWorkspaceOpen(false);
+    set((s) => ({ view, previousView: view === "settings" ? s.previousView : view }));
+  },
 
   refreshApprovals: async () => {
     try {
@@ -522,8 +526,8 @@ export const useApp = create<AppState>((set, get) => ({
   newRoutine: () => set((s) => ({ view: "routines", selectedRoutine: "new", previousView: s.view === "settings" ? s.previousView : "routines" })),
 
   openSettingsAt: (section) =>
-    set((s) => ({ settingsSection: section, ...(s.view === "settings" ? {} : { view: "settings" as const, previousView: s.view }) })),
-  openSettings: () => set((s) => (s.view === "settings" ? s : { view: "settings", previousView: s.view })),
+    set((s) => ({ newWorkspaceOpen:false, settingsSection: section, ...(s.view === "settings" ? {} : { view: "settings" as const, previousView: s.view }) })),
+  openSettings: () => set((s) => (s.view === "settings" ? s : { newWorkspaceOpen:false, view: "settings", previousView: s.view })),
   closeSettings: () => set((s) => (s.view === "settings" ? { view: s.previousView } : s)),
 
   updateSettings: async (patch) => {

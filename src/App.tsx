@@ -1,6 +1,6 @@
 import { Postmortem } from "./components/Postmortem";
 import { ShareRun } from "./components/ShareRun";
-import { FolderPlus, Plus, X } from "lucide-react";
+import { X } from "lucide-react";
 import { Suspense, lazy, useEffect, useState } from "react";
 import { Chat } from "./components/Chat";
 import { NewWorkspace } from "./components/NewWorkspace";
@@ -8,13 +8,10 @@ import { Palette } from "./components/Palette";
 import { BulkBar } from "./components/BulkBar";
 import { ReleasePanel } from "./components/ReleasePanel";
 import { RightPanel } from "./components/RightPanel";
-import { Sidebar, pickRepo } from "./components/Sidebar";
-import { Button } from "./components/ui";
-import { OrbitHero } from "./components/OrbitHero";
+import { Sidebar } from "./components/Sidebar";
 import { installKeybindings } from "./lib/keybindingRuntime";
 import { VoiceSetup } from "./components/voice/VoiceSetup";
 import { initVoice } from "./stores/voice";
-import { KeybindingHint } from "./components/KeybindingHint";
 import { useApp } from "./stores/app";
 import { initMemory } from "./stores/memory";
 import { useCode } from "./stores/code";
@@ -49,7 +46,7 @@ function AccessChoice() {
       ["Accept edits", "Agents can edit the workspace without asking for approval.", false, false],
       ["Full access", "Agents can run commands and change files outside the workspace without asking.", true, false],
     ] as const).map(([label, detail, full, ask]) =>
-      <button key={label} className="rounded-md bg-panel p-4 text-left hover:bg-hover focus-visible:outline-2" onClick={() => void useApp.getState().updateSettings({
+      <button data-access-choice={full ? "full" : ask ? "ask" : "edits"} key={label} className="rounded-md bg-panel p-4 text-left hover:bg-hover focus-visible:outline-2" onClick={() => void useApp.getState().updateSettings({
         accessPending: false, claudePermissionMode: full ? "bypassPermissions" : "acceptEdits",
         codexSandbox: full ? "danger-full-access" : "workspace-write", approvalsMode: ask ? "rules" : "off",
       })}><strong className="font-medium">{label}</strong><span className="mt-1 block text-dim">{detail}</span></button>)}
@@ -83,15 +80,16 @@ export default function App() {
   useEffect(() => installDebugPaste(), []);
 
   if (pending) return <AccessChoice />;
+  if (pending == null) return <div role="status" className="grid h-full place-items-center text-dim">Loading settings…<ErrorToast /></div>;
   return (
     <div className="flex h-full">
       {!focusMode && <Sidebar />}
       {(codeLoaded || view === "code") && (
-        <div className={view === "code" ? "flex min-w-0 flex-1" : "hidden"}>
+        <div className={view === "code" && !newOpen ? "flex min-w-0 flex-1" : "hidden"}>
           <Lazy><CodeView /></Lazy>
         </div>
       )}
-      {view === "code" ? null : view === "settings" ? (
+      {newOpen ? <NewWorkspace key="explicit" /> : view === "code" ? null : view === "settings" ? (
         <Lazy><Settings /></Lazy>
       ) : view === "inbox" ? (
         <Lazy><Inbox /></Lazy>
@@ -113,9 +111,9 @@ export default function App() {
           {simplifyOpen && !focusMode ? <Lazy fallback={null}><SimplifyPanel key={`simplify-${ws.id}`} ws={ws} /></Lazy> : shipOpen && !focusMode && <RightPanel ws={ws} />}
         </>
       ) : (
-        <Empty />
+        <NewWorkspace key="start" />
       )}
-      {newOpen && <NewWorkspace />}
+
       {paletteOpen && <Palette />}
       <ShareRun />
       <Postmortem />
@@ -127,31 +125,6 @@ export default function App() {
       <BulkBar />
       <ErrorToast />
     </div>
-  );
-}
-
-function Empty() {
-  const hasRepos = useApp((s) => s.repos.length > 0);
-  return (
-    <main className="relative grid flex-1 place-items-center overflow-hidden" data-tauri-drag-region>
-      <div className="relative flex flex-col items-center text-center">
-        <OrbitHero size={440} />
-        <div className="-mt-6">
-          <h2 className="text-[56px] font-semibold leading-none tracking-[-0.035em]">orbit</h2>
-          <p className="mt-3 text-[13.5px] font-medium text-dim">Every task gets its own worktree, branch, and agent.</p>
-        </div>
-        <div className="mt-6" />
-        {hasRepos ? (
-          <Button variant="primary" onClick={() => useApp.getState().setNewWorkspaceOpen(true)}>
-            <Plus className="size-3.5" /> New workspace <KeybindingHint command="workbench.newWorkspace" />
-          </Button>
-        ) : (
-          <Button variant="primary" onClick={() => void pickRepo()}>
-            <FolderPlus className="size-3.5" /> Add a repository
-          </Button>
-        )}
-      </div>
-    </main>
   );
 }
 

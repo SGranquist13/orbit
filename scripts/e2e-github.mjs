@@ -88,6 +88,11 @@ const panelButton = (label) => `[...(${shipPanel})?.querySelectorAll('button') ?
 
 console.log(`GitHub e2e — sandbox ${SANDBOX}, scratch ${scratch}`);
 await h.launch();
+  if ((await h.invoke("get_settings")).accessPending) {
+    await h.waitFor("scratch access choice", `return !!document.querySelector('[data-access-choice="full"]')`, 10000);
+    await h.js(`document.querySelector('[data-access-choice="full"]').click()`);
+    await h.until("scratch access saved", async () => !(await h.invoke("get_settings")).accessPending, 10000, 200);
+  }
 await h.invoke("add_repo", { path: repo });
 h.setMainRepo(repo);
 await h.js(`location.reload()`);

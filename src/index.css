@@ -362,6 +362,8 @@ input:focus-visible {
 /* Transparent-image backdrop for the Review view's image diffs. */
 .checker { background: repeating-conic-gradient(var(--raised) 0% 25%, var(--panel) 0% 50%) 0 0 / 14px 14px; }
 
+.orbit-composer:focus-within { border-color: var(--dim); }
+.orbit-composer textarea:focus-visible { outline: none !important; }
 .orbit-dialog { padding: 12px; grid-template-rows: minmax(0,1fr); }
 .orbit-dialog > :is(div,section,[cmdk-root]), .orbit-popover {
   max-width: min(96vw, calc(100vw - 24px));

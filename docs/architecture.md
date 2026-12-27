@@ -4,6 +4,7 @@ Module-by-module notes for people and coding agents. Start with [AGENTS.md](../A
 
 ## Core
 
+- NewWorkspace renders the centered New chat start view and the Ctrl+N flow. Options holds templates, profiles, goals, attempts, deferred starts and target selection.
 - Sidebar shows pinned workspaces (SQLite workspaces.pinned) and the eight most recently active unpinned workspaces above the complete project tree.
 - `src/components/ui.tsx` shares Dialog, Menu and Popover focus cycling, Escape dismissal, focus return and viewport fitting. New workspace scrolls independently of the action row.
 - `src/lib/keybindings.ts` — pure command registry, effective bindings, context resolution and chord dispatcher. `keybindingRuntime.ts` registers app handlers; `lib/code/keymap.ts` generates live CodeMirror bindings. Settings `keybindings` stores full-map overrides, including empty arrays to unbind.

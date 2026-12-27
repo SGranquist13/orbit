@@ -118,6 +118,11 @@ await step("boots-real-backend", async () => {
     info = await js(probe);
   }
   if (!info.tauri) throw new Error(`not running inside Tauri (mock?): ${JSON.stringify(info)}`);
+  if ((await invoke("get_settings")).accessPending) {
+    await waitFor("scratch access choice", `return !!document.querySelector('[data-access-choice="full"]')`, 10000);
+    await js(`document.querySelector('[data-access-choice="full"]').click()`);
+    await until("scratch access saved", async () => !(await invoke("get_settings")).accessPending, 10000, 200);
+  }
   // The run has its own ORBIT_HOME, so these cheap defaults never touch your real settings.
   await invoke("update_settings", { patch: { defaultModelCodex: E2E_CODEX_MODEL, orchestratorCodexModel: E2E_CODEX_MODEL, orchestratorReviewCodexModel: E2E_CODEX_MODEL, orchestratorClaudeModel: "haiku", orchestratorReviewClaudeModel: "haiku", simplifyModel: "haiku", reviewModel: "haiku", suggestionModel: "haiku" } });
   const packs = await invoke("list_packs");
@@ -787,10 +792,11 @@ await step("roles-opt-in", async () => {
     await js(`document.activeElement?.blur()`);
     await key("n", { ctrl: true });
     await waitFor("new workspace dialog", NEW_WS, 5000);
+    await js(`document.querySelector('[data-testid=workspace-options][aria-expanded=false]')?.click()`);
   };
   const closeNew = async () => {
     await key("Escape");
-    await waitFor("new workspace dialog closed", `return !document.querySelector('textarea[placeholder^="Describe the task"]')`, 5000);
+    await waitFor("new workspace dialog closed", `return !document.querySelector('[data-testid=new-workspace][data-explicit=true]')`, 5000);
   };
   await openNew();
   if (!(await js(`return !!document.querySelector('[data-testid=profile-change]') && !document.querySelector('button[data-profile]')`))) {
@@ -2176,6 +2182,7 @@ await step("backlog-templates", async () => {
   const known = new Set((await invoke("list_workspaces")).map((w) => w.id));
   if (await js(`return !!document.querySelector('[data-code-view]')`)) await key("1", { alt: true });
   await key("n", { ctrl: true });
+  await js(`document.querySelector('[data-testid=workspace-options][aria-expanded=false]')?.click()`);
   await waitFor("template picker", `return !!document.querySelector('[data-testid=template-select]')`, 8000);
   await waitFor("new template listed in the picker", `return [...document.querySelectorAll('[data-testid=template-select] option')].some((o) => o.value === ${JSON.stringify(tpl.id)})`, 8000);
   await setField("[data-testid=template-select]", tpl.id, "HTMLSelectElement");

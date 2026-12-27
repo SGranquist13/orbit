@@ -214,8 +214,8 @@ export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
       try {
         await leaveCode(); await key('n', { ctrl: true });
         await fill('textarea[placeholder^="Describe the task"]', 'Create x.txt containing X and y.txt containing Y as two separate parts');
-        await js(`const l = [...document.querySelectorAll('[data-testid=new-workspace] label')].find(l => l.textContent === 'Orchestrate'); if (!l.querySelector('input').checked) l.querySelector('input').click()`);
-        await click('[data-testid=new-workspace]', 'Plan orchestration');
+        await js(`const b = [...document.querySelectorAll('[data-testid=new-workspace] button')].find(b => b.innerText.includes('Split into parts')); if (b.getAttribute('aria-pressed') !== 'true') b.click()`);
+        await click('[data-testid=new-workspace]', 'Plan parts');
         orchestration = await until('new proposed plan', async () => (await invoke('orchestrations_list')).find(o => !known.has(o.id) && o.status !== 'planning'), 150_000, 250);
         if (orchestration.status !== 'proposed' || orchestration.parts.length !== 2 || orchestration.parts.some(p => p.agent !== 'claude')) throw new Error('Expected two proposed Claude parts: ' + JSON.stringify(orchestration));
         await waitFor('proposed card with agent/model selects', `return document.querySelectorAll('[data-orchestration-card=proposed] select[aria-label^="Agent for part"]').length === 2`, 10_000);

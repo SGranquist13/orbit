@@ -177,7 +177,7 @@ export async function batchA({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
       await js(`localStorage.removeItem('selectedWorkspace')`);
       await reloadUi();
       await waitFor('OrbitHero on start page', `return !!document.querySelector('main [data-orbit-hero]')`, 10_000);
-      await js(`[...document.querySelectorAll('main button')].find(b => b.innerText.includes('New workspace')).click()`);
+      await key('n', { ctrl: true });
       await waitFor('New workspace dialog', `return !!document.querySelector('[data-testid=new-workspace]')`, 5000);
     } finally {
       await key('Escape');
