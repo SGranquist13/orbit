@@ -456,6 +456,8 @@ export function requestAttachImage() {
 
 function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[]; live: string; running: boolean; loading: boolean; wsId: string }) {
   const loadError = useApp((s) => s.transcriptErrors[wsId]);
+  // A held "start after" task says what it is waiting for above; "nothing runs until you send" would contradict it.
+  const waiting = useApp((s) => !!s.workspaces.find((w) => w.id === wsId)?.queuedPrompt);
   const rewound = useApp((s) => s.rewound[wsId]);
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -516,7 +518,7 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
             <Button onClick={() => void useApp.getState().loadTranscript(wsId)}>Retry</Button>
           </div>
         )}
-        {!loading && blocks.length === 0 && (
+        {!loading && !waiting && blocks.length === 0 && (
           <div className="space-y-1 pt-24 text-center">
             <p className="label text-mute">Give the agent a task to get started</p>
             <p className="text-[12px] text-mute">Attach folders or switch profile first if you need to; nothing runs until you send.</p>
