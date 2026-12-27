@@ -109,7 +109,7 @@ function Reviewers({ pr }: { pr: PrDetail }) {
             <input
               value={login}
               onChange={(e) => setLogin(e.target.value)}
-              onKeyDown={(e) => e.stopPropagation()}
+              onKeyDown={(e) => { if (e.key !== "Escape" && e.key !== "Tab") e.stopPropagation(); }}
               placeholder="username or org/team"
               aria-label="Reviewer to request"
               className="h-7 min-w-0 flex-1 rounded-[4px] border-[1.5px] border-line bg-bg px-2 text-[12px] placeholder:text-mute focus:border-line-strong focus:outline-none"

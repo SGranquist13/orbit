@@ -1416,6 +1416,9 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
             {matches.map((s, i) => (
               <li key={s.key}>
                 <button
+                  // The list scrolls at small sizes; arrow keys must not move the highlight out of view.
+                  ref={i === highlight ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
+                  aria-current={i === highlight || undefined}
                   onMouseDown={(e) => {
                     e.preventDefault();
                     insertMenuItem(s.insert);

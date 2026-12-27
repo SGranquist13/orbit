@@ -41,11 +41,17 @@ function Surface({ onDismiss, ref, onKeyDown, className, modal, ...props }: Surf
     };
     const observer = new ResizeObserver(fit);
     observer.observe(el);
+    // A control that removes or disables itself drops focus to the page, where Esc and Tab no longer reach us.
+    const keepFocus = new MutationObserver(() => {
+      if (document.activeElement === document.body) el.focus({ preventScroll: true });
+    });
+    keepFocus.observe(el, { childList: true, subtree: true, attributeFilter: ["disabled"] });
     window.addEventListener("resize", fit);
     fit();
     if (!el.contains(document.activeElement)) (focusTargets(el)[0] ?? el).focus({ preventScroll: true });
     return () => {
       observer.disconnect();
+      keepFocus.disconnect();
       window.removeEventListener("resize", fit);
       queueMicrotask(() => {
         if (!el.isConnected && document.activeElement === document.body) focusReturn(openers)?.focus({ preventScroll: true });
