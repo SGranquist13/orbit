@@ -220,3 +220,30 @@ export function turns_with_commits(events: StoredEvent[]): SavedTurn[] {
 export function nearest_sha_for_turn(turns: SavedTurn[], turn: number): string | null {
   return turns.findLast(t => t.turn <= turn && t.sha !== null)?.sha ?? null;
 }
+
+/** Describe observed operations without implying a command succeeded. */
+export function describeTools(calls: ToolCallView[]) {
+  const edits = new Set<string>();
+  let reads = 0, commands = 0, tests = 0, searches = 0, other = 0;
+  for (const call of calls) {
+    if (call.isError || call.output === undefined) continue;
+    const input = (call.input ?? {}) as Record<string,unknown>;
+    if (["Edit","Write","MultiEdit","NotebookEdit"].includes(call.name)) {
+      const files = Array.isArray(input.files) ? input.files : [input.file_path ?? input.path ?? input.notebook_path];
+      for (const file of files) if (typeof file === "string") edits.add(file); else other++;
+    } else if (call.name === "Read") reads++;
+    else if (["Glob","Grep","WebSearch"].includes(call.name)) searches++;
+    else if (call.name === "Bash") {
+      if (/\b(?:bun|npm|cargo|yarn|pnpm) (?:run )?test\b|\b(?:pytest|vitest)\b/.test(String(input.command))) tests++;
+      else commands++;
+    } else other++;
+  }
+  const parts = [
+    edits.size && "edited "+edits.size+(edits.size === 1 ? " file" : " files"),
+    reads && "read "+reads+(reads === 1 ? " file" : " files"),
+    tests && "ran tests", commands && "ran "+commands+(commands === 1 ? " command" : " commands"),
+    searches && "searched "+searches+(searches === 1 ? " time" : " times"),
+    other && other+(other === 1 ? " other action" : " other actions"),
+  ].filter(Boolean).join(", ");
+  return parts ? parts[0].toUpperCase()+parts.slice(1) : "Tool details";
+}

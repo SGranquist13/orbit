@@ -1,3 +1,9 @@
+import { usePrReview } from "../stores/prReview";
+import { usePreview } from "../stores/preview";
+import { useStacks } from "../stores/stacks";
+import { archiveWithWorktree } from "../lib/archive";
+import { confirmAction } from "../lib/confirm";
+import { asksQuestion, fixChecksPrompt, hasApproval } from "../lib/attention";
 import { modelsFor, modelLabelFor } from "../lib/settings";
 import { Menu, Popover } from "./ui";
 import { shareRun } from "./ShareRun";
@@ -53,7 +59,7 @@ import { defaultSchedule, describeShort, textToAction } from "../lib/routines";
 import { MAX_FILE_BYTES, formatSize, isImageFile, prepareImage, toDataUrl } from "../lib/images";
 import { ChatImage, FileChip, FileRow, ImageRow } from "./ChatImage";
 import { activeProfile, api, workspacePackItems, type Attachment, type EditorInfo, type FileRef, type ImageRef, type Schedule, type PrStatus, type Related, type Skill, type Workspace } from "../lib/ipc";
-import { fold, formatCost, formatDuration, formatTokens, toolSummary, type Block, type ToolCallView } from "../lib/transcript";
+import { describeTools, fold, formatCost, formatDuration, formatTokens, toolSummary, type Block, type ToolCallView } from "../lib/transcript";
 import { editorLabel } from "../lib/openEditor";
 import { useCode } from "../stores/code";
 import { REMOTE_NOTE, TargetBadge } from "./TargetBadge";
@@ -71,7 +77,7 @@ import { commentsSummary } from "../lib/comments";
 import { waitingLabel } from "../lib/forecast";
 import { cancelWaiting } from "../lib/waiting";
 import { useVoice, type VoiceTextDetail } from "../stores/voice";
-import { AgentIcon, Button, Kbd, StatusDot, agentLabel, cn } from "./ui";
+import { AgentIcon, Button, agentLabel, cn } from "./ui";
 
 export function Chat({ ws }: { ws: Workspace }) {
   const keyLabel = useKeybindingLabels();
@@ -84,6 +90,19 @@ export function Chat({ ws }: { ws: Workspace }) {
   const live = useApp((s) => s.live[ws.id] ?? "");
   const blocks = useMemo(() => fold(events ?? []), [events]);
   const running = ws.status === "running";
+  const repoName = useApp(s => s.repos.find(r => r.id === ws.repoId)?.name);
+  const summary = useApp(s => s.summaries[ws.id]);
+  const pendingApproval = useApp(s => hasApproval(s.approvals,ws.id));
+  const failed = useApp(s => s.prs[ws.id]?.checks.failed ?? 0);
+  const changed = useApp(s => !!s.changes[ws.id]?.length);
+  const question = !running && asksQuestion(summary?.lastAssistantText ?? null);
+  const status = pendingApproval ? "Needs approval" : running ? "Working" : failed ? failed + (failed === 1 ? " check failing" : " checks failing") :
+    ws.checksFailed ? "Checks failed" : ws.status === "error" ? "Failed" : question ? "Needs you" : ws.status === "done" ? "Finished" : "Idle";
+  const review = () => {
+    useApp.getState().setView("review");
+    void usePrReview.getState().open({kind:"local",workspaceId:ws.id});
+  };
+  const hasStack = useStacks(s => !!s.stacks[ws.id]);
   const focusMode = useApp((s) => s.focusMode);
 
   return (
@@ -99,13 +118,26 @@ export function Chat({ ws }: { ws: Workspace }) {
         window.dispatchEvent(new CustomEvent("orbit-attach-files", { detail: { workspaceId: ws.id, files } }));
       }}
     >
-      <header className="@container relative flex h-12 shrink-0 items-center gap-3 px-6" data-tauri-drag-region>
-        <StatusDot status={ws.status} />
-        <h1 className="min-w-[72px] truncate text-[15px] font-semibold tracking-[-0.02em]">{ws.name}</h1>
-        <span className="flex min-w-0 shrink-[3] items-center gap-1 truncate rounded-[3px] border border-line px-1.5 py-px text-[10.5px] font-medium text-mute @max-[640px]:hidden">
-          <GitBranch className="size-3" strokeWidth={2.5} />
-          {ws.branch}
-        </span>
+      <header data-running={running || undefined} className="@container relative flex h-12 shrink-0 items-center gap-2 px-4" data-tauri-drag-region>
+        <h1 title={ws.name} className="min-w-12 truncate text-[15px] font-semibold">{ws.name}</h1>
+        <span className="min-w-0 flex-1 truncate text-[12px] text-dim @max-[640px]:hidden" title={ws.branch}>{repoName} / {ws.branch}</span>
+        <span className={cn("mr-auto shrink-0 text-[12px] @max-[520px]:hidden",running ? "text-run" : failed || ws.checksFailed || ws.status === "error" ? "text-bad" : "text-dim")}>{status}</span>
+        {focusMode ? <Button onClick={() => useApp.getState().setFocusMode(false)}>Exit focus</Button> :
+          <div className="flex shrink-0 items-center gap-1">
+            <Button className="bg-panel @max-[500px]:hidden" aria-pressed onClick={() => useApp.getState().setShipOpen(false)}>Chat</Button>
+            <Button onClick={review}>Changes</Button>
+            <Button title={ws.targetId ? REMOTE_NOTE : "Open in Code "+keyLabel("views.code")} disabled={!!ws.targetId}
+              onClick={() => void useCode.getState().openRoot(ws.path,{workspaceId:ws.id}).then(()=>useApp.getState().setView("code")).catch(e=>useApp.getState().setError(String(e)))}>
+              <Code2 className="size-3.5" />Code
+            </Button>
+            <ShipButton ws={ws} />
+          </div>}
+        <div className="relative shrink-0">
+          <Button aria-label="Workspace actions" title="Workspace actions" aria-expanded={overflow} onClick={() => setOverflow(!overflow)} className="px-1.5"><MoreHorizontal className="size-4" /></Button>
+          {overflow && <>
+            <div className="fixed inset-0 z-20" onMouseDown={() => setOverflow(false)} />
+            <Popover onDismiss={() => setOverflow(false)} className="absolute right-0 top-full z-30 mt-1 grid w-64 gap-1 p-2">
+              <div className="truncate px-2 text-[12px] text-dim" title={ws.branch}>{repoName} / {ws.branch}</div>
         <TargetBadge targetId={ws.targetId} />
         {ws.issueNumber != null && (
           <button
@@ -137,26 +169,23 @@ export function Chat({ ws }: { ws: Workspace }) {
             {ws.linearIssue}
           </button>
         )}
-        {running && <span className="dither-sweep bg-run opacity-[0.14]" />}
-        <div className="min-w-0 @max-[720px]:hidden"><AttachmentBar ws={ws} /></div>
-        <span className="flex-1" />
-        <div className="relative shrink-0">
-          <Button aria-label="Workspace actions" title="More actions" aria-expanded={overflow} onClick={() => setOverflow(!overflow)} className="px-1.5"><MoreHorizontal className="size-3.5" /></Button>
-          {overflow && <Menu onDismiss={() => setOverflow(false)} role="menu" className="absolute right-0 top-full z-30 mt-1 w-48 rounded-[4px] border-[1.5px] border-line-strong bg-panel p-1 shadow-hard-sm" onKeyDown={e => { if (e.key === "Escape") setOverflow(false); }}><button autoFocus role="menuitem" className="w-full px-2 py-2 text-left text-[12px] hover:bg-hover" onClick={() => { setOverflow(false); shareRun(ws.id); }}>Share run as HTML...</button></Menu>}
+              <AttachmentBar ws={ws} />
+              {!ws.targetId && <EditorButton ws={ws} />}
+              {!ws.targetId && <RunButton ws={ws} />}
+              <Button disabled={!!ws.targetId} onClick={() => {setOverflow(false); usePreview.getState().setTab(ws.id,true);useApp.getState().setShipOpen(true);}}>Preview</Button>
+              <span onClick={() => setOverflow(false)}><SimplifyButton ws={ws} /></span>
+              <Button onClick={() => {setOverflow(false);useApp.getState().setShipOpen(true);if(!hasStack) void useStacks.getState().plan(ws.id);}}>{hasStack ? "Open stack" : "Split into stack"}</Button>
+              <Button onClick={() => {setOverflow(false);shareRun(ws.id);}}>Share run as HTML…</Button>
+              <Button className="text-bad" disabled={running} onClick={async () => {
+                setOverflow(false);
+                try {
+                  if (await confirmAction(`Archive "${ws.name}" and remove its worktree? The branch is kept.`,"Archive") &&
+                    await archiveWithWorktree(ws.id,ws.name)) useApp.getState().removeWorkspace(ws.id);
+                } catch(e) { useApp.getState().setError(String(e)); }
+              }}>Archive…</Button>
+            </Popover>
+          </>}
         </div>
-        {!ws.targetId && <RunButton ws={ws} />}
-        <Button title={ws.targetId ? REMOTE_NOTE : "Open in Code" + (keyLabel("views.code") ? ` (${keyLabel("views.code")})` : "")} disabled={!!ws.targetId} className="relative shrink-0 px-1.5" onClick={() => void useCode.getState().openRoot(ws.path, { workspaceId: ws.id }).then(() => useApp.getState().setView("code"))}><Code2 className="size-3.5" /></Button>
-        {!ws.targetId && <EditorButton ws={ws} />}
-        {focusMode ? (
-          <Button onClick={() => useApp.getState().setFocusMode(false)} className="relative shrink-0">
-            Exit focus {keyLabel("workbench.focusMode") && <Kbd>{keyLabel("workbench.focusMode")}</Kbd>}
-          </Button>
-        ) : (
-          <>
-            <SimplifyButton ws={ws} />
-            <ShipButton ws={ws} />
-          </>
-        )}
       </header>
       <div className="border-t-[1.5px] border-line" />
       <RelatedPopover ws={ws} />
@@ -171,6 +200,25 @@ export function Chat({ ws }: { ws: Workspace }) {
         <button className="text-dim underline hover:text-fg" onClick={() => { useMemory.getState().selectScope(ws.repoId); useApp.getState().setView("memory"); }}>Review</button>
         <button className="ml-auto hover:text-fg" aria-label="Dismiss memory suggestions" onClick={() => setDismissed(pending.map((p) => p.id))}>Dismiss</button>
       </div>}
+      {question && <div className="mx-auto flex w-full max-w-[760px] items-center justify-between px-4 py-2 text-[13px]"><span>Waiting for your answer</span><Button variant="outline" onClick={() => document.querySelector<HTMLTextAreaElement>(".orbit-composer textarea")?.focus()}>Reply</Button></div>}
+      {!running && !question && !pendingApproval && (changed || failed > 0 || ws.checksFailed) && blocks.some(b => b.kind === "turnEnd") && (
+        <div className="mx-auto flex w-full max-w-[760px] flex-wrap gap-2 px-4 py-1">
+          {changed && <Button onClick={review}>Review changes</Button>}
+          {failed || ws.checksFailed ? (
+            <Button variant="outline" onClick={() => {
+              const field = document.querySelector<HTMLTextAreaElement>(".orbit-composer textarea");
+              if (!field) return;
+              const prompt = ws.checksFailed ? fixChecksPrompt(ws) : "Investigate the failing PR checks and fix them.";
+              const text = field.value ? field.value + "\n\n" + prompt : prompt;
+              window.dispatchEvent(new CustomEvent("orbit-set-draft", { detail: { workspaceId: ws.id, text } }));
+              field.focus();
+            }}>Fix checks</Button>
+          ) : <Button onClick={() => {
+            usePreview.getState().setTab(ws.id, false);
+            useApp.getState().setShipOpen(true);
+          }}>Ship</Button>}
+        </div>
+      )}
       <PendingApprovals workspaceId={ws.id} />
       <Composer ws={ws} running={running} />
     </div>
@@ -354,7 +402,7 @@ function SimplifyButton({ ws }: { ws: Workspace }) {
       className={cn("relative shrink-0 overflow-hidden", open && "bg-raised text-fg")}
     >
       {working && <span className="dither-sweep bg-run opacity-[0.14]" />}
-      <Shrink className="size-3.5" /> <span className="@max-[760px]:hidden">Simplify</span>
+      <Shrink className="size-3.5" /> <span>Simplify</span>
     </Button>
   );
 }
@@ -367,16 +415,17 @@ function ShipButton({ ws }: { ws: Workspace }) {
   const fileCount = useApp((s) => s.changes[ws.id]?.length ?? 0);
   return (
     <Button
-      onClick={() => useApp.getState().setShipOpen(!open)}
+      variant={fileCount || pr ? "primary" : "ghost"}
+      onClick={() => {usePreview.getState().setTab(ws.id,false);useApp.getState().setShipOpen(!open);}}
       title={"Toggle Ship panel" + (keyLabel("workbench.toggleShip") ? ` (${keyLabel("workbench.toggleShip")})` : "")}
-      className={cn("relative shrink-0", open && "bg-raised text-fg")}
+      className={cn("relative shrink-0",open && "ring-1 ring-dim")}
     >
       <Rocket className="size-3.5" /> Ship
       {pr ? (
         <PrHint pr={pr} />
       ) : (
         fileCount > 0 && (
-          <span className="tabular-nums text-mute @max-[700px]:hidden">
+          <span className="tabular-nums @max-[700px]:hidden">
             {fileCount} {fileCount === 1 ? "file" : "files"}
           </span>
         )
@@ -390,8 +439,8 @@ function PrHint({ pr }: { pr: PrStatus }) {
   const merged = pr.state === "MERGED";
   const dot = failed > 0 ? "bg-bad" : pending > 0 ? "bg-run" : passed > 0 ? "bg-ok" : null;
   return (
-    <span className="flex items-center gap-1.5">
-      <span className={cn("tabular-nums", merged ? "text-merged" : "text-mute")}>#{pr.number}</span>
+    <span className="flex items-center gap-1.5 @max-[660px]:hidden">
+      <span className="tabular-nums">#{pr.number}</span>
       {dot && !merged && <span className={cn("size-1.5", dot)} />}
     </span>
   );
@@ -438,12 +487,12 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
     if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   };
 
-  const lastTools = blocks.findLastIndex((b) => b.kind === "tools");
-  const awaitingAgent = running && !live && blocks[blocks.length - 1]?.kind === "user";
+  const started = useApp(s => s.transcripts[wsId]?.findLast(e => e.event.type === "userMessage")?.ts);
+  const latest = blocks.at(-1);
 
   return (
     <div ref={ref} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-[880px] space-y-5 px-6 py-8">
+      <div className="mx-auto max-w-[792px] space-y-5 px-4 py-8">
         <SetupRow wsId={wsId} />
         {loading && loadError && (
           <div className="flex items-start gap-3 rounded-[4px] border-[1.5px] border-bad px-3.5 py-2.5">
@@ -457,14 +506,14 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
             <p className="text-[12px] text-mute">Attach folders or switch profile first if you need to; nothing runs until you send.</p>
           </div>
         )}
-        {blocks.map((b, i) => (
+        {blocks.map((b) => (
           <div key={b.key} data-event-seq={b.key}>
-            <BlockView block={b} wsId={wsId} active={running && i === lastTools && i === blocks.length - 1} />
+            <BlockView block={b} wsId={wsId} />
             {rewound && b.key === String(rewound.seq) && (
               <div data-rewind-divider className="flex items-center gap-3 text-[11px] font-medium text-mute">
-                <span className="dither-rule flex-1 bg-line-strong" />
+                <span className="h-px flex-1 bg-line" />
                 <span>Rewound to turn {rewound.turn}</span>
-                <span className="dither-rule flex-1 bg-line-strong" />
+                <span className="h-px flex-1 bg-line" />
               </div>
             )}
           </div>
@@ -472,15 +521,19 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
         {live && (
           <div className="prose-chat streaming-caret selectable whitespace-pre-wrap text-fg">{live}</div>
         )}
-        {awaitingAgent && (
-          <div className="flex items-center gap-3">
-            <span className="dither-march h-2.5 w-14 bg-run" />
-            <span className="label text-mute">Thinking</span>
-          </div>
-        )}
+        {running && <Activity started={started} step={live ? "Writing a reply" : latest?.kind === "tools" ? latest.calls.at(-1)?.name ?? "Working" : "Thinking"} />}
       </div>
     </div>
   );
+}
+
+function Activity({started,step}:{started?:number;step:string}) {
+  const [now,setNow] = useState(Date.now);
+  useEffect(() => { const id = window.setInterval(() => setNow(Date.now()),1000);return () => clearInterval(id); },[]);
+  return <div className="flex items-center gap-2 text-[12px] text-dim">
+    <span className="dither-march h-2 w-8 bg-run"/>{step}
+    {started && <span className="tabular-nums">{formatDuration(Math.max(0,now-started))}</span>}
+  </div>;
 }
 
 async function openPairNote(wsId: string, path: string, line: number) {
@@ -497,7 +550,7 @@ function PairChip({ ws }: { ws: Workspace }) {
   return <button data-pair-toggle aria-pressed={on} title="Toggle pair mode" onClick={() => void api.setPair(ws.id, !on).then(settings => useApp.setState({ settings })).catch(e => useApp.getState().setError(String(e)))} className={`inline-flex items-center gap-1.5 rounded-[4px] px-1.5 py-1 text-[12px] hover:bg-hover ${on ? "text-fg" : "text-mute"}`}><Eye className="size-3.5" />Pair{on && <span className="size-1.5 rounded-full bg-info" />}</button>;
 }
 
-const BlockView = memo(function BlockView({ block, active, wsId }: { block: Block; active: boolean; wsId: string }) {
+const BlockView = memo(function BlockView({ block, wsId }: { block: Block; wsId: string }) {
   switch (block.kind) {
     case "pairNotes":
       return <details data-pair-notes className="my-1 text-[12px] text-mute"><summary className="cursor-pointer">Pair: {block.notes.length} notes</summary><ul className="mt-1 space-y-1">{block.notes.map((n, i) => <li key={i}><button className="text-left hover:text-fg" onClick={() => void openPairNote(wsId, n.path, n.line)}><span className="font-mono">{n.path}:{n.line}</span> {n.text}</button></li>)}</ul></details>;
@@ -527,7 +580,7 @@ const BlockView = memo(function BlockView({ block, active, wsId }: { block: Bloc
       );
     case "assistant":
       return (
-        <div className="group/reply relative">
+        <div className={cn("group/reply relative", asksQuestion(block.text) && "rounded-md border-l-2 border-warn bg-panel p-3")}>
           <div className="prose-chat text-fg">
             <Suspense fallback={<span className="whitespace-pre-wrap">{block.text}</span>}>
               <MarkdownText text={block.text} workspaceId={wsId} />
@@ -537,33 +590,35 @@ const BlockView = memo(function BlockView({ block, active, wsId }: { block: Bloc
         </div>
       );
     case "tools":
-      return <ToolGroup calls={block.calls} active={active} wsId={wsId} />;
+      return <ToolGroup calls={block.calls} wsId={wsId} />;
     case "turnEnd":
       return (
-        <div className="flex items-center gap-3 text-[11px] font-medium tabular-nums text-mute">
+        <div data-turn-end className="flex items-center gap-3 text-[11px] font-medium tabular-nums text-mute">
           {block.interrupted ? (
             <span className="flex items-center gap-1.5 text-mute">
               <Square className="size-2.5 fill-current" /> Interrupted
             </span>
           ) : block.error ? (
-            <span className="selectable flex items-start gap-1.5 text-bad">
+            <span role="alert" className="selectable flex flex-1 items-start gap-2 rounded-md border-l-2 border-bad bg-panel p-3 text-[13px] text-bad">
               <CircleAlert className="mt-px size-3.5 shrink-0" />
               {block.error}
             </span>
           ) : (
             <>
+              <details><summary className="cursor-pointer text-[12px]">Turn details</summary><div className="flex gap-3">
               {block.durationMs !== null && <span>{formatDuration(block.durationMs)}</span>}
               {block.tokens !== null && <span>{formatTokens(block.tokens)} tok</span>}
               {block.costUsd !== null && <span>{formatCost(block.costUsd)}</span>}
+              </div></details>
             </>
           )}
-          <span className="dither-rule flex-1 bg-line-strong" />
+          <span className="h-px flex-1 bg-line" />
         </div>
       );
     case "orchestration":
-      return <div data-orchestration={block.event.status} className="flex items-center gap-2 text-[11px] text-mute"><span className="dither-rule flex-1 bg-line-strong" />Orbit: {block.event.title ? `${block.event.title} - ` : ""}{block.event.status}{block.event.detail && `: ${block.event.detail}`}<span className="dither-rule flex-1 bg-line-strong" /></div>;
+      return <div data-orchestration={block.event.status} className="flex items-center gap-2 text-[11px] text-mute"><span className="h-px flex-1 bg-line" />Orbit: {block.event.title ? `${block.event.title} - ` : ""}{block.event.status}{block.event.detail && `: ${block.event.detail}`}<span className="h-px flex-1 bg-line" /></div>;
     case "goal":
-      return <div data-goal={block.event.status} className="flex items-center gap-2 text-[11px] text-mute"><span className="dither-rule flex-1 bg-line-strong" />Goal {block.event.status === "running" && block.event.turn === 0 ? "started" : block.event.status === "done" ? `met after ${block.event.turn} turns` : block.event.status}{block.event.reason && `: ${block.event.reason}`}<span className="dither-rule flex-1 bg-line-strong" /></div>;
+      return <div data-goal={block.event.status} className="flex items-center gap-2 text-[11px] text-mute"><span className="h-px flex-1 bg-line" />Goal {block.event.status === "running" && block.event.turn === 0 ? "started" : block.event.status === "done" ? `met after ${block.event.turn} turns` : block.event.status}{block.event.reason && `: ${block.event.reason}`}<span className="h-px flex-1 bg-line" /></div>;
     case "checks": {
       const ev = block.event;
       const label = {
@@ -581,7 +636,7 @@ const BlockView = memo(function BlockView({ block, active, wsId }: { block: Bloc
         </span>
       );
       return (
-        <div data-checks={ev.status} className="text-[11px] text-mute">
+        <div data-checks={ev.status} className={ev.status === "passed" || ev.status === "running" ? "text-[12px] text-dim" : "rounded-md border-l-2 border-bad bg-panel p-3 text-[13px] text-bad"}>
           {ev.tail ? (
             <details>
               <summary className="cursor-pointer">{line}</summary>
@@ -608,9 +663,9 @@ const BlockView = memo(function BlockView({ block, active, wsId }: { block: Bloc
     case "sessionReset":
       return (
         <div className="flex items-center gap-3 text-[11px] font-medium text-mute">
-          <span className="dither-rule flex-1 bg-line-strong" />
+          <span className="h-px flex-1 bg-line" />
           <span>New session, context cleared</span>
-          <span className="dither-rule flex-1 bg-line-strong" />
+          <span className="h-px flex-1 bg-line" />
         </div>
       );
     case "error":
@@ -689,26 +744,20 @@ function RewindActions({ wsId, seq }: { wsId: string; seq: number }) {
   );
 }
 
-function ToolGroup({ calls, active, wsId }: { calls: ToolCallView[]; active: boolean; wsId: string }) {
+function ToolGroup({ calls, wsId }: { calls: ToolCallView[]; wsId: string }) {
   const [open, setOpen] = useState(false);
-  const last = calls[calls.length - 1];
   const failed = calls.filter((c) => c.isError).length;
   const images = calls.flatMap((c) => c.images ?? []);
   return (
     <div className="text-[12.5px]">
       <button data-tool-group-toggle aria-expanded={open} onClick={() => setOpen((o) => !o)} className="group flex max-w-full items-center gap-2 text-mute hover:text-fg">
         <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} strokeWidth={2.75} />
-        <span className="label shrink-0">
-          {calls.length} tool call{calls.length === 1 ? "" : "s"}
+        <span className="min-w-0 truncate text-[13px]">
+          {describeTools(calls)}
         </span>
         {failed > 0 && <span className="label shrink-0 text-bad">· {failed} failed</span>}
-        {active && !open && (
-          <span className="flex min-w-0 items-center gap-2 truncate font-mono text-[11px] text-dim">
-            <span className="dither-march h-2 w-6 shrink-0 bg-run" />
-            {last.name} {toolSummary(last.name, last.input)}
-          </span>
-        )}
       </button>
+      {!open && calls.filter(call => call.isError).map(call => <div key={call.id} className="selectable my-1 line-clamp-3 break-words rounded bg-panel p-2 text-bad">{call.name} failed · {call.output || toolSummary(call.name,call.input)}</div>)}
       {!open && images.length > 0 && <ImageRow workspaceId={wsId} images={images} className="mt-2 pl-5" />}
       {open && (
         <ul className="relative mt-2 space-y-px pl-3.5">
@@ -1481,7 +1530,7 @@ function EditorButton({ ws }: { ws: Workspace }) {
   return (
     <span className="relative flex shrink-0 items-center" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setMenu(false); }}>
       <Button title={`Open in ${name}` + (kb ? ` (${kb})` : "")} aria-label="Open in editor" className="px-1.5" onClick={() => open()}>
-        <SquareArrowOutUpRight className="size-3.5" />
+        <SquareArrowOutUpRight className="size-3.5" /> Open in {name}
       </Button>
       {editors.length > 1 && (
         <Button title="Open with another editor" aria-label="Choose editor" className="px-0.5" onClick={() => setMenu((m) => !m)}>

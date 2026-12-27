@@ -374,7 +374,7 @@ for (const s of summaries) {
   if (s.workspaceId === "w4") Object.assign(s, { lastSeq: 8, lastTurnSeq: 8, lastTurnError: "Invite expiry regression: expected 7 days, received 1 hour", lastAssistantText: "Slack mention from Maya Chen in #relay-support: invited teammates are locked out after one hour. Reproduced the expiry regression; the failing test is ready." });
   if (s.workspaceId === "w6") Object.assign(s, { lastAssistantText: "Covering refresh-token rotation and legacy cookie sessions; 18 of 21 cases pass." });
 }
-const syncSummary = sum("w7", 2, { lastSeq: 32, lastTurnSeq: 32, lastAssistantText: "Reduced sync-worker p95 from 840 ms to 310 ms by batching cursor reads. The benchmark report is ready.", lastUserText: "Profile the sync worker on relay-dev" });
+const syncSummary = sum("w7", 2, { lastSeq: 32, lastTurnSeq: 32, lastAssistantText: "Reduced sync-worker p95 from 840 ms to 310 ms by batching cursor reads. Should I keep the benchmark report?", lastUserText: "Profile the sync worker on relay-dev" });
 const syncSummaryIndex = summaries.findIndex(s => s.workspaceId === "w7");
 if (syncSummaryIndex < 0) summaries.push(syncSummary);
 else summaries[syncSummaryIndex] = syncSummary;
@@ -386,10 +386,20 @@ function demoEvents(id: string): StoredEvent[] {
     w3: ["Split auth into session and token modules without breaking existing sessions. Run the implementation and regression coverage in parallel.", "The plan assigns session extraction to Claude and token-rotation tests to Codex. Claude's change is in cross-review; Codex is finishing the concurrent-refresh cases. Integration waits for both parts."],
     w4: ["Maya Chen · Slack #relay-support · @orbit: Invite links expire after one hour. Fix the expiry to seven days and cover it with a regression test.", "Reproduced the bug in src/invites/expiry.ts. The stored TTL is 3,600 seconds; the contract is 604,800 seconds. The regression test fails as expected; next I will update the TTL and rerun the invite suite."],
     w6: ["Cover token rotation, expired sessions, and legacy cookies while Claude extracts session handling.", "18 of 21 auth cases pass. Adding concurrent refresh coverage to ensure a rotated token cannot be reused."],
-    w7: ["Profile the sync worker on relay-dev using a 50,000-conversation account.", "Batched cursor reads eliminate repeated database round trips. Across 200 samples, sync-worker p95 dropped from 840 ms to 310 ms; all 14 sync tests pass."],
+    w7: ["Profile the sync worker on relay-dev using a 50,000-conversation account.", "Batched cursor reads eliminate repeated database round trips. Across 200 samples, sync-worker p95 dropped from 840 ms to 310 ms; all 14 sync tests pass. Should I keep the benchmark report?"],
   };
   const story = stories[id];
   const rows = story ? [e({ type: "userMessage", text: story[0] }), e({ type: "message", text: story[1] }), e({ type: "turnCompleted", durationMs: 126000, costUsd: 0.18, isError: id === "w4", error: id === "w4" ? "Invite expiry regression: expected 7 days, received 1 hour" : null })] : launchEvents(id, []);
+  if (id === "w7") {
+    const samples = Array.from({ length: 24 }, (_, index) => {
+      const id = "sample-" + index;
+      return [
+        e({ type: "toolCall", id, name: "Read", input: { file_path: "benchmarks/run-" + index + ".json" } }),
+        e({ type: "toolResult", id, output: "Cursor batch " + index, isError: false }),
+      ];
+    });
+    rows.splice(1, 0, ...samples.flat());
+  }
   if (id === "w2") rows.push(e({ type: "commentsAddressed", total: 3, resolved: 3, repliedOnly: 0, prNumber: 829 }), e({ type: "info", message: "Addressed 3 of 3 comments: event-id uniqueness, out-of-order delivery, and capped retry delays. All threads resolved." }));
   demoTranscripts.set(id, rows);
   return rows;

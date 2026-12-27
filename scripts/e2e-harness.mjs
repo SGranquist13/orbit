@@ -451,7 +451,7 @@ export function createHarness({ scratch, port = 9333, only, selected, catalog })
 
 // ── UI helpers shared by scenarios ───────────────────────────
 /** Number of completed turns rendered in the open workspace. */
-export const TURN_ENDS = `return document.querySelectorAll('.dither-rule.flex-1').length`;
+export const TURN_ENDS = `return document.querySelectorAll('[data-turn-end]').length`;
 
 export function uiHelpers(h) {
   /**

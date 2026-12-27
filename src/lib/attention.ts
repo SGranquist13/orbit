@@ -56,7 +56,7 @@ export function isUnread(ws: Workspace, summary: Summary | undefined) {
   return !!summary && summary.lastTurnSeq > ws.seenSeq;
 }
 
-function asksQuestion(text: string | null) {
+export function asksQuestion(text: string | null) {
   if (!text) return false;
   const trimmed = text.trim();
   const lastLine = trimmed.split("\n").map((l) => l.trim()).filter(Boolean).pop() ?? "";

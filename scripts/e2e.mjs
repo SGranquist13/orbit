@@ -286,12 +286,12 @@ await step("claude-workspace-turn", async () => {
   });
   await waitFor("workspace selected + user block", `${DOM} return userBlocks().some(t => t.includes('NOTES.md'))`, 30_000);
   // Fast models can finish before we look, so the running indicator is best-effort.
-  await waitFor("running status or finished", `return !!document.querySelector('.dither-sweep') || ${turnEnds.slice(7)} >= 1`, 20_000);
+  await waitFor("running status or finished", `return !!document.querySelector('header[data-running]') || ${turnEnds.slice(7)} >= 1`, 20_000);
   await shot("02-claude-running");
   await waitFor("turn completed", `${turnEnds} >= 1`, 120_000);
   // The Ship panel is hidden by default, so check the workspace's changes directly.
   await waitFor("changes list NOTES.md", `const id = (await window.__TAURI_INTERNALS__.invoke("list_workspaces"))[0].id; return (await window.__TAURI_INTERNALS__.invoke("workspace_changes", { id })).some(f => f.path === 'NOTES.md')`, 15_000);
-  const tools = await js(`return document.body.innerText.match(/\\d+ TOOL CALLS?/i)?.[0] ?? ''`);
+  const tools = await js(`return document.querySelector('[data-tool-group-toggle]')?.innerText`);
   if (!tools) throw new Error("no tool-call group rendered");
   await shot("03-claude-done");
 });
@@ -347,8 +347,8 @@ await step("interrupt", async () => {
   await js(`document.querySelector('textarea').focus()`);
   await key("Escape");
   await waitFor("turn ended after interrupt", `${turnEnds} > ${before}`, 60_000);
-  await waitFor("status leaves running", `return !document.querySelector('header .dither-sweep')`, 20_000);
-  const end = await js(`return [...document.querySelectorAll('.dither-rule.flex-1')].at(-1).parentElement.innerText`);
+  await waitFor("status leaves running", `return !document.querySelector('header[data-running]')`, 20_000);
+  const end = await js(`return [...document.querySelectorAll('[data-turn-end]')].at(-1).innerText`);
   if (!/interrupted/i.test(end)) throw new Error(`interrupt rendered as: ${end}`);
   const status = (await invoke("list_workspaces")).find((w) => w.agent === "claude").status;
   if (status !== "idle") throw new Error(`status after interrupt is ${status}, expected idle`);
@@ -674,6 +674,7 @@ await step("simplify", async () => {
   if (st.candidates.length < 1) throw new Error("find returned no candidates for an obviously over-nested function");
   if (st.candidates.some((c) => /\.test\./.test(c.file))) throw new Error("a candidate targets a test file");
   await ui.openShip(); // make sure the right-hand area is in a known state, then open the Simplify panel
+  await js(`document.querySelector('[aria-label="Workspace actions"]').click()`);
   await js(`[...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Simplify').click()`);
   await waitFor("candidates listed in the panel", `return document.body.innerText.includes(${JSON.stringify(st.candidates[0].title.slice(0, 20))})`, 10_000);
   await shot("15-simplify-ready");
@@ -1150,7 +1151,7 @@ await step("claude-midturn-queue", async () => {
 
 await step("codex-steer", async () => {
   const ws = await newWorkspace({ agent: "codex", prompt: "Count from 1 to 40, one number per line. Do not run any commands." });
-  await waitFor("codex turn running", `return !!document.querySelector('.streaming-caret') || !!document.querySelector('.dither-march') || !!document.querySelector('header .dither-sweep')`, 60_000);
+  await waitFor("codex turn running", `return !!document.querySelector('.streaming-caret') || !!document.querySelector('.dither-march') || !!document.querySelector('header[data-running]')`, 60_000);
   await composerSend("Also end your reply with the word: steered");
   if ((await wsStatus(ws.id)) !== "running") throw new Error("the turn ended before the steer was sent; not a mid-turn test");
   await waitFor("steer message shown", `${DOM} return userBlocks().some(t => t.includes('end your reply with the word: steered'))`, 15_000);
