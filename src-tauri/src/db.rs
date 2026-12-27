@@ -473,6 +473,17 @@ fn attachment_from_row(r: &Row) -> rusqlite::Result<Attachment> {
 
 /// Additive schema changes for databases created by older builds.
 #[test]
+fn model_changes_require_an_idle_workspace() {
+    let db = Db::memory();
+    db.insert_repo(&Repo{id:"r".into(),name:"repo".into(),path:"dir".into(),base_branch:"main".into()}).unwrap();
+    db.insert_workspace(&Workspace{id:"w".into(),repo_id:"r".into(),status:"idle".into(),..Default::default()}).unwrap();
+    assert!(db.change_model("w",Some("--invalid")).is_err());
+    assert_eq!(db.change_model("w",Some("sonnet")).unwrap().model.as_deref(),Some("sonnet"));
+    db.set_status("w","running").unwrap();
+    assert!(db.change_model("w",None).is_err());
+}
+
+#[test]
 fn first_run_waits_for_explicit_choice_across_restart() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("state.db");
@@ -948,6 +959,14 @@ impl Db {
             .prepare("SELECT * FROM workspaces WHERE archived = 1 ORDER BY updated_at DESC")?;
         let rows = stmt.query_map([], workspace_from_row)?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn change_model(&self,id: &str,model: Option<&str>) -> anyhow::Result<Workspace> {
+        anyhow::ensure!(model.is_none_or(|m| !m.starts_with('-') && !m.trim().is_empty() &&
+            m.len() <= 256 && !m.chars().any(char::is_control)), "Choose a valid model");
+        let updated = self.conn.execute("UPDATE workspaces SET model=?2 WHERE id=?1 AND status!='running'",params![id,model])?;
+        anyhow::ensure!(updated == 1,"Wait until this workspace is idle to change models");
+        self.workspace(id)
     }
 
     pub fn pin_workspace(&self,id: &str,pinned: bool) -> anyhow::Result<Workspace> {

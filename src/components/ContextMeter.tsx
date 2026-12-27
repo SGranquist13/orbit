@@ -5,10 +5,10 @@ import type { Workspace } from "../lib/ipc";
 import { formatCost, formatTokens } from "../lib/transcript";
 import { contextLevel, contextPercent, totalTokens } from "../lib/usage";
 import { useApp } from "../stores/app";
-import { cn } from "./ui";
+
 
 const levelText = { ok: "text-dim", warn: "text-warn", bad: "text-bad" } as const;
-const levelBar = { ok: "bg-mute", warn: "bg-warn", bad: "bg-bad" } as const;
+
 
 /** Composer-footer gauge of how full the agent's context window is. Click for tokens, cost and
  *  the two ways to free context. Hidden until the first usage arrives. */
@@ -51,15 +51,7 @@ export function ContextMeter({ ws, running }: { ws: Workspace; running: boolean 
         }\nCompact or start a new session to free context`}
         className="flex h-6 items-center gap-2 rounded-[3px] px-1.5 text-[11px] font-medium tabular-nums hover:bg-hover"
       >
-        <span className="relative h-1 w-14 overflow-hidden rounded-[1px] bg-line">
-          <span
-            className={cn("dither-50 absolute inset-y-0 left-0", levelBar[level])}
-            style={{ width: `${Math.max(pct, 2)}%` }}
-          />
-        </span>
-        <span className={levelText[level]}>
-          {pct}% · {used}
-        </span>
+        <span className={levelText[level]}>Context {pct}%</span>
       </button>
       {open && (
         <Popover onDismiss={() => setOpen(false)}
@@ -71,6 +63,7 @@ export function ContextMeter({ ws, running }: { ws: Workspace; running: boolean 
             <span className="text-[11px] font-normal tabular-nums text-mute">{usage.model ?? ""}</span>
           </div>
           <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-[11.5px] tabular-nums">
+            <Row label="Context" value={used} />
             <Row label="Input" value={formatTokens(usage.session.inputTokens)} />
             <Row label="Output" value={formatTokens(usage.session.outputTokens)} />
             <Row label="Cache read" value={formatTokens(usage.session.cacheReadTokens)} />

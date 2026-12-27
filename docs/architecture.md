@@ -4,6 +4,7 @@ Module-by-module notes for people and coding agents. Start with [AGENTS.md](../A
 
 ## Core
 
+- Composer actions live under More. Slash results prioritize role or user pins. An idle model change restarts the session before the next turn.
 - NewWorkspace renders the centered New chat start view and the Ctrl+N flow. Options holds templates, profiles, goals, attempts, deferred starts and target selection.
 - Sidebar shows pinned workspaces (SQLite workspaces.pinned) and the eight most recently active unpinned workspaces above the complete project tree.
 - `src/components/ui.tsx` shares Dialog, Menu and Popover focus cycling, Escape dismissal, focus return and viewport fitting. New workspace scrolls independently of the action row.

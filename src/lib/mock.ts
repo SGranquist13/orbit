@@ -1495,6 +1495,12 @@ export function installMockBackend() {
         }
         case "get_pins":
           return pins;
+        case "change_workspace_model": {
+          const w = workspaces.find(x => x.id === a.id);
+          if (!w || w.status === "running") throw new Error("Wait until this workspace is idle");
+          w.model = (args as { model: string | null }).model;
+          return {...w};
+        }
         case "pin_workspace": {
           const w = workspaces.find(x => x.id === a.id);
           if (!w) throw new Error("Workspace not found");

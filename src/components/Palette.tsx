@@ -117,6 +117,10 @@ export function Palette() {
           <Command.Group heading="Insights" className={heading}>
             {selected && <Command.Item className={item} value="Why did this run go wrong? Postmortem" onSelect={run(() => openPostmortem(selected.id))}>Why did this run go wrong?</Command.Item>}
             <Command.Item className={item} value="Outcomes and prompt analytics" onSelect={run(() => { try { sessionStorage.setItem("usage:tab", "outcomes"); } catch { /* storage unavailable */ } window.dispatchEvent(new Event("orbit-usage-outcomes")); openSettingsAt("usage"); })}>Outcomes and prompt analytics</Command.Item>
+            {selected && <Command.Item className={item} value="Change workspace model" onSelect={run(() => {
+              useApp.getState().select(selected.id);
+              window.setTimeout(() => document.querySelector<HTMLSelectElement>("[data-composer-model]")?.focus(), 0);
+            })}>Change workspace model</Command.Item>}
             {selected && <Command.Item className={item} value={selected.pinned ? "Unpin workspace" : "Pin workspace"} onSelect={run(() => void togglePin(selected))}>{selected.pinned ? "Unpin workspace" : "Pin workspace"}</Command.Item>}
             <Command.Item className={item} value="Copy diagnostics" onSelect={run(() => void api.diagnostics().then(text => navigator.clipboard.writeText(text)).catch(e => useApp.getState().setError(String(e))))}>Copy diagnostics</Command.Item>
             <Command.Item className={item} value="Weekly digest settings" onSelect={run(() => openSettingsAt("general"))}>Weekly digest settings</Command.Item>

@@ -1,3 +1,4 @@
+import { modelsFor, modelLabelFor } from "../lib/settings";
 import { Menu, Popover } from "./ui";
 import { shareRun } from "./ShareRun";
 import { useTranscriptNavigation } from "../stores/transcriptNavigation";
@@ -807,8 +808,8 @@ function SkillChips({ ws, text, onRun }: { ws: Workspace; text: string; onRun: (
     <div className="relative mx-auto mb-2.5 max-w-[880px]" onKeyDown={(e) => e.key === "Escape" && setPreview(null)}>
       {preview && (
         <>
-          <div className="fixed inset-0 z-10" onMouseDown={() => setPreview(null)} />
-          <Popover onDismiss={() => setPreview(null)} className="absolute bottom-full left-0 z-20 mb-2 w-[420px] max-w-full space-y-2.5 rounded-[6px] border-[1.5px] border-line-strong bg-raised p-3.5 shadow-hard" data-skill-preview={preview.id}>
+
+          <Popover onDismiss={() => setPreview(null)} className="relative z-20 mb-2 w-full space-y-2.5 rounded-[6px] border-[1.5px] border-line-strong bg-raised p-3.5 shadow-hard" data-skill-preview={preview.id}>
             <div className="flex items-center gap-2">
               <Zap className="size-3.5 text-accent" strokeWidth={2.75} />
               <span className="text-[13px] font-semibold">{preview.name}</span>
@@ -885,10 +886,9 @@ function ProfileMenu({ ws, running }: { ws: Workspace; running: boolean }) {
     };
   }, [open]);
 
-  if (workspacePackItems(profiles, ws).length === 0) return null;
+  const settings = useApp(s => s.settings);
   return (
     <span ref={ref} className="relative flex items-center gap-1.5">
-      <span className="text-mute">·</span>
       <button
         data-profile-trigger
         onClick={() => setOpen((o) => !o)}
@@ -896,10 +896,13 @@ function ProfileMenu({ ws, running }: { ws: Workspace; running: boolean }) {
         className="flex items-center gap-1 rounded-[3px] px-1 text-dim hover:bg-hover hover:text-fg"
       >
         {current?.readonly && <Lock className="size-3" />}
-        {current?.name ?? "No role"}
+        {current?.name ?? "Agent"} ▾
       </button>
       {open && (
         <Popover onDismiss={() => setOpen(false)} className="absolute bottom-full left-0 z-20 mb-2 w-[320px] overflow-hidden rounded-[6px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard">
+          <Button className="w-full justify-between" onClick={() => {setOpen(false);useApp.getState().openSettingsAt("agents");}}>
+            Access settings <span className="text-[12px] text-mute">{current?.readonly ? "Read-only" : settings?.approvalsMode === "rules" ? "Ask before risky actions" : "Agents"}</span>
+          </Button>
           {current && (
             <li>
               <button
@@ -996,7 +999,7 @@ function ScheduleButton({ ws, text, onScheduled }: { ws: Workspace; text: string
         <>
           <div className="fixed inset-0 z-10" onMouseDown={close} />
           <Popover onDismiss={() => close()}
-            className="absolute bottom-full right-0 z-20 mb-2 w-[420px] space-y-3 rounded-[6px] border-[1.5px] border-line-strong bg-raised p-3.5 shadow-hard"
+            className="absolute bottom-full left-0 z-20 mb-2 w-[420px] space-y-3 rounded-[6px] border-[1.5px] border-line-strong bg-raised p-3.5 shadow-hard"
             onKeyDown={(e) => e.key === "Escape" && close()}
           >
             <div className="text-[12.5px] font-medium">Send this message later</div>
@@ -1087,6 +1090,13 @@ function ReviewChip({ wsId }: { wsId: string }) {
 
 function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
   const [text, setText] = useState("");
+  const [more, setMore] = useState(false);
+  const pins = useApp(s => s.pins);
+  const profile = useApp(s => activeProfile(s.profiles,ws));
+  const modelLists = useApp(s => s.agentModels);
+  const project = useApp(s => s.repos.find(r => r.id === ws.repoId)?.name);
+  const scheduleOpen = useApp(s => s.scheduleOpen);
+  const order = profile?.skills.length ? profile.skills : pins;
   const [goalMode, setGoalMode] = useState(false);
   const [testFirst, setTestFirst] = useState(false);
   const [checks, setChecks] = useState("");
@@ -1189,7 +1199,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
 
   // Autocomplete only while typing the first token of a slash command.
   const slashQuery = /^\/(\S*)$/.exec(text)?.[1];
-  const skillMatches = slashQuery === undefined ? [] : rankSkills(workspacePackItems(skills, ws), slashQuery).slice(0, 8);
+  const skillMatches = slashQuery === undefined ? [] : rankSkills(workspacePackItems(skills, ws), slashQuery).sort((a,b) => Number(order.includes(b.id)) - Number(order.includes(a.id))).slice(0, 8);
   // `#` at the start does the same for task templates: Enter inserts the text with its defaults filled, blanks left to type over.
   const templates = useApp((s) => s.templates);
   const hashQuery = /^#([^\n]*)$/.exec(text)?.[1];
@@ -1221,7 +1231,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
     const el = ref.current;
     if (el) {
       el.style.height = "auto";
-      el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
+      el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.4)}px`;
     }
   }, [text, ws.id]);
 
@@ -1307,23 +1317,23 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
   };
 
   return (
-    <div className="shrink-0 px-6 pb-6">
-      <SkillChips ws={ws} text={text} onRun={() => setText("")} />
+    <div className="shrink-0 px-4 pb-3">
+
       <HandsFreeBar wsId={ws.id} />
       <VoiceNotice wsId={ws.id} />
       {notice && (
-        <p role="status" className="mx-auto mb-2 flex max-w-[880px] items-center gap-1.5 text-[12px] font-medium text-mute">
+        <p role="status" className="mx-auto mb-2 flex max-w-[760px] items-center gap-1.5 text-[12px] font-medium text-mute">
           <Check className="size-3" strokeWidth={3} /> {notice}
         </p>
       )}
-      <div className="relative mx-auto max-w-[880px] rounded-[6px] border-[1.5px] border-line-strong bg-raised transition-shadow focus-within:shadow-hard">
+      <div className="orbit-composer relative mx-auto max-w-[760px] rounded-[10px] border border-line-strong bg-raised shadow-hard">
         {running && (
           <span className="absolute inset-x-0 -top-[1.5px] h-[3px] overflow-hidden">
             <span className="dither-sweep bg-run" />
           </span>
         )}
         {matches.length > 0 && (
-          <ul className="absolute inset-x-0 bottom-full mb-3 overflow-hidden rounded-[6px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard">
+          <ul className="absolute inset-x-0 bottom-full z-20 mb-3 max-h-[32vh] overflow-auto rounded-[6px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard">
             {matches.map((s, i) => (
               <li key={s.key}>
                 <button
@@ -1370,44 +1380,33 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
           }}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
-          rows={3}
+          rows={2}
           placeholder={running ? `Steer ${agentLabel[ws.agent]}, sent mid-run…` : `Ask ${agentLabel[ws.agent]} to do something, or type / for skills`}
-          className="block w-full resize-none bg-transparent px-4 pt-4 text-[14px] font-medium leading-relaxed text-fg placeholder:text-mute focus:outline-none"
+          className="block max-h-[40vh] w-full resize-none overflow-y-auto bg-transparent px-4 pt-3 text-[13px] leading-relaxed text-fg placeholder:text-mute focus:outline-none"
         />
-        <div className="flex flex-wrap items-center gap-2 px-3 pb-2.5 pt-1">
-          <span className="flex flex-wrap items-center gap-1.5 px-1.5 py-1 text-[12px] font-medium text-dim">
-            <AgentIcon agent={ws.agent} />
-            {agentLabel[ws.agent]}
-            {ws.model && <span className="text-mute">· {ws.model}</span>}
-            <ProfileMenu ws={ws} running={running} />
-            <PairChip ws={ws} />
-            {settings && <span className="text-[12px] text-dim">
-              {activeProfile(useApp.getState().profiles, ws)?.readonly ? "Read-only" :
-                settings.approvalsMode === "rules" ? "Ask before risky actions" :
-                (ws.agent === "claude" ? settings.claudePermissionMode === "acceptEdits" : settings.codexSandbox === "workspace-write") ? "Accept edits" : "Full access"}
-            </span>}
-          </span>
-          <span className="flex-1" />
-          <LimitsBadge />
-          <ReviewChip wsId={ws.id} />
-          <ContextMeter ws={ws} running={running} />
-          {running && (
-            <span className="flex items-center gap-1.5 whitespace-nowrap text-[11px] text-mute">
-              <Kbd>Esc</Kbd> to interrupt
-            </span>
-          )}
-          <HandsFreeButton wsId={ws.id} />
-          <MicButton wsId={ws.id} />
-          <button
-            onClick={() => fileInput.current?.click()}
-            disabled={isSkill}
-            title="Attach a file or image (or paste / drop)"
-            aria-label="Attach file"
-            className="grid size-8 place-items-center rounded-[4px] border-[1.5px] border-line-strong text-dim transition-colors hover:bg-hover hover:text-fg disabled:opacity-30"
-          >
-            <ImagePlus className="size-4" />
-          </button>
-          <button onClick={() => { if (!goalMode) { setTurns(settings?.goalDefaultTurns ?? 20); setMinutes(settings?.goalDefaultMinutes ?? 120); } setGoalMode(!goalMode); }} aria-pressed={goalMode} className="rounded-[4px] border-[1.5px] border-line-strong px-2 py-1.5 text-[12px] text-dim hover:bg-hover">{goalMode ? "Goal on" : "Goal"}</button>
+        <div className="flex flex-wrap items-center gap-1.5 px-3 pb-3 pt-1">
+          <div className="relative">
+            <button data-composer-more aria-label="More actions" title="More actions" aria-expanded={more}
+              className="grid size-8 place-items-center rounded text-dim hover:bg-hover" onClick={() => setMore(!more)}><Plus className="size-4"/></button>
+            {more && <>
+              <div className="fixed inset-0 z-20" onMouseDown={() => setMore(false)} />
+              <Popover aria-label="Composer actions" onDismiss={() => setMore(false)} className="absolute bottom-full left-0 z-30 mb-2 grid w-[320px] gap-1 p-2">
+                <Button disabled={isSkill} aria-label="Attach file" onClick={() => {setMore(false);fileInput.current?.click();}}><ImagePlus className="size-4"/>Attach files or images</Button>
+                <Button onClick={() => {setMore(false);void pickAttachFolder(ws.id).catch(e=>useApp.getState().setError(String(e)));}}><Folder className="size-4"/>Attach folder</Button>
+                <Button aria-pressed={goalMode} onClick={() => {
+                  if (!goalMode) {setTurns(settings?.goalDefaultTurns ?? 20);setMinutes(settings?.goalDefaultMinutes ?? 120);}
+                  setGoalMode(!goalMode);setMore(false);ref.current?.focus();
+                }}>{goalMode ? "Turn off goal" : "Goal"}</Button>
+                <Button onClick={() => {setMore(false);useApp.getState().setScheduleOpen(true);}}><CalendarClock className="size-4"/>Schedule this message</Button>
+                <PairChip ws={ws} />
+                <Button onClick={() => {setMore(false);useApp.getState().setPacksOpen(true);}}>Session settings</Button>
+                <div className="mt-1 border-t border-line pt-2">
+                  <SkillChips ws={ws} text={text} onRun={() => {setText("");setMore(false);}} />
+                </div>
+              </Popover>
+            </>}
+          </div>
+          {scheduleOpen && (
           <ScheduleButton
             ws={ws}
             text={text}
@@ -1417,10 +1416,24 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
               window.setTimeout(() => setNotice(null), 6000);
             }}
           />
+          )}
+          <MicButton wsId={ws.id} />
+          <HandsFreeButton wsId={ws.id} />
+          {goalMode && <Button onClick={() => setGoalMode(false)}>Goal on ×</Button>}
+          <ReviewChip wsId={ws.id} />
+          <span className="flex-1" />
+          <AgentIcon agent={ws.agent} />
+          <select data-composer-model aria-label="Workspace model" title={running ? "Wait for the current turn to finish" : "Model for the next turn"} disabled={running} value={ws.model ?? ""}
+            onChange={e => void api.changeModel(ws.id,e.target.value || null).then(w => useApp.getState().upsertWorkspace(w)).catch(e => useApp.getState().setError(String(e)))}
+            className="h-7 max-w-40 truncate rounded bg-raised px-1 text-[12px] font-medium hover:bg-hover">
+            {[...new Set(["",...modelsFor(ws.agent,settings,modelLists),ws.model ?? ""])].map(model =>
+              <option key={model} value={model}>{modelLabelFor(ws.agent,model,modelLists) || agentLabel[ws.agent]}</option>)}
+          </select>
+          <ProfileMenu ws={ws} running={running} />
           {running && !text.trim() && pending.length === 0 ? (
             <button
               onClick={() => void useApp.getState().interrupt(ws.id)}
-              title="Interrupt (Esc)"
+              title="Interrupt (Esc)" aria-label="Stop"
               className="grid size-8 place-items-center rounded-[4px] border-[1.5px] border-line-strong text-fg hover:bg-fg hover:text-bg"
             >
               <Square className="size-3 fill-current" />
@@ -1429,13 +1442,22 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
             <button
               onClick={() => void send()}
               disabled={!canSend}
-              title="Send (Enter)"
+              title="Send (Enter)" aria-label={running ? "Steer" : "Send"}
               className="grid size-8 place-items-center rounded-[4px] bg-accent text-accent-fg shadow-hard-sm transition-[transform,box-shadow,opacity] hover:brightness-110 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none disabled:opacity-25 disabled:shadow-none"
             >
               <ArrowUp className="size-4" strokeWidth={3} />
             </button>
           )}
         </div>
+      </div>
+      <div className="mx-auto mt-1 flex max-w-[760px] items-center gap-2 px-1 text-[12px] text-dim">
+        <ContextMeter ws={ws} running={running} />
+        <LimitsBadge />
+        <span className="min-w-0 flex-1 truncate" title={ws.path}>{project} / {ws.branch}</span>
+        {settings && <button className="shrink-0 hover:text-fg" onClick={() => useApp.getState().openSettingsAt("agents")}>
+          {profile?.readonly ? "Read-only" : settings.approvalsMode === "rules" ? "Ask before risky actions" :
+          (ws.agent === "claude" ? settings.claudePermissionMode === "acceptEdits" : settings.codexSandbox === "workspace-write") ? "Accept edits" : "Full access"}
+        </button>}
       </div>
     </div>
   );

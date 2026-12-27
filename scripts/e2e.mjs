@@ -832,7 +832,7 @@ await step("roles-opt-in", async () => {
   await js(`document.querySelector('button[data-profile-trigger]').click()`);
   await waitFor("No role option", `return !!document.querySelector('button[data-profile=""]')`, 5000);
   await js(`document.querySelector('button[data-profile=""]').click()`);
-  await waitFor("footer shows No role", `return [...document.querySelectorAll('button[data-profile-trigger]')].some(b => b.innerText.includes('No role'))`, 5000);
+  await waitFor("footer shows No role", `return [...document.querySelectorAll('button[data-profile-trigger]')].some(b => b.innerText.includes('Agent'))`, 5000);
   const cleared = (await invoke("list_workspaces")).find((w) => w.id === planWs.id);
   if (cleared.profile) throw new Error(`profile not cleared: ${cleared.profile}`);
 });

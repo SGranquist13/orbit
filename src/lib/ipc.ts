@@ -1001,6 +1001,7 @@ export const api = {
   /** A data: URL for an image the workspace may show. */
   readImage: (workspaceId: string, path: string) => invoke<string>("read_image", { workspaceId, path }),
   interrupt: (id: string) => invoke<void>("interrupt", { id }),
+  changeModel: (id: string, model: string | null) => invoke<Workspace>("change_workspace_model", { id, model }),
   pinWorkspace: (id: string, pinned: boolean) => invoke<Workspace>("pin_workspace", { id, pinned }),
   renameWorkspace: (id: string, name: string) => invoke<void>("rename_workspace", { id, name }),
   /** Summarise the conversation to free context (`/compact`). */

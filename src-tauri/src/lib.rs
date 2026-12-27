@@ -1493,6 +1493,15 @@ fn usage_report(state: State<AppState>, since_ms: Option<i64>) -> CmdResult<usag
 
 /// Renames a workspace's display name (the branch and worktree stay as they are).
 #[tauri::command]
+fn change_workspace_model(app: AppHandle, state: State<AppState>, id: String, model: Option<String>) -> CmdResult<Workspace> {
+    let _operation = rewind::operation_lock();
+    let ws = state.db().change_model(&id,model.as_deref()).map_err(err)?;
+    state.restart_session_if_idle(&id);
+    emit_workspace(&app,&ws);
+    Ok(ws)
+}
+
+#[tauri::command]
 fn pin_workspace(app: AppHandle, state: State<AppState>, id: String, pinned: bool) -> CmdResult<Workspace> {
     let ws = state.db().pin_workspace(&id,pinned).map_err(err)?;
     emit_workspace(&app,&ws);
@@ -2020,6 +2029,7 @@ pub fn run() {
             read_image,
             interrupt,
             stop_session,
+            change_workspace_model,
             pin_workspace,
             rename_workspace,
             compact_session,

@@ -504,6 +504,7 @@ export function uiHelpers(h) {
 
   /** Runs a pinned skill chip by its label (chips render uppercase). */
   async function clickChip(label) {
+    await h.js(`document.querySelector('[data-composer-more][aria-expanded=false]')?.click()`);
     await h.js(`[...document.querySelectorAll('button')].find(b => b.innerText.trim() === ${JSON.stringify(label.toUpperCase())}).click()`);
     // Chips open a preview first; confirm it.
     await h.waitFor("skill preview", `return !!document.querySelector('[data-skill-preview]')`, 5000);
