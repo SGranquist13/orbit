@@ -5,7 +5,8 @@ import { COLUMNS, columnFor, moveAllowed, rangeBetween, recentlyArchived, type C
 import { api, backlogApi, type BacklogItem, type Goal, type PrStatus, type Workspace } from "../lib/ipc";
 import { diffTotals, useApp } from "../stores/app";
 import { reasonOf } from "../stores/bulk";
-import { AgentIcon, DiffStat, StatusDot, cn } from "./ui";
+import { AgentIcon, DiffStat, StatusDot, Tabs, cn } from "./ui";
+import { Kitchen } from "./Kitchen";
 
 /** Workspaces dragged to Done this session: they have no reason left, so they would otherwise vanish from the board. */
 const settled = new Set<string>();
@@ -20,6 +21,8 @@ const checksTone = (pr: PrStatus) => (pr.checks.failed > 0 ? "bg-bad" : pr.check
 
 /** The fleet as columns: what is queued, running, waiting on you, in review and finished. */
 export function Board() {
+  const kitchen = useApp(s => s.view === "cooking");
+  const approvals = useApp(s => s.approvals);
   const workspaces = useApp((s) => s.workspaces);
   const repos = useApp((s) => s.repos);
   const summaries = useApp((s) => s.summaries);
@@ -35,6 +38,8 @@ export function Board() {
   const [repoId, setRepoId] = useState<string>("");
   const [backlog, setBacklog] = useState<BacklogItem[]>([]);
   const [archived, setArchived] = useState<Workspace[]>([]);
+  const [backlogReady, setBacklogReady] = useState(false);
+  const [archivesReady, setArchivesReady] = useState(false);
   const [drag, setDrag] = useState<Card | null>(null);
   const [over, setOver] = useState<Column | null>(null);
   const [tick, setTick] = useState(0);
@@ -43,7 +48,9 @@ export function Board() {
     try {
       setBacklog(await backlogApi.list());
     } catch (e) {
-      useApp.getState().setError(String(e));
+      useApp.getState().setError("Could not load the backlog. Reopen this view to retry. " + String(e));
+    } finally {
+      setBacklogReady(true);
     }
   }, []);
   useEffect(() => {
@@ -58,7 +65,13 @@ export function Board() {
   }, [refreshBacklog]);
   // Archived workspaces come from the backend; refetch whenever the live list changes.
   useEffect(() => {
-    api.listArchivedWorkspaces().then(setArchived, () => {});
+    let live = true;
+    api.listArchivedWorkspaces().then(rows => {
+      if (live) setArchived(rows);
+    }, e => {
+      if (live) useApp.getState().setError("Could not load archives. Reopen this view to retry. " + String(e));
+    }).finally(() => { if (live) setArchivesReady(true); });
+    return () => { live = false; };
   }, [workspaces.length]);
   // PR state decides Review and Done, so keep it fresh while the board is open.
   useEffect(() => {
@@ -107,7 +120,7 @@ export function Board() {
     return { columns: cols, hidden: idle };
     // reasonOf reads the whole store, so these are its inputs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaces, summaries, prs, goals, reviews, usage, forecast, orchestrations, attemptGroups, settings, backlog, archived, repoId, tick]);
+  }, [workspaces, approvals, summaries, prs, goals, reviews, usage, forecast, orchestrations, attemptGroups, settings, backlog, archived, repoId, tick]);
 
   const drop = (to: Column) => {
     const card = drag;
@@ -135,22 +148,28 @@ export function Board() {
   };
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="board">
-      <div className="flex flex-wrap items-center gap-3 border-b border-line px-6 py-2.5 text-[12px] text-mute">
-        <h1 className="text-[13px] font-semibold text-fg">Board</h1>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid={kitchen ? "kitchen" : "board"}>
+      <div className="flex shrink-0 flex-wrap items-center gap-4 border-b border-line px-6 py-3">
+        <h1 className="mr-auto text-[15px] font-semibold">What's cooking</h1>
         <select
           aria-label="Repository"
           value={repoId}
           onChange={(e) => setRepoId(e.target.value)}
-          className="h-7 rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
+          className="h-7 max-w-48 rounded bg-panel px-2 text-[13px] text-fg"
         >
-          <option value="">All repositories</option>
+          <option value="">All projects</option>
           {repos.map((r) => (
             <option key={r.id} value={r.id}>
               {r.name}
             </option>
           ))}
         </select>
+        <Tabs value={kitchen ? "Kitchen" : "Board"} options={["Kitchen", "Board"] as const}
+          onChange={tab => useApp.getState().setView(tab === "Kitchen" ? "cooking" : "board")} />
+      </div>
+      {kitchen ? <Kitchen repoId={repoId} repoName={repoName} archived={archived} backlog={backlog}
+        loading={!archivesReady || !backlogReady} refresh={refreshBacklog} /> : <>
+      <div className="flex flex-wrap items-center gap-3 px-6 pt-3 text-[12px] text-dim">
         <span>Ctrl-click or Shift-click cards to pick several. Drag a queued task to Running to start it, or a Needs you card to Done to dismiss it.</span>
         {hidden > 0 && <span className="ml-auto tabular-nums">{hidden} idle not shown</span>}
       </div>
@@ -203,6 +222,7 @@ export function Board() {
           );
         })}
       </div>
+      </>}
     </div>
   );
 }

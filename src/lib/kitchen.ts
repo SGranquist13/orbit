@@ -41,3 +41,10 @@ export function stationFor(s: Signals, now: number): Station | null {
       s.goal === "done" || s.split === "done") return "ready";
   return "prep";
 }
+
+const vessels = ["pan", "pot", "bowl", "cover"] as const;
+export function dishShape(id: string) {
+  let hash = 0;
+  for (const c of id) hash = Math.imul(31, hash) + c.charCodeAt(0);
+  return vessels[(hash >>> 0) % vessels.length];
+}

@@ -1,0 +1,70 @@
+.kitchen {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  container-type: inline-size;
+}
+.station { min-width: 0; }
+.station-needs {
+  flex-shrink: 0;
+  max-height: 38%;
+  overflow: auto;
+  border-bottom: 1px solid var(--line);
+  padding: 0 24px 12px;
+}
+.station-needs:only-child { max-height: 100%; }
+.station-needs > h2 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+  padding-top: 16px;
+  padding-bottom: 8px;
+  margin-bottom: 0;
+}
+.kitchen-rest {
+  min-height: 0;
+  overflow: auto;
+  padding: 20px 24px 32px;
+  display: grid;
+  align-content: start;
+  gap: 24px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.station-heat, .station-served, .station-ready:not(:has(+ .station-prep)), .station-prep:not(.station-ready + .station-prep) { grid-column: 1 / -1; }
+.dish-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 296px), 1fr));
+  align-items: start;
+  gap: 8px 16px;
+}
+.dish {
+  min-width: 0;
+  padding: 8px;
+  border-radius: 6px;
+  scroll-margin-block: 8px;
+}
+.station-needs .dish { scroll-margin-top: 48px; }
+.dish:is(:hover, :focus-within) { background: var(--panel); }
+.dish-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+.dish-actions:not(:empty) { margin-top: 4px; }
+.dish-actions > button { background: var(--hover); font-size: 12px; height: 24px; }
+.dish-actions > button:hover { background: var(--fg); color: var(--bg); }
+@container (max-width: 644px) {
+  .kitchen-rest { grid-template-columns: minmax(0, 1fr); }
+}
+
+.dish-art { width: 68px; height: 56px; }
+.dish-actions:not(:empty) { margin-left: 80px; }
+.dish:is(:hover, :focus-within) .dish-art { --bg: var(--panel); }
+@media (prefers-reduced-motion: no-preference) {
+  .steam path { animation: simmer 1.65s ease-in-out infinite; }
+  .steam path + path { animation-delay: -.72s; }
+  .steam.quiet path { animation-duration: 3.5s; }
+}
+@keyframes simmer {
+  0% { opacity: 0; transform: translateY(3px); }
+  40%, 60% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-3px); }
+}

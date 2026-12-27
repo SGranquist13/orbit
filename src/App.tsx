@@ -101,7 +101,7 @@ export default function App() {
         <Lazy><Routines /></Lazy>
       ) : view === "review" ? (
         <Lazy><ReviewView /></Lazy>
-      ) : view === "board" ? (
+      ) : view === "board" || view === "cooking" ? (
         <Lazy><Board /></Lazy>
       ) : view === "attempts" ? (
         <Lazy><Attempts /></Lazy>

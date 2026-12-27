@@ -39,7 +39,7 @@ import { confirmAction } from "../lib/confirm";
 import { applyUsage } from "../lib/usage";
 
 export type RoutinesTab = "routines" | "backlog";
-export type View = "memory" | "code" | "workspace" | "inbox" | "issues" | "settings" | "routines" | "attempts" | "review" | "board";
+export type View = "memory" | "code" | "workspace" | "inbox" | "issues" | "settings" | "routines" | "attempts" | "review" | "cooking" | "board";
 
 interface AppState {
   orchestrations: Record<string, OrchestrationView>;
@@ -437,7 +437,9 @@ export const useApp = create<AppState>((set, get) => ({
       void get().loadSettings();
       void get().loadModels();
       const last = localStorage.getItem("selectedWorkspace");
-      if (last && workspaces.some((w) => w.id === last)) get().select(last);
+      // Don't override navigation made while the async subscriptions were starting.
+      if (last && get().view === "workspace" && !get().selectedId && !get().newWorkspaceOpen &&
+          workspaces.some(w => w.id === last)) get().select(last);
     })().catch((e) => {
       initializing = null;
       throw e;

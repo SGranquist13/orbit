@@ -148,7 +148,7 @@ const expected: Record<string, string> = {
   "workbench.shareRun": "",
   "editor.startCompletion": "ctrl+space",
 };
-Object.entries({ inbox: 1, code: 2, routines: 3, issues: 5, review: 6, memory: 7, board: 8 }).forEach(([v, n]) => (expected[`views.${v}`] = `alt+${n}`));
+Object.entries({ inbox: 1, code: 2, routines: 3, cooking: 4, issues: 5, review: 6, memory: 7, board: 8 }).forEach(([v, n]) => (expected[`views.${v}`] = `alt+${n}`));
 for (let i = 1; i <= 9; i++) expected[`workbench.workspace${i}`] = `ctrl+${i}`;
 assert.equal(commands.length, Object.keys(expected).length);
 for (const c of commands) {
