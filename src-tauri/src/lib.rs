@@ -9,6 +9,7 @@ mod turn_checks;
 mod goals;
 mod code;
 mod db;
+mod secrets;
 mod transcript_search;
 mod run_export;
 mod debug_paste;
@@ -1810,7 +1811,10 @@ fn open_db(home: &Path) -> anyhow::Result<(Db, Option<PathBuf>)> {
     let path = home.join("state.db");
     match Db::open(&path) {
         Ok(db) => Ok((db, None)),
-        Err(first) if path.exists() => {
+        Err(first) if path.exists() && matches!(
+            first.downcast_ref::<rusqlite::Error>().and_then(|e| e.sqlite_error_code()),
+            Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase)
+        ) => {
             let aside = home.join(format!("state.db.corrupt-{}", db::now()));
             std::fs::rename(&path, &aside)
                 .with_context(|| format!("{} could not be opened ({first:#}) and could not be moved aside", path.display()))?;
@@ -2136,6 +2140,16 @@ mod tests {
         assert_eq!(fail_spec_match("no-colon", "no-colon"), None);
         assert_eq!(fail_spec_match(":message", "anything"), None);
         assert_eq!(fail_spec_match("name:", "name"), None);
+    }
+
+    #[test]
+    fn newer_db_is_never_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.db");
+        rusqlite::Connection::open(&path).unwrap().pragma_update(None,"user_version",9999).unwrap();
+        assert!(open_db(dir.path()).is_err());
+        assert!(open_db(dir.path()).is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(),1);
     }
 
     #[test]

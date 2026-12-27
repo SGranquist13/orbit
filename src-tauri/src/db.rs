@@ -503,7 +503,7 @@ fn upgrade_040_preserves_data_and_rotates_snapshots() -> anyhow::Result<()> {
     Ok(())
 }
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 fn backup_before_upgrade(conn: &Connection, path: &Path) -> anyhow::Result<()> {
     // SQLite includes committed WAL pages. Publish only a complete snapshot.
@@ -511,7 +511,12 @@ fn backup_before_upgrade(conn: &Connection, path: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(&dir)?;
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos();
     let pending = dir.join(format!("{stamp:030}.tmp"));
-    conn.execute("VACUUM INTO ?1", [pending.to_str().context("invalid backup path")?])?;
+    let mut snapshot = Connection::open_in_memory()?;
+    rusqlite::backup::Backup::new(conn, &mut snapshot)?
+        .run_to_completion(128, std::time::Duration::from_millis(1), None)?;
+    snapshot.execute_batch("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")?;
+    crate::secrets::migrate(&snapshot)?;
+    snapshot.execute("VACUUM INTO ?1", [pending.to_str().context("invalid backup path")?])?;
     std::fs::rename(&pending, dir.join(format!("{stamp:030}.db")))?;
     let mut backups = std::fs::read_dir(dir)?
         .collect::<Result<Vec<_>, _>>()?;
@@ -720,13 +725,19 @@ impl Db {
             if conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master)", [], |r| r.get::<_, bool>(0))? {
                 backup_before_upgrade(&conn, path)?;
             }
+            conn.pragma_update(None, "secure_delete", true)?;
             let tx = conn.unchecked_transaction()?;
             tx.execute_batch(SCHEMA)?;
+            crate::secrets::migrate(&tx)?;
             migrate(&tx)?;
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             tx.commit()?;
+            conn.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE)")?;
         }
         conn.pragma_update(None, "journal_mode", "WAL")?;
+        // Never fall back to unrestricted defaults if another account owns this database.
+        let settings: Option<String> = conn.query_row("SELECT value FROM settings WHERE key='app_settings'", [], |r| r.get(0)).optional()?;
+        if let Some(value) = settings { crate::secrets::open("app_settings", value)?; }
         Self::pause_running_goals_on(&conn)?;
         // Agents can't survive an app restart; anything mid-run is now idle.
         conn.execute("UPDATE workspaces SET status = 'idle' WHERE status = 'running'", [])?;
@@ -772,16 +783,15 @@ impl Db {
     }
 
     pub fn setting(&self, key: &str) -> anyhow::Result<Option<String>> {
-        Ok(self
-            .conn
+        self.conn
             .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0))
-            .optional()?)
+            .optional()?.map(|value| crate::secrets::open(key, value)).transpose()
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> anyhow::Result<()> {
         self.conn.execute(
             "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2",
-            params![key, value],
+            params![key, crate::secrets::seal(key, value)?],
         )?;
         Ok(())
     }

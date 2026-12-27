@@ -106,14 +106,14 @@ fn save_devices(state: &AppState, devices: &[Device]) {
     }
 }
 
-fn orbit_keypair(state: &AppState) -> Keypair {
-    let existing = state.db().setting(KEYPAIR_KEY).ok().flatten();
-    if let Some(k) = existing.as_deref().and_then(Keypair::from_json) {
-        return k;
+fn orbit_keypair(state: &AppState) -> CmdResult<Keypair> {
+    let db = state.db();
+    if let Some(raw) = db.setting(KEYPAIR_KEY).map_err(crate::err)? {
+        return Keypair::from_json(&raw).ok_or_else(|| "Invalid saved mobile key".into());
     }
     let k = Keypair::generate();
-    let _ = state.db().set_setting(KEYPAIR_KEY, &k.to_json());
-    k
+    db.set_setting(KEYPAIR_KEY, &k.to_json()).map_err(crate::err)?;
+    Ok(k)
 }
 
 fn machine_name() -> String {
@@ -221,7 +221,10 @@ pub async fn apply(app: &AppHandle, state: &AppState) {
     *b.error.lock().unwrap() = None;
     let Some(port) = want else { return };
     let cfg = ServerConfig {
-        keypair: orbit_keypair(state),
+        keypair: match orbit_keypair(state) {
+            Ok(k) => k,
+            Err(e) => { *b.error.lock().unwrap() = Some(e); return; }
+        },
         name: machine_name(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         bind: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
@@ -305,7 +308,7 @@ pub fn remote_pairing(state: State<AppState>) -> CmdResult<RemotePairing> {
     if hosts.is_empty() {
         return Err("No network address found for this computer".into());
     }
-    let kp = orbit_keypair(&state);
+    let kp = orbit_keypair(&state)?;
     let (code, expires_at) = bridge().hub.new_pairing();
     let uri = pairing_uri(&kp.public(), &code, port, &hosts, &machine_name());
     let svg = qrcode::QrCode::new(uri.as_bytes())
