@@ -1,6 +1,6 @@
 import { Dialog } from "../ui";
 import { Check } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import type { VoiceModelId } from "../../lib/ipc";
 import { useApp } from "../../stores/app";
@@ -22,7 +22,6 @@ function SetupDialog() {
   const error = useVoice((s) => s.setupError);
   const speechId = useApp((s) => s.settings?.voiceModel ?? "base.en");
   const [checked, setChecked] = useState<Partial<Record<VoiceModelId, boolean>>>({ [speechId]: true, kokoro: true });
-  const panel = useRef<HTMLDivElement>(null);
   const close = () => useVoice.getState().closeSetup();
   const rows = [
     { id: speechId, title: "Speech recognition", description: `Whisper ${speechId}, understands what you say` },
@@ -35,42 +34,17 @@ function SetupDialog() {
     (selected.length > 0 || rows.every((r) => models.find((m) => m.id === r.id)?.installed));
   const total = pending.reduce((sum, r) => sum + (models.find((m) => m.id === r.id)?.sizeBytes ?? 0), 0);
 
-  useEffect(() => {
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    panel.current?.querySelector<HTMLButtonElement>("[data-voice-primary]")?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        useVoice.getState().closeSetup();
-      } else if (e.key === "Tab") {
-        const elements = Array.from(panel.current?.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)") ?? []);
-        const first = elements[0], last = elements[elements.length - 1];
-        if (e.shiftKey && (document.activeElement === first || !panel.current?.contains(document.activeElement))) {
-          e.preventDefault(); last?.focus();
-        } else if (!e.shiftKey && (document.activeElement === last || !panel.current?.contains(document.activeElement))) {
-          e.preventDefault(); first?.focus();
-        }
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      if (previous?.isConnected) previous.focus();
-    };
-  }, []);
-
   const download = () => {
     // Each store action starts immediately; neither pack waits on the other.
     void Promise.all(pending.map((r) => useVoice.getState().download(r.id)));
   };
 
   return createPortal(
-    <Dialog aria-label="Voice setup" className="fixed inset-0 z-[100] flex items-center justify-center bg-overlay p-4" onDismiss={close}>
-      <div ref={panel} role="dialog" aria-modal="true" aria-label="Set up voice" onMouseDown={(e) => e.stopPropagation()}
-        className="w-full max-w-[420px] rounded-[6px] border-[1.5px] border-line-strong bg-raised p-5 text-fg shadow-hard">
-        <h2 className="text-[16px] font-semibold">Set up voice</h2>
-        <p className="mt-2 text-[12px] text-dim">Speech is recognised and spoken on this computer. Two one-time downloads:</p>
+    <Dialog aria-label="Set up voice" className="fixed inset-0 z-[100] flex items-center justify-center bg-overlay p-4" onDismiss={close}>
+      <div
+        className="w-[420px] rounded-[6px] border border-line-strong bg-raised p-5 text-fg shadow-pop [overflow-wrap:anywhere]">
+        <h2 className="text-[15px] font-semibold">Set up voice</h2>
+        <p className="mt-2 text-[12px] text-dim">Choose which voice models to keep on this computer. Speech recognition and playback run locally.</p>
         <div className="mt-4 divide-y divide-line">
           {rows.map((row) => {
             const model = models.find((m) => m.id === row.id);
@@ -114,12 +88,12 @@ function SetupDialog() {
         {ready && <p role="status" className="mt-3 text-[12px] text-ok">Voice is ready.</p>}
         <div className="mt-5 flex justify-end gap-2">
           {!ready && <Button onClick={close}>{busy ? "Hide" : "Not now"}</Button>}
-          <Button data-voice-primary variant="primary" aria-disabled={!ready && (loading || !!error || busy || pending.length === 0)}
+          <Button data-voice-primary variant="primary" disabled={!ready && (loading || !!error || busy || pending.length === 0)}
             onClick={() => {
               if (ready) useVoice.getState().closeSetup(true);
               else if (!loading && !error && !busy && pending.length > 0) download();
-            }} disabled={busy}>
-            {busy ? "Downloading…" : ready ? "Done" : loading ? "Loading…" : `Download (${mb(total)})`}
+            }}>
+            {busy ? "Downloading…" : ready ? "Done" : loading ? "Loading…" : error || !pending.length ? "Download" : `Download (${mb(total)})`}
           </Button>
         </div>
       </div>
