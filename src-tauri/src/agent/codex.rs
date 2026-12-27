@@ -112,7 +112,7 @@ pub fn parse_notification(method: &str, p: &Value) -> Vec<AgentEvent> {
                 duration_ms: None,
                 cost_usd: None,
                 is_error: failed,
-                error: failed.then(|| error_message(&turn["error"])),
+                error: failed.then(|| turn_error(&turn["error"])),
                 interrupted: turn["status"] == "interrupted",
             }]
         }
@@ -295,6 +295,37 @@ fn error_message(err: &Value) -> String {
         .unwrap_or_else(|| msg.to_string())
 }
 
+/// A failed turn's message, followed by what the user can do about the failures Orbit recognises.
+fn turn_error(err: &Value) -> String {
+    let message = error_message(err);
+    match next_step(err["codexErrorInfo"].as_str(), &message) {
+        Some(step) => format!("{message}\n{step}"),
+        None => message,
+    }
+}
+
+fn next_step(info: Option<&str>, message: &str) -> Option<&'static str> {
+    let text = message.to_ascii_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
+    if info == Some("usageLimitExceeded") || has(&["usage limit"]) {
+        Some("Wait for the limit to reset, or switch this chat to another agent.")
+    } else if info == Some("unauthorized") || has(&["401 unauthorized", "not logged in"]) {
+        Some("Run `codex login` in a terminal, then send your message again.")
+    } else if info == Some("contextWindowExceeded") {
+        Some("Compact this chat or start a new session, then send your message again.")
+    } else if has(&["no rollout found", "thread not found"]) {
+        Some("Start a new session in this chat, then send your message again.")
+    } else if has(&["model"]) && has(&["not supported", "does not exist", "not found"]) {
+        Some("Choose another model for this chat, then send your message again.")
+    } else {
+        None
+    }
+}
+
+fn failed_turn(error: String) -> AgentEvent {
+    AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: true, error: Some(error), interrupted: false }
+}
+
 /// Codex `UserInput[]`: a text item (omitted when empty and there are images) plus one
 /// `localImage` item per image.
 fn user_input(text: &str, images: &[ImageRef]) -> Value {
@@ -306,11 +337,12 @@ fn user_input(text: &str, images: &[ImageRef]) -> Value {
     Value::Array(items)
 }
 
-#[derive(Clone, Copy)]
 enum Pending {
     Initialize,
     Thread,
     Turn,
+    /// Keeps the message: a turn that ends while it is on the way refuses it.
+    Steer(String, Vec<ImageRef>),
     RateLimits,
     Other,
 }
@@ -340,6 +372,14 @@ struct State {
     turn_id: Option<String>,
     /// A turn/start was sent but its id is not known yet.
     turn_starting: bool,
+    /// Stop was pressed before the starting turn had an id.
+    interrupt_pending: bool,
+    /// Compaction was asked for before the thread was ready.
+    compact_pending: bool,
+    /// The thread could not be started, so the process is of no further use.
+    start_failed: bool,
+    /// Why it failed, for the turn that ends with it.
+    queued_error: String,
     queued: Vec<(String, Vec<ImageRef>)>,
     parser: CodexParser,
     /// Paths of fileChange items by item id: the v2 file-change approval request carries only the id.
@@ -353,6 +393,8 @@ struct Answered {
     id: Value,
     method: String,
     decision: ApprovalDecision,
+    /// The turn that asked.
+    turn_id: Option<String>,
 }
 
 /// `codex app-server`, plus the built-in Ollama provider for a `local:<name>` model.
@@ -373,6 +415,7 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
             cmd.env("CODEX_OSS_BASE_URL", format!("{}/v1", url.trim_end_matches('/')));
         }
     }
+    let binary = (!cfg.transport.is_remote()).then(|| cmd.as_std().get_program().to_string_lossy().into_owned());
     let mut child = process::spawn(&mut cmd)?;
     let stdin = child.stdin.take().expect("piped stdin");
     let mut stdout: Lines<BufReader<ChildStdout>> = BufReader::new(child.stdout.take().expect("piped stdout")).lines();
@@ -389,11 +432,11 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
     tokio::spawn(async move {
         let mut rpc = Rpc { stdin, next_id: 0, pending: HashMap::new() };
         let (answers, mut answered) = mpsc::unbounded_channel::<Answered>();
-        let mut st = State { cfg, thread_id: None, turn_id: None, turn_starting: false, queued: vec![], parser: CodexParser::default(), file_items: HashMap::new(), answers };
+        let mut st = State { cfg, thread_id: None, turn_id: None, turn_starting: false, interrupt_pending: false, compact_pending: false, start_failed: false, queued_error: String::new(), queued: vec![], parser: CodexParser::default(), file_items: HashMap::new(), answers };
         let mut tail = Vec::new();
         // So an early exit says which binary it was (shows in the error turn and the transcript).
-        if let Ok(p) = process::resolve("codex") {
-            tail.push(format!("[orbit] codex binary: {}", p.display()));
+        if let Some(program) = binary {
+            tail.push(format!("[orbit] codex binary: {program}"));
         }
 
         rpc.request(
@@ -403,43 +446,89 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
         )
         .await;
 
+        let mut stdout_open = true;
         let code = loop {
             tokio::select! {
-                status = child.wait() => break status.ok().and_then(|s| s.code()),
+                // Our own kill reports no code; a process ended by a signal still counts as a failure.
+                status = child.wait() => break status.ok().map(|s| s.code().unwrap_or(-1)),
                 Some(line) = err_rx.recv() => push_tail(&mut tail, line),
-                line = stdout.next_line() => {
-                    let Ok(Some(line)) = line else { continue };
-                    let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
-                    handle_message(&mut rpc, &mut st, &sink, msg).await;
+                line = stdout.next_line(), if stdout_open => match line {
+                    Ok(Some(line)) => handle_line(&mut rpc, &mut st, &sink, &line).await,
+                    Ok(None) => stdout_open = false,
+                    // Not UTF-8: skip the line.
+                    Err(_) => {}
+                },
+                // A process that closed its output but stays alive can never finish a turn.
+                _ = tokio::time::sleep(std::time::Duration::from_secs(5)), if !stdout_open => {
+                    let _ = child.kill().await;
+                    break Some(-1);
                 }
                 Some(done) = answered.recv() => answer_approval(&mut rpc, &mut st, done).await,
                 cmd = rx.recv() => match cmd {
                     Some(Command::User { text, images }) => send_user(&mut rpc, &mut st, text, images).await,
-                    Some(Command::Compact) => {
-                        if let Some(thread) = &st.thread_id {
-                            rpc.request("thread/compact/start", json!({ "threadId": thread }), Pending::Other).await;
-                        }
-                    }
-                    Some(Command::Interrupt) => {
-                        if let (Some(thread), Some(turn)) = (&st.thread_id, &st.turn_id) {
-                            let params = json!({ "threadId": thread, "turnId": turn });
-                            rpc.request("turn/interrupt", params, Pending::Other).await;
-                        }
-                        st.queued.clear();
-                    }
+                    Some(Command::Compact) => compact(&mut rpc, &mut st).await,
+                    Some(Command::Interrupt) => interrupt(&mut rpc, &mut st, &sink).await,
                     Some(Command::Shutdown) | None => {
                         let _ = child.kill().await;
                         break None;
                     }
                 },
             }
+            if st.start_failed {
+                // Refuse further messages first, so the next one starts a fresh process.
+                rx.close();
+                let _ = child.kill().await;
+                sink(failed_turn(std::mem::take(&mut st.queued_error)));
+                break None;
+            }
         };
-        while let Ok(line) = err_rx.try_recv() {
+        // The exit can be seen before the last lines are read, and they may end the turn.
+        while code.is_some() && stdout_open {
+            match tokio::time::timeout(std::time::Duration::from_millis(500), stdout.next_line()).await {
+                Ok(Ok(Some(line))) => handle_line(&mut rpc, &mut st, &sink, &line).await,
+                _ => break,
+            }
+        }
+        while let Ok(Some(line)) = tokio::time::timeout(std::time::Duration::from_millis(500), err_rx.recv()).await {
             push_tail(&mut tail, line);
         }
         sink(AgentEvent::Exited { code, stderr: tail.join("\n") });
     });
     Ok(())
+}
+
+async fn handle_line(rpc: &mut Rpc, st: &mut State, sink: &EventSink, line: &str) {
+    if let Ok(msg) = serde_json::from_str::<Value>(line) {
+        handle_message(rpc, st, sink, msg).await;
+    }
+}
+
+async fn compact(rpc: &mut Rpc, st: &mut State) {
+    match &st.thread_id {
+        Some(thread) => rpc.request("thread/compact/start", json!({ "threadId": thread }), Pending::Other).await,
+        None => st.compact_pending = true,
+    }
+}
+
+async fn interrupt(rpc: &mut Rpc, st: &mut State, sink: &EventSink) {
+    let waiting = !st.queued.is_empty();
+    st.queued.clear();
+    if st.turn_id.is_some() {
+        send_interrupt(rpc, st).await;
+    } else if st.turn_starting {
+        st.interrupt_pending = true;
+    } else if st.thread_id.is_none() && waiting {
+        // The message never reached Codex, so nothing else will end its turn.
+        sink(AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: false, error: None, interrupted: true });
+    }
+}
+
+async fn send_interrupt(rpc: &mut Rpc, st: &mut State) {
+    if let (Some(thread), Some(turn)) = (&st.thread_id, &st.turn_id) {
+        let params = json!({ "threadId": thread, "turnId": turn });
+        st.interrupt_pending = false;
+        rpc.request("turn/interrupt", params, Pending::Other).await;
+    }
 }
 
 async fn send_user(rpc: &mut Rpc, st: &mut State, text: String, images: Vec<ImageRef>) {
@@ -450,7 +539,7 @@ async fn send_user(rpc: &mut Rpc, st: &mut State, text: String, images: Vec<Imag
     match (&st.turn_id, st.turn_starting) {
         (Some(turn), _) => {
             let params = json!({ "threadId": thread, "input": user_input(&text, &images), "expectedTurnId": turn });
-            rpc.request("turn/steer", params, Pending::Other).await;
+            rpc.request("turn/steer", params, Pending::Steer(text, images)).await;
         }
         (None, true) => st.queued.push((text, images)),
         (None, false) => {
@@ -467,28 +556,58 @@ async fn handle_message(rpc: &mut Rpc, st: &mut State, sink: &EventSink, msg: Va
         // Server -> client request (approvals, user input). In approvals mode the approval requests
         // go to the gate; everything else, and every request when unattended, is accepted.
         (Some(id), Some(method)) => {
-            let ask = st.cfg.approvals.as_ref().filter(|_| !st.cfg.readonly).and_then(|gate| {
-                let ask = parse_approval_request(method, &msg["params"], &st.file_items)?;
-                Some((gate.clone(), ask))
-            });
-            match ask {
-                Some((gate, ask)) => {
-                    let (id, answers) = (id.clone(), st.answers.clone());
+            let approval = matches!(method, "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" | "execCommandApproval" | "applyPatchApproval");
+            if !approval {
+                // Never "accept" something Orbit does not understand.
+                rpc.write(json!({ "id": id, "error": { "code": -32601, "message": format!("Orbit does not support {method}") } })).await;
+                return;
+            }
+            let Some(gate) = st.cfg.approvals.clone().filter(|_| !st.cfg.readonly) else {
+                rpc.write(json!({ "id": id, "result": { "decision": "accept" } })).await;
+                return;
+            };
+            match parse_approval_request(method, &msg["params"], &st.file_items) {
+                Some(ask) => {
+                    let (id, answers, turn_id) = (id.clone(), st.answers.clone(), st.turn_id.clone());
                     tokio::spawn(async move {
                         let decision = gate(ApprovalRequest { tool: ask.tool, input: ask.input }).await;
-                        let _ = answers.send(Answered { id, method: ask.method, decision });
+                        let _ = answers.send(Answered { id, method: ask.method, decision, turn_id });
                     });
                 }
-                None => rpc.write(json!({ "id": id, "result": { "decision": "accept" } })).await,
+                // Input to an already approved terminal is never asked about.
+                None if msg["params"]["kind"] == "writeStdin" => rpc.write(json!({ "id": id, "result": { "decision": "accept" } })).await,
+                // Unreadable, so it cannot be shown to the user.
+                None => rpc.write(json!({ "id": id, "result": approval_result(method, &ApprovalDecision::Deny(None)) })).await,
             }
         }
         // Response to one of our requests.
         (Some(id), None) => {
             let kind = id.as_u64().and_then(|i| rpc.pending.remove(&i)).unwrap_or(Pending::Other);
             if let Some(err) = msg.get("error") {
-                sink(AgentEvent::Error { message: error_message(err) });
-                if matches!(kind, Pending::Turn) {
-                    st.turn_starting = false;
+                match kind {
+                    Pending::Initialize | Pending::Thread => {
+                        let step = next_step(None, &error_message(err)).unwrap_or("Send your message again to retry.");
+                        st.queued_error = format!("Codex could not start: {}\n{step}", error_message(err));
+                        st.start_failed = true;
+                    }
+                    Pending::Turn => {
+                        st.turn_starting = false;
+                        st.interrupt_pending = false;
+                        st.queued.clear();
+                        sink(failed_turn(turn_error(err)));
+                    }
+                    Pending::Steer(text, images) => {
+                        st.queued.push((text, images));
+                        if error_message(err).contains("no active turn") {
+                            st.turn_id = None;
+                        }
+                        if st.turn_id.is_none() {
+                            flush_queue(rpc, st).await;
+                        }
+                    }
+                    // Accounts without plan limits (an API key) refuse this; nothing is wrong.
+                    Pending::RateLimits => {}
+                    Pending::Other => sink(AgentEvent::Error { message: error_message(err) }),
                 }
                 return;
             }
@@ -522,12 +641,18 @@ async fn handle_message(rpc: &mut Rpc, st: &mut State, sink: &EventSink, msg: Va
                     st.parser.model = result["model"].as_str().map(String::from);
                     sink(AgentEvent::SessionStarted { session_id: id, model: result["model"].as_str().map(String::from) });
                     rpc.request("account/rateLimits/read", json!({}), Pending::RateLimits).await;
+                    if std::mem::take(&mut st.compact_pending) {
+                        compact(rpc, st).await;
+                    }
                     flush_queue(rpc, st).await;
                 }
                 Pending::Turn => {
                     st.turn_starting = false;
                     if let Some(id) = result["turn"]["id"].as_str() {
                         st.turn_id = Some(id.to_string());
+                    }
+                    if st.interrupt_pending {
+                        send_interrupt(rpc, st).await;
                     }
                     flush_queue(rpc, st).await;
                 }
@@ -536,7 +661,7 @@ async fn handle_message(rpc: &mut Rpc, st: &mut State, sink: &EventSink, msg: Va
                         sink(AgentEvent::RateLimits(limits));
                     }
                 }
-                Pending::Other => {}
+                Pending::Steer(..) | Pending::Other => {}
             }
         }
         // Notification.
@@ -572,6 +697,10 @@ async fn handle_message(rpc: &mut Rpc, st: &mut State, sink: &EventSink, msg: Va
 /// since Codex's `decline` carries no text.
 async fn answer_approval(rpc: &mut Rpc, st: &mut State, done: Answered) {
     rpc.write(json!({ "id": done.id, "result": approval_result(&done.method, &done.decision) })).await;
+    // Only into the turn that asked: once it is over, steering would start a turn nobody asked for.
+    if st.turn_id.is_none() || st.turn_id != done.turn_id {
+        return;
+    }
     if let ApprovalDecision::Deny(Some(note)) = done.decision {
         send_user(rpc, st, format!("The user did not approve that action: {note}"), vec![]).await;
     }

@@ -215,7 +215,7 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
         let running = state.db().workspace(ws_id).map(|w| w.status == "running").unwrap_or(false);
         if running {
             let tail: String = stderr.lines().rev().take(6).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
-            let error = format!("The agent exited (code {code}) before finishing the turn.{}", if tail.is_empty() { String::new() } else { format!("\n{tail}") });
+            let error = format!("The agent exited (code {code}) before finishing the turn. Send your message again to restart it.{}", if tail.is_empty() { String::new() } else { format!("\n{tail}") });
             on_agent_event(app, state, ws_id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: true, error: Some(error), interrupted: false });
         }
     }
