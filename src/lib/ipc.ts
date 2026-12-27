@@ -980,7 +980,7 @@ export const api = {
   testTarget: (id: string) => invoke<TargetTest>("test_target", { id }),
   remoteDevices: () => invoke<RemoteDevice[]>("remote_devices"),
   remoteRevoke: (id: string) => invoke<void>("remote_revoke", { id }),
-  environmentInfo: () => invoke<EnvironmentInfo>("environment_info"),
+  environmentInfo: (versionsOnly = false) => invoke<EnvironmentInfo>("environment_info", { versionsOnly }),
   listArchivedWorkspaces: () => invoke<Workspace[]>("list_archived_workspaces"),
   restoreWorkspace: (id: string) => invoke<Workspace>("restore_workspace", { id }),
   cleanupMergedWorktrees: (dryRun: boolean) => invoke<CleanupCandidate[]>("cleanup_merged_worktrees", { dryRun }),

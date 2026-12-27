@@ -1106,7 +1106,17 @@ function seedKitchen() {
 }
 
 export function installMockBackend() {
-  if (new URLSearchParams(location.search).has("kitchen")) seedKitchen();
+  const params = new URLSearchParams(location.search);
+  const firstRun = params.has("firstRun") || params.has("missing");
+  if (firstRun) {
+    repos.length = workspaces.length = summaries.length = archived.length = mockGoals.length = 0;
+    environment.worktreeCount = 0;
+    const missing = new Set(params.get("missing")?.split(","));
+    if (missing.has("git")) environment.git = { path: null, version: null };
+    if (missing.has("gh")) environment.gh = { path: null, version: null, user: null, scopes: [] };
+    if (missing.has("claude")) environment.claude = { path: null, version: null, ok: false };
+    if (missing.has("codex")) environment.codex = { path: null, version: null, loggedIn: false };
+  } else if (params.has("kitchen")) seedKitchen();
   mockIPC(
     async (cmd, args) => {
       const a = (args ?? {}) as { id?: string; slug?: string; workspaceId?: string; repoId?: string; path?: string; editable?: boolean; enabled?: boolean };
@@ -1242,7 +1252,16 @@ export function installMockBackend() {
           return structuredClone(group);
         }
         case "list_repos":
-          return repos;
+          return [...repos];
+        case "add_repo": {
+          if (!environment.git.version) throw new Error("Install Git from git-scm.com and reopen Orbit.");
+          if (!a.path) throw new Error("Choose a folder.");
+          const existing = repos.find(r => r.path === a.path);
+          if (existing) return { ...existing };
+          const repo = { id: "r" + (repos.length + 1), name: a.path.split("/").pop() || "project", path: a.path, baseBranch: "main" };
+          repos.push(repo);
+          return { ...repo };
+        }
         case "list_targets":
           return [...mockTargets];
         case "save_target": {
@@ -1475,7 +1494,7 @@ export function installMockBackend() {
         case "start_issue": {
           const n = args as { repoId: string; name?: string; title?: string; agent: "claude" | "codex"; number?: number; issueNumber?: number; profile?: string | null };
           const issueNo = n.number ?? n.issueNumber ?? null;
-          const w = ws(`w${workspaces.length + 1}`, n.repoId, LAUNCH && n.title ? launchIssueName(issueNo, n.title) : n.title ?? n.name ?? "New workspace", n.agent, cmd === "start_issue" ? "running" : "idle");
+          const w = ws(firstRun ? `first-${workspaces.length + 1}` : `w${workspaces.length + 1}`, n.repoId, LAUNCH && n.title ? launchIssueName(issueNo, n.title) : n.title ?? n.name ?? "New workspace", n.agent, cmd === "start_issue" ? "running" : "idle");
           if (LAUNCH && cmd === "start_issue") launchSetHero(w.id);
           w.issueNumber = n.number ?? n.issueNumber ?? null;
           w.profile = n.profile ?? null;
@@ -1485,6 +1504,13 @@ export function installMockBackend() {
             w.path = `~/orbit/.orbit-worktrees/${repos.find((r) => r.id === n.repoId)?.name ?? "repo"}/${w.id}`;
           }
           const dep = args as { afterWorkspaceId?: string | null; afterMode?: "merged" | "done" | null; prompt?: string | null };
+          if (firstRun && !dep.afterWorkspaceId) {
+            const prompt = dep.prompt?.trim();
+            rewoundMockEvents.set(w.id, prompt ? [
+              e({ type: "userMessage", text: prompt }),
+              e({ type: "message", text: "Mock task received. No agent was started." }),
+            ] : []);
+          }
           if (dep.afterWorkspaceId && dep.prompt?.trim()) {
             w.afterWorkspaceId = dep.afterWorkspaceId;
             w.afterMode = dep.afterMode ?? "merged";

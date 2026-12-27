@@ -1,3 +1,4 @@
+import { FirstProject } from "./FirstProject";
 import { OrbitHero } from "./OrbitHero";
 import { GitFork, CircleDot, SlidersHorizontal } from "lucide-react";
 import { GoalFields, goalChecks } from "./Goal";
@@ -103,7 +104,7 @@ export function NewWorkspace() {
   useEffect(() => {
     if (useApp.getState().newWorkspacePrefill?.pickTemplate && templateRef.current) templateRef.current.focus();
     else ref.current?.focus();
-  }, []);
+  }, [repos.length > 0]);
 
   // A profile's preferred agent/model pre-selects them; the user can still change both.
   const pickProfile = (p: Profile) => {
@@ -193,6 +194,15 @@ export function NewWorkspace() {
       setBusy(false);
     }
   };
+
+  if (!repos.length) return <FirstProject preferred={agent} onClose={explicit ? close : undefined}
+    onAdd={(id, installed) => {
+      setRepoId(id);
+      if (installed && installed !== agent) {
+        setAgent(installed);
+        setModel(defaultModelFor(installed, settings));
+      }
+    }} />;
 
   return (
     <main data-explicit={explicit} data-testid="new-workspace" data-repo-id={repoId} data-profile-id={profile?.id ?? ""}

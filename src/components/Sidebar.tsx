@@ -1,3 +1,4 @@
+import { isTauri } from "../lib/env";
 import { recents } from "../lib/recents";
 import { Menu, ListRow } from "./ui";
 import { useKeybindingLabels } from "../lib/useKeybinding";
@@ -18,12 +19,12 @@ import { TargetBadge } from "./TargetBadge";
 import {  OrbitMark, StatusDot, ThemeToggle, cn } from "./ui";
 
 export async function pickRepo() {
-  const path = await open({ directory: true, title: "Add a git repository" });
-  if (typeof path !== "string") return null;
   try {
+    const path = import.meta.env.DEV && !isTauri() ? "C:/code/relay" : await open({ directory: true, title: "Add a git repository" });
+    if (typeof path !== "string") return null;
     return await useApp.getState().addRepo(path);
   } catch (e) {
-    useApp.getState().setError(String(e));
+    useApp.getState().setError(`Couldn’t add project. ${String(e)} Choose a local Git repository and try again.`);
     return null;
   }
 }

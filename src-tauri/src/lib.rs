@@ -1791,8 +1791,8 @@ async fn agent_models(agent: AgentKind, refresh: bool) -> Vec<agent::models::Mod
 }
 
 #[tauri::command]
-async fn environment_info(state: State<'_, AppState>) -> CmdResult<maintenance::EnvironmentInfo> {
-    Ok(maintenance::environment_info(&state.home).await)
+async fn environment_info(state: State<'_, AppState>, versions_only: Option<bool>) -> CmdResult<maintenance::EnvironmentInfo> {
+    Ok(maintenance::environment_info(&state.home, versions_only.unwrap_or(false)).await)
 }
 
 #[tauri::command]
