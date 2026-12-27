@@ -1982,6 +1982,25 @@ fn startup_dialog(app: &tauri::App, kind: tauri_plugin_dialog::MessageDialogKind
     app.dialog().message(message).title("Orbit").kind(kind).blocking_show();
 }
 
+/// The app's own pages: the only origins the main window may show or be granted the microphone on.
+fn is_app_url(url: &tauri::Url) -> bool {
+    let origin = url.origin().ascii_serialization();
+    (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
+        || matches!(origin.as_str(), "http://tauri.localhost" | "https://tauri.localhost")
+        || (cfg!(debug_assertions) && origin == "http://localhost:1420")
+}
+
+/// The configured window has `create: false` so that it can be built here with its guards: it never
+/// leaves the app's origin and never opens another window. Frames (the live preview) are unaffected.
+fn open_main_window(app: &tauri::App) -> tauri::Result<()> {
+    let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().ok_or(tauri::Error::WindowNotFound)?;
+    tauri::WebviewWindowBuilder::from_config(app, &config)?
+        .on_navigation(is_app_url)
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+        .build()?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     agent::job::init();
@@ -1989,11 +2008,7 @@ pub fn run() {
     updates::register(tauri::Builder::default(), &mut context)
         .on_permission_request(|webview, permission| {
             use tauri::webview::{PermissionKind, PermissionResponse};
-            let own_origin = webview.url().is_ok_and(|url| {
-                (url.host_str() == Some("localhost") && url.scheme() == "tauri")
-                    || matches!(url.origin().ascii_serialization().as_str(), "http://tauri.localhost" | "https://tauri.localhost")
-                    || (cfg!(debug_assertions) && url.origin().ascii_serialization() == "http://localhost:1420")
-            });
+            let own_origin = webview.url().is_ok_and(|url| is_app_url(&url));
             if webview.label() == "main" && own_origin && permission == PermissionKind::Microphone {
                 PermissionResponse::Allow
             } else {
@@ -2048,6 +2063,7 @@ pub fn run() {
             tauri::async_runtime::spawn(async move { let _ = mcp_server::apply(&mcp_app, &mcp_state).await; });
             updates::start(app.handle().clone(), state.clone());
             routines::start(app.handle().clone(), state);
+            open_main_window(app)?;
             Ok(())
         })
         .invoke_handler({
@@ -2292,6 +2308,18 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn main_window_stays_on_the_app() {
+        let ok = |u: &str| is_app_url(&u.parse().unwrap());
+        for url in ["tauri://localhost/index.html", "http://tauri.localhost/", "https://tauri.localhost/a?b"] {
+            assert!(ok(url), "{url}");
+        }
+        assert_eq!(ok("http://localhost:1420/"), cfg!(debug_assertions));
+        for url in ["http://localhost:3000/", "http://tauri.localhost.evil.com/", "https://example.com/", "file:///C:/x", "tauri://evil/", "about:blank"] {
+            assert!(!ok(url), "{url}");
+        }
+    }
 
     #[test]
     fn fail_spec_matches_by_name_substring() {

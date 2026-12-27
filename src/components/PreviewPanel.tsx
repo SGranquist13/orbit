@@ -72,7 +72,7 @@ export function PreviewPanel({ ws }: { ws: Workspace }) {
       </div>
       {/* Credentialless frames can embed ordinary dev servers under Orbit's COEP isolation. */}
       <div className="min-h-0 flex-1 overflow-auto bg-bg">
-        <iframe key={`${ws.id}:${url}:${reload}`} title="Workspace preview" data-preview-frame onLoad={e => { e.currentTarget.dataset.previewLoaded = "true"; }} {...{ credentialless: "true" }} src={isTauri() ? url : "about:blank"} srcDoc={isTauri() ? undefined : mockPage} sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads" className="block h-full min-h-[400px] border-0 bg-panel" style={{ width: target.width }} />
+        <iframe key={`${ws.id}:${url}:${reload}`} title="Workspace preview" data-preview-frame onLoad={e => { e.currentTarget.dataset.previewLoaded = "true"; }} {...{ credentialless: "true" }} src={isTauri() ? url : "about:blank"} srcDoc={isTauri() ? undefined : mockPage} sandbox="allow-scripts allow-same-origin allow-forms" className="block h-full min-h-[400px] border-0 bg-panel" style={{ width: target.width }} />
       </div>
     </> : <div className="space-y-3 px-4 py-6 text-[12px] text-mute">
       <p>Run this workspace's app to see it beside the chat.</p>
