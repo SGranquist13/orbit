@@ -57,6 +57,7 @@ mod insights;
 mod mcp_server;
 mod listener_limit;
 mod voice;
+mod toolbox;
 #[cfg(test)]
 mod agent_tests;
 
@@ -2290,6 +2291,8 @@ pub fn run() {
         .invoke_handler({
             let normal: fn(tauri::ipc::Invoke<Runtime>) -> bool = tauri::generate_handler![
               diagnostics::copy_diagnostics,
+            toolbox::toolbox_list, toolbox::toolbox_save, toolbox::toolbox_delete, toolbox::toolbox_validate, toolbox::toolbox_import, toolbox::toolbox_export,
+            toolbox::toolbox_bind, toolbox::toolbox_resolve, toolbox::toolbox_approve_commands,
             updates::update_status, updates::update_check, updates::update_install,
             insights::insights_report, insights::run_postmortem, insights::postmortem_save, insights::weekly_digest_get, insights::weekly_digest_dismiss,
             mcp_server::mcp_server_status, mcp_server::mcp_server_regenerate,

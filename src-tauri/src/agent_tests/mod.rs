@@ -8,6 +8,7 @@
 extern "C" {}
 
 mod codex;
+mod toolbox;
 mod trust_gates;
 
 use crate::agent::AgentEvent;

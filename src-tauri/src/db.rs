@@ -368,6 +368,28 @@ CREATE TABLE IF NOT EXISTS targets (
   remote_root TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS toolboxes (
+  id TEXT PRIMARY KEY,
+  json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS toolbox_bindings (
+  repo_id TEXT PRIMARY KEY,
+  toolbox_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS toolbox_approvals (
+  repo_id TEXT PRIMARY KEY,
+  hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS toolbox_runs (
+  id TEXT PRIMARY KEY,
+  repo_id TEXT NOT NULL,
+  workspace_id TEXT,
+  run TEXT NOT NULL,
+  internal TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 ";
 
 pub fn now() -> i64 {
@@ -531,6 +553,23 @@ fn first_run_waits_for_explicit_choice_across_restart() -> anyhow::Result<()> {
 }
 
 #[test]
+fn upgrading_from_4_adds_the_toolbox_tables_and_keeps_data() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("state.db");
+    drop(Db::open(&path)?);
+    let old = Connection::open(&path)?;
+    old.execute_batch("DROP TABLE toolboxes; DROP TABLE toolbox_bindings; DROP TABLE toolbox_approvals; DROP TABLE toolbox_runs;
+        INSERT INTO repos (id,name,path,base_branch,created_at) VALUES ('r','repo','path','main',0); PRAGMA user_version=4;")?;
+    drop(old);
+    let db = Db::open(&path)?;
+    assert_eq!(db.repo("r")?.name, "repo");
+    db.bind_toolbox("r", Some("builtin:rust"))?;
+    assert_eq!(db.bound_toolbox("r")?.as_deref(), Some("builtin:rust"));
+    assert_eq!(std::fs::read_dir(path.with_extension("db.backups"))?.count(), 1);
+    Ok(())
+}
+
+#[test]
 fn upgrade_040_preserves_data_and_rotates_snapshots() -> anyhow::Result<()> {
     let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("state.db");
@@ -567,7 +606,7 @@ fn upgrade_040_preserves_data_and_rotates_snapshots() -> anyhow::Result<()> {
     Ok(())
 }
 
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 fn backup_before_upgrade(conn: &Connection, path: &Path) -> anyhow::Result<()> {
     // SQLite includes committed WAL pages. Publish only a complete snapshot.
