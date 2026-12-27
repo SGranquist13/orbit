@@ -62,7 +62,7 @@ fn supported() -> bool {
 fn merge_tree(dir: &Path, a: &str, b: &str) -> Option<Vec<String>> {
     let mut cmd = std::process::Command::new("git");
     cmd.args(["merge-tree", "--write-tree", "--name-only", a, b]).current_dir(dir);
-    crate::git::harden_if_untrusted(&mut cmd, dir);
+    crate::git::harden_if_untrusted(&mut cmd, dir).ok()?;
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

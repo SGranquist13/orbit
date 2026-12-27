@@ -898,7 +898,7 @@ fn blob_bytes(bytes: Vec<u8>) -> Option<String> {
 fn raw_output(program: &str, cwd: &Path, args: &[&str]) -> Result<std::process::Output> {
     let mut cmd = Command::new(program);
     cmd.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    crate::git::harden_if_untrusted(&mut cmd, cwd);
+    crate::git::harden_if_untrusted(&mut cmd, cwd)?;
     #[cfg(windows)]
     { use std::os::windows::process::CommandExt; cmd.creation_flags(0x0800_0000); }
     Ok(crate::agent::process::spawn_std(&mut cmd)?.wait_with_output()?)

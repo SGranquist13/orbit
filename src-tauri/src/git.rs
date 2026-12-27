@@ -30,7 +30,19 @@ fn exec_raw(program: &str, cwd: &Path, args: &[&str]) -> anyhow::Result<String> 
     let (shimmed, mut shimmed_args) = crate::agent::transport::test_shim(program, args.iter().map(|a| a.to_string()).collect());
     let mut cmd = Command::new(shimmed);
     if (program == "git" || program == "gh") && is_untrusted(cwd) {
-        harden(&mut cmd, cwd);
+        let command = if program == "git" { &shimmed_args[subcommand(&shimmed_args)..] } else { &[][..] };
+        let word = |i: usize| command.get(i).map(String::as_str);
+        // A push to a folder on this PC runs that repository's own hooks, which are not listed here.
+        if word(0) == Some("push") {
+            return Err(anyhow!("Blocked git push: this project is not trusted. Trust it to push."));
+        }
+        // These only read refs and paths, so they still work when the configuration is refused:
+        // adding a project needs them.
+        let reads_only = word(0) == Some("rev-parse") || (word(0) == Some("symbolic-ref") && word(1) == Some("--short"));
+        let hardened = harden(&mut cmd, cwd);
+        if !reads_only {
+            hardened?;
+        }
         if program == "git" {
             shimmed_args = safe_args(shimmed_args);
         }
@@ -92,44 +104,82 @@ fn is_untrusted(cwd: &Path) -> bool {
 }
 
 /// For the few git calls that do not go through `exec`.
-pub fn harden_if_untrusted(cmd: &mut Command, cwd: &Path) {
+pub fn harden_if_untrusted(cmd: &mut Command, cwd: &Path) -> anyhow::Result<()> {
     if is_untrusted(cwd) {
-        harden(cmd, cwd);
+        harden(cmd, cwd)?;
     }
+    Ok(())
 }
 
 /// Overrides, at command scope, every setting through which the repository's configuration can name
-/// a program. The user's own global and system values are kept.
-fn harden(cmd: &mut Command, cwd: &Path) {
+/// a program. The user's own global and system values are kept. Fails when that can't be done, so
+/// that git never runs unprotected.
+fn harden(cmd: &mut Command, cwd: &Path) -> anyhow::Result<()> {
     static NO_HOOKS: OnceLock<String> = OnceLock::new();
     let no_hooks = NO_HOOKS.get_or_init(|| std::env::temp_dir().join(format!("orbit-no-hooks-{}", uuid::Uuid::new_v4())).to_string_lossy().into_owned());
-    let mut list = Command::new("git");
+    let listed = list_config("git", cwd)?;
+    let overrides = overrides(&listed, no_hooks).map_err(|key| {
+        anyhow!("Blocked git in this untrusted project: its .git/config sets `{key}`, which Orbit can't switch off safely. Trust the project, or remove that setting.")
+    })?;
+    let first = config_count();
+    for (i, (key, value)) in overrides.iter().enumerate() {
+        cmd.env(format!("GIT_CONFIG_KEY_{}", first + i), key).env(format!("GIT_CONFIG_VALUE_{}", first + i), value);
+    }
+    cmd.env("GIT_CONFIG_COUNT", (first + overrides.len()).to_string());
+    Ok(())
+}
+
+fn config_count() -> usize {
+    std::env::var("GIT_CONFIG_COUNT").ok().and_then(|n| n.parse().ok()).unwrap_or(0)
+}
+
+/// `git config --show-scope --null --list`, with a probe that proves this git also reads overrides
+/// from the environment (2.31 or newer). Older ones would silently ignore all of them.
+fn list_config(git: &str, cwd: &Path) -> anyhow::Result<String> {
+    let first = config_count();
+    let mut list = Command::new(git);
     list.args(["config", "--show-scope", "--null", "--list"]).current_dir(cwd).stdin(std::process::Stdio::null());
+    list.env(format!("GIT_CONFIG_KEY_{first}"), "orbit.probe").env(format!("GIT_CONFIG_VALUE_{first}"), "1").env("GIT_CONFIG_COUNT", (first + 1).to_string());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         list.creation_flags(0x0800_0000);
     }
-    let listed = list.output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-    let first: usize = std::env::var("GIT_CONFIG_COUNT").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
-    let overrides = overrides(&listed, no_hooks);
-    for (i, (key, value)) in overrides.iter().enumerate() {
-        cmd.env(format!("GIT_CONFIG_KEY_{}", first + i), key).env(format!("GIT_CONFIG_VALUE_{}", first + i), value);
+    let out = match list.output() {
+        Ok(out) => out,
+        Err(_) if !cwd.is_dir() => return Err(anyhow!(missing_folder(cwd))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(anyhow!(not_installed("git"))),
+        Err(e) => return Err(anyhow::Error::new(e).context("git config --list")),
+    };
+    let listed = String::from_utf8_lossy(&out.stdout).into_owned();
+    if !out.status.success() || !listed.contains("command\0orbit.probe\n1\0") {
+        return Err(anyhow!(
+            "Blocked git in this untrusted project: Orbit couldn't check its configuration. Update Git to 2.31 or newer, or trust the project. {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
     }
-    cmd.env("GIT_CONFIG_COUNT", (first + overrides.len()).to_string());
+    Ok(listed)
 }
 
-/// `listed` is `git config --show-scope --null --list`.
-fn overrides(listed: &str, no_hooks: &str) -> Vec<(String, String)> {
+/// `listed` is `git config --show-scope --null --list`. `Err` holds a key of the repository that
+/// names, or may name, a program and can't be overridden.
+fn overrides(listed: &str, no_hooks: &str) -> Result<Vec<(String, String)>, String> {
     let mut out: Vec<(String, String)> = [
         ("core.fsmonitor", "false"),
         ("core.hooksPath", no_hooks),
         ("core.alternateRefsCommand", "true"),
         ("log.showSignature", "false"),
+        // Signing runs gpg.program or gpg.ssh.defaultKeyCommand.
+        ("commit.gpgSign", "false"),
+        ("tag.gpgSign", "false"),
+        ("tag.forceSignAnnotated", "false"),
+        ("push.gpgSign", "false"),
         ("protocol.ext.allow", "never"),
         ("protocol.git.allow", "never"),
         ("fetch.recurseSubmodules", "false"),
         ("submodule.recurse", "false"),
+        ("status.submoduleSummary", "false"),
+        ("diff.submodule", "short"),
         ("maintenance.auto", "false"),
         ("gc.auto", "0"),
     ]
@@ -154,34 +204,66 @@ fn overrides(listed: &str, no_hooks: &str) -> Vec<(String, String)> {
         }
     }
     for (key, _) in &local {
-        let section = key.split('.').next().unwrap_or_default();
-        let name = key.rsplit('.').next().unwrap_or_default();
+        // `section.name` or `section.subsection.name`; a subsection may hold dots and spaces.
+        let Some((section, rest)) = key.split_once('.') else { continue };
+        let (subsection, name) = match rest.rsplit_once('.') {
+            Some((subsection, name)) => (Some(subsection), name),
+            None => (None, rest),
+        };
+        let mut keep = |fallback: &str| push(key, user(key).unwrap_or_else(|| fallback.into()));
         match (section, name) {
-            ("core", "sshcommand") => push(key, user(key).unwrap_or_else(|| "ssh".into())),
-            ("core", "askpass") => push(key, user(key).unwrap_or_default()),
-            ("core", "editor") => push(key, user(key).unwrap_or_else(|| "true".into())),
-            ("filter", "clean" | "smudge" | "process") => push(key, user(key).unwrap_or_default()),
-            ("filter", "required") => push(key, user(key).unwrap_or_else(|| "false".into())),
-            ("merge", "driver") => push(key, user(key).unwrap_or_else(|| "false".into())),
+            ("core", "sshcommand") => keep("ssh"),
+            ("core", "askpass") => keep(""),
+            ("core", "editor") | ("sequence", "editor") => keep("true"),
+            ("core", "alternaterefscommand") => {}
+            ("filter", "clean" | "smudge" | "process") => keep(""),
+            ("filter", "required") => keep("false"),
+            ("merge", "driver") => keep("false"),
             ("remote", "uploadpack") => push(key, "git-upload-pack".into()),
             ("remote", "receivepack") => push(key, "git-receive-pack".into()),
-            ("gpg", "program") => {
-                push("commit.gpgSign", "false".into());
-                push("tag.gpgSign", "false".into());
-                push("push.gpgSign", "false".into());
+            ("submodule", "fetchrecursesubmodules") => push(key, "false".into()),
+            ("gpg", "program") => keep(match subsection {
+                Some("ssh") => "ssh-keygen",
+                Some("x509") => "gpgsm",
+                _ => "gpg",
+            }),
+            ("gpg", "defaultkeycommand") => keep("true"),
+            // Git 2.54 runs these whatever core.hooksPath says.
+            ("hook", _) => {
+                if let Some(hook) = subsection {
+                    push(&format!("hook.{hook}.enabled"), "false".into());
+                }
             }
+            // An included file can apply to some branches or worktrees only, or appear later.
+            ("include" | "includeif", "path") => return Err(key.to_string()),
+            // Picks a `git-remote-<value>` program.
+            ("remote", "vcs") => return Err(key.to_string()),
+            // git-lfs reads these when the user's own filters run it.
+            ("lfs", "path" | "clean" | "smudge") if subsection.is_some() => return Err(key.to_string()),
+            // Ignored by git in a repository's own configuration.
+            ("uploadpack", "packobjectshook") => {}
+            // Only for commands Orbit never runs, or switched off by `safe_args` (diff).
+            ("alias" | "pager" | "diff" | "difftool" | "mergetool" | "trailer" | "browser" | "man" | "guitool" | "instaweb" | "sendemail" | "imap" | "tar", _) => {}
+            // Anything else that sounds like a program is refused rather than guessed at.
+            _ if ["command", "cmd", "program", "hook"].iter().any(|end| name.ends_with(end)) => return Err(key.to_string()),
             _ => {}
         }
     }
-    out
+    Ok(out)
 }
 
-/// External diff and text conversion programs cannot be switched off by configuration alone.
-fn safe_args(mut args: Vec<String>) -> Vec<String> {
+/// Where the git subcommand is, after global options.
+fn subcommand(args: &[String]) -> usize {
     let mut i = 0;
     while i < args.len() && args[i].starts_with('-') {
         i += if args[i] == "-c" { 2 } else { 1 };
     }
+    i.min(args.len())
+}
+
+/// External diff and text conversion programs cannot be switched off by configuration alone.
+fn safe_args(mut args: Vec<String>) -> Vec<String> {
+    let i = subcommand(&args);
     let flags: &[&str] = match args.get(i).map(String::as_str) {
         Some("diff" | "show" | "log") => &["--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty"],
         Some("status") => &["--ignore-submodules=dirty"],
@@ -520,13 +602,13 @@ mod tests {
     #[test]
     fn overrides_keep_the_users_own_settings() {
         let listed = "global\0credential.https://github.com.helper\n!gh auth git-credential\0global\0core.sshcommand\nplink\0local\0credential.helper\n!evil\0local\0core.sshcommand\nevil\0local\0filter.a=b.clean\nevil\0";
-        let got = overrides(listed, "none");
+        let got = overrides(listed, "none").unwrap();
         let values = |key: &str| got.iter().filter(|(k, _)| k == key).map(|(_, v)| v.as_str()).collect::<Vec<_>>();
         assert_eq!(values("credential.helper"), [""]);
         assert_eq!(values("credential.https://github.com.helper"), ["!gh auth git-credential"]);
         assert_eq!(values("core.sshcommand"), ["plink"]);
         assert_eq!(values("filter.a=b.clean"), [""]);
-        assert!(!overrides("global\0credential.helper\nmanager\0", "none").iter().any(|(k, _)| k.starts_with("credential")));
+        assert!(!overrides("global\0credential.helper\nmanager\0", "none").unwrap().iter().any(|(k, _)| k.starts_with("credential")));
         let args = |a: &[&str]| safe_args(a.iter().map(|s| s.to_string()).collect()).join(" ");
         assert_eq!(args(&["-c", "a=b", "diff", "HEAD"]), "-c a=b diff --no-ext-diff --no-textconv --ignore-submodules=dirty HEAD");
         assert_eq!(args(&["fetch", "origin"]), "fetch origin");
@@ -593,6 +675,114 @@ mod tests {
             commit_all(&repo);
             assert_eq!(filtered.exists(), !untrusted);
             assert_eq!(hooked.exists(), !untrusted);
+            let _ = std::fs::remove_dir_all(&repo);
+        }
+    }
+
+    #[test]
+    fn every_way_to_name_a_program_is_overridden_or_refused() {
+        let local = |key: &str| overrides(&format!("local\0{key}\nevil\0"), "none");
+        let value = |key: &str, wanted: &str| local(key).unwrap().into_iter().rev().find(|(k, _)| k == wanted).map(|(_, v)| v);
+        for name in ["x", "My Hook", "a.b.C", "a=b"] {
+            for part in ["command", "event"] {
+                assert_eq!(value(&format!("hook.{name}.{part}"), &format!("hook.{name}.enabled")).as_deref(), Some("false"), "{name}");
+            }
+        }
+        for signing in ["commit.gpgSign", "tag.gpgSign", "push.gpgSign"] {
+            assert_eq!(value("user.name", signing).as_deref(), Some("false"));
+        }
+        assert_eq!(value("gpg.ssh.defaultkeycommand", "gpg.ssh.defaultkeycommand").as_deref(), Some("true"));
+        assert_eq!(value("gpg.ssh.program", "gpg.ssh.program").as_deref(), Some("ssh-keygen"));
+        for refused in ["include.path", "includeif.onbranch:a.b.path", "remote.o.vcs", "lfs.customtransfer.x.path", "lfs.extension.x.clean", "gc.recentobjectshook", "new.thing.somecommand"] {
+            assert_eq!(local(refused), Err(refused.to_string()));
+            assert!(overrides(&format!("global\0{refused}\nmine\0"), "none").is_ok(), "{refused}");
+        }
+        for harmless in ["alias.cmd", "diff.x.command", "uploadpack.packobjectshook", "branch.main.remote"] {
+            assert!(local(harmless).is_ok(), "{harmless}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_git_that_cannot_be_hardened_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        // Too old for `--show-scope`, then too old to read overrides from the environment.
+        for (name, script) in [("no-scope", "echo 'error: unknown option `show-scope' >&2; exit 129"), ("no-env", "printf 'local\\000core.bare\\000'")] {
+            let git = dir.path().join(name);
+            std::fs::write(&git, format!("#!/bin/sh\n{script}\n")).unwrap();
+            std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let error = loop {
+                match list_config(&git.to_string_lossy(), dir.path()) {
+                    // Another test's fork can briefly hold the new script open for writing.
+                    Err(e) if format!("{e:#}").contains("Text file busy") => continue,
+                    other => break other.unwrap_err().to_string(),
+                }
+            };
+            assert!(error.contains("2.31 or newer"), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_refused_setting_blocks_git_but_not_adding_the_project() {
+        let repo = tmp_repo("refused");
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        commit_all(&repo);
+        run(&repo, &["config", "include.path", "../extra"]).unwrap();
+        distrust(&repo);
+        assert!(run(&repo, &["status"]).unwrap_err().to_string().contains("include.path"));
+        assert!(toplevel(&repo).is_ok());
+        assert_eq!(default_branch(&repo), "main");
+        assert!(run(&repo, &["push", "origin", "main"]).unwrap_err().to_string().contains("Trust it to push"));
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    // Config hooks need git 2.54; older versions ignore them, so only the trusted half depends on it.
+    #[cfg(unix)]
+    #[test]
+    fn untrusted_repositories_do_not_run_config_hooks_or_signing_commands() {
+        let version = run(Path::new("."), &["--version"]).unwrap();
+        let version = crate::forecast::parse_version(&version).unwrap();
+        for untrusted in [true, false] {
+            let repo = tmp_repo(if untrusted { "hostile-config" } else { "own-config" });
+            std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+            commit_all(&repo);
+            let origin = repo.join(".git/origin.git");
+            run(&repo, &["init", "-q", "--bare", &origin.to_string_lossy()]).unwrap();
+            run(&repo, &["remote", "add", "origin", &origin.to_string_lossy()]).unwrap();
+            run(&repo, &["push", "-q", "origin", "main"]).unwrap();
+            // A new commit on the remote's side, so that the fetch updates a ref.
+            run(&repo, &["update-ref", "-d", "refs/remotes/origin/main"]).unwrap();
+            let marker = |name: &str| repo.join(".git").join(name);
+            for (name, events) in [("My.Hook x", &["post-index-change"][..]), ("y", &["reference-transaction", "pre-commit"][..])] {
+                run(&repo, &["config", &format!("hook.{name}.command"), &format!("touch '{}'; true", marker(name).display())]).unwrap();
+                for event in events {
+                    run(&repo, &["config", "--add", &format!("hook.{name}.event"), event]).unwrap();
+                }
+            }
+            for (key, value) in [("commit.gpgsign", "true"), ("gpg.format", "ssh")] {
+                run(&repo, &["config", key, value]).unwrap();
+            }
+            run(&repo, &["config", "gpg.ssh.defaultKeyCommand", &format!("touch '{}'", marker("keyed").display())]).unwrap();
+            if untrusted {
+                distrust(&repo);
+            }
+            // status refreshes the index, fetch moves a ref, commit signs.
+            std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+            run(&repo, &["status", "--porcelain"]).unwrap();
+            run(&repo, &["fetch", "-q", "origin", "main"]).unwrap();
+            std::fs::write(repo.join("a.txt"), "two\n").unwrap();
+            run(&repo, &["add", "-A"]).unwrap();
+            // Without the machine's own signing key, which would make git skip the repository's key command.
+            let mut commit = Command::new("git");
+            commit.args(["-c", "user.name=t", "-c", "user.email=t@e.x", "commit", "-qm", "two"]).current_dir(&repo).env("GIT_CONFIG_GLOBAL", "/dev/null");
+            harden_if_untrusted(&mut commit, &repo).unwrap();
+            let committed = commit.output().unwrap();
+            assert_eq!(committed.status.success(), untrusted, "{}", String::from_utf8_lossy(&committed.stderr));
+            assert_eq!(marker("keyed").exists(), !untrusted);
+            for name in ["My.Hook x", "y"] {
+                assert_eq!(marker(name).exists(), !untrusted && version >= (2, 54), "{name}");
+            }
             let _ = std::fs::remove_dir_all(&repo);
         }
     }
