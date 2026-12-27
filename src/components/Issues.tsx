@@ -5,7 +5,7 @@ import { timeAgo } from "../lib/attention";
 import { api, type AgentKind, type Issue } from "../lib/ipc";
 import { defaultAgentModel } from "../lib/settings";
 import { useApp } from "../stores/app";
-import { Button, Kbd, agentLabel, AgentIcon, cn } from "./ui";
+import { Button, IconButton, agentLabel, AgentIcon, cn } from "./ui";
 import { LinearIssues, SourceSwitch, type IssueSource } from "./LinearIssues";
 
 const PLANNER = "shipkit:planner";
@@ -33,7 +33,7 @@ export function Issues() {
   const [linearOn, setLinearOn] = useState(false);
   const [source, setSource] = useState<IssueSource>(() => (localStorage.getItem("issuesSource") === "linear" ? "linear" : "github"));
   useEffect(() => {
-    api.integrationsStatus().then((s) => setLinearOn(s.linear.set), () => setLinearOn(false));
+    api.integrationsStatus().then((s) => setLinearOn(s.linear.set), e => useApp.getState().setError("Could not check Linear access. Reopen Issues to retry. " + String(e)));
   }, []);
   const choose = (next: IssueSource) => {
     setSource(next);
@@ -129,13 +129,18 @@ function GitHubIssues({ switcher }: { switcher: React.ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
+      if (e.defaultPrevented || (e.key === "Enter" && t?.closest("button"))) return;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const s = useApp.getState();
       if (s.paletteOpen || s.newWorkspaceOpen || s.ticketOpen) return;
       const move = (delta: number) => {
         if (!visible.length) return;
-        setFocusedNumber(visible[Math.min(visible.length - 1, Math.max(0, focusedIndex + delta))].number);
+        const next = Math.min(visible.length - 1, Math.max(0, focusedIndex + delta));
+        const item = document.querySelectorAll<HTMLElement>("[data-issue-row]")[next];
+        item?.focus({ preventScroll: true });
+        item?.scrollIntoView({ block: "nearest" });
+        setFocusedNumber(visible[next].number);
       };
       if (e.key === "j" || e.key === "ArrowDown") move(1);
       else if (e.key === "k" || e.key === "ArrowUp") move(-1);
@@ -153,14 +158,14 @@ function GitHubIssues({ switcher }: { switcher: React.ReactNode }) {
 
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-bg">
-      <header className="relative flex h-12 shrink-0 items-center gap-4 px-6" data-tauri-drag-region>
+      <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-6 py-3" data-tauri-drag-region>
         <h1 className="text-[15px] font-semibold tracking-[-0.02em]">Issues</h1>
         {switcher}
         {repos.length > 1 && (
-          <select
+          <select aria-label="Issues project"
             value={repoId}
             onChange={(e) => setRepoId(e.target.value)}
-            className="h-7 rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
+            className="h-8 min-w-0 max-w-40 rounded bg-panel px-2 text-[13px] text-fg"
           >
             {repos.map((r) => (
               <option key={r.id} value={r.id}>
@@ -171,26 +176,26 @@ function GitHubIssues({ switcher }: { switcher: React.ReactNode }) {
         )}
         <input
           ref={searchRef}
+          aria-label="Search issues"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => e.key === "Escape" && (setQuery(""), searchRef.current?.blur())}
           placeholder="Search title, #number, label…"
-          className="h-7 w-[260px] min-w-0 rounded-[4px] border-[1.5px] border-line bg-bg px-2.5 text-[12.5px] placeholder:text-mute focus:border-line-strong focus:outline-none"
+          className="h-8 min-w-40 flex-1 rounded border border-line bg-raised px-2.5 text-[13px] placeholder:text-mute focus:border-line-strong focus:outline-none"
         />
-        <span className="flex-1" />
-        <button
+        <IconButton
           onClick={() => void load(repoId)}
           disabled={!repoId || loading}
-          title="Refresh"
+          label="Refresh" title="Refresh"
           className="grid size-7 place-items-center rounded-[4px] text-mute hover:bg-hover hover:text-fg disabled:opacity-40"
         >
           <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
-        </button>
-        <Button variant="primary" disabled={!repoId} onClick={() => useApp.getState().setTicketOpen(true)}>
+        </IconButton>
+        <Button variant="primary" disabled={!repoId} onClick={() => useApp.getState().setTicketOpen(true, repoId)}>
           <Plus className="size-3.5" /> New ticket
         </Button>
       </header>
-      <div className="border-t-[1.5px] border-line" />
+
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!repoId ? (
@@ -201,7 +206,7 @@ function GitHubIssues({ switcher }: { switcher: React.ReactNode }) {
           <Message title="This repo has no GitHub remote" body="Add one with git remote add origin <url> to list its issues here." />
         ) : loaded.error ? (
           <div className="grid h-full place-items-center px-6">
-            <p className="selectable max-w-[520px] whitespace-pre-wrap text-center text-[12.5px] font-medium text-bad">{loaded.error}</p>
+            <p className="selectable max-w-[520px] whitespace-pre-wrap text-center text-[13px] font-medium text-bad">{loaded.error}</p>
           </div>
         ) : visible.length === 0 ? (
           <Message
@@ -209,7 +214,7 @@ function GitHubIssues({ switcher }: { switcher: React.ReactNode }) {
             body={query ? "Try a different search." : "Issues you open on GitHub show up here."}
           />
         ) : (
-          <ul className="mx-auto max-w-[880px] space-y-1 px-6 py-4">
+          <ul className="mx-auto max-w-[808px] space-y-1 px-6 py-4">
             {visible.map((issue) => (
               <IssueRow
                 key={issue.number}
@@ -234,8 +239,8 @@ function Message({ title, body }: { title: string; body: string }) {
   return (
     <div className="grid h-full place-items-center">
       <div className="text-center">
-        <p className="label text-mute">{title}</p>
-        {body && <p className="mt-1.5 text-[12.5px] text-mute">{body}</p>}
+        <p className="text-[13px] font-semibold text-fg">{title}</p>
+        {body && <p className="mt-1.5 text-[13px] text-mute">{body}</p>}
       </div>
     </div>
   );
@@ -263,31 +268,32 @@ function IssueRow({
   const updated = Date.parse(issue.updatedAt);
   return (
     <li
+      data-issue-row tabIndex={0} onFocus={onFocus}
       onMouseEnter={onFocus}
       className={cn(
-        "relative rounded-[5px] border-[1.5px] px-4 py-3 transition-colors",
-        focused ? "border-line-strong bg-panel" : "border-transparent",
+        "relative rounded-md px-4 py-3 transition-colors",
+        focused ? "bg-panel" : "",
       )}
     >
       <div className="flex items-center gap-2.5">
         <CircleDot className="size-3.5 shrink-0 text-mute" />
         <span className="text-[12px] tabular-nums text-mute">#{issue.number}</span>
-        <span className="truncate text-[13px] font-medium">{issue.title}</span>
-        <span className="ml-auto flex shrink-0 items-center gap-3">
+        <span className="min-w-0 break-words text-[13px] font-medium">{issue.title}</span>
+        <span className="ml-auto flex max-w-[45%] shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
           {issue.comments > 0 && (
-            <span className="flex items-center gap-1 text-[11.5px] tabular-nums text-mute">
+            <span className="flex items-center gap-1 text-[12px] tabular-nums text-mute">
               <MessageSquare className="size-3" />
               {issue.comments}
             </span>
           )}
-          <span className="text-[11.5px] text-mute">{issue.author}</span>
-          {!Number.isNaN(updated) && <span className="text-[11.5px] tabular-nums text-mute">{timeAgo(updated)}</span>}
+          <span className="text-[12px] text-mute">{issue.author}</span>
+          {!Number.isNaN(updated) && <span className="text-[12px] tabular-nums text-mute">{timeAgo(updated)}</span>}
         </span>
       </div>
       {issue.labels.length > 0 && (
         <div className="mt-1.5 flex flex-wrap gap-1 pl-[24px]">
           {issue.labels.map((l) => (
-            <span key={l} className="rounded-[3px] border border-line px-1.5 py-px text-[10.5px] font-medium text-mute">
+            <span key={l} className="max-w-full break-all rounded bg-hover px-2 py-0.5 text-[12px] text-dim">
               {l}
             </span>
           ))}
@@ -296,17 +302,17 @@ function IssueRow({
       {(focused || starting) && (
         <div className="mt-3 flex items-center gap-2 pl-[24px]">
           {workspaceId ? (
-            <Button variant="outline" onClick={() => useApp.getState().select(workspaceId)}>
-              Open workspace <Kbd>Enter</Kbd>
+            <Button title="Open workspace (Enter)" onClick={() => useApp.getState().select(workspaceId)}>
+              Open workspace
             </Button>
           ) : (
             <>
-              <Button variant="outline" disabled={disabled} onClick={onStart}>
+              <Button title="Start (Enter)" className="bg-hover" disabled={disabled} onClick={onStart}>
                 {starting && <LoaderCircle className="size-3.5 animate-spin" />}
-                Start <Kbd>Enter</Kbd>
+                Start
               </Button>
-              <Button variant="ghost" disabled={disabled} onClick={onPlan}>
-                Plan <Kbd>P</Kbd>
+              <Button title="Plan (P)" disabled={disabled} onClick={onPlan}>
+                Plan
               </Button>
             </>
           )}
@@ -326,7 +332,7 @@ function titleFrom(notes: string) {
 export function NewTicket() {
   const repos = useApp((s) => s.repos);
   const [repoId, setRepoId] = useState(() => {
-    const saved = localStorage.getItem("lastRepo");
+    const saved = useApp.getState().ticketRepoId ?? localStorage.getItem("lastRepo");
     return repos.find((r) => r.id === saved)?.id ?? repos[0]?.id ?? "";
   });
   const [notes, setNotes] = useState("");
@@ -363,11 +369,11 @@ export function NewTicket() {
         }}
       >
         <div className="flex items-center gap-2 border-b border-line px-4 py-3">
-          <span className="text-[14px] font-semibold tracking-[-0.01em]">New ticket</span>
-          <span className="text-[12px] text-mute">— a read-only agent checks the code and files the issue</span>
+          <span className="text-[15px] font-semibold tracking-[-0.01em]">New ticket</span>
+          <span className="text-[12px] text-mute">A read-only agent checks the code and files the issue.</span>
         </div>
         <textarea
-          ref={ref}
+          ref={ref} aria-label="Ticket notes"
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           rows={6}
@@ -376,10 +382,10 @@ export function NewTicket() {
         />
         <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2.5">
           {repos.length > 1 && (
-            <select
+            <select aria-label="Ticket project"
               value={repoId}
               onChange={(e) => setRepoId(e.target.value)}
-              className="h-7 rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
+              className="h-8 min-w-0 max-w-40 rounded bg-panel px-2 text-[13px] text-fg"
             >
               {repos.map((r) => (
                 <option key={r.id} value={r.id}>
@@ -388,16 +394,13 @@ export function NewTicket() {
               ))}
             </select>
           )}
-          <span className="flex items-center gap-1.5 text-[11.5px] text-mute">
+          <span className="flex items-center gap-1.5 text-[12px] text-mute">
             <AgentIcon agent={lastAgent()} className="size-3" />
             {agentLabel[lastAgent()]}
           </span>
           <span className="flex-1" />
-          <span className="flex items-center gap-1 text-[11px] text-mute">
-            <Kbd>Ctrl</Kbd>
-            <Kbd>Enter</Kbd>
-          </span>
-          <Button variant="primary" onClick={() => void submit()} disabled={!repoId || !notes.trim() || busy}>
+          <Button onClick={close} disabled={busy}>Cancel</Button>
+          <Button variant="primary" title="Write ticket (Ctrl+Enter)" onClick={() => void submit()} disabled={!repoId || !notes.trim() || busy}>
             {busy && <LoaderCircle className="size-3.5 animate-spin" />}
             Write ticket
           </Button>

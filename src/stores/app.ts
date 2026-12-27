@@ -118,6 +118,7 @@ interface AppState {
   newWorkspacePrefill: { prompt: string; repoId?: string; pickTemplate?: boolean; afterWorkspaceId?: string; profile?: string; image?: { data: string; mediaType: string } } | null;
   /** "New ticket" dialog (Issues view). */
   ticketOpen: boolean;
+  ticketRepoId?: string;
   pluginTab: PluginTab;
   pluginsFrom: View;
   paletteOpen: boolean;
@@ -214,7 +215,7 @@ interface AppState {
   openPlugins: (tab?: PluginTab) => void;
   closePlugins: () => void;
   setNewWorkspaceOpen: (open: boolean) => void;
-  setTicketOpen: (open: boolean) => void;
+  setTicketOpen: (open: boolean, repoId?: string) => void;
   snooze: (id: string, until: number) => Promise<void>;
   setPaletteOpen: (open: boolean) => void;
   setShipOpen: (open: boolean) => void;
@@ -818,7 +819,7 @@ Uncommitted work is saved as a commit first.`, "Rewind");
   newWorkspaceWithAttempts: () => set({ newWorkspaceOpen: true, newWorkspaceAttempts: 2, paletteOpen: false }),
   openAttempts: (id) => set((s) => ({ selectedAttemptGroup: id, view: "attempts", previousView: "attempts", paletteOpen: false, selectedId: s.selectedId })),
   upsertAttemptGroup: (g) => set((s) => ({ attemptGroups: { ...s.attemptGroups, [g.id]: g } })),
-  setTicketOpen: (open) => set({ ticketOpen: open }),
+  setTicketOpen: (open, repoId) => set({ ticketOpen: open, ticketRepoId: repoId }),
   snooze: async (id, until) => {
     try {
       get().upsertWorkspace(await api.snoozeWorkspace(id, until));
