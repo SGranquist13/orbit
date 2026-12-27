@@ -39,7 +39,8 @@ import { confirmAction } from "../lib/confirm";
 import { applyUsage } from "../lib/usage";
 
 export type RoutinesTab = "routines" | "backlog";
-export type View = "memory" | "code" | "workspace" | "inbox" | "issues" | "settings" | "routines" | "attempts" | "review" | "cooking" | "board";
+export type PluginTab = "Skills" | "MCP servers" | "Installed packs";
+export type View = "plugins" | "memory" | "code" | "workspace" | "inbox" | "issues" | "settings" | "routines" | "attempts" | "review" | "cooking" | "board";
 
 interface AppState {
   orchestrations: Record<string, OrchestrationView>;
@@ -117,7 +118,8 @@ interface AppState {
   newWorkspacePrefill: { prompt: string; repoId?: string; pickTemplate?: boolean; afterWorkspaceId?: string; profile?: string; image?: { data: string; mediaType: string } } | null;
   /** "New ticket" dialog (Issues view). */
   ticketOpen: boolean;
-  packsOpen: boolean;
+  pluginTab: PluginTab;
+  pluginsFrom: View;
   paletteOpen: boolean;
   /** Ship panel (changes, PR, checks). Hidden until asked for; never opens on its own. */
   shipOpen: boolean;
@@ -209,7 +211,8 @@ interface AppState {
   /** Conflict forecast per pair of live workspaces that share files. */
   forecast: PairForecast[];
   refreshForecast: () => Promise<void>;
-  setPacksOpen: (open: boolean) => void;
+  openPlugins: (tab?: PluginTab) => void;
+  closePlugins: () => void;
   setNewWorkspaceOpen: (open: boolean) => void;
   setTicketOpen: (open: boolean) => void;
   snooze: (id: string, until: number) => Promise<void>;
@@ -318,7 +321,8 @@ export const useApp = create<AppState>((set, get) => ({
   newWorkspaceAttempts: 1,
   newWorkspacePrefill: null,
   ticketOpen: false,
-  packsOpen: false,
+  pluginTab: "Skills",
+  pluginsFrom: "workspace",
   paletteOpen: false,
   shipOpen: readFlag("shipOpen"),
   simplifyOpen: false,
@@ -805,7 +809,11 @@ Uncommitted work is saved as a commit first.`, "Rewind");
     }
   },
 
-  setPacksOpen: (open) => set({ packsOpen: open }),
+  openPlugins: (pluginTab = "Skills") => set(s => ({
+    pluginsFrom: s.view === "plugins" ? s.pluginsFrom : s.view,
+    view: "plugins", pluginTab, newWorkspaceOpen: false,
+  })),
+  closePlugins: () => set(s => ({ view: s.pluginsFrom })),
   setNewWorkspaceOpen: (open) => set({ newWorkspaceOpen: open, ...(!open ? { newWorkspacePrefill: null, newWorkspaceAttempts: 1, newOrchestration: false } : {}) }),
   newWorkspaceWithAttempts: () => set({ newWorkspaceOpen: true, newWorkspaceAttempts: 2, paletteOpen: false }),
   openAttempts: (id) => set((s) => ({ selectedAttemptGroup: id, view: "attempts", previousView: "attempts", paletteOpen: false, selectedId: s.selectedId })),

@@ -121,7 +121,7 @@ export function LinearIssues({ switcher }: { switcher: React.ReactNode }) {
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const s = useApp.getState();
-      if (s.paletteOpen || s.newWorkspaceOpen || s.packsOpen || s.ticketOpen) return;
+      if (s.paletteOpen || s.newWorkspaceOpen || s.ticketOpen) return;
       const move = (delta: number) => {
         if (!visible.length) return;
         setFocusedId(visible[Math.min(visible.length - 1, Math.max(0, focusedIndex + delta))].id);

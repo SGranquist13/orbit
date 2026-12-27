@@ -35,7 +35,7 @@ function PairRows({ label, rows, onChange }: { label: string; rows: Pair[]; onCh
       {rows.map((r, i) => (
         <div key={i} className="flex gap-1.5">
           <input aria-label={`${label} name`} className={`${field} w-[35%]`} value={r.key} placeholder="Name" onChange={(e) => onChange(rows.map((x, j) => (j === i ? { ...x, key: e.target.value } : x)))} />
-          <input aria-label={`${label} value`} className={`${field} flex-1`} value={r.value} placeholder="Value" onChange={(e) => onChange(rows.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
+          <input aria-label={`${label} value`} type="password" autoComplete="off" className={`${field} flex-1`} value={r.value} placeholder="Value" onChange={(e) => onChange(rows.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
           <button aria-label="Remove row" className="text-mute hover:text-fg" onClick={() => onChange(rows.filter((_, j) => j !== i))}><X className="size-3.5" /></button>
         </div>
       ))}
@@ -87,14 +87,14 @@ function Form({ initial, onDone }: { initial: Draft; onDone: () => void }) {
   );
 }
 
-export function Mcp() {
+export function Mcp({ onServers }: { onServers?: (rows: McpServer[]) => void } = {}) {
   const [servers, setServers] = useState<McpServer[]>([]);
   const [editing, setEditing] = useState<Draft | null>(null);
   const [results, setResults] = useState<Record<string, { ok: boolean; text: string } | "busy">>({});
   const [candidates, setCandidates] = useState<McpServer[] | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const setError = useApp.getState().setError;
-  const reload = useCallback(() => api.listMcpServers().then(setServers).catch((e) => setError(String(e))), [setError]);
+  const reload = useCallback(() => api.listMcpServers().then(rows => { setServers(rows); onServers?.(rows); }).catch((e) => setError("Could not load MCP servers. Reopen the page to retry. " + String(e))), [setError, onServers]);
   useEffect(() => { void reload(); }, [reload]);
 
   const test = async (s: McpServer) => {
@@ -128,7 +128,7 @@ export function Mcp() {
         <Button variant="outline" onClick={() => setEditing(blank())}><Plus className="size-3.5" />Add server</Button>
         <Button variant="outline" onClick={() => void startImport()}>Import from Claude</Button>
       </div>
-      <p className="pb-2 text-[11.5px] leading-relaxed text-mute">Servers are given to both Claude and Codex in every workspace. Changes apply to new sessions; turn them off per workspace from the skill packs dialog.</p>
+      <p className="pb-2 text-[11.5px] leading-relaxed text-mute">Enabled servers are available to Claude and Codex in new sessions. Manage workspace access in Plugins.</p>
       {editing && <Form key={editing.id || "new"} initial={editing} onDone={() => { setEditing(null); void reload(); }} />}
       {candidates && (
         <div className="space-y-2 border-b border-line py-4 text-[12px]">
@@ -158,7 +158,7 @@ export function Mcp() {
               <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-mute">{s.transport === "http" ? s.url : [s.command, ...s.args].join(" ")}</span>
               <Button variant="outline" onClick={() => void test(s)} disabled={r === "busy"}>{r === "busy" && <LoaderCircle className="size-3.5 animate-spin" />}Test</Button>
               <button aria-label={`Edit ${s.name}`} className="text-mute hover:text-fg" onClick={() => setEditing(toDraft(s))}><Pencil className="size-3.5" /></button>
-              <button aria-label={`Delete ${s.name}`} className="text-mute hover:text-fg" onClick={async () => { if (await confirmAction(`Delete the ${s.name} MCP server?`, "Delete")) { await api.deleteMcpServer(s.id); void reload(); } }}><Trash2 className="size-3.5" /></button>
+              <button aria-label={`Delete ${s.name}`} className="text-mute hover:text-fg" onClick={async () => { if (await confirmAction(`Delete the ${s.name} MCP server?`, "Delete")) { try { await api.deleteMcpServer(s.id); await reload(); } catch (e) { setError(String(e)); } } }}><Trash2 className="size-3.5" /></button>
               <Toggle label={`Enable ${s.name}`} checked={s.enabled} onChange={(enabled) => void api.saveMcpServer({ ...s, enabled }).then(reload).catch((e) => setError(String(e)))} />
             </div>
             {r && r !== "busy" && <p className={`mt-1 text-[11.5px] ${r.ok ? "text-ok" : "text-bad"}`}>{r.ok ? `Connected: ${r.text}` : r.text}</p>}

@@ -80,7 +80,7 @@ export function Settings() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       const s = useApp.getState();
-      if (s.paletteOpen || s.packsOpen || s.newWorkspaceOpen) return;
+      if (s.paletteOpen || s.newWorkspaceOpen) return;
       const t = e.target as HTMLElement | null;
       // Escape inside a field only leaves the field.
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) {

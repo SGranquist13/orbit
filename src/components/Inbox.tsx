@@ -169,7 +169,7 @@ export function Inbox() {
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const s = useApp.getState();
-      if (s.paletteOpen || s.newWorkspaceOpen || s.packsOpen || s.ticketOpen) return;
+      if (s.paletteOpen || s.newWorkspaceOpen || s.ticketOpen) return;
       if (e.key === "j" || e.key === "ArrowDown") move(1);
       else if (e.key === "k" || e.key === "ArrowUp") move(-1);
       else if (/^[1-6]$/.test(e.key) && focused) {

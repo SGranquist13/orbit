@@ -1,5 +1,4 @@
 import { togglePin } from "./Sidebar";
-import { Dialog } from "./ui";
 import { openPostmortem } from "./Postmortem";
 import { TranscriptSearch } from "./TranscriptSearch";
 import { shareRun } from "./ShareRun";
@@ -72,29 +71,30 @@ export function Palette() {
     fn();
   };
   const item =
-    "flex h-9 cursor-default items-center gap-2.5 rounded-[3px] px-2.5 text-[12.5px] font-medium text-dim data-[selected=true]:bg-accent data-[selected=true]:text-accent-fg data-[selected=true]:[&_*]:text-accent-fg";
+    "flex min-h-9 cursor-default items-center gap-2.5 rounded px-3 py-1 text-[13px] text-dim data-[selected=true]:bg-hover data-[selected=true]:text-fg";
   const heading =
     "[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-[10.5px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-mute";
-  if (search.startsWith("?")) return <TranscriptSearch initialQuery={search.slice(1).trimStart()} close={close} />;
   return (
-    <Dialog aria-label="Command palette" className="fixed inset-0 z-50 grid place-items-center bg-overlay " onDismiss={close}>
-      <Command
-        loop
-        onMouseDown={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.key === "Escape" && close()}
-        className="w-[560px] overflow-hidden rounded-[6px] border-[1.5px] border-line-strong bg-raised shadow-pop"
-      >
-        <Command.Input
-          autoFocus
-          value={search}
-          onValueChange={setSearch}
-          placeholder="Jump to a workspace or run a command…"
-          className="h-12 w-full border-b-[1.5px] border-line-strong bg-transparent px-4 text-[15px] font-medium placeholder:text-mute focus:outline-none"
-        />
-        <Command.List className="max-h-[380px] overflow-y-auto p-1.5">
-          <Command.Empty className="px-3 py-6 text-center text-[12px] text-mute">No results.</Command.Empty>
+    <TranscriptSearch search={search} setSearch={setSearch} close={close}>
+          {workspaces.length > 0 && (
+            <Command.Group heading="Workspaces" className={heading}>
+              {(search ? workspaces : workspaces.slice(0, 6)).map((w) => (
+                <Command.Item
+                  key={w.id}
+                  value={"workspace:" + w.id} keywords={[w.name, w.branch]}
+                  className={item}
+                  onSelect={run(() => useApp.getState().select(w.id))}
+                >
+                  <StatusDot status={w.status} />
+                  <span className="min-w-0 flex-1 truncate">{w.name}</span>
+                  <span className=" text-[10.5px] text-mute">{repos.find((r) => r.id === w.repoId)?.name}</span>
+                  <AgentIcon agent={w.agent} className="size-3" />
+                </Command.Item>
+              ))}
+            </Command.Group>
+          )}
           <Command.Group heading="Commands" className={heading}>
-            <Command.Item className={item} onSelect={() => setSearch("?")}>Search all transcripts (?)</Command.Item>
+            <Command.Item className={item} onSelect={() => setSearch("?")}>Search all transcripts</Command.Item>
             {selectedId && <Command.Item className={item} onSelect={run(() => shareRun(selectedId))}>Share run as HTML...</Command.Item>}
             {selected && selected.status !== "running" && goal?.status !== "running" && <Command.Item className={item} onSelect={run(() => { useApp.getState().select(selected.id); window.setTimeout(() => window.dispatchEvent(new Event("orbit-start-goal")), 50); })}>Start goal in this workspace</Command.Item>}
             {goal?.status === "running" && <Command.Item className={item} onSelect={run(() => prAct(() => goalApi.pause(goal.id)))}>Pause goal</Command.Item>}
@@ -124,7 +124,7 @@ export function Palette() {
             {selected && <Command.Item className={item} value={selected.pinned ? "Unpin workspace" : "Pin workspace"} onSelect={run(() => void togglePin(selected))}>{selected.pinned ? "Unpin workspace" : "Pin workspace"}</Command.Item>}
             <Command.Item className={item} value="Copy diagnostics" onSelect={run(() => void api.diagnostics().then(text => navigator.clipboard.writeText(text)).catch(e => useApp.getState().setError(String(e))))}>Copy diagnostics</Command.Item>
             <Command.Item className={item} value="Weekly digest settings" onSelect={run(() => openSettingsAt("general"))}>Weekly digest settings</Command.Item>
-            <Command.Item className={item} value="Orbit MCP server settings" onSelect={run(() => openSettingsAt("mcp"))}>Orbit MCP server settings</Command.Item>
+            <Command.Item className={item} value="Orbit MCP server settings" onSelect={run(() => useApp.getState().openPlugins("MCP servers"))}>Orbit MCP server settings</Command.Item>
           </Command.Group>
           <Command.Group heading="Conflicts and dependencies" className={heading}>
             <Command.Item className={item} value="Conflict forecast (which workspaces will conflict, merge order)" onSelect={run(() => {
@@ -484,7 +484,7 @@ export function Palette() {
             <Command.Item className={item} value="Show plan limits usage 5-hour weekly" onSelect={run(() => useApp.getState().openSettingsAt("usage"))}>
               <Gauge className="size-3.5" /> Show plan limits
             </Command.Item>
-            <Command.Item className={item} value="Open MCP servers" onSelect={run(() => openSettingsAt("mcp"))}>
+            <Command.Item className={item} value="Open MCP servers" onSelect={run(() => useApp.getState().openPlugins("MCP servers"))}>
               <Plug className="size-3.5" /> Open MCP servers
             </Command.Item>
             <Command.Item className={item} value="Archived workspaces (restore)" onSelect={run(() => openSettingsAt("data"))}>
@@ -493,11 +493,14 @@ export function Palette() {
             <Command.Item className={item} value="Clean up merged worktrees" onSelect={run(() => openSettingsAt("data"))}>
               <Trash2 className="size-3.5" /> Clean up merged worktrees
             </Command.Item>
-            <Command.Item className={item} onSelect={run(() => useApp.getState().setPacksOpen(true))}>
+            <Command.Item className={item} value="Open Plugins Skills" onSelect={run(() => useApp.getState().openPlugins())}>
+              <Package className="size-3.5" /> Open Plugins
+            </Command.Item>
+            <Command.Item className={item} onSelect={run(() => useApp.getState().openPlugins("Installed packs"))}>
               <Package className="size-3.5" /> Manage skill packs
             </Command.Item>
             {selected && (
-              <Command.Item className={item} onSelect={run(() => useApp.getState().setPacksOpen(true))}>
+              <Command.Item className={item} onSelect={run(() => useApp.getState().openPlugins("Installed packs"))}>
                 <Package className="size-3.5" /> Skill packs for this workspace
               </Command.Item>
             )}
@@ -536,25 +539,6 @@ export function Palette() {
               ))}
             </Command.Group>
           )}
-          {workspaces.length > 0 && (
-            <Command.Group heading="Workspaces" className={heading}>
-              {workspaces.map((w) => (
-                <Command.Item
-                  key={w.id}
-                  value={`${w.name} ${w.branch} ${w.id}`}
-                  className={item}
-                  onSelect={run(() => useApp.getState().select(w.id))}
-                >
-                  <StatusDot status={w.status} />
-                  <span className="min-w-0 flex-1 truncate">{w.name}</span>
-                  <span className=" text-[10.5px] text-mute">{repos.find((r) => r.id === w.repoId)?.name}</span>
-                  <AgentIcon agent={w.agent} className="size-3" />
-                </Command.Item>
-              ))}
-            </Command.Group>
-          )}
-        </Command.List>
-      </Command>
-    </Dialog>
+    </TranscriptSearch>
   );
 }

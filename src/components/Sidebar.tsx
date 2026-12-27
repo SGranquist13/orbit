@@ -53,7 +53,7 @@ export function Sidebar() {
     { label: "What's cooking", icon: CookingPot, shortcut: "views.cooking",
       count: workspaces.filter(w => w.status === "running" || goals[w.id]?.status === "running").length,
       active: view === "cooking" || view === "board", run: () => useApp.getState().setView("cooking") },
-    { label: "Plugins", icon: Blocks, shortcut: "", run: () => useApp.getState().setPacksOpen(true) },
+    { label: "Plugins", icon: Blocks, shortcut: "", active: view === "plugins", run: () => useApp.getState().openPlugins() },
   ];
   return (
     <aside className={cn("flex h-full shrink-0 flex-col border-r border-line bg-panel", collapsed ? "w-[52px]" : "w-[232px]")}>

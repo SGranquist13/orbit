@@ -378,11 +378,12 @@ await step("palette-and-theme", async () => {
 });
 
 await step("packs-dialog", async () => {
-  await js(`[...document.querySelectorAll('button')].find(b => b.title === 'Add or manage skill shortcuts')?.click()`);
-  await waitFor("packs dialog", `return document.body.innerText.includes('Skill packs') && document.body.innerText.includes('shipkit')`, 5000);
+  await js(`document.querySelector('[data-composer-more]').click()`);
+  await waitFor("skills menu", `return !!document.querySelector('[aria-label="Add or manage skill shortcuts"]')`, 5000);
+  await js(`document.querySelector('[aria-label="Add or manage skill shortcuts"]').click()`);
+  await waitFor("skills", `return !!document.querySelector('[aria-label="Search skills"]') && document.body.innerText.includes('shipkit')`, 5000);
   await shot("09-packs");
   await key("Escape");
-  await js(`document.querySelector('.fixed.inset-0')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
 });
 
 await step("inbox", async () => {
@@ -1202,13 +1203,17 @@ const openPacksDialog = async () => {
   await waitFor("palette", `return !!document.querySelector('[cmdk-input]')`, 5000);
   await type("Manage skill packs");
   await key("Enter");
-  await waitFor("packs dialog", `return document.body.innerText.includes('Skill packs')`, 5000);
+  await waitFor("installed packs", `return !!document.querySelector('[aria-label="Pack repository"]')`, 5000);
 };
 const closePacksDialog = async () => {
-  await js(`document.querySelector('.fixed.inset-0')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
-  await waitFor("packs dialog closed", `return !document.body.innerText.includes('Install a pack from git')`, 5000);
+  await js(`document.querySelector('[aria-label="Close Plugins"]').click()`);
+  await waitFor("plugins closed", `return !document.querySelector('[data-testid="plugins"]')`, 5000);
 };
-const packRow = `[...document.querySelectorAll('section div.rounded-\\\\[4px\\\\]')].find((d) => d.innerText.includes('e2e-pack') && d.querySelector('[role=switch]'))`;
+const packTab = async name => {
+  await js(`[...document.querySelectorAll('[data-testid="plugins"] header button')].find(b => b.innerText.trim() === ${JSON.stringify(name)}).click()`);
+  await waitFor("plugin tab", `return [...document.querySelectorAll('[data-testid="plugins"] header [aria-pressed=true]')].some(b => b.innerText.trim() === ${JSON.stringify(name)})`, 5000);
+};
+const packRow = `document.querySelector('[data-pack="e2e-pack"]')`;
 const setComposer = async (text) => {
   await js(`const t = document.querySelector('textarea[placeholder*="Claude"], textarea[placeholder*="Codex"]'); t.focus(); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ${JSON.stringify(text)}); t.dispatchEvent(new Event('input', { bubbles: true }))`);
 };
@@ -1237,7 +1242,9 @@ await step("packs-install-lifecycle", async () => {
     await js(`document.querySelector('input[placeholder^="https://github.com"]').focus()`);
     await type(PACK_URL);
     await js(`[...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Add').click()`);
-    await waitFor("pack listed with its command", `return !!(${packRow}) && /\\/e2epack:/.test((${packRow}).innerText) && document.body.innerText.includes('/e2epack:hello')`, 30_000);
+    await waitFor("pack listed with its command", `return !!(${packRow}) && /\\/e2epack:/.test((${packRow}).innerText) `, 30_000);
+    await packTab("Skills");
+    await waitFor("pack command listed", `return document.body.innerText.includes('/e2epack:hello')`, 5000);
     if (!(await hasSkill("e2epack:hello"))) throw new Error("skill not listed by list_skills");
     const pack = (await invoke("list_packs")).find((p) => p.name === "e2e-pack");
     if (!pack || pack.plugin !== "e2epack" || pack.commandCount !== 1 || !pack.enabled) throw new Error(`bad pack: ${JSON.stringify(pack)}`);
@@ -1272,12 +1279,14 @@ await step("packs-install-lifecycle", async () => {
     gitIn(packSrc, "add", "-A");
     gitCommit(packSrc, "add bye");
     await openPacksDialog();
-    await js(`(${packRow}).querySelector('button[title^="Update"]').click()`);
+    await js(`(${packRow}).querySelector('button[aria-label^="Update"]').click()`);
     await until("update pulled the new command", async () => hasSkill("e2epack:bye"), 20_000, 500);
-    await waitFor("new command in the dialog", `return document.body.innerText.includes('/e2epack:bye')`, 5000);
+    await packTab("Skills");
+    await waitFor("new command in Plugins", `return document.body.innerText.includes('/e2epack:bye')`, 5000);
 
     // Remove deletes the folder and the skills.
-    await js(`(${packRow}).querySelector('button[title="Remove pack"]').click()`);
+    await packTab("Installed packs");
+    await js(`(${packRow}).querySelector('button[aria-label="Remove pack"]').click()`);
     await until("pack removed", async () => !(await invoke("list_packs")).some((p) => p.name === "e2e-pack"), 10_000, 300);
     if (fs.existsSync(path.join(h.home, "packs", "e2e-pack"))) throw new Error("pack folder still on disk");
     if (await hasSkill("e2epack:hello")) throw new Error("removed pack still lists its skill");

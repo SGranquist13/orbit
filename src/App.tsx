@@ -59,7 +59,6 @@ export default function App() {
   const ws = useApp((s) => s.workspaces.find((w) => w.id === s.selectedId));
   const newOpen = useApp((s) => s.newWorkspaceOpen);
   const paletteOpen = useApp((s) => s.paletteOpen);
-  const packsOpen = useApp((s) => s.packsOpen);
   const ticketOpen = useApp((s) => s.ticketOpen);
   const view = useApp((s) => s.view);
   const [codeLoaded, setCodeLoaded] = useState(view === "code");
@@ -91,6 +90,8 @@ export default function App() {
       )}
       {newOpen ? <NewWorkspace key="explicit" /> : view === "code" ? null : view === "settings" ? (
         <Lazy><Settings /></Lazy>
+      ) : view === "plugins" ? (
+        <Lazy><Packs /></Lazy>
       ) : view === "inbox" ? (
         <Lazy><Inbox /></Lazy>
       ) : view === "issues" ? (
@@ -118,7 +119,6 @@ export default function App() {
       <ShareRun />
       <Postmortem />
       <ReleasePanel />
-      {packsOpen && <Lazy fallback={null}><Packs /></Lazy>}
       {ticketOpen && <Lazy fallback={null}><NewTicket /></Lazy>}
       {chordHint && <div role="status" className="fixed bottom-2 left-2 z-[70] rounded-[4px] border border-line bg-raised px-3 py-2 font-sans text-[12px] text-mute">{chordHint}</div>}
       <VoiceSetup />

@@ -28,7 +28,7 @@ export function Skills() {
         label="Skill packs"
         description={`${packs.length} installed, ${enabled} enabled. ${skills.length} skills and ${profiles.length} profiles available.`}
       >
-        <Button variant="outline" onClick={() => useApp.getState().setPacksOpen(true)}>
+        <Button variant="outline" onClick={() => useApp.getState().openPlugins("Installed packs")}>
           <Package className="size-3.5" /> Manage packs…
         </Button>
       </Row>

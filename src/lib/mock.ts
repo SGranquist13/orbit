@@ -383,6 +383,8 @@ const demoTranscripts = new Map<string, StoredEvent[]>();
 function demoEvents(id: string): StoredEvent[] {
   if (demoTranscripts.has(id)) return demoTranscripts.get(id)!;
   const stories: Record<string, [string, string]> = {
+    a1: ["Add a CSV export for invoices.", "Added the CSV export with a header row and escaped commas. All export tests passed."],
+    a2: ["Repair the footer links.", "The footer now links to the current help pages."],
     w3: ["Split auth into session and token modules without breaking existing sessions. Run the implementation and regression coverage in parallel.", "The plan assigns session extraction to Claude and token-rotation tests to Codex. Claude's change is in cross-review; Codex is finishing the concurrent-refresh cases. Integration waits for both parts."],
     w4: ["Maya Chen · Slack #relay-support · @orbit: Invite links expire after one hour. Fix the expiry to seven days and cover it with a regression test.", "Reproduced the bug in src/invites/expiry.ts. The stored TTL is 3,600 seconds; the contract is 604,800 seconds. The regression test fails as expected; next I will update the TTL and rerun the invite suite."],
     w6: ["Cover token rotation, expired sessions, and legacy cookies while Claude extracts session handling.", "18 of 21 auth cases pass. Adding concurrent refresh coverage to ensure a rotated token cannot be reused."],
@@ -1125,9 +1127,10 @@ export function installMockBackend() {
         const { query, filters } = args as { query: string; filters: import("./ipc").TranscriptFilters };
         const needle = query.replace(/^who touched /, "").toLowerCase();
         if (!needle.trim()) return [];
-        return [workspaces[0], workspaces[1], archived[0]].filter(Boolean).flatMap(w => {
+        return [...workspaces, ...archived].flatMap(w => {
           if ((filters.repo && filters.repo !== w.repoId) || (filters.agent && filters.agent !== w.agent)) return [];
-          return historyTranscript.flatMap(row => {
+          const rows = rewoundMockEvents.get(w.id) ?? (w.id === "w1" ? historyTranscript : demoEvents(w.id));
+          return [...rows, ...(pairHistory.get(w.id) ?? [])].flatMap(row => {
             const ev = row.event;
             const kind = ev.type === "toolResult" && ev.isError ? "error" : ev.type;
             const text = ev.type === "message" || ev.type === "userMessage" ? ev.text : ev.type === "toolCall" ? `${ev.name} ${JSON.stringify(ev.input)}` : ev.type === "error" ? ev.message : ev.type === "toolResult" && ev.isError ? ev.output : "";
@@ -1676,6 +1679,7 @@ export function installMockBackend() {
           return archived;
         case "restore_workspace": {
           const i = archived.findIndex((x) => x.id === id);
+          if (i < 0) throw new Error("Workspace is no longer archived.");
           const [w] = archived.splice(i, 1);
           workspaces.unshift(w);
           environment.worktreeCount += 1;

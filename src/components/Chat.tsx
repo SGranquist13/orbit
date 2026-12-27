@@ -904,7 +904,7 @@ Click to preview what it will do before it runs.`}
           </button>
         ))}
         <button
-          onClick={() => useApp.getState().setPacksOpen(true)}
+          onClick={() => useApp.getState().openPlugins()}
           title="Add or manage skill shortcuts"
           aria-label="Add or manage skill shortcuts"
           className="grid size-6 place-items-center rounded-[3px] text-mute hover:bg-hover hover:text-fg"
@@ -1448,7 +1448,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
                 }}>{goalMode ? "Turn off goal" : "Goal"}</Button>
                 <Button onClick={() => {setMore(false);useApp.getState().setScheduleOpen(true);}}><CalendarClock className="size-4"/>Schedule this message</Button>
                 <PairChip ws={ws} />
-                <Button onClick={() => {setMore(false);useApp.getState().setPacksOpen(true);}}>Session settings</Button>
+                <Button onClick={() => {setMore(false);useApp.getState().openPlugins("Installed packs");}}>Session settings</Button>
                 <div className="mt-1 border-t border-line pt-2">
                   <SkillChips ws={ws} text={text} onRun={() => {setText("");setMore(false);}} />
                 </div>
