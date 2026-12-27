@@ -471,6 +471,22 @@ fn attachment_from_row(r: &Row) -> rusqlite::Result<Attachment> {
 
 /// Additive schema changes for databases created by older builds.
 #[test]
+fn first_run_waits_for_explicit_choice_across_restart() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("state.db");
+    assert!(Db::open(&path)?.require_access().is_err());
+    let db = Db::open(&path)?;
+    let initial = crate::settings::Settings { access_pending: true, ..Default::default() };
+    assert!(initial.patched(&serde_json::json!({"accessPending":false})).is_err());
+    db.save_access(&initial)?;
+    assert!(db.require_access().is_err());
+    let chosen = initial.patched(&serde_json::json!({"accessPending":false,"claudePermissionMode":"acceptEdits","codexSandbox":"workspace-write","approvalsMode":"rules"})).unwrap();
+    db.save_access(&chosen)?;
+    drop(db);
+    Db::open(&path)?.require_access()
+}
+
+#[test]
 fn upgrade_040_preserves_data_and_rotates_snapshots() -> anyhow::Result<()> {
     let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("state.db");
@@ -485,6 +501,7 @@ fn upgrade_040_preserves_data_and_rotates_snapshots() -> anyhow::Result<()> {
     drop(old);
     for i in 0..4 {
         let db = Db::open(&path)?;
+        db.require_access()?;
         assert_eq!(db.workspace("w")?.name, "task");
         assert_eq!(db.setting("app_settings")?.as_deref(), Some("{}"));
         assert_eq!(db.conn.query_row("SELECT name FROM routines WHERE id='a'", [], |r| r.get::<_,String>(0))?, "daily");
@@ -722,12 +739,16 @@ impl Db {
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         anyhow::ensure!(version <= SCHEMA_VERSION, "Database requires a newer Orbit version");
         if version < SCHEMA_VERSION {
-            if conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master)", [], |r| r.get::<_, bool>(0))? {
+            let existing = conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master)", [], |r| r.get::<_, bool>(0))?;
+            if existing {
                 backup_before_upgrade(&conn, path)?;
             }
             conn.pragma_update(None, "secure_delete", true)?;
             let tx = conn.unchecked_transaction()?;
             tx.execute_batch(SCHEMA)?;
+            if !existing {
+                tx.execute("INSERT INTO settings VALUES ('access_pending','1')", [])?;
+            }
             crate::secrets::migrate(&tx)?;
             migrate(&tx)?;
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
@@ -779,6 +800,21 @@ impl Db {
         anyhow::ensure!(matches!(status, "accepted" | "rejected"), "invalid memory decision");
         let n = self.conn.execute("UPDATE memory_proposals SET status=?2, decided_at=?3, text=COALESCE(?4, text) WHERE id=?1 AND status='pending'", params![id, status, now(), text])?;
         anyhow::ensure!(n == 1, "pending memory proposal not found");
+        Ok(())
+    }
+
+    pub fn require_access(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(self.setting("access_pending")?.is_none(), "Choose agent access before starting a task");
+        Ok(())
+    }
+
+    pub fn save_access(&self, settings: &crate::settings::Settings) -> anyhow::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        self.set_setting(crate::settings::KEY, &serde_json::to_string(settings)?)?;
+        if !settings.access_pending {
+            tx.execute("DELETE FROM settings WHERE key='access_pending'", [])?;
+        }
+        tx.commit()?;
         Ok(())
     }
 

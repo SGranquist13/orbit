@@ -40,7 +40,25 @@ function Lazy({ children, fallback }: { children: React.ReactNode; fallback?: Re
   return <Suspense fallback={fallback === undefined ? <main className="flex-1 bg-bg" /> : fallback}>{children}</Suspense>;
 }
 
+function AccessChoice() {
+  const error = useApp(s => s.error);
+  return <main className="mx-auto flex h-full max-w-xl flex-col justify-center gap-3 overflow-y-auto p-6 text-[13px]">
+    <h1 className="text-[15px] font-semibold">Choose agent access</h1>
+    {([
+      ["Ask before risky actions", "Agents can edit the workspace and pause for actions that match your approval rules.", false, true],
+      ["Accept edits", "Agents can edit the workspace without asking for approval.", false, false],
+      ["Full access", "Agents can run commands and change files outside the workspace without asking.", true, false],
+    ] as const).map(([label, detail, full, ask]) =>
+      <button key={label} className="rounded-md bg-panel p-4 text-left hover:bg-hover focus-visible:outline-2" onClick={() => void useApp.getState().updateSettings({
+        accessPending: false, claudePermissionMode: full ? "bypassPermissions" : "acceptEdits",
+        codexSandbox: full ? "danger-full-access" : "workspace-write", approvalsMode: ask ? "rules" : "off",
+      })}><strong className="font-medium">{label}</strong><span className="mt-1 block text-dim">{detail}</span></button>)}
+    {error && <p role="alert" className="text-bad">{error}</p>}
+  </main>;
+}
+
 export default function App() {
+  const pending = useApp(s => s.settings?.accessPending);
   const ws = useApp((s) => s.workspaces.find((w) => w.id === s.selectedId));
   const newOpen = useApp((s) => s.newWorkspaceOpen);
   const paletteOpen = useApp((s) => s.paletteOpen);
@@ -60,10 +78,11 @@ export default function App() {
   }, []);
 
   const [chordHint, setChordHint] = useState("");
-  useEffect(() => installKeybindings(setChordHint), []);
+  useEffect(() => pending === false ? installKeybindings(setChordHint) : undefined, [pending]);
   useEffect(() => initVoice(), []);
   useEffect(() => installDebugPaste(), []);
 
+  if (pending) return <AccessChoice />;
   return (
     <div className="flex h-full">
       {!focusMode && <Sidebar />}

@@ -527,6 +527,7 @@ function mockQr(): string {
 }
 
 let settings: Settings = {
+  accessPending: typeof location !== 'undefined' && new URLSearchParams(location.search).has('firstRun'),
   branchPrefix: "you/",
   defaultAgent: "claude",
   defaultModelClaude: "",

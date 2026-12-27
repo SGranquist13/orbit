@@ -661,6 +661,7 @@ export interface Settings {
   defaultProfile: string;
   notifications: boolean;
   notifyOnlyUnfocused: boolean;
+  accessPending: boolean;
   claudePermissionMode: "bypassPermissions" | "acceptEdits";
   codexSandbox: "danger-full-access" | "workspace-write";
   /** `off`: agents run unattended as before. `rules`: risky actions pause for your answer. */

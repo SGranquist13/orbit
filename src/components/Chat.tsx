@@ -1372,13 +1372,18 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
           placeholder={running ? `Steer ${agentLabel[ws.agent]}, sent mid-run…` : `Ask ${agentLabel[ws.agent]} to do something, or type / for skills`}
           className="block w-full resize-none bg-transparent px-4 pt-4 text-[14px] font-medium leading-relaxed text-fg placeholder:text-mute focus:outline-none"
         />
-        <div className="flex items-center gap-2 px-3 pb-2.5 pt-1">
-          <span className="flex items-center gap-1.5 whitespace-nowrap px-1.5 py-1 text-[12px] font-medium text-dim">
+        <div className="flex flex-wrap items-center gap-2 px-3 pb-2.5 pt-1">
+          <span className="flex flex-wrap items-center gap-1.5 px-1.5 py-1 text-[12px] font-medium text-dim">
             <AgentIcon agent={ws.agent} />
             {agentLabel[ws.agent]}
             {ws.model && <span className="text-mute">· {ws.model}</span>}
             <ProfileMenu ws={ws} running={running} />
             <PairChip ws={ws} />
+            {settings && <span className="text-[12px] text-dim">
+              {activeProfile(useApp.getState().profiles, ws)?.readonly ? "Read-only" :
+                settings.approvalsMode === "rules" ? "Ask before risky actions" :
+                (ws.agent === "claude" ? settings.claudePermissionMode === "acceptEdits" : settings.codexSandbox === "workspace-write") ? "Accept edits" : "Full access"}
+            </span>}
           </span>
           <span className="flex-1" />
           <LimitsBadge />

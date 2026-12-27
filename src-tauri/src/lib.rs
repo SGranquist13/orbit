@@ -157,7 +157,9 @@ impl Inner {
         let db = self.db();
         let blob = db.setting(settings::KEY).ok().flatten();
         let legacy = db.setting(settings::LEGACY_BRANCH_PREFIX_KEY).ok().flatten();
-        settings::Settings::load(blob.as_deref(), legacy.as_deref())
+        let mut settings = settings::Settings::load(blob.as_deref(), legacy.as_deref());
+        settings.access_pending = db.require_access().is_err();
+        settings
     }
 
     fn branch_prefix(&self) -> String {
@@ -376,6 +378,7 @@ fn resolve_profile(state: &AppState, ws: &Workspace) -> Option<skills::Profile> 
 }
 
 fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace) -> anyhow::Result<SessionHandle> {
+    state.db().require_access()?;
     if let Some(h) = state.sessions_lock().get(&ws.id) {
         return Ok(h.clone());
     }
@@ -967,6 +970,7 @@ fn send_with_images(app: &AppHandle, state: &AppState, id: &str, display: String
 
 #[allow(clippy::too_many_arguments)]
 fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: String, skill: Option<String>, payload: String, images: Vec<ImageRef>, files: Vec<FileRef>, origin: Option<String>) -> anyhow::Result<()> {
+    state.db().require_access()?;
     if handoff_busy(id) { anyhow::bail!("Writing hand-off brief..."); }
     let ws = state.db().workspace(id)?;
     on_agent_event(app, state, id, AgentEvent::UserMessage { text: display, skill, images: images.clone(), files: files.clone(), origin });
@@ -1667,7 +1671,7 @@ fn get_settings(state: State<AppState>) -> settings::Settings {
 async fn update_settings(app: AppHandle, state: State<'_, AppState>, patch: serde_json::Value) -> CmdResult<settings::Settings> {
     let before = state.settings();
     let after = before.patched(&patch)?;
-    state.db().set_setting(settings::KEY, &serde_json::to_string(&after).map_err(err)?).map_err(err)?;
+    state.db().save_access(&after).map_err(err)?;
     // Changes can come from the phone, the MCP server or tests, so every window reloads its copy.
     let _ = app.emit("settings-changed", &after);
     if before.claude_permission_mode != after.claude_permission_mode || before.codex_sandbox != after.codex_sandbox || before.approvals_mode != after.approvals_mode || before.memory_enabled != after.memory_enabled {

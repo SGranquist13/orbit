@@ -26,6 +26,7 @@ pub const SIMPLIFY_MODELS: &[&str] = &["haiku", "sonnet", "opus"];
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
+    pub access_pending: bool,
     pub weekly_digest: bool,
     pub weekly_digest_day: u8,
     pub weekly_digest_time: String,
@@ -204,6 +205,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            access_pending: false,
             weekly_digest: false,
             weekly_digest_day: 1,
             weekly_digest_time: "09:00".into(),
@@ -574,6 +576,14 @@ impl Settings {
     /// Shallow-merges `patch` (camelCase keys) over the current values and validates the result.
     pub fn patched(&self, patch: &Value) -> Result<Self, String> {
         let Some(patch) = patch.as_object() else { return Err("settings patch must be an object".into()) };
+        if self.access_pending && patch.get("accessPending") == Some(&Value::Bool(false)) {
+            let field = |name: &str| patch.get(name).and_then(Value::as_str);
+            if !matches!((field("claudePermissionMode"), field("codexSandbox"), field("approvalsMode")),
+                (Some("acceptEdits"), Some("workspace-write"), Some("rules" | "off")) |
+                (Some("bypassPermissions"), Some("danger-full-access"), Some("off"))) {
+                return Err("Choose an agent access mode".into());
+            }
+        }
         let mut base = serde_json::to_value(self).map_err(|e| e.to_string())?;
         let map = base.as_object_mut().ok_or("settings did not serialize to an object")?;
         for (k, v) in patch {
