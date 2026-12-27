@@ -385,9 +385,12 @@ pub fn create_worktree(repo: &Path, path: &Path, branch: &str, base: &str) -> an
         }
         return Err(anyhow!("The base branch `{base}` no longer exists in this project. Create or fetch a branch with that name, then try again."));
     }
-    let p = path.to_string_lossy();
-    let existed = run(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_ok();
-    if let Err(error) = run(repo, &["worktree", "add", "-b", branch, &p, &start]) {
+    add_with_new_branch(repo, path, branch, &start)
+}
+
+fn add_with_new_branch(repo: &Path, path: &Path, branch: &str, start: &str) -> anyhow::Result<()> {
+    let existed = branch_exists(repo, branch);
+    if let Err(error) = run(repo, &["worktree", "add", "-b", branch, &path.to_string_lossy(), start]) {
         // Git can create the branch and then fail on the folder. Don't leave it behind.
         if !existed {
             let _ = run(repo, &["branch", "-D", branch]);
@@ -402,9 +405,7 @@ pub fn create_worktree_from(repo: &Path, path: &Path, branch: &str, start: &str)
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let p = path.to_string_lossy();
-    run(repo, &["worktree", "add", "-b", branch, &p, start])?;
-    Ok(())
+    add_with_new_branch(repo, path, branch, start)
 }
 
 /// Attach a worktree to an existing local branch without resetting it.
@@ -635,6 +636,8 @@ mod tests {
         // Too long a folder name for either NTFS or ext4: git makes the branch, then fails.
         assert!(create_worktree(&repo, &repo.join(".git").join("w".repeat(300)), "task", "main").is_err());
         assert!(!branch_exists(&repo, "task"));
+        assert!(create_worktree_from(&repo, &repo.join(".git").join("w".repeat(300)), "review", "main").is_err());
+        assert!(!branch_exists(&repo, "review"));
         run(&repo, &["branch", "kept"]).unwrap();
         assert!(create_worktree(&repo, &repo.join(".git/wt"), "kept", "main").is_err());
         assert!(branch_exists(&repo, "kept"));
