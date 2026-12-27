@@ -156,7 +156,12 @@ async fn run(home: &std::path::Path, backend: &Backend, system: &str, prompt: &s
         Backend::Claude { model } => claude_call(home, model, system, prompt, schema).await,
         Backend::Ollama { url, model } => http_call(&ollama_request(url, model, system, prompt, schema), timeout, parse_ollama).await,
         Backend::OpenAiCompat { url, model, api_key } => {
-            http_call(&openai_request(url, model, api_key.as_deref(), system, prompt, schema), timeout, parse_openai).await
+            let result = http_call(&openai_request(url, model, api_key.as_deref(), system, prompt, schema), timeout, parse_openai).await;
+            // These errors reach the webview, and a server may quote the key back.
+            result.map_err(|e| match api_key.as_deref() {
+                Some(key) if !key.is_empty() && format!("{e:#}").contains(key) => anyhow!(format!("{e:#}").replace(key, "[hidden]")),
+                _ => e,
+            })
         }
     }
     .and_then(|v| check_required(v, schema));

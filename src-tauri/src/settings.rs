@@ -414,7 +414,24 @@ fn check_task_model(field: &str, value: &str, allow_off: bool) -> Result<(), Str
     }
 }
 
+/// The only shape of `Settings` that may leave the backend: saved keys are write-only.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicSettings {
+    #[serde(flatten)]
+    settings: Settings,
+    /// Derived; never stored.
+    local_api_key_set: bool,
+}
+
 impl Settings {
+    /// Call this for every `Settings` sent to the webview or anywhere else outside the backend.
+    pub fn public(&self) -> PublicSettings {
+        let mut settings = self.clone();
+        let local_api_key_set = !std::mem::take(&mut settings.local_api_key).is_empty();
+        PublicSettings { settings, local_api_key_set }
+    }
+
     /// The provider's URL without a trailing slash (or `/v1`), falling back to its default.
     pub fn local_base_url(&self) -> String {
         let default = if self.local_provider == "openai" { DEFAULT_OPENAI_URL } else { DEFAULT_OLLAMA_URL };
@@ -592,7 +609,13 @@ impl Settings {
         }
         let mut base = serde_json::to_value(self).map_err(|e| e.to_string())?;
         let map = base.as_object_mut().ok_or("settings did not serialize to an object")?;
+        // A whole outbound object sent back carries `localApiKeySet` and a blank key: keep the key.
+        // Clearing it is a patch with `localApiKey: ""` and no marker.
+        let echoed = patch.contains_key("localApiKeySet");
         for (k, v) in patch {
+            if echoed && k == "localApiKey" && v.as_str() == Some("") {
+                continue;
+            }
             map.insert(k.clone(), v.clone());
         }
         serde_json::from_value::<Settings>(base).map_err(|e| format!("invalid settings: {e}"))?.validated()
@@ -602,6 +625,25 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_local_api_key_is_write_only() {
+        let saved = Settings::default().patched(&json!({ "localApiKey": "settings-secret-value" })).unwrap();
+        let out = serde_json::to_value(saved.public()).unwrap();
+        assert!(!out.to_string().contains("settings-secret-value"), "secret serialised");
+        assert_eq!(out["localApiKey"], "");
+        assert_eq!(out["localApiKeySet"], true);
+        assert_eq!(serde_json::to_value(Settings::default().public()).unwrap()["localApiKeySet"], false);
+        // Unmentioned, echoed back and replaced.
+        let kept = saved.patched(&json!({ "notifications": false })).unwrap();
+        assert_eq!(kept.local_api_key, "settings-secret-value");
+        assert_eq!(saved.patched(&out).unwrap().local_api_key, "settings-secret-value");
+        assert_eq!(saved.patched(&json!({ "localApiKey": "next" })).unwrap().local_api_key, "next");
+        let cleared = saved.patched(&json!({ "localApiKey": "" })).unwrap();
+        assert_eq!(cleared.local_api_key, "");
+        // The derived flag is never stored.
+        assert!(!serde_json::to_string(&saved.patched(&out).unwrap()).unwrap().contains("localApiKeySet"));
+    }
     use serde_json::json;
 
     #[test]

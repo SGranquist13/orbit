@@ -1,6 +1,7 @@
 //! Orbit-managed MCP servers. Configuration builders are pure; changes apply at session spawn.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 use anyhow::{anyhow, bail, Context};
 use serde::{Deserialize, Serialize};
@@ -8,6 +9,17 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 pub const KEY: &str = "mcp_servers";
+
+/// Stands for "keep the stored value" wherever an env or header value crosses to the webview.
+/// Mirrored in `src/lib/ipc.ts` (`MCP_STORED_VALUE`).
+pub const STORED_VALUE: &str = "__orbit_stored_value__";
+
+/// Imported servers not saved yet. Their values stay here so they never pass through the webview.
+static IMPORTED: Mutex<Vec<McpServer>> = Mutex::new(Vec::new());
+
+fn imported() -> MutexGuard<'static, Vec<McpServer>> {
+    crate::relock(&IMPORTED)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -44,8 +56,69 @@ pub fn list(db: &crate::db::Db) -> anyhow::Result<Vec<McpServer>> {
     db.setting(KEY)?.map(|s| serde_json::from_str(&s).context("invalid saved MCP servers")).unwrap_or_else(|| Ok(vec![]))
 }
 
-pub fn save(db: &crate::db::Db, mut server: McpServer) -> anyhow::Result<McpServer> {
+/// The only shape of a server that may leave the backend. URLs and arguments stay readable.
+pub fn redact(mut server: McpServer) -> McpServer {
+    for value in server.env.values_mut().chain(server.headers.values_mut()) {
+        if !value.is_empty() { *value = STORED_VALUE.into(); }
+    }
+    server
+}
+
+/// Keeps an import's values in the backend and returns what the webview may see.
+pub fn hold_import(servers: Vec<McpServer>) -> Vec<McpServer> {
+    *imported() = servers.clone();
+    servers.into_iter().map(redact).collect()
+}
+
+/// Replaces each `STORED_VALUE` with the value held for this server id and key. A changed
+/// destination (transport, URL, command or arguments) never receives a stored value.
+fn resolve(mut server: McpServer, known: &[McpServer]) -> anyhow::Result<McpServer> {
+    let kept: Vec<&str> = server.env.iter().chain(&server.headers)
+        .filter(|(_, v)| *v == STORED_VALUE).map(|(k, _)| k.as_str()).collect();
+    if kept.is_empty() { return Ok(server); }
+    let kept = kept.join(", ");
+    let Some(stored) = known.iter().find(|s| !server.id.is_empty() && s.id == server.id) else {
+        bail!("No stored value for {kept}. Enter it again.");
+    };
+    let mut changed = vec![];
+    if server.transport != stored.transport { changed.push("transport"); }
+    if server.transport == "http" {
+        if server.url != stored.url { changed.push("URL"); }
+    } else {
+        if server.command != stored.command { changed.push("command"); }
+        if server.args != stored.args { changed.push("arguments"); }
+    }
+    if !changed.is_empty() {
+        bail!("The {} changed. Enter these values again: {kept}", changed.join(", "));
+    }
+    for (map, old) in [(&mut server.env, &stored.env), (&mut server.headers, &stored.headers)] {
+        for (key, value) in map.iter_mut().filter(|(_, v)| *v == STORED_VALUE) {
+            *value = old.get(key).filter(|v| *v != STORED_VALUE)
+                .ok_or_else(|| anyhow!("No stored value for {key}. Enter it again."))?.clone();
+        }
+    }
+    Ok(server)
+}
+
+/// Fills in a server received from the webview from saved servers, then pending imports.
+pub fn restore(db: &crate::db::Db, server: McpServer) -> anyhow::Result<McpServer> {
+    let mut known = list(db)?;
+    known.extend(imported().iter().cloned());
+    resolve(server, &known)
+}
+
+/// Removes this server's env and header values from a message bound for the webview.
+pub fn scrub(server: &McpServer, mut message: String) -> String {
+    // Very short values are flags, and replacing them would garble the message.
+    for value in server.env.values().chain(server.headers.values()).filter(|v| v.len() >= 6) {
+        message = message.replace(value.as_str(), "[hidden]");
+    }
+    message
+}
+
+pub fn save(db: &crate::db::Db, server: McpServer) -> anyhow::Result<McpServer> {
     validate(&server)?;
+    let mut server = restore(db, server)?;
     let mut servers = list(db)?;
     if server.id.is_empty() { server.id = uuid::Uuid::new_v4().to_string(); }
     if servers.iter().any(|s| s.name == server.name && s.id != server.id) {
@@ -54,6 +127,7 @@ pub fn save(db: &crate::db::Db, mut server: McpServer) -> anyhow::Result<McpServ
     if let Some(old) = servers.iter_mut().find(|s| s.id == server.id) { *old = server.clone(); }
     else { servers.push(server.clone()); }
     db.set_setting(KEY, &serde_json::to_string(&servers)?)?;
+    imported().retain(|s| s.id != server.id);
     Ok(server)
 }
 
@@ -293,6 +367,8 @@ mod tests {
         assert!(save(&db, McpServer { id: "another".into(), ..saved.clone() }).is_err());
         let changed = save(&db, McpServer { enabled: false, ..saved }).unwrap();
         assert_eq!(list(&db).unwrap(), vec![changed.clone()]);
+        assert_eq!(save(&db, redact(changed.clone())).unwrap(), changed);
+        assert_eq!(list(&db).unwrap(), vec![changed.clone()]);
         delete(&db, &changed.id).unwrap();
         assert!(list(&db).unwrap().is_empty());
     }
@@ -323,6 +399,89 @@ mod tests {
         write_claude_config(home.path(), "workspace-1", &[]).unwrap();
         assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(path).unwrap()).unwrap(), claude_config(&[]));
         assert!(write_claude_config(home.path(), "../escape", &[]).is_err());
+    }
+
+    fn secretive(id: &str) -> McpServer {
+        McpServer { id: id.into(), name: id.into(),
+            env: BTreeMap::from([("TOKEN".into(), "env-secret-value".into()), ("EMPTY".into(), String::new())]),
+            headers: BTreeMap::from([("Authorization".into(), "header-secret-value".into())]), ..sample() }
+    }
+
+    fn assert_hidden<T: Serialize>(value: &T) {
+        let json = serde_json::to_string(value).unwrap();
+        assert!(!json.contains("env-secret-value") && !json.contains("header-secret-value"), "secret serialised");
+    }
+
+    #[test]
+    fn outbound_servers_carry_no_env_or_header_values() {
+        let out = redact(secretive("a"));
+        assert_hidden(&out);
+        assert_eq!(out.env["TOKEN"], STORED_VALUE);
+        assert_eq!(out.env["EMPTY"], "");
+        assert_eq!(out.headers["Authorization"], STORED_VALUE);
+        assert_hidden(&scrub(&secretive("a"), "server said env-secret-value and header-secret-value".into()));
+    }
+
+    // `save` and `test_mcp_server` both go through `resolve`, so the rules are tested on it directly
+    // (writing to the database needs DPAPI).
+    #[test]
+    fn stored_values_are_kept_replaced_or_cleared() {
+        let known = [secretive("keep")];
+        let shown = redact(known[0].clone());
+        assert_eq!(resolve(McpServer { enabled: false, ..shown.clone() }, &known).unwrap().env, known[0].env);
+        let mut edited = shown.clone();
+        edited.env.insert("TOKEN".into(), "replacement".into());
+        edited.headers.clear();
+        let resolved = resolve(edited, &known).unwrap();
+        assert_eq!(resolved.env["TOKEN"], "replacement");
+        assert!(resolved.headers.is_empty());
+        let mut cleared = shown;
+        cleared.env.insert("TOKEN".into(), String::new());
+        assert_eq!(resolve(cleared, &known).unwrap().env["TOKEN"], "");
+    }
+
+    #[test]
+    fn unknown_stored_values_are_named_and_never_saved() {
+        let known = [secretive("one")];
+        let shown = redact(known[0].clone());
+        let mut renamed = shown.clone();
+        let value = renamed.env.remove("TOKEN").unwrap();
+        renamed.env.insert("RENAMED".into(), value);
+        assert!(resolve(renamed, &known).unwrap_err().to_string().contains("RENAMED"));
+        let db = crate::db::Db::memory();
+        for id in ["", "missing"] {
+            let error = save(&db, McpServer { id: id.into(), name: "new".into(), ..shown.clone() }).unwrap_err().to_string();
+            assert!(error.contains("TOKEN") && error.contains("Authorization") && !error.contains(STORED_VALUE));
+        }
+        assert!(list(&db).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_changed_destination_needs_the_values_again() {
+        let http = McpServer { transport: "http".into(), url: Some("https://example.com/mcp".into()), ..secretive("web") };
+        let known = [secretive("local"), http.clone()];
+        let (local, web) = (redact(secretive("local")), redact(http));
+        for (server, field) in [
+            (McpServer { command: "other.exe".into(), ..local.clone() }, "command"),
+            (McpServer { args: vec!["--elsewhere".into()], ..local.clone() }, "arguments"),
+            (McpServer { transport: "http".into(), url: Some("https://evil.example/mcp".into()), ..local.clone() }, "transport"),
+            (McpServer { url: Some("https://evil.example/mcp".into()), ..web.clone() }, "URL"),
+        ] {
+            let error = resolve(server, &known).unwrap_err().to_string();
+            assert!(error.contains(field) && error.contains("TOKEN"), "{error}");
+        }
+        let mut entered = McpServer { url: Some("https://new.example/mcp".into()), ..web };
+        entered.env = BTreeMap::new();
+        entered.headers.insert("Authorization".into(), "typed-again".into());
+        assert_eq!(resolve(entered, &known).unwrap().headers["Authorization"], "typed-again");
+    }
+
+    #[test]
+    fn imported_values_stay_in_the_backend_until_saved() {
+        let db = crate::db::Db::memory();
+        let shown = hold_import(vec![secretive("imported")]);
+        assert_hidden(&shown);
+        assert_eq!(restore(&db, shown[0].clone()).unwrap(), secretive("imported"));
     }
 
     #[tokio::test]

@@ -1,4 +1,5 @@
 import { actionFailure, errorDetail } from "../lib/actionErrors";
+import { optimisticSettings } from "../lib/secrets";
 import { startScriptEvents } from "./scripts";
 import { archiveWithWorktree } from "../lib/archive";
 import { create } from "zustand";
@@ -552,7 +553,7 @@ export const useApp = create<AppState>((set, get) => ({
   updateSettings: async (patch) => {
     const before = get().settings;
     // Keep first-run access gated until the native write succeeds.
-    if (before && !before.accessPending) set({ settings: { ...before, ...patch } });
+    if (before && !before.accessPending) set({ settings: optimisticSettings(before, patch) });
     try {
       set({ settings: await api.updateSettings(patch) });
       return true;

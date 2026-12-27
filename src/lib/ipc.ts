@@ -10,6 +10,9 @@ export interface EditorInfo {
   command: string;
 }
 
+/** What an outbound env or header value reads as; sending it back keeps the stored one. */
+export const MCP_STORED_VALUE = "__orbit_stored_value__";
+
 export interface McpServer {
   id: string;
   name: string;
@@ -712,7 +715,9 @@ export interface Settings {
   localProvider: "ollama" | "openai";
   /** Empty = the provider's default URL. */
   localUrl: string;
+  /** Write-only: always "" from the backend. Send a value to replace it, "" to clear it. */
   localApiKey: string;
+  localApiKeySet: boolean;
   localTimeoutSecs: number;
   localDefaultModel: string;
   /** Per-task model: "default" | "off" | "local:<model>". */

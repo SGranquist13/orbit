@@ -105,9 +105,30 @@ function ModelRow({ name, detail, backend }: { name: string; detail: string; bac
   );
 }
 
+/** The stored key is never sent back, so it can only be replaced or removed. */
+function ApiKey({ saved, onSaved }: { saved: boolean; onSaved: () => void }) {
+  const [replacing, setReplacing] = useState(false);
+  const commit = (localApiKey: string) => void save({ localApiKey }).then(() => { setReplacing(false); onSaved(); });
+  if (saved && !replacing) {
+    return (
+      <>
+        <span className="text-[12px] font-medium text-dim">Saved</span>
+        <Button variant="outline" aria-label="Replace API key" onClick={() => setReplacing(true)}>Replace</Button>
+        <Button variant="outline" aria-label="Remove API key" onClick={() => commit("")}>Remove</Button>
+      </>
+    );
+  }
+  return (
+    <>
+      <TextInput label="API key" type="password" value="" placeholder={saved ? "New key" : "none"} onCommit={commit} />
+      {saved && <Button variant="outline" onClick={() => setReplacing(false)}>Cancel</Button>}
+    </>
+  );
+}
+
 export function Models() {
   const s = useSettings();
-  const { status, loading, refresh, problem } = useLocalStatus([s?.localProvider, s?.localUrl, s?.localApiKey]);
+  const { status, loading, refresh, problem } = useLocalStatus([s?.localProvider, s?.localUrl, s?.localApiKeySet]);
   if (!s) return null;
   const openai = s.localProvider === "openai";
   const state = describe(s, status, loading);
@@ -157,7 +178,7 @@ export function Models() {
         </Row>
         {openai && (
           <Row label="API key" field="localApiKey" description="Optional. Stored in Orbit's settings database and sent only to this server.">
-            <TextInput label="API key" type="password" value={s.localApiKey} placeholder="none" onCommit={(v) => void save({ localApiKey: v })} />
+            <ApiKey saved={s.localApiKeySet} onSaved={() => void refresh()} />
           </Row>
         )}
         <Row label="Timeout" field="localTimeoutSecs" description="After this, a task falls back to its default (or is skipped). The first call after loading a model is slowest.">

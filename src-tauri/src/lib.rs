@@ -1225,12 +1225,12 @@ fn set_pins(state: State<AppState>, pins: Vec<String>) -> CmdResult<()> {
 
 #[tauri::command]
 fn list_mcp_servers(state: State<AppState>) -> CmdResult<Vec<mcp::McpServer>> {
-    mcp::list(&state.db()).map_err(err)
+    Ok(mcp::list(&state.db()).map_err(err)?.into_iter().map(mcp::redact).collect())
 }
 
 #[tauri::command]
 fn save_mcp_server(state: State<AppState>, server: mcp::McpServer) -> CmdResult<mcp::McpServer> {
-    mcp::save(&state.db(), server).map_err(err)
+    mcp::save(&state.db(), server).map(mcp::redact).map_err(err)
 }
 
 #[tauri::command]
@@ -1239,13 +1239,14 @@ fn delete_mcp_server(state: State<AppState>, id: String) -> CmdResult<()> {
 }
 
 #[tauri::command]
-async fn test_mcp_server(server: mcp::McpServer) -> CmdResult<mcp::ServerInfo> {
-    mcp::test(&server).await.map_err(err)
+async fn test_mcp_server(state: State<'_, AppState>, server: mcp::McpServer) -> CmdResult<mcp::ServerInfo> {
+    let server = mcp::restore(&state.db(), server).map_err(err)?;
+    mcp::test(&server).await.map_err(|e| mcp::scrub(&server, err(e)))
 }
 
 #[tauri::command]
 fn import_claude_mcp() -> CmdResult<Vec<mcp::McpServer>> {
-    mcp::import_claude().map_err(err)
+    mcp::import_claude().map(mcp::hold_import).map_err(err)
 }
 
 #[tauri::command]
@@ -1761,19 +1762,19 @@ fn open_in_editor(state: State<AppState>, path: String, editor: Option<String>) 
 }
 
 #[tauri::command]
-fn get_settings(state: State<AppState>) -> settings::Settings {
-    state.settings()
+fn get_settings(state: State<AppState>) -> settings::PublicSettings {
+    state.settings().public()
 }
 
 /// Merges `patch` (camelCase keys) into the settings, validates, persists, returns the result.
 /// Agent mode changes only take effect on new sessions, so idle ones are restarted.
 #[tauri::command]
-async fn update_settings(app: AppHandle, state: State<'_, AppState>, patch: serde_json::Value) -> CmdResult<settings::Settings> {
+async fn update_settings(app: AppHandle, state: State<'_, AppState>, patch: serde_json::Value) -> CmdResult<settings::PublicSettings> {
     let before = state.settings();
     let after = before.patched(&patch)?;
     state.db().save_access(&after).map_err(err)?;
     // Changes can come from the phone, the MCP server or tests, so every window reloads its copy.
-    let _ = app.emit("settings-changed", &after);
+    let _ = app.emit("settings-changed", after.public());
     if before.claude_permission_mode != after.claude_permission_mode || before.codex_sandbox != after.codex_sandbox || before.approvals_mode != after.approvals_mode || before.memory_enabled != after.memory_enabled {
         state.restart_idle_sessions();
     }
@@ -1786,7 +1787,7 @@ async fn update_settings(app: AppHandle, state: State<'_, AppState>, patch: serd
     if before.slack_enabled != after.slack_enabled {
         slack::apply(&app, &state).await;
     }
-    Ok(after)
+    Ok(after.public())
 }
 
 #[tauri::command]
@@ -1877,7 +1878,8 @@ fn set_setting(state: State<AppState>, key: String, value: String) -> CmdResult<
 
 /// The webview may only touch the keys the UI uses; secrets such as `remote_keypair` stay backend-only.
 fn check_setting_key(key: &str) -> CmdResult<()> {
-    const ALLOWED: [&str; 3] = [settings::KEY, "pinned_skills", "disabled_packs"];
+    // Not `app_settings`: the raw blob holds keys. The UI uses `get_settings` / `update_settings`.
+    const ALLOWED: [&str; 2] = ["pinned_skills", "disabled_packs"];
     if ALLOWED.contains(&key) {
         Ok(())
     } else {
@@ -2295,7 +2297,9 @@ mod tests {
     fn ui_cannot_read_secret_settings() {
         assert!(check_setting_key("remote_keypair").is_err());
         assert!(check_setting_key("remote_devices").is_err());
-        assert!(check_setting_key("app_settings").is_ok());
+        assert!(check_setting_key("app_settings").is_err());
+        assert!(check_setting_key("mcp_servers").is_err());
+        assert!(check_setting_key("pinned_skills").is_ok());
         assert!(check_setting_key("teammate_seen:chief").is_err());
         assert!(check_setting_key("random").is_err());
     }

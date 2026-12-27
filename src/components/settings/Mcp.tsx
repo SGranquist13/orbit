@@ -2,16 +2,16 @@ import { OrbitMcpServer } from "./OrbitMcpServer";
 import { LoaderCircle, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { confirmAction } from "../../lib/confirm";
-import { api, type McpServer } from "../../lib/ipc";
+import { api, MCP_STORED_VALUE, type McpServer } from "../../lib/ipc";
 import { useApp } from "../../stores/app";
 import { Button } from "../ui";
 import { Toggle } from "./controls";
 
-type Pair = { key: string; value: string };
+type Pair = { key: string; value: string; saved?: boolean };
 type Draft = { id: string; name: string; transport: "stdio" | "http"; command: string; args: string; env: Pair[]; url: string; headers: Pair[]; enabled: boolean };
 
 const blank = (): Draft => ({ id: "", name: "", transport: "stdio", command: "", args: "", env: [], url: "", headers: [], enabled: true });
-const pairs = (m: Record<string, string>): Pair[] => Object.entries(m).map(([key, value]) => ({ key, value }));
+const pairs = (m: Record<string, string>): Pair[] => Object.entries(m).map(([key, value]) => ({ key, value, saved: value === MCP_STORED_VALUE }));
 const toMap = (p: Pair[]) => Object.fromEntries(p.filter((x) => x.key.trim()).map((x) => [x.key.trim(), x.value]));
 const toDraft = (s: McpServer): Draft => ({ id: s.id, name: s.name, transport: s.transport, command: s.command, args: s.args.join("\n"), env: pairs(s.env), url: s.url ?? "", headers: pairs(s.headers), enabled: s.enabled });
 const toServer = (d: Draft): McpServer => ({
@@ -35,7 +35,17 @@ function PairRows({ label, rows, onChange }: { label: string; rows: Pair[]; onCh
       {rows.map((r, i) => (
         <div key={i} className="flex gap-1.5">
           <input aria-label={`${label} name`} className={`${field} w-[35%]`} value={r.key} placeholder="Name" onChange={(e) => onChange(rows.map((x, j) => (j === i ? { ...x, key: e.target.value } : x)))} />
-          <input aria-label={`${label} value`} type="password" autoComplete="off" className={`${field} flex-1`} value={r.value} placeholder="Value" onChange={(e) => onChange(rows.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
+          {r.value === MCP_STORED_VALUE ? (
+            <div className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2 text-[12px]">
+              <span className="text-mute">Saved</span>
+              <button aria-label={`Replace ${r.key} value`} className="text-[11.5px] text-mute hover:text-fg" onClick={() => onChange(rows.map((x, j) => (j === i ? { ...x, value: "" } : x)))}>Replace</button>
+            </div>
+          ) : (
+            <>
+              <input aria-label={`${label} value`} type="password" autoComplete="off" className={`${field} flex-1`} value={r.value} placeholder={r.saved ? "New value" : "Value"} onChange={(e) => onChange(rows.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
+              {r.saved && <button className="text-[11.5px] text-mute hover:text-fg" onClick={() => onChange(rows.map((x, j) => (j === i ? { ...x, value: MCP_STORED_VALUE } : x)))}>Keep saved</button>}
+            </>
+          )}
           <button aria-label="Remove row" className="text-mute hover:text-fg" onClick={() => onChange(rows.filter((_, j) => j !== i))}><X className="size-3.5" /></button>
         </div>
       ))}
@@ -115,7 +125,8 @@ export function Mcp({ onServers }: { onServers?: (rows: McpServer[]) => void } =
   };
   const doImport = async () => {
     try {
-      for (const c of candidates ?? []) if (picked.has(c.id)) await api.saveMcpServer({ ...c, id: "" });
+      // The id is how the backend finds the values it kept from the import.
+      for (const c of candidates ?? []) if (picked.has(c.id)) await api.saveMcpServer(c);
     } catch (e) { setError(String(e)); }
     setCandidates(null);
     void reload();

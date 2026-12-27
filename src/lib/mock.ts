@@ -1,4 +1,5 @@
 import { createOrchestratorMock, ORCHESTRATOR_COMMANDS } from "./orchestrator/mock";
+import { patchSettings, publicSettings, redactMcp, resolveMcp } from "./secrets";
 import { mockCodeCommand, mockHistoricalFile, simulateCodeTurn } from "./code/mock";
 import { mockReviewCommand } from "./review/mock";
 import { mockInsightsCommand } from "./insights/mock";
@@ -280,9 +281,11 @@ function mockStackPlan(id: string): StackPlan {
 }
 
 const mcpServers: McpServer[] = [
-  { id: "mcp-files", name: "files", transport: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "C:/code"], env: {}, url: null, headers: {}, enabled: true },
+  { id: "mcp-files", name: "files", transport: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "C:/code"], env: { API_TOKEN: "mock-value" }, url: null, headers: {}, enabled: true },
   { id: "mcp-docs", name: "docs", transport: "http", command: "", args: [], env: {}, url: "https://docs.acme.dev/mcp", headers: {}, enabled: true },
 ];
+
+let mcpImports: McpServer[] = [];
 
 function validateMcpServer(server: McpServer) {
   if (!/^[a-z0-9_-]+$/.test(server.name)) throw "MCP server name must match [a-z0-9_-]+";
@@ -623,6 +626,7 @@ let settings: Settings = {
   localProvider: "ollama",
   localUrl: "",
   localApiKey: "",
+  localApiKeySet: false,
   localTimeoutSecs: 60,
   localDefaultModel: "",
   modelSuggestions: "default",
@@ -1501,15 +1505,17 @@ export function installMockBackend() {
           return null;
         }
         case "list_mcp_servers":
-          return structuredClone(mcpServers);
+          return mcpServers.map(redactMcp);
         case "save_mcp_server": {
-          const server = structuredClone((args as { server: McpServer }).server);
+          let server = structuredClone((args as { server: McpServer }).server);
           validateMcpServer(server);
+          server = resolveMcp(server, [...mcpServers, ...mcpImports]);
           server.id ||= crypto.randomUUID();
           if (mcpServers.some((s) => s.name === server.name && s.id !== server.id)) throw "An MCP server with that name already exists";
           const index = mcpServers.findIndex((s) => s.id === server.id);
           if (index < 0) mcpServers.push(server); else mcpServers[index] = server;
-          return structuredClone(server);
+          mcpImports = mcpImports.filter((s) => s.id !== server.id);
+          return redactMcp(server);
         }
         case "delete_mcp_server": {
           const index = mcpServers.findIndex((s) => s.id === id);
@@ -1519,10 +1525,12 @@ export function installMockBackend() {
         case "test_mcp_server": {
           const server = (args as { server: McpServer }).server;
           validateMcpServer(server);
+          resolveMcp(server, [...mcpServers, ...mcpImports]);
           return { name: server.name, version: "1.0.0-mock" };
         }
         case "import_claude_mcp":
-          return structuredClone(mcpServers).map((s) => ({ ...s, id: crypto.randomUUID() }));
+          mcpImports = structuredClone(mcpServers).map((s) => ({ ...s, id: crypto.randomUUID() }));
+          return mcpImports.map(redactMcp);
         case "set_workspace_mcp_servers": {
           const w = workspaces.find((x) => x.id === id);
           if (!w) throw "Workspace not found";
@@ -1790,9 +1798,9 @@ export function installMockBackend() {
         }
         case "set_pair":
           settings = { ...settings, pairWorkspaces: { ...settings.pairWorkspaces, [(args as { workspaceId: string }).workspaceId]: (args as { on: boolean }).on } };
-          return settings;
+          return publicSettings(settings);
         case "get_settings":
-          return settings;
+          return publicSettings(settings);
         // `found` behaves as if the startup check already ran.
         case "update_status": return mockUpdateStatus(true);
         case "update_check":
@@ -1828,7 +1836,7 @@ export function installMockBackend() {
           }
           for (const key of ["orchestratorClaudeModel", "orchestratorCodexModel", "orchestratorReviewClaudeModel", "orchestratorReviewCodexModel"] as const) if (patch[key] !== undefined && !patch[key]?.trim()) throw `invalid ${key}`;
           if (patch.modelOrchestratePlan !== undefined && patch.modelOrchestratePlan !== "default" && !/^local:.+/.test(patch.modelOrchestratePlan)) throw "invalid modelOrchestratePlan";
-          settings = { ...settings, ...patch };
+          settings = patchSettings(settings, patch);
           if (patch.branchPrefix !== undefined) {
             const p = patch.branchPrefix.trim().replace(/[^A-Za-z0-9/_-]/g, "-").replace(/^[/-]+|[/-]+$/g, "");
             settings.branchPrefix = p ? `${p}/` : "";

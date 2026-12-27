@@ -69,7 +69,7 @@ pub fn set_pair(
     state: State<AppState>,
     workspace_id: String,
     on: bool,
-) -> Result<crate::settings::Settings, String> {
+) -> Result<crate::settings::PublicSettings, String> {
     let mut settings = state.settings();
     state
         .db()
@@ -83,7 +83,7 @@ pub fn set_pair(
             &serde_json::to_string(&settings).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
-    Ok(settings)
+    Ok(settings.public())
 }
 
 fn start_context(state: &AppState, id: &str) -> Start {

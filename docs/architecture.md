@@ -65,7 +65,7 @@ Each file opens with a `//!` header; read it before editing. Settings live in `s
 - `linear.rs`, `slack.rs`, `integrations.rs`: issue and chat intake. Tokens are stored outside the settings blob; the UI only sees "set" and the last four characters. Slack only accepts allowlisted channels.
 - `debug_paste.rs`: score a pasted stack trace against each repo's files.
 - `insights.rs`: outcomes, postmortems, weekly digest. `transcript_search.rs`: search all events. `run_export.rs`: inert HTML export of a run.
-- `mcp_server.rs`: Orbit as a loopback-only, token-protected MCP server. (`mcp.rs` is the other direction: servers given to agents.)
+- `mcp_server.rs`: Orbit as a loopback-only, token-protected MCP server. (`mcp.rs` is the other direction: servers given to agents. Env and header values go out as `STORED_VALUE` and come back through `restore` for save and test.)
 - **Removed: teammates, Chief, hand-offs.** Older databases still hold their tables and columns, unused; `migrate` in `db.rs` switches off routines a teammate owned. Don't reuse the `teammate_*` table names.
 - What's cooking shares the project filter and actions with Board. `src/lib/kitchen.ts` assigns each task a station. `Kitchen.tsx` combines summaries, plans, approvals, changes, splits, goals, pull requests, archives and backlog. Turn start times come from the current session's visible events in `db.rs`. `src/lib/matrix.ts` derives counts from explicit steps, checks or parts. `SignalMatrix.tsx` shares one animation loop across visible, moving signals and stops it for reduced motion.
 - Board and bulk actions are UI only: `Board.tsx`, `BulkBar.tsx`, `lib/board.ts`.
@@ -73,5 +73,6 @@ Each file opens with a `//!` header; read it before editing. Settings live in `s
 Mocks for newer features live beside them (`src/lib/insights/mock.ts`, `src/lib/orchestrator/mock.ts`, `src/lib/review/mock.ts`) and are wired into `src/lib/mock.ts`.
 
 - diagnostics.rs logs timestamps and fixed lifecycle labels only, rotates at 128 KiB and filters both files again for Settings > Data and palette clipboard export.
+- Saved keys are write-only outside the backend: every outbound `Settings` is `Settings::public()` (`get_settings`, `update_settings`, `settings-changed`, `set_pair`); `src/lib/secrets.ts` gives the store and mock the same rules.
 - secrets.rs protects app settings (including the local API key), integration tokens, mobile identity, MCP bearer and MCP configurations with user-scoped DPAPI at the Db settings boundary and in migration snapshots.
 - db.rs uses SQLite user_version. Bump SCHEMA_VERSION for schema changes. Before upgrading, VACUUM INTO snapshots existing state under state.db.backups (last three), then schema and version commit together.

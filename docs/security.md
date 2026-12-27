@@ -18,6 +18,17 @@ New installations require an access choice. Existing installations retain their 
 
 [Startup](../src-tauri/src/lib.rs) uses the Orbit home (normally ~/.orbit, overridable with ORBIT_HOME). [SQLite](../src-tauri/src/db.rs) retains conversations, settings and workspace history. Upgrades keep three snapshots. [DPAPI](../src-tauri/src/secrets.rs) protects selected settings under the current Windows account. Transcripts, [attachments](../src-tauri/src/images.rs), worktrees and [generated MCP configuration](../src-tauri/src/mcp.rs) can contain readable sensitive data. Protect the entire directory. [Diagnostics](../src-tauri/src/diagnostics.rs) keep fixed event labels and timestamps. Review [HTML exports](../src-tauri/src/run_export.rs) before sharing.
 
+## Saved keys and the interface
+
+The local model API key and MCP environment and header values are write-only for the interface. [Settings](../src-tauri/src/settings.rs) leave the backend with a blank key and `localApiKeySet`; [MCP servers](../src-tauri/src/mcp.rs) leave with a "stored value" marker, and imported values stay in the backend until saved. A stored MCP value is not applied after the transport, URL, command or arguments change. The webview cannot read or write the raw settings entry.
+
+Limits:
+
+- MCP URLs and arguments can hold secrets and stay visible. Put secrets in environment or header values.
+- Added or edited environment variables and headers do not count as a changed destination, although some (for example a proxy variable) can redirect a program that receives a stored value.
+- Changing the local model server URL keeps the saved API key, which is then sent to the new URL.
+- The interface can still start terminals and commands as your Windows user, so this does not contain a compromised window.
+
 To remove local data, first preserve uncommitted work, revoke devices and tokens, stop agents and close Orbit. Remove managed worktrees through Git, then remove the verified Orbit home including backups and any separate exports. Clear WebView site storage for [local preferences](../src/lib/theme.ts). This leaves external repositories, provider records, CLI credentials and copies held elsewhere for separate removal. See [workspace lifecycle](../src-tauri/src/lib.rs), [Git operations](../src-tauri/src/git.rs) and [mobile revocation](../src-tauri/src/remote/mod.rs).
 
 The [release workflow](../.github/workflows/release.yml) generates [a lockfile inventory and SHA-256 checksums](../scripts/sbom.ts). The inventory includes optional and build packages. Checksums alone cannot authenticate the publisher.
