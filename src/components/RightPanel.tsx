@@ -156,8 +156,9 @@ function ShipSection({ ws }: { ws: Workspace }) {
     return () => window.clearInterval(t);
   }, [pr, ws.id]);
 
-  if (problem) return <div className="space-y-2 px-4 py-3">
-    <p role="alert" className="selectable max-h-32 overflow-auto whitespace-pre-wrap break-words text-xs text-bad">{problem}</p>
+  // gh says what to do next on its last lines, so the box grows with the message before it scrolls.
+  if (problem) return <div className="shrink-0 space-y-2 px-4 py-3">
+    <p role="alert" className="selectable max-h-[45vh] overflow-auto whitespace-pre-wrap break-words text-xs text-bad">{problem}</p>
     <Button variant="outline" onClick={() => void useApp.getState().refreshPr(ws.id, true)}>Retry</Button>
   </div>;
 
