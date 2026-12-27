@@ -115,6 +115,7 @@ export function Palette() {
           <Command.Group heading="Insights" className={heading}>
             {selected && <Command.Item className={item} value="Why did this run go wrong? Postmortem" onSelect={run(() => openPostmortem(selected.id))}>Why did this run go wrong?</Command.Item>}
             <Command.Item className={item} value="Outcomes and prompt analytics" onSelect={run(() => { try { sessionStorage.setItem("usage:tab", "outcomes"); } catch { /* storage unavailable */ } window.dispatchEvent(new Event("orbit-usage-outcomes")); openSettingsAt("usage"); })}>Outcomes and prompt analytics</Command.Item>
+            <Command.Item className={item} value="Copy diagnostics" onSelect={run(() => void api.diagnostics().then(text => navigator.clipboard.writeText(text)).catch(e => useApp.getState().setError(String(e))))}>Copy diagnostics</Command.Item>
             <Command.Item className={item} value="Weekly digest settings" onSelect={run(() => openSettingsAt("general"))}>Weekly digest settings</Command.Item>
             <Command.Item className={item} value="Orbit MCP server settings" onSelect={run(() => openSettingsAt("mcp"))}>Orbit MCP server settings</Command.Item>
           </Command.Group>

@@ -965,6 +965,7 @@ export const api = {
   previewSchedule: (schedule: Schedule, count = 3) => invoke<number[]>("preview_schedule", { schedule, count }),
   listEditors: () => invoke<EditorInfo[]>("list_editors"),
   openInEditor: (path: string, editor?: string) => invoke<void>("open_in_editor", { path, editor: editor ?? null }),
+  diagnostics: () => invoke<string>("copy_diagnostics"),
   getSettings: () => invoke<Settings>("get_settings"),
   updateSettings: (patch: Partial<Settings>) => invoke<Settings>("update_settings", { patch }),
   localModelsStatus: () => invoke<LocalStatus>("local_models_status"),

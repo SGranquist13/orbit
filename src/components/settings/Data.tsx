@@ -16,6 +16,7 @@ function formatBytes(n: number) {
 }
 
 export function Data() {
+  const [copied, setCopied] = useState(false);
   const { info } = useEnvironment();
   const repos = useApp((s) => s.repos);
   const [archived, setArchived] = useState<Workspace[] | null>(null);
@@ -86,6 +87,15 @@ export function Data() {
 
   return (
     <>
+      <Row label="Diagnostics" description="App version, platform and recent turn times and outcomes. Prompts, paths and credentials are excluded.">
+        <Button onClick={async () => {
+          setCopied(false);
+          try {
+            await navigator.clipboard.writeText(await api.diagnostics());
+            setCopied(true);
+          } catch (e) { setError(`Could not copy diagnostics. Check clipboard access and try again. ${String(e)}`); }
+        }}>{copied ? "Diagnostics copied" : "Copy diagnostics"}</Button>
+      </Row>
       <Row label="Orbit home" description={<span className="selectable">{info?.orbitHome ?? "Locating…"}</span>}>
         <Button variant="outline" disabled={!info} onClick={() => info && void revealItemInDir(info.orbitHome).catch(() => {})}>
           <FolderOpen className="size-3.5" /> Open folder

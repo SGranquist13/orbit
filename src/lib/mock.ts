@@ -1582,6 +1582,7 @@ export function installMockBackend() {
           return settings;
         case "get_settings":
           return settings;
+        case "copy_diagnostics": return "Orbit mock\n0 startup\n";
         case "update_settings": {
           const patch = (args as { patch: Partial<Settings> }).patch;
           for (const [k, v] of Object.entries(patch)) {

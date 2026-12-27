@@ -9,6 +9,7 @@ mod turn_checks;
 mod goals;
 mod code;
 mod db;
+mod diagnostics;
 mod secrets;
 mod transcript_search;
 mod run_export;
@@ -184,6 +185,7 @@ fn emit_workspace(app: &AppHandle, ws: &Workspace) {
 
 /// Handles one normalized event: persist, update workspace status, notify, forward to UI.
 fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent) {
+    diagnostics::record(&state.home, &ev);
     // Account data never enters workspace history or the workspace/mobile event stream.
     if let AgentEvent::RateLimits(limits) = &ev {
         let mut store = relock(&state.rate_limits);
@@ -1937,6 +1939,7 @@ pub fn run() {
             if let Err(e) = skills::install_builtin(&home) {
                 eprintln!("failed to install shipkit: {e}");
             }
+            diagnostics::startup(&home);
             let rate_limits = Mutex::new(usage::RateLimitStore::load(&db));
             let state: AppState = Arc::new(Inner { db: Mutex::new(db), rate_limits, sessions: Mutex::default(), role_notices: Mutex::default(), home });
             transcript_search::start(state.clone());
@@ -1960,6 +1963,7 @@ pub fn run() {
         })
         .invoke_handler({
             let normal: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+              diagnostics::copy_diagnostics,
             insights::insights_report, insights::run_postmortem, insights::postmortem_save, insights::weekly_digest_get, insights::weekly_digest_dismiss,
             mcp_server::mcp_server_status, mcp_server::mcp_server_regenerate,
             targets::list_targets, targets::save_target, targets::delete_target, targets::test_target,

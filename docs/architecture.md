@@ -66,5 +66,6 @@ Each file opens with a `//!` header; read it before editing. Settings live in `s
 
 Mocks for newer features live beside them (`src/lib/insights/mock.ts`, `src/lib/orchestrator/mock.ts`, `src/lib/review/mock.ts`) and are wired into `src/lib/mock.ts`.
 
+- diagnostics.rs logs timestamps and fixed lifecycle labels only, rotates at 128 KiB and filters both files again for Settings > Data and palette clipboard export.
 - secrets.rs protects app settings (including the local API key), integration tokens, mobile identity, MCP bearer and MCP configurations with user-scoped DPAPI at the Db settings boundary and in migration snapshots.
 - db.rs uses SQLite user_version. Bump SCHEMA_VERSION for schema changes. Before upgrading, VACUUM INTO snapshots existing state under state.db.backups (last three), then schema and version commit together.
