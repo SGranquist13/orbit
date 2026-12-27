@@ -36,7 +36,7 @@ export function SetupRow({ wsId }: { wsId: string }) {
         <span className={cn("text-[12px] font-medium", failed ? "text-bad" : running ? "text-fg" : "text-mute")}>{title}</span>
         {!running && !failed && <span className="size-1.5 rounded-full bg-ok" />}
         <span className="flex-1" />
-        <span className="text-[11px] tabular-nums text-mute">{log.lines.length ? `${log.lines.length} lines` : ""}</span>
+        <span className="text-[11px] tabular-nums text-mute">{log.lines.length ? `${log.lines.length} line${log.lines.length === 1 ? "" : "s"}` : ""}</span>
       </button>
       {failed && <p className="relative mt-1 pl-5 text-[11.5px] text-mute">The agent was told, so it can look at the output and carry on.</p>}
       {(open || failed) && (
