@@ -2,8 +2,14 @@
 
 ## Unreleased
 
-Agents that remember, keep going until the job is done and work together, plus a fleet board, stacked PRs, approvals, remote workspaces and more.
+Track active agents in What's cooking, start tasks from New chat and decide what agents can do before the first run.
 
+- Preview — What's cooking (Alt+4) groups requests, failures, running tasks, work ready for review and the queue. Dot patterns show changes in activity and respect reduced motion. Switch to Board with Alt+8.
+- Preview — New chat puts project, model, issue and split controls beside the prompt. Pin frequent workspaces, search commands and chats together, find previous work in Inbox → Library and manage tools from Plugins.
+- Preview — Paper and Void have separate surface and text colours. The composer shows the current access level and lets you change models between turns.
+- Preview — New installations require an access choice. Existing installations keep their settings. Slack and automatic review comment tasks start with limited permissions unless explicitly allowed to use the normal access setting.
+- Preview — Windows protects selected credentials with DPAPI. Database upgrades retain snapshots. Settings can copy local diagnostics.
+- Preview — Long conversations load in pages. Failed sends preserve drafts, and interrupted split tasks can recover after a restart.
 - Removed: AI teammates, Chief and hand-off chips. Use roles on a workspace, or split a task into parts. A routine that belonged to a teammate is switched off so you can review it before turning it back on.
 - Preview: memory. Your notes and each repository's notes reach every Claude and Codex agent; after a substantial turn Orbit suggests new notes for you to approve (Memory view, Alt+7).
 - Preview: hand-off brief. New session starts the next agent with the goal, decisions, what's done and what's left, and the inbox suggests a fresh session when context is almost full.

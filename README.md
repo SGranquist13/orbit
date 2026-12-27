@@ -22,7 +22,12 @@ Every task gets its own git worktree, branch and agent. You get one inbox for al
 
 <br/>
 
-<img src="docs/screenshot.png" alt="Orbit: a workspace with an agent's fix, its PR, attached folders and skill chips; the sidebar lists the fleet across three repos" width="900" />
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/dashboard-light.png" />
+  <img src="docs/screenshot.png" alt="What's cooking dashboard showing two approval requests, two failures, four running agents, four tasks ready for review and six queued tasks" width="1080" />
+</picture>
+
+*Development preview with example projects. [Dark dashboard](docs/screenshot.png) · [Light dashboard](docs/dashboard-light.png) · [New chat](docs/new-chat-light.png) · [Workspace](docs/chat.png)*
 
 </div>
 
@@ -30,37 +35,40 @@ Every task gets its own git worktree, branch and agent. You get one inbox for al
 
 Coding agents are good enough to work in parallel, but a terminal per agent doesn't scale. You lose track of which one is waiting on you, they trample each other's files, and every finished task still needs the same commit, push, PR, CI and merge routine.
 
-Orbit is the control room for that workflow:
-
-- **Isolation by default.** Each workspace is a real git worktree on its own branch. Ten agents can work on one repo without touching each other or your checkout.
-- **Attention, not tabs.** An inbox shows only the sessions that need you: finished, failed, asking a question, or blocked by red CI. Each comes with suggested replies you can send in one keystroke.
-- **Built for shipping.** Commit, push, draft PR, checks, Fix CI, review comments and merge, all from one panel. Orbit runs your checks before anything leaves your machine.
-
-Agents write the code; Orbit keeps the fleet organised and moving. When you want to see exactly what an agent is doing, the built-in **Code view** follows its edits live.
+- **Separate worktrees.** Each task has its own branch and working directory. You can compare two approaches while your checkout stays on the branch you're using.
+- **One inbox.** Find the agents waiting for a decision, a failed check or a review. Open a task to see its last message and changes.
+- **A path to a pull request.** Review the diff, run project checks, push a branch and follow CI from the Ship panel.
 
 ## How it works
 
-```
-  New workspace ─▶ worktree + branch ─▶ agent works ─▶ Inbox: "needs you" ─▶ Ship ─▶ PR ─▶ CI ─▶ merge
-  (Ctrl+N)         ~/.orbit/worktrees    Claude/Codex   reply, or hand off       checks first     auto-archive
-```
-
-1. **Start a task** from a prompt, a GitHub issue, or a routine. Orbit creates a worktree and branch and starts the agent, running Claude Code or Codex, on your existing CLI login.
-2. **Keep working** while it runs. Start more. The sidebar shows every workspace's status and diff at a glance.
-3. **Answer the inbox** when something needs you: approve a plan, reply to a question, or hand the work to a reviewer.
-4. **Ship** when it's done: Orbit runs your checks, squashes its save points, opens a draft PR, watches CI, fixes failures and merges. Then it cleans up the worktree.
+1. **Start a task** from a prompt, a GitHub issue or a routine. Orbit uses your existing Claude Code or Codex CLI login.
+2. **Check progress** in What's cooking (`Alt+4` in the development preview). The counts jump to the work that needs you, running agents, finished tasks, the queue and recent history.
+3. **Open a workspace** to read the conversation, inspect changes or steer the agent. Review (`Alt+6`) brings local changes and pull requests into one queue.
+4. **Open Ship** to check the branch, create a draft pull request and follow checks, comments and merge status.
 
 ## Quick start
 
 1. **Install the prerequisites:** [Claude Code](https://claude.com/claude-code) and/or the [Codex CLI](https://github.com/openai/codex), logged in, plus `git`. For the GitHub features, also install the [GitHub CLI](https://cli.github.com) (`gh auth login`).
-2. **Download** `Orbit_x.y.z_x64-setup.exe` from [Releases](https://github.com/SGranquist13/orbit/releases/latest) and run it.
-   > The installer isn't code-signed yet, so Windows SmartScreen will warn you. Click **More info → Run anyway**.
-3. **Add a repository** (bottom-left of the sidebar) and press **Ctrl+N** to start your first workspace.
-4. Give it a task, switch to something else, and come back when the **Inbox** (Alt+1) says it's done.
+2. **Download** the Windows installer from [Releases](https://github.com/SGranquist13/orbit/releases/latest). Check its origin before running it. Unsigned builds may trigger a Windows warning.
+3. **Add a repository** from the sidebar. Press **Ctrl+N**, choose a project and agent, enter a task and press **Ctrl+Enter**.
+4. **Open Inbox** with **Alt+1** to see which tasks need attention.
 
-> Want to look around without agents or accounts? Run the UI in mock mode (see [Build from source](#build-from-source)).
+### Trying the development preview
+
+The screenshots show the current source build. See the [changelog](CHANGELOG.md) for what's changed since the latest installer. To explore with sample data, run the [UI mock](#build-from-source). It needs no provider login.
+
+On a new desktop installation of this build, choose **Ask before risky actions**, **Accept edits** or **Full access** before starting an agent. Orbit checks for Git and the agent tools. Existing installations keep their access settings. Check the access label under the composer before sending a task.
 
 ## Features
+
+### New chat and navigation (preview)
+
+- **New chat** (`Ctrl+N`) lets you choose a model, split a task into parts or start from an issue. Open **Options** for a role, template, goal or delayed start. Leave the prompt empty to create an idle workspace.
+- Right-click a workspace to **pin** it above Recents. Open **Search** for commands and workspaces, or type `?` there to search conversations.
+- **What's cooking** (`Alt+4`) puts approvals and failures first. Active cards show the latest activity and progress when a plan, goal check or split provides a total. Use the arrow keys to move between tasks. Choose a project and switch to **Board** (`Alt+8`) to see the same project as columns.
+- **Inbox → Library** finds finished and archived workspaces. **Plugins** brings skills, installed packs and MCP servers together.
+
+![New chat in the light theme with project and model selectors, Split into parts, Start from issue and Options](docs/new-chat-light.png)
 
 ### Fleet of workspaces
 - One **git worktree + branch per task**. Claude Code and Codex run side by side, with streaming chat, tool-call groups, interrupt, and resume after restart.
@@ -69,6 +77,10 @@ Agents write the code; Orbit keeps the fleet organised and moving. When you want
 - **Profiles:** Builder, Debugger, Planner, Reviewer, Shipper, Ticket writer. Read-only roles are **enforced**, not just prompted.
 - **Attach folders** (read-only or editable) and discover related projects (package.json, Cargo.toml, pyproject, go.mod), so agents can work across repos.
 - **Context meter** per session, with Compact and New session; per-turn tokens and cost, and a usage report.
+
+The preview composer puts attachments, goals, scheduling and skills under **+**. Use **Agent** to choose a role or open access settings. Change the model between turns, type `/` for skills or `#` for templates.
+
+![A workspace with the chat, a paused goal, branch changes and a failing check in Ship](docs/chat.png)
 
 ### Attention inbox
 - Workspaces that finished, failed, asked something, have failing checks or need a sync.
@@ -97,7 +109,7 @@ Agents write the code; Orbit keeps the fleet organised and moving. When you want
 - **Preflight:** before shipping, checks boundary changes against their consumers in this repo and attached folders.
 
 ### Skills
-- Install **skill packs** from any git URL; they use the standard Claude plugin layout. `/` autocomplete, pinned skill chips, palette entries.
+- Install **skill packs** from any git URL; they use the standard Claude plugin layout. `/` autocomplete, pinned skills, palette entries.
 - Bundled **shipkit** pack: `ship`, `preflight`, `fix-ci`, `address-comments`, `rebase`, `write-ticket`, `start-issue`.
 - Codex can run the same packs too: Orbit inlines the skill for it.
 
@@ -111,10 +123,12 @@ VS Code keybindings throughout, including the editor and `Ctrl+K` chords.
 | Shortcut | Action | Shortcut | Action |
 |---|---|---|---|
 | `Ctrl+Shift+P` / `F1` | Command palette | `Ctrl+Shift+G` | Ship panel |
-| `Ctrl+N` | New workspace | `Ctrl+1…9` | Jump to workspace |
+| `Ctrl+N` | New chat | `Ctrl+1…9` | Jump to workspace |
 | `Alt+1` | Inbox | `Alt+2` | Code view |
 | `Alt+3` | Routines | `Alt+5` | Issues |
-| `Ctrl+P` | Quick open file | | |
+| `Alt+4` | What's cooking | `Alt+8` | Board |
+| `Ctrl+P` | Quick open file | `Alt+7` | Memory |
+| `Ctrl+K Ctrl+F` | Search transcripts | `Ctrl+,` | Settings |
 | `Ctrl+B` | Toggle sidebar | `Ctrl+K Z` | Focus mode |
 | `Ctrl+K Ctrl+T` | Dark / light theme | `Esc` | Stop the running turn |
 | `Ctrl+Shift+Space` | Dictate (hold to talk) | `Alt+6` | Review |
@@ -141,16 +155,16 @@ bun run app:build    # build the Windows installer (NSIS)
 bun run dev          # UI-only mock mode at http://localhost:1420: no agents, repos or accounts needed
 ```
 
+With the UI mock running, open [the busy dashboard](http://localhost:1420/?dashboard=busy). Replace `busy` with `empty`, `single` or `long` to try the other examples. These examples are confined to the development mock.
+
 `scripts/cargo.cmd` and `scripts/tauri.cmd` put the MSVC toolchain on PATH. They use `cl.exe` if it's already there; otherwise the `vcvars64.bat` named by `VCVARS`; otherwise they find Visual Studio with `vswhere`, preferring VS 2022.
 
 ## Privacy and security
 
-- **Local only, no telemetry.** Orbit has no analytics or crash reporting. Its own network traffic is limited to the agent CLIs it launches, `git` and `gh`, an optional local-model server you configure, Expo push notifications if you pair a phone (device name and status only), and the voice models when you choose to download them (from Hugging Face and GitHub, checked against pinned hashes).
-- **Voice stays on your computer.** Your audio is recognised and spoken locally and never uploaded or saved. Only the optional tidy-up sends text: the transcript, to the model you pick in Settings → Models.
-- **Your data stays in `~/.orbit`:** the state database, worktrees and skill packs. Your repositories aren't copied; workspaces are worktrees of them.
-- **Agents run unattended by default**, inside their worktree: Claude with `bypassPermissions`, Codex with `danger-full-access`. They can run anything your user can. To tighten that, go to **Settings → Agents** (Claude "Accept edits", Codex "workspace-write"). Read-only profiles are always enforced, and agents are stopped with Orbit even if it crashes.
-- **Skill packs are code.** Only install packs you trust.
-- Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
+- **Agent permissions.** A worktree separates Git changes. Full access lets a process run commands and change files outside the worktree. Review **Settings → Agents** and use a read-only role for inspection. Approval rules apply to actions forwarded by the CLI.
+- **Storage.** Orbit normally keeps worktrees, messages and settings in `~/.orbit`. The development build uses Windows DPAPI for selected credentials and keeps up to three database snapshots during upgrades. Transcripts, attachments and generated configuration can still contain sensitive information.
+- **Network activity.** Agent CLIs use your provider accounts. Git, GitHub, model servers, integrations, remote targets, voice model downloads and paired devices can send or receive data. Speech processing runs locally. Optional transcript cleanup uses the configured model.
+- **Third-party code.** Inspect skill packs, project scripts and MCP servers before enabling them. See [the trust model and data handling guide](docs/security.md) and [private vulnerability reporting](SECURITY.md).
 
 ## FAQ
 
@@ -158,18 +172,18 @@ bun run dev          # UI-only mock mode at http://localhost:1420: no agents, re
 
 **Does it replace my editor?** It doesn't have to. The Code view is good for watching agents and quick edits, and every workspace is a normal folder on disk you can open in your own editor.
 
-**Can agents break my checkout?** They work in separate worktrees on their own branches. Your main checkout is never touched, and archiving asks before discarding uncommitted work.
+**Can agents change files outside their worktree?** Yes, depending on the permissions you grant. Check the access setting and any attached folders before you start.
 
 **What does it cost?** Orbit is free and MIT-licensed. Agent usage is billed by Anthropic or OpenAI through your own accounts. The context meter and usage report show what each session spent.
 
 **Can I use local models?** Utility tasks (suggestions, commit messages, PR drafts, summaries) can run on Ollama or any OpenAI-compatible server (Settings → Models). Running whole agent sessions on local models is experimental.
 
-**How well is it tested?** Every release is verified with an end-to-end suite that drives the real app with real Claude and Codex agents, a second suite against real GitHub PRs, CI and issues, and Rust unit tests. [FEATURES.md](FEATURES.md) lists what's available, what's in preview, and the roadmap.
+**How do I tell which features have been verified?** [FEATURES.md](FEATURES.md) distinguishes released features from previews that are still being tested. Browser screenshots use simulated projects and agents.
 
 ## Roadmap
 
 Next up:
-- Switch the agent or model of an existing workspace
+- Switch the agent provider of an existing workspace
 - Your own Claude plugins and repo-local skills in `/` autocomplete
 - Shipping linked PRs across repositories
 - Signed installer, and macOS and Linux builds

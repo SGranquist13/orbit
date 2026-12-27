@@ -87,9 +87,9 @@ Run the checks that match your change before saying it is done: UI changes need 
 - **All UI text is Inter** (400 body, 500 UI labels, 600 headings; `tabular-nums` for numbers). JetBrains Mono only for literal code: code blocks, inline code, tool commands/paths, tool output. Never `font-mono` on chrome (labels, chips, keys, badges). Keep weights restrained; no font-bold in UI chrome. Spacing, radii, surfaces and buttons follow docs/design.md, which wins over older styling in the code.
 - Use the theme tokens (`bg-panel`, `text-mute`, `border-line-strong`, `bg-run`, …), never raw hex in components.
 - Dither (`src/lib/dither.tsx` + `.dither-*` utilities in `index.css`) is a 1-bit Bayer mask; colour comes from the element's background (`bg-run` for running). docs/design.md says where it may be used; never behind body text.
-- Brand mark: `src/assets/orbit.png` (the user's dithered black hole). `OrbitMark` (ui.tsx) for small sizes, `OrbitHero` for the start page (planet orbiting, passes behind the horizon). `.orbit-art` blends it onto either theme. App icons: `bunx tauri icon src/assets/orbit.png -o src-tauri/icons`.
+- Brand mark: `src/assets/orbit.png` (the user's dithered black hole). `OrbitMark` (ui.tsx) for small sizes, `OrbitHero` for the start page (planet orbiting, passes behind the horizon). Paper retains the dark core and light ring. The sidebar uses a simplified silhouette. App icons: `bunx tauri icon src/assets/orbit.png -o src-tauri/icons`.
 - Every new action gets a palette entry (`Palette.tsx`); frequent ones get a shortcut.
-- Agents run unattended in their worktree by default (Claude `bypassPermissions`, Codex `never`/`danger-full-access`); Settings > Agents can tighten this to Accept edits / workspace-write. Read-only profiles are always enforced regardless.
+- New installs require an access choice before any agent starts. Existing installs keep saved permissions. Preserve the read-only profile and automation limits in the backend. Settings > Agents controls access and approvals.
 - Every behaviour is adjustable in Settings, with no dead toggles.
 - Check new UI at the minimum window size, 960x600, and in both themes.
 
