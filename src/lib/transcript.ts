@@ -119,13 +119,15 @@ export function fold(events: StoredEvent[]): Block[] {
         break;
       case "turnCompleted":
         lastTurnSeq = seq;
+        // Claude prints a failure as a reply and again as the turn's error. Show it once.
+        if (ev.isError && last?.kind === "assistant" && last.text.trim() === ev.error?.trim()) blocks.pop();
         blocks.push({
           kind: "turnEnd",
           key,
           durationMs: ev.durationMs,
           costUsd: ev.costUsd,
           tokens: turnTokens,
-          error: ev.isError ? (ev.error ?? "Turn failed") : null,
+          error: ev.isError ? withNextStep(ev.error ?? "Turn failed") : null,
           interrupted: !!ev.interrupted,
         });
         turnTokens = null;
@@ -134,7 +136,8 @@ export function fold(events: StoredEvent[]): Block[] {
         blocks.push({ kind: "error", key, message: ev.message });
         break;
       case "exited":
-        if (ev.code !== null && ev.code !== 0) {
+        // A turn cut short by this exit already says so, with the same output.
+        if (ev.code !== null && ev.code !== 0 && !(last?.kind === "turnEnd" && last.error?.startsWith("The agent exited ("))) {
           blocks.push({
             kind: "error",
             key,
@@ -145,6 +148,18 @@ export function fold(events: StoredEvent[]): Block[] {
     }
   }
   return blocks;
+}
+
+/** Adds what to do next to an agent failure that doesn't say. */
+export function withNextStep(error: string): string {
+  const step = /authenticat|401 |invalid api key|not logged in|oauth/i.test(error)
+    ? "Sign in again in a terminal (run claude or codex), then send your message again."
+    : /hit your (usage )?limit|usage limit|rate.?limit|\b429\b/i.test(error)
+      ? "Send it again after the limit resets, or switch to the other agent."
+      : error.startsWith("The agent exited (")
+        ? "Send a message to try again with a new agent process."
+        : "";
+  return step ? `${error}\n${step}` : error;
 }
 
 /** Tokens a turn added: input + output + cache writes (cache re-reads excluded, see lib/usage.ts). */

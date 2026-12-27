@@ -94,3 +94,18 @@ test("pair notes fold into a quiet block, including after completion", () => {
   expect(blocks[0]).toEqual({ kind: "pairNotes", key: "2", notes: [...notes, ...notes] });
   expect(notes).toHaveLength(1);
 });
+
+test("a failed turn is shown once, with a next step", () => {
+  const failed = (error: string) => ({ type: "turnCompleted" as const, durationMs: null, costUsd: null, isError: true, error });
+  const auth = "Failed to authenticate. API Error: 401";
+  const blocks = fold([
+    { seq: 1, ts: 0, event: { type: "message", text: auth } },
+    { seq: 2, ts: 0, event: failed(auth) },
+    { seq: 3, ts: 0, event: failed("The agent exited (code 3) before finishing the turn.\nboom") },
+    { seq: 4, ts: 0, event: { type: "exited", code: 3, stderr: "boom" } },
+  ]);
+  expect(blocks.map((b) => b.kind)).toEqual(["turnEnd", "turnEnd"]);
+  const errors = blocks.map((b) => (b.kind === "turnEnd" ? b.error ?? "" : ""));
+  expect(errors[0].includes("Sign in again")).toBe(true);
+  expect(errors[1].includes("Send a message to try again")).toBe(true);
+});

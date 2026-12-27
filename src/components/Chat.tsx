@@ -622,7 +622,7 @@ const BlockView = memo(function BlockView({ block, wsId }: { block: Block; wsId:
           ) : block.error ? (
             <span role="alert" className="selectable flex flex-1 items-start gap-2 rounded-md border-l-2 border-bad bg-panel p-3 text-[13px] text-bad">
               <CircleAlert className="mt-px size-3.5 shrink-0" />
-              {block.error}
+              <span className="whitespace-pre-wrap">{block.error}</span>
             </span>
           ) : (
             <>
