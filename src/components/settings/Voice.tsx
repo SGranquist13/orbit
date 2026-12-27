@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { KokoroVoiceId, Settings, VoiceModel, VoiceModelId } from "../../lib/ipc";
 import * as tts from "../../lib/tts";
 import { KOKORO_VOICES } from "../../lib/tts/voices";
+import { audioChoices } from "../../lib/voice";
 import { grantMicLabels, listInputDevices, type InputDevice } from "../../lib/voice/mic";
 import { useApp } from "../../stores/app";
 import { useVoice } from "../../stores/voice";
@@ -132,10 +133,12 @@ export function Voice() {
   const kokoro = models.find((m) => m.id === "kokoro");
   const natural = s.voiceTtsEngine === "kokoro";
 
-  const deviceOptions = [{ value: "", label: "System default" }, ...devices.map((d) => ({ value: d.id, label: d.label }))];
-  if (s.voiceDevice && !devices.some((d) => d.id === s.voiceDevice)) deviceOptions.push({ value: s.voiceDevice, label: "Saved microphone (unavailable)" });
-  const systemOptions = [{ value: "", label: "System default" }, ...voices.map((v) => ({ value: v.name, label: `${v.name} (${v.lang})` }))];
-  if (s.voiceTtsVoice && !voices.some((v) => v.name === s.voiceTtsVoice)) systemOptions.push({ value: s.voiceTtsVoice, label: `${s.voiceTtsVoice} (unavailable)` });
+  const deviceOptions = audioChoices(devices, s.voiceDevice, "Saved microphone (unavailable)");
+  const systemOptions = audioChoices(
+    voices.map((v) => ({ id: v.name, label: `${v.name} (${v.lang})` })),
+    s.voiceTtsVoice,
+    `${s.voiceTtsVoice} (unavailable)`,
+  );
 
   const test = async () => {
     if (testing) return tts.stop();

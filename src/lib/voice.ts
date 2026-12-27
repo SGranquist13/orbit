@@ -4,6 +4,16 @@
 // while idle, while the agent works and while Orbit speaks. `hfReduce` is the whole decision table: it takes
 // the loop's state and one event and returns the next state plus the side effects the store must run.
 
+/** An empty device id means system default. Before permission, browsers may
+ * also report anonymous devices with that same id. Keep Show names available
+ * without offering an unselectable duplicate or losing a saved device. */
+export function audioChoices(rows: { id: string; label: string }[], saved: string, unavailable: string) {
+  const labels = new Map([["", "System default"]]);
+  for (const { id, label } of rows) if (id && !labels.has(id)) labels.set(id, label);
+  if (saved && !labels.has(saved)) labels.set(saved, unavailable);
+  return Array.from(labels, ([value, label]) => ({ value, label }));
+}
+
 /** What the hands-free bar shows. `listening` is the quiet default. */
 export type HandsFreePhase = "off" | "listening" | "hearing" | "transcribing" | "working" | "speaking";
 
