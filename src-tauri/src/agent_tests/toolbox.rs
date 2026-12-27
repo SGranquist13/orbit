@@ -878,3 +878,162 @@ async fn a_crash_during_review_resumes_at_review() {
     assert_eq!((run.state, run.iteration), (RunState::Handoff, 1), "{:?}", run.reason);
     assert_eq!(b.prompts().iter().filter(|p| p.0.starts_with("Implement")).count(), 1);
 }
+
+// ---- the completion card ----
+
+use config::HandoffAction;
+
+async fn finish(b: &Bench, id: &str, action: HandoffAction, text: Option<&str>) -> Result<ToolboxRun, String> {
+    toolbox::toolbox_finish(b.rig.handle(), b.rig.state_of(), id.into(), action, text.map(String::from)).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn committing_folds_the_save_points_into_one_commit() {
+    let Some(b) = bench(|_| {}) else { return };
+    b.rig.settings(|s| s.save_commits = true);
+    b.rules(reviewed(vec![], &[]));
+    let run = b.go().await;
+    let done = finish(&b, &run.id, HandoffAction::CommitLocal, None).await.unwrap();
+    assert_eq!(done.state, RunState::Complete);
+    let path = b.path(&run);
+    assert_eq!(git(&path, &["log", "--format=%s", "main..HEAD"]), "feat: say hello");
+    assert_eq!(git(&path, &["show", "HEAD:hello.txt"]), "a");
+    assert!(done.reason.unwrap().contains("Nothing was pushed"));
+    refused(finish(&b, &run.id, HandoffAction::CommitLocal, None).await, "already committed");
+    refused(finish(&b, &run.id, HandoffAction::FixRemaining, None).await, "not available");
+    assert_eq!(git(&b.repo(), &["log", "--format=%s", "main"]), "initial");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_remaining_nits_get_one_polish_pass() {
+    let Some(b) = bench(|_| {}) else { return };
+    let mut nit = finding("security", "nit", "Spelling");
+    nit["times"] = json!(1);
+    b.rules(reviewed(vec![nit], &["polished\n"]));
+    let run = b.go().await;
+    assert_eq!((run.state, run.iteration), (RunState::Handoff, 1), "{:?}", run.reason);
+    finish(&b, &run.id, HandoffAction::FixRemaining, None).await.unwrap();
+    let run = b.settled(&run.id).await;
+    assert_eq!((run.state, run.iteration, run.findings[0].status), (RunState::Handoff, 2, FindingStatus::Fixed), "{:?}", run.reason);
+    assert!(b.prompts().iter().any(|p| p.0.contains("## Fix pass") && p.0.contains("Spelling")));
+    assert_eq!(b.reviews("security"), 2);
+    refused(finish(&b, &run.id, HandoffAction::FixRemaining, None).await, "No findings remain");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_polish_pass_never_rolls_back_work_that_passed() {
+    let Some(b) = bench(|t| {
+        t.on_failure = config::OnFailure::Rollback;
+        t.environment.test = vec!["grep -q a hello.txt".into()];
+        t.environment.retry_failed_once = false;
+    }) else {
+        return;
+    };
+    b.rules(reviewed(vec![finding("security", "nit", "Spelling")], &["broken\n"]));
+    let run = b.go().await;
+    finish(&b, &run.id, HandoffAction::FixRemaining, None).await.unwrap();
+    let run = b.settled(&run.id).await;
+    assert_eq!(run.state, RunState::Escaped, "{:?}", run.reason);
+    assert_eq!(std::fs::read_to_string(b.path(&run).join("hello.txt")).unwrap(), "broken\n");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_draft_pr_goes_through_ship_and_keeps_the_link() {
+    let Some(b) = bench(|_| {}) else { return };
+    crate::skills::install_builtin(&b.rig.state.home).unwrap();
+    let ship = |reply: &str| json!({ "match": "Ship the work in this workspace", "reply": reply });
+    b.rules(reviewed(vec![ship("I could not push.")], &[]));
+    let run = b.go().await;
+    finish(&b, &run.id, HandoffAction::DraftPr, None).await.unwrap();
+    let run = b.settled(&run.id).await;
+    assert_eq!((run.state, run.pr_url.clone()), (RunState::Handoff, None));
+    assert!(run.reason.clone().unwrap().contains("without a PR link"), "{:?}", run.reason);
+
+    b.rules(reviewed(vec![ship("Opened https://github.com/o/r/pull/7")], &[]));
+    finish(&b, &run.id, HandoffAction::DraftPr, None).await.unwrap();
+    let run = b.settled(&run.id).await;
+    assert_eq!((run.state, run.pr_url.as_deref()), (RunState::Complete, Some("https://github.com/o/r/pull/7")), "{:?}", run.reason);
+    let prompt = b.prompts().into_iter().rev().find(|p| p.0.contains("Ship the work")).unwrap().0;
+    for part in ["Open it as a draft", "Add the greeting.", "correctness: Passed", "not run"] {
+        assert!(prompt.contains(part), "{part}: {prompt}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_follow_up_is_an_ordinary_message() {
+    let Some(b) = bench(|_| {}) else { return };
+    b.rules(reviewed(vec![], &[]));
+    let run = b.go().await;
+    refused(finish(&b, &run.id, HandoffAction::FollowUp, Some(" ")).await, "Write the follow-up");
+    let done = finish(&b, &run.id, HandoffAction::FollowUp, Some("Now add a test")).await.unwrap();
+    assert_eq!(done.state, RunState::Complete);
+    b.rig.until("the follow-up", || b.prompts().iter().any(|p| p.0.contains("Now add a test"))).await;
+    let events = b.rig.state.db().events(run.workspace_id.as_deref().unwrap()).unwrap();
+    assert!(events.iter().any(|e| matches!(&e.event, crate::AgentEvent::UserMessage { skill: None, text, .. } if text == "Now add a test")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn finishing_an_untrusted_project_is_refused() {
+    let Some(b) = bench(|_| {}) else { return };
+    b.rules(reviewed(vec![], &[]));
+    let run = b.go().await;
+    b.rig.state.db().set_repo_trusted("r", false).unwrap();
+    for action in [HandoffAction::CommitLocal, HandoffAction::DraftPr, HandoffAction::FixRemaining, HandoffAction::FollowUp] {
+        refused(finish(&b, &run.id, action, Some("x")).await, "not trusted");
+    }
+    toolbox::toolbox_dismiss(b.rig.state_of(), run.id).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_waiting_plan_can_be_stopped_and_brought_back() {
+    let Some(b) = bench(|_| {}) else { return };
+    let run = b.plan("x").await;
+    toolbox::toolbox_stop(b.rig.handle(), b.rig.state_of(), run.id.clone()).unwrap();
+    assert_eq!(b.run(&run.id).state, RunState::Stopped);
+    refused(toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await, "no plan waiting");
+    assert_eq!(b.resume(&run.id).await.state, RunState::AwaitingApproval);
+    // Restarting Orbit leaves a waiting plan exactly as it was.
+    toolbox::recover(&b.rig.handle(), &b.rig.state);
+    assert_eq!((b.run(&run.id).state, b.prompts().len()), (RunState::AwaitingApproval, 1));
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn withdrawing_trust_stops_the_run_without_running_more_project_commands() {
+    let Some(mut b) = loop_bench(&[], |t| t.lanes[0].enabled = true) else { return };
+    b.toolbox.environment.teardown = vec![format!("echo down >> {}", b.mark("down.log"))];
+    b.toolbox = toolbox::toolbox_save(b.rig.state_of(), b.toolbox.clone()).unwrap();
+    let mut rules = builder("a\n", &[]);
+    rules[1] = json!({ "match": "Implement the approved plan", "hang": true });
+    b.rules(rules);
+    let run = b.plan("x").await;
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    b.rig.until("the implementer", || b.prompts().len() == 2).await;
+    crate::set_repo_trusted(b.rig.handle(), b.rig.state_of(), "r".into(), false).await.unwrap();
+    let run = b.settled(&run.id).await;
+    assert_eq!(run.state, RunState::Stopped, "{:?}", run.reason);
+    let reason = run.reason.unwrap();
+    assert!(reason.contains("no longer trusted") && reason.contains("Teardown did not run"), "{reason}");
+    assert_eq!(b.marks("down.log"), 0);
+}
+
+#[test]
+fn the_window_gets_the_contracts_names() {
+    let t = config::template(config::Stack::Generic, None);
+    let v = serde_json::to_value(&t).unwrap();
+    for key in ["/context/includeFiles", "/environment/timeoutSeconds", "/environment/retryFailedOnce", "/loop/stopThreshold", "/loop/maxIterations", "/loop/reReview", "/loop/maxTokens", "/onFailure", "/handoff/conventionalCommits", "/commandDenylist", "/lanes/0/agent"] {
+        assert!(v.pointer(key).is_some(), "{key}: {v}");
+    }
+    assert_eq!((v["onFailure"].as_str(), &v["handoff"]["actions"]), (Some("pause"), &json!(["draftPr", "commitLocal", "fixRemaining", "followUp"])));
+    let run: ToolboxRun = serde_json::from_value(json!({
+        "id": "i", "repoId": "r", "workspaceId": null, "toolboxId": "t", "toolboxName": "n", "task": "x", "state": "awaitingApproval", "resumeFrom": null,
+        "iteration": 0, "maxIterations": 5, "plan": { "summary": "s", "filesToModify": [], "steps": [], "risks": [], "markdown": "" },
+        "lanes": [{ "id": "a", "status": "queued", "summary": null, "counts": { "critical": 0, "high": 0, "medium": 0, "low": 0, "nit": 0 } }],
+        "findings": [{ "signature": "s", "lane": "a", "severity": "nit", "file": "f", "line": null, "title": "t", "description": "d", "suggestedFix": null, "status": "open" }],
+        "tests": { "ok": true, "command": "c", "tail": "" }, "tokensUsed": 0, "maxTokens": null, "activeSeconds": 0, "maxMinutes": null,
+        "additions": 0, "deletions": 0, "files": 0, "reason": null, "prUrl": null, "createdAt": 0, "updatedAt": 0
+    }))
+    .unwrap();
+    assert_eq!(serde_json::to_value(&run).unwrap()["state"], "awaitingApproval");
+}

@@ -283,8 +283,16 @@ async fn command(cx: &mut Ctx, command: &str, timeout: u64, cancellable: bool) -
     }
 }
 
+/// What a turn of the run sends.
+pub enum Message {
+    /// A prompt built here; the chat shows `display`.
+    Prompt { display: String, payload: String },
+    /// An Orbit skill, the way the window runs it.
+    Skill { id: &'static str, display: String, args: String },
+}
+
 /// One turn of the run's own chat, in a fresh agent session so no transcript is carried over.
-async fn turn(cx: &mut Ctx, rec: &mut Record, display: String, skill: &str, payload: String) -> Stage<Turn> {
+pub async fn turn(cx: &mut Ctx, rec: &mut Record, message: Message) -> Stage<Turn> {
     cx.check()?;
     let id = cx.workspace_id.clone();
     let ws = cx.state.db().workspace(&id).map_err(|e| failed(format!("{e:#}.")))?;
@@ -298,9 +306,23 @@ async fn turn(cx: &mut Ctx, rec: &mut Record, display: String, skill: &str, payl
     let (done, mut ended) = tokio::sync::oneshot::channel();
     *relock(&cx.control.turn) = Some(TurnWaiter { done, turn: Turn::default() });
     cx.control.sending.store(true, Ordering::SeqCst);
-    // A send that fails also ends the turn as an error, which the waiter receives.
-    let _ = crate::send_with_images(&cx.app, &cx.state, &id, display, Some(skill.into()), cx.masker.mask(&payload), vec![], vec![]);
+    let sent = match message {
+        // A send that fails also ends the turn as an error, which the waiter receives.
+        Message::Prompt { display, payload } => {
+            let _ = crate::send_with_images(&cx.app, &cx.state, &id, display, Some(ORBIT_SKILL.into()), cx.masker.mask(&payload), vec![], vec![]);
+            Ok(())
+        }
+        Message::Skill { id: skill, display, args } => crate::run_skill_with(&cx.app, &cx.state, &id, skill, &display, &cx.masker.mask(&args)),
+    };
     cx.control.sending.store(false, Ordering::SeqCst);
+    // A skill that could not be found never reaches the chat, so nothing would end the wait.
+    if let Err(e) = sent {
+        let waiting = relock(&cx.control.turn).is_some();
+        if waiting {
+            relock(&cx.control.turn).take();
+            return Err(failed(e));
+        }
+    }
     let control = cx.control.clone();
     let outcome = tokio::select! {
         done = &mut ended => done.ok(),
@@ -520,7 +542,7 @@ async fn implement(cx: &mut Ctx, rec: &mut Record) -> Stage<()> {
         n => format!("Fix pass {n} of {}", rec.run.max_iterations),
     };
     let payload = implement_prompt(cx, rec);
-    turn(cx, rec, display, ORBIT_SKILL, payload).await?;
+    turn(cx, rec, Message::Prompt { display, payload }).await?;
     let diff = current_diff(cx, rec).await?;
     if diff.files.is_empty() {
         return Err(End::Escape("The agent finished without changing anything. Read its answer in the run's chat, then refine the plan.".into()));
@@ -704,7 +726,7 @@ fn on_failure(cx: &Ctx, rec: &Record) -> String {
     result.unwrap_or_else(|e| format!("The changes are still in the run's workspace; {}", cx.masker.mask(&format!("tidying up failed: {e:#}"))))
 }
 
-fn context(app: &AppHandle, state: &AppState, control: Arc<Control>, rec: &Record) -> Result<Ctx, String> {
+pub fn context(app: &AppHandle, state: &AppState, control: Arc<Control>, rec: &Record) -> Result<Ctx, String> {
     let (ws, path) = worktree(state, rec)?;
     let mut cx = Ctx {
         app: app.clone(),
@@ -772,7 +794,12 @@ pub async fn drive(app: AppHandle, state: AppState, claim: Claim, mut rec: Recor
     }
     rec.run.resume_from = None;
     let (ends, mut reason) = match end {
-        End::Handoff => (RunState::Handoff, summary(&rec)),
+        End::Handoff => {
+            rec.internal.polish = false;
+            (RunState::Handoff, summary(&rec))
+        }
+        // A polish pass that fails must not roll back the work that had already passed.
+        End::Escape(why) if rec.internal.polish => (RunState::Escaped, format!("{why} The changes, including the polish pass, are kept in the run's workspace.")),
         End::Escape(why) => (RunState::Escaped, format!("{why} {}", on_failure(&cx, &rec))),
         End::Failed(why) => {
             rec.run.resume_from = Some(stopped_in);

@@ -6,6 +6,7 @@ mod agent;
 pub mod config;
 mod engine;
 mod exec;
+mod finish;
 mod lanes;
 mod prompts;
 pub mod runs;
@@ -13,7 +14,7 @@ mod store;
 
 use crate::agent::AgentEvent;
 use crate::{err, relock, AppHandle, AppState, CmdResult};
-use config::{Source, Toolbox};
+use config::{HandoffAction, Source, Toolbox};
 use runs::{Cancel, Internal, Plan, Record, RunState, ToolboxRun};
 use serde::Serialize;
 use std::path::Path;
@@ -362,13 +363,8 @@ pub async fn toolbox_resume(app: AppHandle, state: State<'_, AppState>, run_id: 
         return Ok(());
     }
     if rec.run.state == RunState::Escaped {
-        // The user asked for more, so history starts over and the limits move up by one allowance.
-        rec.internal.signatures.clear();
-        rec.internal.diff_hashes.clear();
-        rec.internal.ms_base = rec.internal.active_ms;
-        let limits = rec.internal.toolbox.limits.clone();
-        rec.run.max_tokens = limits.max_tokens.map(|n| rec.run.tokens_used + n);
-        rec.run.max_iterations = rec.run.iteration + limits.max_iterations;
+        fresh_allowance(&mut rec);
+        rec.run.max_iterations = rec.run.iteration + rec.internal.toolbox.limits.max_iterations;
         if rec.internal.next == runs::Step::Evaluate {
             rec.internal.next = runs::Step::Test;
         }
@@ -376,6 +372,81 @@ pub async fn toolbox_resume(app: AppHandle, state: State<'_, AppState>, run_id: 
     }
     start(app, state, claim, &mut rec);
     Ok(())
+}
+
+/// The user asked for more: history starts over and the token and time limits move up by one budget.
+fn fresh_allowance(rec: &mut Record) {
+    rec.internal.signatures.clear();
+    rec.internal.diff_hashes.clear();
+    rec.internal.ms_base = rec.internal.active_ms;
+    rec.run.max_tokens = rec.internal.toolbox.limits.max_tokens.map(|n| rec.run.tokens_used + n);
+}
+
+/// Acts on a finished run: open a draft PR, commit, one more pass over the leftovers, or send a
+/// follow-up message. `text` is the commit message or the follow-up.
+#[tauri::command]
+pub async fn toolbox_finish(app: AppHandle, state: State<'_, AppState>, run_id: String, action: HandoffAction, text: Option<String>) -> CmdResult<ToolboxRun> {
+    let state: AppState = state.inner().clone();
+    let (claim, mut rec) = own(&state, &run_id)?;
+    gate(&state, &rec.run.repo_id, "finishing a run").map_err(err)?;
+    let text = text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+    if text.as_ref().is_some_and(|t| t.len() > TASK_BYTES) {
+        return Err(format!("Keep it under {TASK_BYTES} characters."));
+    }
+    let state_now = rec.run.state;
+    // A rolled-back run has nothing to ship.
+    let kept = state_now == RunState::Handoff
+        || state_now == RunState::Complete
+        || (state_now == RunState::Escaped && (rec.internal.toolbox.on_failure != config::OnFailure::Rollback || rec.internal.polish));
+    let allowed = match action {
+        HandoffAction::DraftPr | HandoffAction::CommitLocal => kept,
+        HandoffAction::FixRemaining => state_now == RunState::Handoff,
+        HandoffAction::FollowUp => kept || matches!(state_now, RunState::Stopped | RunState::Failed | RunState::Escaped),
+    };
+    if !allowed {
+        return Err("That action is not available for this run as it stands.".into());
+    }
+    idle_workspace(&state, &rec)?;
+    match action {
+        HandoffAction::CommitLocal => {
+            let result = finish::commit_local(&state, &rec, text).await?;
+            rec.run.state = RunState::Complete;
+            rec.run.reason = Some(result);
+            let run = rec.run.clone();
+            engine::settle(&app, &state, claim, rec);
+            Ok(run)
+        }
+        HandoffAction::DraftPr => {
+            rec.run.reason = Some("Opening a draft PR...".into());
+            runs::publish(&app, &state, &mut rec);
+            let run = rec.run.clone();
+            launch(claim.run_id.clone(), finish::draft_pr(app, state, claim, rec, state_now));
+            Ok(run)
+        }
+        HandoffAction::FixRemaining => {
+            if !rec.run.findings.iter().any(|f| f.status == runs::FindingStatus::Open) {
+                return Err("No findings remain.".into());
+            }
+            fresh_allowance(&mut rec);
+            rec.internal.polish = true;
+            rec.internal.next = runs::Step::Implement;
+            rec.run.iteration += 1;
+            rec.run.max_iterations = rec.run.max_iterations.max(rec.run.iteration);
+            start(app, state, claim, &mut rec);
+            Ok(rec.run)
+        }
+        HandoffAction::FollowUp => {
+            let text = text.ok_or("Write the follow-up first.")?;
+            let ws = rec.run.workspace_id.clone().ok_or("This run has no workspace.")?;
+            // Released first: from here on the chat is an ordinary one.
+            drop(claim);
+            crate::send(&app, &state, &ws, text.clone(), None, text).map_err(err)?;
+            rec.run.state = RunState::Complete;
+            rec.run.reason = Some("Your follow-up was sent to the run's workspace; carry on there.".into());
+            runs::publish(&app, &state, &mut rec);
+            Ok(rec.run)
+        }
+    }
 }
 
 // ---- hooks ----
