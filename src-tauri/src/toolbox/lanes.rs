@@ -1,25 +1,317 @@
-//! Review lanes.
-use super::engine::{Ctx, End};
-use super::runs::{Counts, LaneRun, LaneStatus, Record, RunState};
+//! Review lanes: concurrent, stateless, read-only reviewers of the run's diff. A lane that gives no
+//! usable result is `failed`, which blocks success; it is never read as "nothing found".
+use super::agent::{self, CallError};
+use super::config::{Lane, ReReview, Severity};
+use super::engine::{self, Ctx, End};
+use super::prompts;
+use super::runs::{Counts, Finding, FindingStatus, LaneRun, LaneStatus, Record, RunState};
+use crate::{git, trunk, AppState};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
+
+/// How many lanes work at once.
+const AT_ONCE: usize = 4;
+/// The most of a diff a reviewer is sent.
+const DIFF_BYTES: usize = 120_000;
+/// The most findings kept from one lane, worst first.
+const MAX_FINDINGS: usize = 50;
+
+fn lane_run(id: &str, status: LaneStatus, summary: impl Into<Option<String>>, findings: &[Finding]) -> LaneRun {
+    let mut counts = Counts::default();
+    findings.iter().filter(|f| f.lane == id && f.status == FindingStatus::Open).for_each(|f| counts.add(f.severity));
+    LaneRun { id: id.into(), status, summary: summary.into(), counts }
+}
 
 /// Marks every enabled lane as not run this pass.
 pub fn skip(rec: &mut Record, why: &str) {
-    rec.run.lanes = rec
-        .internal
-        .toolbox
-        .lanes
+    rec.run.lanes = rec.internal.toolbox.lanes.iter().filter(|l| l.enabled).map(|l| lane_run(&l.id, LaneStatus::Skipped, why.to_string(), &[])).collect();
+}
+
+fn schema() -> Value {
+    json!({ "type": "object", "additionalProperties": false, "required": ["summary", "findings"], "properties": {
+        "summary": { "type": "string" },
+        "findings": { "type": "array", "items": { "type": "object", "additionalProperties": false,
+            "required": ["severity", "file", "line", "title", "description", "suggestedFix"],
+            "properties": {
+                "severity": { "type": "string", "enum": ["critical", "high", "medium", "low", "nit"] },
+                "file": { "type": "string" }, "line": { "type": ["integer", "null"] },
+                "title": { "type": "string" }, "description": { "type": "string" },
+                "suggestedFix": { "type": ["string", "null"] }
+            } } } } })
+}
+
+/// The same problem reads the same on the next pass, whatever id or line a reviewer gives it.
+pub fn signature(lane: &str, file: &str, title: &str, severity: Severity) -> String {
+    let title = title.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+    let digest = Sha256::digest(format!("{lane}\0{file}\0{title}\0{severity:?}").as_bytes());
+    format!("{digest:x}")[..16].to_string()
+}
+
+/// Reads and checks a lane's reply. Anything off rejects the whole reply, so a half-read review is
+/// never taken for a complete one.
+pub fn parse(lane: &str, text: &str) -> Result<(String, Vec<Finding>), String> {
+    let v = agent::json_object(text)?;
+    let summary = v["summary"].as_str().ok_or("\"summary\" must be text")?;
+    let items = v["findings"].as_array().ok_or("\"findings\" must be a list")?;
+    let mut findings: Vec<Finding> = vec![];
+    for (i, item) in items.iter().enumerate() {
+        let field = |key: &str| item[key].as_str().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| format!("findings[{i}].{key} must be non-empty text"));
+        let severity = item["severity"].as_str().and_then(Severity::parse).ok_or_else(|| format!("findings[{i}].severity must be critical, high, medium, low or nit"))?;
+        let file = field("file")?.replace('\\', "/");
+        let file = file.trim_start_matches("./").to_string();
+        let title = field("title")?;
+        let line = match &item["line"] {
+            Value::Null => None,
+            n => Some(n.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(|| format!("findings[{i}].line must be a line number or null"))?),
+        };
+        let fix = item.get("suggestedFix").or_else(|| item.get("suggested_fix")).and_then(Value::as_str);
+        let signature = signature(lane, &file, title, severity);
+        if findings.iter().any(|f| f.signature == signature) {
+            continue;
+        }
+        findings.push(Finding {
+            signature,
+            lane: lane.into(),
+            severity,
+            line: line.filter(|n| *n > 0),
+            title: prompts::clip(title, 300).into(),
+            description: prompts::clip(field("description")?, 4000).into(),
+            suggested_fix: fix.map(str::trim).filter(|s| !s.is_empty()).map(|s| prompts::clip(s, 4000).into()),
+            file,
+            status: FindingStatus::Open,
+        });
+    }
+    findings.sort_by_key(|f| std::cmp::Reverse(f.severity));
+    findings.truncate(MAX_FINDINGS);
+    Ok((prompts::clip(summary.trim(), 2000).into(), findings))
+}
+
+fn prompt(lane: &Lane, guidance: &str, plan: &str, diff: &str) -> String {
+    let guidance = if guidance.trim().is_empty() { String::new() } else { format!("## Project guidance\n{}\n\n", guidance.trim()) };
+    let cut = if diff.len() > DIFF_BYTES { "The diff is cut off; read the remaining changed files yourself.\n" } else { "" };
+    format!(
+        "You are the \"{}\" reviewer of one change. {}\nJudge only this change, against the plan. Do not edit anything. Report real problems with a concrete effect; \
+         an empty list is a valid answer. Severity: critical, high or medium for what must be fixed, low or nit for the rest.\n\n{guidance}{}\n{}{cut}\n\
+         Reply with only a JSON object: {{\"summary\": string, \"findings\": [{{\"severity\": \"critical|high|medium|low|nit\", \"file\": string, \"line\": number|null, \
+         \"title\": string, \"description\": string, \"suggestedFix\": string|null}}]}}.",
+        lane.id,
+        lane.prompt,
+        prompts::data("## Plan", plan),
+        prompts::data("## Diff", prompts::clip(diff, DIFF_BYTES)),
+    )
+}
+
+struct Done {
+    lane: String,
+    /// `None` when the token budget was gone before it could start.
+    result: Option<Result<(String, Vec<Finding>), String>>,
+    tokens: u64,
+}
+
+/// One lane: a call, and one repair if the reply cannot be used.
+async fn run_lane(state: AppState, path: PathBuf, lane: Lane, fallback: crate::agent::AgentKind, prompt: String, masker: Arc<super::exec::Masker>) -> Done {
+    let kind = lane.agent.unwrap_or(fallback);
+    let schema = schema();
+    let mut ask = prompt.clone();
+    let mut tokens = 0;
+    let mut problem = String::new();
+    for _ in 0..2 {
+        let text = match agent::ask(&state, &path, kind, lane.model.as_deref(), &ask, &schema).await {
+            Ok(reply) => {
+                tokens += reply.tokens;
+                masker.mask(&reply.text)
+            }
+            Err(CallError { message, tokens: spent }) => {
+                return Done { lane: lane.id, result: Some(Err(masker.mask(&message))), tokens: tokens + spent };
+            }
+        };
+        match parse(&lane.id, &text) {
+            Ok(found) => return Done { lane: lane.id, result: Some(Ok(found)), tokens },
+            Err(e) => {
+                ask = prompts::repair(&prompt, &text, &e);
+                problem = e;
+            }
+        }
+    }
+    Done { lane: lane.id, result: Some(Err(format!("The reply could not be used, twice: {problem}."))), tokens }
+}
+
+/// Which enabled lanes look at this pass.
+fn selected(rec: &Record, diff_hash: &str) -> Vec<Lane> {
+    let t = &rec.internal.toolbox;
+    t.lanes
         .iter()
         .filter(|l| l.enabled)
-        .map(|l| LaneRun { id: l.id.clone(), status: LaneStatus::Skipped, summary: Some(why.into()), counts: Counts::default() })
-        .collect();
+        .filter(|l| {
+            let Some(last) = rec.internal.lanes.get(&l.id) else { return true };
+            let changed = last.reviewed_diff.as_deref() != Some(diff_hash);
+            // The polish pass also has to check what it was asked to polish.
+            let polishing = rec.internal.polish && rec.run.findings.iter().any(|f| f.lane == l.id && f.status == FindingStatus::Open);
+            t.limits.re_review == ReReview::Full || last.failed || last.blocking || polishing || (l.id == "correctness" && changed)
+        })
+        .cloned()
+        .collect()
 }
 
 pub async fn review(cx: &mut Ctx, rec: &mut Record) -> Result<(), End> {
     rec.run.state = RunState::Reviewing;
-    skip(rec, "Review lanes are not available yet.");
-    for lane in &mut rec.run.lanes {
-        lane.status = LaneStatus::Failed;
+    cx.save(rec);
+    cx.check()?;
+    let failed = |e: anyhow::Error| End::Failed(format!("Could not prepare the review: {e:#}. Resume to try again."));
+    // Committed first, so that undoing a reviewer that wrote cannot lose the run's work.
+    {
+        let _git = trunk::save_lock();
+        trunk::commit_save_point(&cx.path, "wip: toolbox run before review").map_err(failed)?;
+    }
+    let diff = engine::current_diff(cx, rec).await?;
+    let lanes = selected(rec, &diff.hash);
+    let enabled: Vec<String> = rec.internal.toolbox.lanes.iter().filter(|l| l.enabled).map(|l| l.id.clone()).collect();
+    rec.run.lanes = enabled
+        .iter()
+        .map(|id| match lanes.iter().any(|l| &l.id == id) {
+            true => lane_run(id, LaneStatus::Queued, None, &[]),
+            false => {
+                let found = rec.run.findings.iter().any(|f| &f.lane == id && f.status == FindingStatus::Open);
+                let status = if found { LaneStatus::Findings } else { LaneStatus::Passed };
+                lane_run(id, status, "Not run again after the last fix: it had found nothing blocking.".to_string(), &rec.run.findings)
+            }
+        })
+        .collect();
+    let too_big = "The change was too large to send to reviewers whole, so read the diff with extra care.";
+    if diff.text.len() > DIFF_BYTES && !rec.internal.notes.iter().any(|n| n == too_big) {
+        rec.internal.notes.push(too_big.into());
     }
     cx.save(rec);
+
+    let plan = rec.run.plan.as_ref().map(|p| p.markdown.clone()).unwrap_or_default();
+    let toolbox = rec.internal.toolbox.clone();
+    let max = rec.run.max_tokens;
+    let spent = Arc::new(AtomicU64::new(rec.run.tokens_used));
+    let permits = Arc::new(Semaphore::new(AT_ONCE));
+    let before = engine::fingerprint(&cx.path);
+    let mut tasks = JoinSet::new();
+    for lane in lanes {
+        let prompt = cx.masker.mask(&prompt(&lane, &toolbox.guidance, &plan, &diff.text));
+        let (state, path, masker, permits, spent) = (cx.state.clone(), cx.path.clone(), cx.masker.clone(), permits.clone(), spent.clone());
+        let fallback = toolbox.planner.agent;
+        tasks.spawn(async move {
+            let _permit = permits.acquire_owned().await;
+            if max.is_some_and(|max| spent.load(Ordering::SeqCst) >= max) {
+                return Done { lane: lane.id, result: None, tokens: 0 };
+            }
+            let done = run_lane(state, path, lane, fallback, prompt, masker).await;
+            spent.fetch_add(done.tokens, Ordering::SeqCst);
+            done
+        });
+    }
+    for lane in rec.run.lanes.iter_mut().filter(|l| l.status == LaneStatus::Queued) {
+        lane.status = LaneStatus::Running;
+    }
+    cx.save(rec);
+    let mut over_budget = false;
+    let control = cx.control.clone();
+    loop {
+        // Dropping the set on a stop ends every reviewer's process.
+        let done = tokio::select! {
+            done = tasks.join_next() => done,
+            why = control.stop_requested() => return Err(End::Cancelled(why)),
+        };
+        let Some(done) = done else { break };
+        let done = done.map_err(|e| End::Failed(format!("A review lane crashed ({e}). Resume to try again.")))?;
+        rec.run.tokens_used += done.tokens;
+        let entry = match done.result {
+            None => {
+                over_budget = true;
+                lane_run(&done.lane, LaneStatus::Skipped, "Not run: the token budget ran out.".to_string(), &[])
+            }
+            Some(Err(why)) => {
+                cx.say(&format!("{} review failed: {why}", done.lane));
+                rec.internal.lanes.entry(done.lane.clone()).or_default().failed = true;
+                lane_run(&done.lane, LaneStatus::Failed, why, &rec.run.findings)
+            }
+            Some(Ok((summary, found))) => {
+                for old in rec.run.findings.iter_mut().filter(|f| f.lane == done.lane) {
+                    old.status = FindingStatus::Fixed;
+                }
+                let threshold = toolbox.limits.stop_threshold;
+                let memory = rec.internal.lanes.entry(done.lane.clone()).or_default();
+                memory.failed = false;
+                memory.blocking = found.iter().any(|f| threshold.blocks(f.severity));
+                memory.reviewed_diff = Some(diff.hash.clone());
+                let status = if found.is_empty() { LaneStatus::Passed } else { LaneStatus::Findings };
+                cx.say(&format!("{} review: {} findings", done.lane, found.len()));
+                rec.run.findings.retain(|f| !found.iter().any(|n| n.signature == f.signature));
+                rec.run.findings.extend(found);
+                lane_run(&done.lane, status, summary, &rec.run.findings)
+            }
+        };
+        if let Some(slot) = rec.run.lanes.iter_mut().find(|l| l.id == entry.id) {
+            *slot = entry;
+        }
+        cx.save(rec);
+    }
+    let wrote = engine::unchanged_or_discard(&cx.path, &before);
+    if let Err(why) = wrote {
+        for lane in &mut rec.run.lanes {
+            lane.status = LaneStatus::Failed;
+        }
+        rec.internal.lanes.clear();
+        return Err(End::Failed(format!("{why} Resume to review again.")));
+    }
+    // Lanes that have not seen the code as it is now.
+    rec.internal.stale = enabled.into_iter().filter(|id| rec.internal.lanes.get(id).is_some_and(|m| !m.failed && m.reviewed_diff.as_deref() != Some(&diff.hash))).collect();
+    if over_budget {
+        let why = engine::budget_spent(rec).unwrap_or_else(|| "The token budget ran out.".into());
+        return Err(End::Escape(format!("{why} Not every lane ran, so the change is not fully reviewed.")));
+    }
+    // Leave nothing staged by listing the diff.
+    let _git = trunk::save_lock();
+    let _ = git::run(&cx.path, &["reset", "-q"]);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reply(findings: Value) -> String {
+        json!({ "summary": "s", "findings": findings }).to_string()
+    }
+
+    #[test]
+    fn replies_are_taken_whole_or_not_at_all() {
+        let good = json!({ "severity": "High", "file": "./a\\b.rs", "line": 3, "title": " Bad  thing! ", "description": "d", "suggested_fix": "f" });
+        let (summary, found) = parse("security", &reply(json!([good, good]))).unwrap();
+        assert_eq!((summary.as_str(), found.len(), found[0].file.as_str(), found[0].severity, found[0].line), ("s", 1, "a/b.rs", Severity::High, Some(3)));
+        assert_eq!(found[0].suggested_fix.as_deref(), Some("f"));
+        for (bad, want) in [
+            ("no".to_string(), "no JSON"),
+            ("{}".to_string(), "summary"),
+            ("{\"summary\":\"s\"}".to_string(), "findings"),
+            (reply(json!([good, {"severity":"blocker","file":"a","title":"t","description":"d"}])), "findings[1].severity"),
+            (reply(json!([{"severity":"low","file":"","title":"t","description":"d"}])), "file"),
+            (reply(json!([{"severity":"low","file":"a","title":"t","description":"d","line":"7"}])), "line"),
+        ] {
+            assert!(parse("x", &bad).unwrap_err().contains(want), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_signature_ignores_wording_noise_but_not_substance() {
+        let base = signature("security", "a.rs", "Open redirect!", Severity::High);
+        assert_eq!(signature("security", "a.rs", "  open   REDIRECT ", Severity::High), base);
+        for other in [
+            signature("correctness", "a.rs", "Open redirect", Severity::High),
+            signature("security", "b.rs", "Open redirect", Severity::High),
+            signature("security", "a.rs", "Open redirects", Severity::High),
+            signature("security", "a.rs", "Open redirect", Severity::Low),
+        ] {
+            assert_ne!(other, base);
+        }
+    }
 }

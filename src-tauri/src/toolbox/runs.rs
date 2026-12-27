@@ -204,6 +204,9 @@ pub struct Internal {
     pub diff_hashes: Vec<String>,
     #[serde(default)]
     pub lanes: HashMap<String, LaneMemory>,
+    /// Lanes whose last review was of an earlier version of the change.
+    #[serde(default)]
+    pub stale: Vec<String>,
     /// The optional extra pass over the remaining lows and nits.
     #[serde(default)]
     pub polish: bool,
@@ -231,6 +234,7 @@ impl Internal {
             signatures: vec![],
             diff_hashes: vec![],
             lanes: HashMap::new(),
+            stale: vec![],
             polish: false,
             active_ms: 0,
             iteration_base: 0,
@@ -360,7 +364,8 @@ impl Control {
     pub async fn stop_requested(&self) -> Cancel {
         let mut rx = self.cancel.subscribe();
         loop {
-            if let Some(why) = *rx.borrow_and_update() {
+            let why = *rx.borrow_and_update();
+            if let Some(why) = why {
                 return why;
             }
             if rx.changed().await.is_err() {

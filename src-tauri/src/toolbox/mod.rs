@@ -395,7 +395,8 @@ fn launch(_run_id: String, work: impl std::future::Future<Output = ()> + Send + 
 /// Tests only: ends the run's task as a crash would, saving nothing and running no teardown.
 #[cfg(test)]
 pub(crate) fn test_crash(run_id: &str) {
-    if let Some(task) = relock(&TASKS).remove(run_id) {
+    let task = relock(&TASKS).remove(run_id);
+    if let Some(task) = task {
         task.abort();
     }
 }

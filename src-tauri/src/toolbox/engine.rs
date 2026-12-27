@@ -654,6 +654,9 @@ fn summary(rec: &Record) -> String {
     let skipped: Vec<&str> = t.lanes.iter().map(|l| l.id.as_str()).filter(|id| !ran.contains(id)).collect();
     let list = |ids: &[&str]| if ids.is_empty() { "none".to_string() } else { ids.join(", ") };
     let mut out = format!("{tests} Review lanes run: {}. Not run: {}.", list(&ran), list(&skipped));
+    if !rec.internal.stale.is_empty() {
+        out.push_str(&format!(" Not run again after the last fix: {}.", rec.internal.stale.join(", ")));
+    }
     let left = rec.run.findings.iter().filter(|f| f.status == FindingStatus::Open).count();
     if left > 0 {
         out.push_str(&format!(" {left} minor findings remain."));
@@ -749,6 +752,13 @@ pub async fn drive(app: AppHandle, state: AppState, claim: Claim, mut rec: Recor
     let end = stages(&mut cx, &mut rec).await.expect_err("the loop only ends by returning an end");
     drop(watchdog);
     let stopped_in = rec.run.state;
+    // Stop means nothing of the run is left running, the implementer's idle session included.
+    if matches!(end, End::Cancelled(why) if why != Cancel::TookOver) {
+        let taken = cx.state.sessions_lock().remove(&cx.workspace_id);
+        if let Some(s) = taken {
+            s.send(Command::Shutdown);
+        }
+    }
     let problems = teardown(&mut cx, &mut rec).await;
     let end = match end {
         End::Cancelled(Cancel::OutOfTime) => End::Escape(Cancel::OutOfTime.reason().into()),
