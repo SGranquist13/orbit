@@ -8,7 +8,7 @@ import { useKeybindingLabels } from "../lib/useKeybinding";
 import { isTauri } from "../lib/env";
 import { useCode } from "../stores/code";
 import { explorerAction, type ExplorerAction } from "./code/Explorer";
-import { openPath } from "@tauri-apps/plugin-opener";
+import { showInFolder } from "../lib/openExternal";
 import { Command } from "cmdk";
 import { useEffect, useState } from "react";
 import { Headphones, Layers, Mic, Volume2, SquareArrowOutUpRight, AlarmClock, Archive, CalendarClock, Check, Cpu, FolderPlus, FolderSymlink, Gauge, GitBranch, GitMerge, GitPullRequest, History, ListChecks, Minimize2, Package, Paperclip, Play, Plug, Plus, Rocket, Server, RotateCcw, ScanSearch, Shrink, Smartphone, Sparkles, Square, Tag, Trash2, Undo2, UserRound, Zap, Download, ShieldCheck } from "lucide-react";
@@ -186,7 +186,7 @@ export function Palette() {
               {codeRel && <>
                 <Command.Item className={item} value="Pin preview tab" onSelect={run(() => useCode.getState().pin(codeRel))}>Pin preview tab</Command.Item>
                 <Command.Item className={item} value="Reload file from disk" onSelect={run(() => { void useCode.getState().reloadFromDisk(codeRel, undefined, true); })}>Reload file from disk</Command.Item>
-                <Command.Item className={item} value="Open file externally" onSelect={run(() => { void openPath(`${codeRoot!.path}/${codeRel}`).catch((e) => useApp.getState().setError(String(e))); })}>Open file externally</Command.Item>
+                <Command.Item className={item} value="Reveal file in Explorer" onSelect={run(() => { void showInFolder(`${codeRoot!.path}/${codeRel}`); })}>Reveal file in Explorer</Command.Item>
                 {codeBuffer?.dirty && codeBuffer.diskChanged && <Command.Item className={item} value="Keep mine (overwrite on next save)" onSelect={run(() => { void useCode.getState().keepMine(codeRel); })}>Keep mine (overwrite on next save)</Command.Item>}
               </>}
             </>}

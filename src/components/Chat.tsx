@@ -18,7 +18,7 @@ import { fill as fillTemplate, rankTemplates } from "../lib/templates";
 import { useMemory } from "../stores/memory";
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { open } from "@tauri-apps/plugin-dialog";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openLink } from "../lib/openExternal";
 import {
   ArrowUp,
   Eye,
@@ -145,7 +145,7 @@ export function Chat({ ws }: { ws: Workspace }) {
             onClick={() =>
               api
                 .issueUrl(ws.id)
-                .then((url) => openUrl(url))
+                .then(openLink)
                 .catch((e) => useApp.getState().setError(String(e)))
             }
             title="Open the linked issue on GitHub"
@@ -160,7 +160,7 @@ export function Chat({ ws }: { ws: Workspace }) {
             onClick={() =>
               api
                 .linearIssueUrl(ws.id)
-                .then((url) => openUrl(url))
+                .then(openLink)
                 .catch((e) => useApp.getState().setError(String(e)))
             }
             title="Open the linked issue in Linear"

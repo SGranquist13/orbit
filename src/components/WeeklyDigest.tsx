@@ -7,6 +7,7 @@ import { isTauri } from "../lib/env";
 import { useApp } from "../stores/app";
 import { Button, Dialog, ErrorState, ListRow } from "./ui";
 import { openPostmortem } from "./Postmortem";
+import { openLink } from "../lib/openExternal";
 
 export function DigestInboxItem() {
   const [digest, setDigest] = useState<WeeklyDigest | null>(null);
@@ -52,7 +53,7 @@ function RunList({ rows, postmortem = false }: { rows: InsightRun[]; postmortem?
         <li key={r.id} className="space-y-1 py-2">
           <p>{r.name} <span className="text-mute">{r.repo} / {r.agent}</span></p>
           {r.pr?.url && /^https:\/\//.test(r.pr.url) && (
-            <a href={r.pr.url} target="_blank" rel="noreferrer" className="text-info underline">PR #{r.pr.number}</a>
+            <a href={r.pr.url} onClick={(e) => { e.preventDefault(); void openLink(r.pr!.url!); }} className="text-info underline">PR #{r.pr.number}</a>
           )}
           {r.attention && <p className="text-warn">{r.attention}</p>}
           {postmortem && <Button onClick={() => openPostmortem(r.id)}>Why did this run go wrong?</Button>}

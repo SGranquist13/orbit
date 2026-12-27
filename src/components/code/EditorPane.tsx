@@ -6,7 +6,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { searchKeymap, search, gotoLine, openSearchPanel } from "@codemirror/search";
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit } from "@codemirror/language";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
-import { openPath } from "@tauri-apps/plugin-opener";
+import { showInFolder } from "../../lib/openExternal";
 import { codeApi } from "../../lib/ipc";
 import { samePath } from "../../lib/code/agentEdits";
 import { pairMarks, setPairMarks } from "../../lib/code/pairMarks";
@@ -396,8 +396,8 @@ export function EditorPane() {
             <p className="mb-4 text-[12px] text-mute">
               {buffer.binary ? "This is a binary file." : "This file is larger than 5 MB."}
             </p>
-            <Button onClick={() => void openPath(`${root}/${rel}`).catch((e) => useApp.getState().setError(String(e)))}>
-              Open externally
+            <Button onClick={() => void showInFolder(`${root}/${rel}`)}>
+              Reveal in Explorer
             </Button>
           </div>
         </div>

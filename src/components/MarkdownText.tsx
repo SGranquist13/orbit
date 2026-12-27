@@ -1,6 +1,7 @@
 import { useState } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { openLink } from "../lib/openExternal";
 import { ChatImage, Lightbox, useImageSrc } from "./ChatImage";
 
 // react-markdown's default urlTransform drops data: URLs; images need them.
@@ -44,6 +45,12 @@ function LocalImage({ workspaceId, src, alt }: { workspaceId: string; src: strin
 /** Markdown renderer, kept in its own module so Chat can load it lazily (it is the heaviest dependency). */
 export default function MarkdownText({ text, workspaceId }: { text: string; workspaceId?: string }) {
   const components: Components = {
+    // Never a plain anchor: a click would try to navigate the app window.
+    a: ({ href, children }) => (
+      <a href={href} title={href} onClick={(e) => { e.preventDefault(); if (href) void openLink(href); }} onAuxClick={(e) => e.preventDefault()}>
+        {children}
+      </a>
+    ),
     img: ({ src, alt }) => {
       const s = typeof src === "string" ? src : "";
       if (!s) return <Fallback alt={alt ?? ""} src="" />;

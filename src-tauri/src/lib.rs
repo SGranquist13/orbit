@@ -1795,6 +1795,10 @@ fn list_editors() -> Vec<editor::EditorInfo> {
 
 #[tauri::command]
 fn open_in_editor(state: State<AppState>, path: String, editor: Option<String>) -> CmdResult<()> {
+    // The window may name a known editor; a custom command line only comes from the saved setting.
+    if editor.as_deref().is_some_and(|id| !editor::is_known(id)) {
+        return Err("Unknown editor".into());
+    }
     let selected = editor.or_else(|| state.settings().editor_command);
     editor::open(&path, selected.as_deref())
 }

@@ -1,8 +1,8 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, events, type Workspace } from "../lib/ipc";
 import { isTauri } from "../lib/env";
+import { openLink } from "../lib/openExternal";
 import { useApp } from "../stores/app";
 import { defaultPreviewTarget, usePreview } from "../stores/preview";
 import { startDevServer, useScripts } from "../stores/scripts";
@@ -61,7 +61,7 @@ export function PreviewPanel({ ws }: { ws: Workspace }) {
         <span className="text-[11px] text-mute">:{run.port}</span>
         <input aria-label="Preview URL path" className="min-w-0 flex-1 rounded-[4px] border border-line bg-bg px-2 py-1 text-[12px]" value={input} onChange={e => setInput(e.target.value)} />
         <Button type="button" title="Reload preview" onClick={() => setReload(n => n + 1)}><RefreshCw className="size-3.5" /></Button>
-        <Button type="button" title="Open preview in browser" onClick={() => void openUrl(url).catch(e => setError(String(e)))}><ExternalLink className="size-3.5" /></Button>
+        <Button type="button" title="Open preview in browser" onClick={() => void openLink(url)}><ExternalLink className="size-3.5" /></Button>
       </form>
       <div className="flex items-center gap-2 border-b border-line px-3 py-2">
         <label htmlFor={`preview-width-${ws.id}`} className="text-[11px] text-mute">Viewport</label>

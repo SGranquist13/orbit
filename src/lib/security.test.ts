@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { webUrl } from "./openExternal";
 
+const root = fileURLToPath(new URL("../../", import.meta.url));
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
 describe("live preview frame", () => {
@@ -15,6 +18,28 @@ describe("live preview frame", () => {
   });
 
   test("no capability lets a remote page call the app", () => {
-    expect(JSON.parse(read("src-tauri/capabilities/default.json")).remote).toBeUndefined();
+    expect("remote" in JSON.parse(read("src-tauri/capabilities/default.json"))).toBe(false);
+  });
+});
+
+describe("links and paths", () => {
+  test("only http and https reach the browser", () => {
+    expect(webUrl("https://github.com/a/b/pull/1")).toBe("https://github.com/a/b/pull/1");
+    expect(webUrl("HTTP://localhost:3000")).toBe("http://localhost:3000/");
+    for (const url of ["file:///C:/x.exe", "javascript:alert(1)", "vscode://file/x", "ms-msdt:/id", "mailto:a@b.c", "\\\\server\\share\\x.exe", "//server/share", "C:\\x.exe", "docs/readme.md", ""]) {
+      expect(webUrl(url)).toBeNull();
+    }
+  });
+
+  test("the window may open web addresses and reveal files, never open a path", () => {
+    const permissions = JSON.parse(read("src-tauri/capabilities/default.json")).permissions;
+    const opener = permissions.filter((p: string | { identifier: string }) => (typeof p === "string" ? p : p.identifier).startsWith("opener:"));
+    expect(opener).toEqual([{ identifier: "opener:allow-open-url", allow: [{ url: "http://*" }, { url: "https://*" }] }, "opener:allow-reveal-item-in-dir"]);
+  });
+
+  test("opening goes through the checked helper", () => {
+    const sources = [...new Bun.Glob("src/**/*.{ts,tsx}").scanSync(root)].map(p => p.replaceAll("\\", "/"));
+    const direct = sources.filter(p => p !== "src/lib/openExternal.ts" && !p.endsWith(".test.ts") && /\b(openUrl|openPath)\b.*plugin-opener|window\.open\(/.test(read(p)));
+    expect(direct).toEqual([]);
   });
 });

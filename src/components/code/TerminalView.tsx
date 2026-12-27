@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openLink } from "../../lib/openExternal";
 import { codeEvents, ptyApi } from "../../lib/ipc";
 import { useApp } from "../../stores/app";
 import { useCode, type CodeTerminal } from "../../stores/code";
@@ -29,11 +29,13 @@ export function TerminalView({ terminal, active }: { terminal: CodeTerminal; act
       fontFamily: '"JetBrains Mono Variable", monospace',
       fontSize: useApp.getState().settings?.editorFontSize ?? 13,
       cursorBlink: true,
+      // OSC 8 hyperlinks: without a handler xterm opens them itself.
+      linkHandler: { activate: (_event, url) => void openLink(url) },
     });
     instance.current = term;
     const fit = new FitAddon();
     term.loadAddon(fit);
-    term.loadAddon(new WebLinksAddon((_event, url) => void openUrl(url).catch(report)));
+    term.loadAddon(new WebLinksAddon((_event, url) => void openLink(url)));
     term.open(host.current);
     const theme = () => {
       const css = getComputedStyle(document.documentElement),

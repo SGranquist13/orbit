@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { FileText, ImageOff, LoaderCircle, X } from "lucide-react";
-import { openPath } from "@tauri-apps/plugin-opener";
 import { api, type FileRef, type ImageRef } from "../lib/ipc";
 import { formatSize, middleTruncate } from "../lib/images";
-import { useApp } from "../stores/app";
 import { Dialog, IconButton, cn } from "./ui";
+import { showInFolder } from "../lib/openExternal";
 
 // Promise-deduped cache: one read per workspace+path for the life of the page.
 const cache = new Map<string, Promise<string>>();
@@ -110,8 +109,8 @@ export function FileChip({ file, uploading, onRemove, error }: { file: { name: s
       {file.path && !onRemove ? (
         <button
           type="button"
-          title={`${file.path}\nOpen`}
-          onClick={() => void openPath(file.path!).catch((e) => useApp.getState().setError(String(e)))}
+          title={`${file.path}\nShow in folder`}
+          onClick={() => void showInFolder(file.path!)}
           className={cn(cls, "hover:border-line-strong")}
         >
           {body}

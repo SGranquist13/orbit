@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
-import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { historyApi } from "../lib/ipc";
 import { isTauri } from "../lib/env";
 import { Button, Dialog, ErrorState } from "./ui";
@@ -70,7 +70,6 @@ function ExportDialog({ id }: { id: string }) {
             <p>{isTauri() ? "Transcript saved" : "Mock export complete. No file was written."}</p>
             <p className="break-all font-mono text-[12px] text-mute">{path}</p>
             {isTauri() && <div className="flex gap-2">
-              <Button onClick={() => void openPath(path).catch((e) => setError(`Open the file manually at the path above. ${e}`))}>Open</Button>
               <Button onClick={() => void revealItemInDir(path).catch((e) => setError(`Open the folder manually at the path above. ${e}`))}>Reveal</Button>
             </div>}
           </div>

@@ -1,5 +1,5 @@
 import { Popover } from "./ui";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openLink } from "../lib/openExternal";
 import { ChevronRight, Play, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type Workspace } from "../lib/ipc";
@@ -78,7 +78,7 @@ export function RunButton({ ws }: { ws: Workspace }) {
     <div className="relative flex shrink-0 items-center gap-1.5">
       {run?.port != null && running && (
         <button
-          onClick={() => void openUrl(`http://localhost:${run.port}`).catch((e) => setError(String(e)))}
+          onClick={() => void openLink(`http://localhost:${run.port}`)}
           title={`Open http://localhost:${run.port}`}
           className="text-[11.5px] font-medium tabular-nums text-dim underline decoration-line-strong underline-offset-2 hover:text-fg @max-[680px]:hidden"
         >

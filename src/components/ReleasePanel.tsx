@@ -1,5 +1,5 @@
 import { Dialog } from "./ui";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openLink } from "../lib/openExternal";
 import { Check, ExternalLink, LoaderCircle, Sparkles, X } from "lucide-react";
 import { useState } from "react";
 import { api } from "../lib/ipc";
@@ -210,7 +210,7 @@ function Done({ result }: { result: NonNullable<ReturnType<typeof useRelease.get
       </p>
       <p className="text-mute">{result.pushed ? "Pushed the commit and tag to origin." : "Not pushed: the release is local only."}</p>
       {result.releaseUrl && (
-        <button className="inline-flex items-center gap-1 text-fg underline-offset-2 hover:underline" onClick={() => void openUrl(result.releaseUrl!).catch((e) => useApp.getState().setError(`Couldn’t open the release. Open ${result.releaseUrl} in a browser. ${e}`))}>
+        <button className="inline-flex items-center gap-1 text-fg underline-offset-2 hover:underline" onClick={() => void openLink(result.releaseUrl!)}>
           <ExternalLink className="size-3.5" /> {result.draft ? "Draft release" : "Release"} on GitHub
         </button>
       )}
