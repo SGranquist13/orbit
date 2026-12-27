@@ -168,8 +168,7 @@ export function Explorer() {
             style={{ paddingLeft: 10 + entry.depth * 14 }}
             className={cn(
               "flex h-7 cursor-default items-center gap-1.5 pr-3 text-[12px] hover:bg-hover",
-              focused === entry.rel ? "bg-hover text-fg" : "text-dim",
-              entry.ignored && "opacity-45",
+              focused === entry.rel ? "bg-hover text-fg" : entry.ignored ? "text-mute" : "text-dim",
             )}
             onClick={() => {
               setFocused(entry.rel);

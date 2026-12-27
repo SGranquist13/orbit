@@ -119,7 +119,7 @@ export function Chat({ ws }: { ws: Workspace }) {
       }}
     >
       <header data-running={running || undefined} className="@container relative flex h-12 shrink-0 items-center gap-2 px-4" data-tauri-drag-region>
-        <h1 title={ws.name} className="min-w-12 truncate text-[15px] font-semibold">{ws.name}</h1>
+        <h1 title={ws.name} className="min-w-12 truncate text-[15px] font-semibold @max-[460px]:text-[13px]">{ws.name}</h1>
         <span className="min-w-0 flex-1 truncate text-[12px] text-dim @max-[640px]:hidden" title={ws.branch}>{repoName} / {ws.branch}</span>
         <span className={cn("mr-auto shrink-0 text-[12px] @max-[520px]:hidden",running ? "text-run" : failed || ws.checksFailed || ws.status === "error" ? "text-bad" : "text-dim")}>{status}</span>
         {focusMode ? <Button onClick={() => useApp.getState().setFocusMode(false)}>Exit focus</Button> :
@@ -128,7 +128,7 @@ export function Chat({ ws }: { ws: Workspace }) {
             <Button onClick={review}>Changes</Button>
             <Button title={ws.targetId ? REMOTE_NOTE : "Open in Code "+keyLabel("views.code")} disabled={!!ws.targetId}
               onClick={() => void useCode.getState().openRoot(ws.path,{workspaceId:ws.id}).then(()=>useApp.getState().setView("code")).catch(e=>useApp.getState().setError(String(e)))}>
-              <Code2 className="size-3.5" />Code
+              <Code2 className="size-3.5 @max-[460px]:hidden" />Code
             </Button>
             <ShipButton ws={ws} />
           </div>}

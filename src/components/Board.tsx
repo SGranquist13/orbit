@@ -262,7 +262,7 @@ function BoardCard({ card, repo, selected, dragging, onClick, onDragStart, onDra
   if (card.kind === "archived") {
     const { ws } = card;
     return (
-      <div data-board-card={ws.id} className={cn(base, "border-line opacity-70")}>
+      <div data-board-card={ws.id} className={cn(base, "border-dashed border-line-strong")}>
         <p className="truncate text-[12.5px] font-medium text-dim">{ws.name}</p>
         <div className="mt-1.5 flex items-center gap-2 text-[11px] text-mute">
           <AgentIcon agent={ws.agent} className="size-3" />
