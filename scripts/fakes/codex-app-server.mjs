@@ -2,8 +2,11 @@
 // No model, account or network. A word in the prompt picks what a turn does (see `turn` below);
 // an optional `fake-codex.json` in the working folder changes the rest: {"fail": "initialize" | "thread" | "turn"}
 // refuses that step, {"stubborn": true} keeps running after its input closes.
+// `{"script": "<folder>"}` answers from `<folder>/rules.json` instead: the first rule whose `match` is in the
+// prompt (and has `times` left) may `write` files, `hang`, `crash`, `fail` or `reply`. Prompts go to `<folder>/prompts.jsonl`.
 // Everything received is appended to `codex-received.jsonl` there, and the process id to `codex-pid`.
-import { appendFileSync, closeSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
 const options = existsSync("fake-codex.json") ? JSON.parse(readFileSync("fake-codex.json", "utf8") || "{}") : {};
@@ -37,7 +40,32 @@ function failTurn(message, codexErrorInfo) {
   complete("failed", error);
 }
 
+let sandbox;
+function scripted(prompt) {
+  const at = (name) => join(options.script, name);
+  appendFileSync(at("prompts.jsonl"), `${JSON.stringify({ prompt, sandbox, pid: process.pid })}\n`);
+  const rules = JSON.parse(readFileSync(at("rules.json"), "utf8"));
+  const used = (i) => (existsSync(at(`used-${i}`)) ? readFileSync(at(`used-${i}`), "utf8").length : 0);
+  const i = rules.findIndex((r, i) => prompt.includes(r.match) && (r.times === undefined || used(i) < r.times));
+  const rule = rules[i] ?? { reply: "No rule matched." };
+  if (i >= 0) appendFileSync(at(`used-${i}`), "x");
+  for (const [file, content] of Object.entries(rule.write ?? {})) {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, content);
+  }
+  const finish = () => {
+    if (rule.crash) return void process.exit(101);
+    if (rule.fail) return failTurn(rule.fail, "other");
+    say(rule.reply ?? "Done.");
+    complete();
+  };
+  if (rule.hang) return say("Working.");
+  if (rule.delay) return void setTimeout(finish, rule.delay);
+  finish();
+}
+
 function turn(prompt) {
+  if (options.script) return scripted(prompt);
   const has = (word) => prompt.includes(`fake:${word}`);
   if (has("tools")) {
     item("started", { type: "commandExecution", id: "cmd-1", command: "cat a.txt" });
@@ -111,6 +139,7 @@ createInterface({ input: process.stdin })
         if (options.fail === "thread") return refuse(AUTH);
         if (params.threadId === "gone") return refuse("no rollout found for thread id gone");
         threadId = params.threadId ?? `thread-${process.pid}`;
+        sandbox = params.sandbox;
         return reply({ thread: { id: threadId }, model: params.model ?? "fake-default" });
       case "account/rateLimits/read":
         return reply({ rateLimits: { primary: { usedPercent: 12, windowDurationMins: 300, resetsAt: null } } });

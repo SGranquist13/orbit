@@ -1,0 +1,383 @@
+//! A toolbox run: what the window sees, what Orbit keeps to resume it, and the one-owner rule.
+use super::config::{Severity, Source, Toolbox};
+use crate::db::{now, Db};
+use crate::{relock, AppHandle, AppState};
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
+use tauri::Emitter;
+use tokio::sync::watch;
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum RunState {
+    Planning,
+    AwaitingApproval,
+    Preflight,
+    Implementing,
+    Testing,
+    Reviewing,
+    Handoff,
+    Escaped,
+    Stopped,
+    Complete,
+    Failed,
+    Interrupted,
+}
+
+impl RunState {
+    /// Something is meant to be working on it.
+    pub fn working(self) -> bool {
+        matches!(self, Self::Planning | Self::Preflight | Self::Implementing | Self::Testing | Self::Reviewing)
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Plan {
+    pub summary: String,
+    pub files_to_modify: Vec<String>,
+    pub steps: Vec<String>,
+    pub risks: Vec<String>,
+    pub markdown: String,
+}
+
+impl Plan {
+    pub fn render(&self) -> String {
+        let mut out = format!("# Plan\n\n{}\n", self.summary.trim());
+        for (title, items, numbered) in [("Files", &self.files_to_modify, false), ("Steps", &self.steps, true), ("Risks", &self.risks, false)] {
+            if items.is_empty() {
+                continue;
+            }
+            out.push_str(&format!("\n## {title}\n\n"));
+            for (i, item) in items.iter().enumerate() {
+                match numbered {
+                    true => out.push_str(&format!("{}. {item}\n", i + 1)),
+                    false => out.push_str(&format!("- {item}\n")),
+                }
+            }
+        }
+        out
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum FindingStatus {
+    Open,
+    Fixed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Finding {
+    pub signature: String,
+    pub lane: String,
+    pub severity: Severity,
+    pub file: String,
+    pub line: Option<u32>,
+    pub title: String,
+    pub description: String,
+    pub suggested_fix: Option<String>,
+    pub status: FindingStatus,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum LaneStatus {
+    Queued,
+    Running,
+    Passed,
+    Findings,
+    Skipped,
+    Failed,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Counts {
+    pub critical: u32,
+    pub high: u32,
+    pub medium: u32,
+    pub low: u32,
+    pub nit: u32,
+}
+
+impl Counts {
+    pub fn add(&mut self, severity: Severity) {
+        *match severity {
+            Severity::Critical => &mut self.critical,
+            Severity::High => &mut self.high,
+            Severity::Medium => &mut self.medium,
+            Severity::Low => &mut self.low,
+            Severity::Nit => &mut self.nit,
+        } += 1;
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LaneRun {
+    pub id: String,
+    pub status: LaneStatus,
+    pub summary: Option<String>,
+    pub counts: Counts,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TestResult {
+    pub ok: bool,
+    pub command: String,
+    pub tail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolboxRun {
+    pub id: String,
+    pub repo_id: String,
+    pub workspace_id: Option<String>,
+    pub toolbox_id: String,
+    pub toolbox_name: String,
+    pub task: String,
+    pub state: RunState,
+    pub resume_from: Option<RunState>,
+    pub iteration: u32,
+    pub max_iterations: u32,
+    pub plan: Option<Plan>,
+    pub lanes: Vec<LaneRun>,
+    pub findings: Vec<Finding>,
+    pub tests: Option<TestResult>,
+    pub tokens_used: u64,
+    pub max_tokens: Option<u64>,
+    pub active_seconds: u64,
+    pub max_minutes: Option<u32>,
+    pub additions: u32,
+    pub deletions: u32,
+    pub files: u32,
+    pub reason: Option<String>,
+    pub pr_url: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// Where the engine picks up.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Step {
+    #[default]
+    Implement,
+    Test,
+    Review,
+    Evaluate,
+}
+
+/// What a lane last did, for deciding whether a targeted re-review runs it again.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LaneMemory {
+    pub reviewed_diff: Option<String>,
+    pub blocking: bool,
+    pub failed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Internal {
+    /// Taken when the run was planned: later edits to the toolbox or the project do not change it.
+    pub toolbox: Toolbox,
+    pub source: Source,
+    #[serde(default)]
+    pub next: Step,
+    #[serde(default)]
+    pub start_sha: Option<String>,
+    /// Setup has started and teardown has not finished.
+    #[serde(default)]
+    pub teardown_owed: bool,
+    #[serde(default)]
+    pub repo_setup_started: bool,
+    #[serde(default)]
+    pub signatures: Vec<String>,
+    #[serde(default)]
+    pub diff_hashes: Vec<String>,
+    #[serde(default)]
+    pub lanes: HashMap<String, LaneMemory>,
+    /// The optional extra pass over the remaining lows and nits.
+    #[serde(default)]
+    pub polish: bool,
+    #[serde(default)]
+    pub active_ms: u64,
+    /// Spent before the current allowance began (a run resumed after it gave up).
+    #[serde(default)]
+    pub iteration_base: u32,
+    #[serde(default)]
+    pub ms_base: u64,
+    /// Said on the completion card: things that limit what a clean result means.
+    #[serde(default)]
+    pub notes: Vec<String>,
+}
+
+impl Internal {
+    pub fn new(toolbox: Toolbox, source: Source) -> Self {
+        Internal {
+            toolbox,
+            source,
+            next: Step::Implement,
+            start_sha: None,
+            teardown_owed: false,
+            repo_setup_started: false,
+            signatures: vec![],
+            diff_hashes: vec![],
+            lanes: HashMap::new(),
+            polish: false,
+            active_ms: 0,
+            iteration_base: 0,
+            ms_base: 0,
+            notes: vec![],
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Record {
+    pub run: ToolboxRun,
+    pub internal: Internal,
+}
+
+impl Db {
+    pub fn save_toolbox_run(&self, rec: &Record) -> anyhow::Result<()> {
+        let r = &rec.run;
+        self.conn.execute(
+            "INSERT INTO toolbox_runs (id, repo_id, workspace_id, run, internal, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7)
+             ON CONFLICT(id) DO UPDATE SET workspace_id = ?3, run = ?4, internal = ?5, updated_at = ?7",
+            params![r.id, r.repo_id, r.workspace_id, serde_json::to_string(r)?, serde_json::to_string(&rec.internal)?, r.created_at, r.updated_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn toolbox_run(&self, id: &str) -> anyhow::Result<Record> {
+        let row: Option<(String, String)> = self
+            .conn
+            .query_row("SELECT run, internal FROM toolbox_runs WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        let (run, internal) = row.ok_or_else(|| anyhow::anyhow!("That run no longer exists"))?;
+        Ok(Record { run: serde_json::from_str(&run)?, internal: serde_json::from_str(&internal)? })
+    }
+
+    /// Newest first. A row that cannot be read is skipped.
+    pub fn toolbox_runs(&self, repo_id: Option<&str>) -> anyhow::Result<Vec<Record>> {
+        let mut stmt = self.conn.prepare("SELECT run, internal FROM toolbox_runs WHERE ?1 IS NULL OR repo_id = ?1 ORDER BY created_at DESC, rowid DESC")?;
+        let rows = stmt.query_map([repo_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<Result<Vec<_>, _>>()?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(run, internal)| Some(Record { run: serde_json::from_str(&run).ok()?, internal: serde_json::from_str(&internal).ok()? }))
+            .collect())
+    }
+
+    pub fn delete_toolbox_run(&self, id: &str) -> anyhow::Result<()> {
+        self.conn.execute("DELETE FROM toolbox_runs WHERE id = ?1", [id])?;
+        Ok(())
+    }
+}
+
+/// Saves the run and tells the window.
+pub fn publish(app: &AppHandle, state: &AppState, rec: &mut Record) {
+    rec.run.updated_at = now();
+    let saved = state.db().save_toolbox_run(rec);
+    if let Err(e) = saved {
+        eprintln!("could not save toolbox run {}: {e:#}", rec.run.id);
+    }
+    let _ = app.emit("toolbox-run", &rec.run);
+}
+
+/// A line for the run's live output. The caller has masked it.
+pub fn output(app: &AppHandle, run_id: &str, line: &str) {
+    let _ = app.emit("toolbox-output", json!({ "runId": run_id, "line": line }));
+}
+
+// ---- ownership ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cancel {
+    Stopped,
+    TookOver,
+    Untrusted,
+}
+
+impl Cancel {
+    pub fn reason(self) -> &'static str {
+        match self {
+            Cancel::Stopped => "You stopped the run. Its changes are in the run's workspace. Resume to continue.",
+            Cancel::TookOver => "You sent a message to the run's workspace, so the run stopped and left it to you. Resume to continue the run.",
+            Cancel::Untrusted => "Stopped: the project is no longer trusted. Trust it again, then resume.",
+        }
+    }
+}
+
+pub struct Control {
+    cancel: watch::Sender<Option<Cancel>>,
+    pub workspace_id: Mutex<Option<String>>,
+}
+
+impl Control {
+    /// The first reason wins.
+    pub fn cancel(&self, why: Cancel) {
+        self.cancel.send_if_modified(|c| c.is_none() && {
+            *c = Some(why);
+            true
+        });
+    }
+
+    pub fn cancelled(&self) -> Option<Cancel> {
+        *self.cancel.borrow()
+    }
+
+    /// Resolves when the run is told to stop.
+    pub async fn stop_requested(&self) -> Cancel {
+        let mut rx = self.cancel.subscribe();
+        loop {
+            if let Some(why) = *rx.borrow_and_update() {
+                return why;
+            }
+            if rx.changed().await.is_err() {
+                return Cancel::Stopped;
+            }
+        }
+    }
+}
+
+static ACTIVE: LazyLock<Mutex<HashMap<String, Arc<Control>>>> = LazyLock::new(Default::default);
+
+/// Held by whoever may change a run. Dropping it, however the work ended, releases the run.
+pub struct Claim {
+    pub run_id: String,
+    pub control: Arc<Control>,
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        let mut all = relock(&ACTIVE);
+        if all.get(&self.run_id).is_some_and(|c| Arc::ptr_eq(c, &self.control)) {
+            all.remove(&self.run_id);
+        }
+    }
+}
+
+pub fn claim(run_id: &str, workspace_id: Option<&str>) -> Result<Claim, String> {
+    let mut all = relock(&ACTIVE);
+    if all.contains_key(run_id) {
+        return Err("This run is busy. Wait for it, or stop it first.".into());
+    }
+    let control = Arc::new(Control { cancel: watch::channel(None).0, workspace_id: Mutex::new(workspace_id.map(String::from)) });
+    all.insert(run_id.to_string(), control.clone());
+    Ok(Claim { run_id: run_id.to_string(), control })
+}
+
+pub fn control(run_id: &str) -> Option<Arc<Control>> {
+    relock(&ACTIVE).get(run_id).cloned()
+}
+
+/// The work going on in this workspace, if a run has it.
+pub fn control_for_workspace(workspace_id: &str) -> Option<Arc<Control>> {
+    relock(&ACTIVE).values().find(|c| relock(&c.workspace_id).as_deref() == Some(workspace_id)).cloned()
+}
