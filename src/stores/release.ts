@@ -27,13 +27,15 @@ export const useRelease = create<ReleaseState>((set, get) => ({
   busy: false,
   result: null,
   open: async (repoId) => {
+    if (get().busy) return;
     set({ repoId, info: null, loading: true, step: null, busy: false, result: null });
     useApp.getState().setPaletteOpen(false);
     try {
       const info = await api.releasePlan(repoId);
       if (get().repoId === repoId) set({ info, loading: false });
     } catch (e) {
-      useApp.getState().setError(String(e));
+      if (get().repoId !== repoId) return;
+      useApp.getState().setError(`Couldn’t prepare the release. Check the project and retry. ${e}`);
       set({ repoId: null, loading: false });
     }
   },
@@ -42,17 +44,19 @@ export const useRelease = create<ReleaseState>((set, get) => ({
   },
   apply: async (version, notes, options) => {
     const { repoId, info, busy } = get();
-    if (!repoId || !info || busy) return;
-    if (!(await confirmAction(confirmMessage(info, version, options), "Release"))) return;
-    set({ busy: true, step: "Starting", result: null });
-    const off = await events.onReleaseProgress((e) => e.repoId === repoId && set({ step: e.step }));
+    if (!repoId || !info || busy || get().result) return;
+    set({ busy: true, step: "Confirm release" });
+    let off: (() => void) | undefined;
     try {
+      if (!(await confirmAction(confirmMessage(info, version, options), "Release"))) return;
+      set({ step: "Starting" });
+      off = await events.onReleaseProgress((e) => e.repoId === repoId && set({ step: e.step }));
       set({ result: await api.releaseApply(repoId, version, notes, options) });
     } catch (e) {
-      useApp.getState().setError(String(e));
+      useApp.getState().setError(`Release stopped. Check the local changes and tags before retrying. ${e}`);
     } finally {
-      off();
       set({ busy: false, step: null });
+      off?.();
     }
   },
 }));
