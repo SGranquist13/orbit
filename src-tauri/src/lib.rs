@@ -2101,6 +2101,21 @@ fn open_db(home: &Path) -> anyhow::Result<(Db, Option<PathBuf>)> {
     }
 }
 
+/// What to do about a listener that could not start.
+pub(crate) fn port_hint(error: &str) -> &'static str {
+    // Unix says "Address already in use", Windows "Only one usage of each socket address" (10048).
+    let busy = error.contains("in use") || error.contains("10048") || error.contains("10013");
+    if busy { ". Enter another port, or close the program using it and turn this off and on again." } else { "" }
+}
+
+#[cfg(test)]
+#[test]
+fn a_busy_port_says_how_to_free_it() {
+    assert!(port_hint("Only one usage of each socket address (os error 10048)").contains("another port"));
+    assert!(port_hint("Address already in use (os error 98)").contains("another port"));
+    assert_eq!(port_hint("permission denied"), "");
+}
+
 /// A native dialog for failures that happen before any window exists.
 fn startup_dialog(app: &tauri::App, kind: tauri_plugin_dialog::MessageDialogKind, message: String) {
     use tauri_plugin_dialog::DialogExt;

@@ -499,7 +499,7 @@ async fn apply_locked(app: &AppHandle, state: &AppState) -> CmdResult<()> {
             Ok(())
         }
         Err(e) => {
-            let message = format!("MCP server: {e}");
+            let message = format!("MCP server: {e}{}", crate::port_hint(&e.to_string()));
             *service().error.lock().unwrap() = Some(message.clone());
             Err(message)
         }

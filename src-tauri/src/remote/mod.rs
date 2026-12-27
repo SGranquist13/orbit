@@ -233,7 +233,7 @@ pub async fn apply(app: &AppHandle, state: &AppState) {
     let backend = Arc::new(OrbitBackend { app: app.clone(), state: state.clone() });
     match server::start(cfg, backend, b.hub.clone()).await {
         Ok(srv) => *b.running.lock().unwrap() = Some((port, srv)),
-        Err(e) => *b.error.lock().unwrap() = Some(format!("Could not listen on port {port}: {e}")),
+        Err(e) => *b.error.lock().unwrap() = Some(format!("Could not listen on port {port}: {e}{}", crate::port_hint(&e.to_string()))),
     }
 }
 
