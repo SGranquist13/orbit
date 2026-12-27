@@ -473,7 +473,15 @@ mod tests {
         recv_json(&mut ws).await;
         let sent = ws.send(Message::text("x".repeat(MAX_INBOUND+1))).await;
         if sent.is_ok() {
-            let next = tokio::time::timeout(Duration::from_secs(5),ws.next()).await.unwrap();
+            // Windows can deliver the handshake rejection before closing the socket.
+            let mut next = tokio::time::timeout(Duration::from_secs(5),ws.next()).await.unwrap();
+            if let Some(Ok(Message::Text(text))) = &next {
+                let error: Value = serde_json::from_str(text.as_str()).unwrap();
+                assert_eq!(error["t"], "error");
+                assert_eq!(error["code"], "protocol");
+                assert_eq!(error["message"], "expected a text frame");
+                next = tokio::time::timeout(Duration::from_secs(5),ws.next()).await.unwrap();
+            }
             assert!(matches!(next,None|Some(Err(_))|Some(Ok(Message::Close(_)))));
         }
     }
