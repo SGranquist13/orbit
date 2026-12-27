@@ -19,9 +19,9 @@ const chatKeys = [
 
 function Chips({ binding }: { binding: string }) {
   return (
-    <span className="inline-flex items-center gap-2">
+    <span className="inline-flex max-w-full flex-wrap items-center gap-1">
       {binding.split(" ").map((part, i) => (
-        <span key={i} className="inline-flex gap-0.5">
+        <span key={i} className="inline-flex flex-wrap gap-0.5">
           {displayBinding(part)
             .split(" ")
             .map((key, j) => (
@@ -124,16 +124,16 @@ export function Shortcuts() {
         return (
           <div key={group} className="overflow-x-auto">
             <SubHeading>{group}</SubHeading>
-            <table className="w-full min-w-[580px] table-fixed text-left text-[12px]">
+            <table className="w-full table-fixed text-left text-[12px]">
               <thead className="border-y border-line text-[11px] text-mute">
                 <tr>
-                  <th scope="col" className="w-[35%] py-2 font-medium">
+                  <th scope="col" className="w-[31%] py-2 font-medium">
                     Command
                   </th>
-                  <th scope="col" className="w-[29%] font-medium">
+                  <th scope="col" className="w-[27%] font-medium">
                     Keybinding
                   </th>
-                  <th scope="col" className="w-[12%] font-medium">
+                  <th scope="col" className="w-[14%] font-medium">
                     When
                   </th>
                   <th scope="col" className="font-medium">
@@ -152,7 +152,7 @@ export function Shortcuts() {
                     <td className="py-2.5 pr-2 text-dim" title={c.id}>
                       {c.title}
                     </td>
-                    <td className="py-2">
+                    <td className="py-2 pr-1">
                       <span className="flex flex-wrap gap-2">
                         {bindings(c.id, overrides).map((key) => (
                           <Chips key={key} binding={key} />
@@ -213,15 +213,12 @@ export function Shortcuts() {
         </tbody>
       </table>
       {record && (
-        <Dialog aria-label="Record shortcut" className="fixed inset-0 z-[80] grid place-items-center bg-overlay" onDismiss={closeRecorder}>
+        <Dialog aria-label="Record keybinding" className="fixed inset-0 z-[80] grid place-items-center bg-overlay" onDismiss={closeRecorder}>
           <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Record keybinding"
             onMouseDown={(e) => e.stopPropagation()}
-            className="w-[480px] max-w-[90vw] rounded-[6px] border-[1.5px] border-line-strong bg-raised p-5 shadow-pop"
+            className="max-h-[90vh] w-[480px] max-w-[90vw] overflow-y-auto rounded-[6px] border-[1.5px] border-line-strong bg-raised p-5 shadow-pop"
           >
-            <h3 className="text-[15px] font-semibold">Press desired key combination and then press Enter</h3>
+            <h3 className="text-[15px] font-semibold">Press a shortcut, then Enter to save</h3>
             <p className="mt-2 text-[12px] text-mute">{record.command.title} · Escape to cancel</p>
             <div aria-live="polite" className="my-5 min-h-6">
               {value && <Chips binding={value} />}

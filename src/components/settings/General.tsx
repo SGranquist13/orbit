@@ -1,16 +1,12 @@
 import { WeeklyDigestSettings } from "./WeeklyDigestSettings";
-import { useKeybindingLabels } from "../../lib/useKeybinding";
 import type { AgentKind } from "../../lib/ipc";
 import { defaultModelFor, modelLabelFor, modelsFor } from "../../lib/settings";
-import { useTheme, type ThemeMode } from "../../lib/theme";
 import { Row, Segmented, Select, SubHeading, Toggle, save, useSettings } from "./controls";
 import { useApp } from "../../stores/app";
 
 export function General() {
   const modelLists = useApp((s) => s.agentModels);
-  const keyLabel = useKeybindingLabels();
   const s = useSettings();
-  const mode = useTheme((t) => t.mode);
   const profiles = useApp((a) => a.profiles);
   if (!s) return null;
 
@@ -34,18 +30,6 @@ export function General() {
   return (
     <>
       <WeeklyDigestSettings />
-      <Row label="Theme" description={"System follows your OS." + (keyLabel("workbench.theme") ? ` ${keyLabel("workbench.theme")} flips between dark and light.` : "")}>
-        <Segmented<ThemeMode>
-          label="Theme"
-          value={mode}
-          options={[
-            { value: "system", label: "System" },
-            { value: "dark", label: "Dark" },
-            { value: "light", label: "Light" },
-          ]}
-          onChange={(v) => useTheme.getState().setMode(v)}
-        />
-      </Row>
       <Row label="Default agent" field="defaultAgent" description="Pre-selected in New workspace, and used by Issues and New ticket.">
         <Segmented<AgentKind>
           label="Default agent"

@@ -54,11 +54,7 @@ export function Palette() {
   const pr = useApp((s) => (selectedId ? s.prs[selectedId] : undefined));
   const currentProfile = selected && activeProfile(profiles, selected);
   const close = () => useApp.getState().setPaletteOpen(false);
-  const openSettingsAt = (section: string) => {
-    useApp.getState().openSettings();
-    // Settings mounts (lazily) on a later frame; then bring the section into view.
-    window.setTimeout(() => document.getElementById(`settings-${section}`)?.scrollIntoView({ block: "start" }), 250);
-  };
+  const openSettingsAt = (section: string) => useApp.getState().openSettingsAt(section);
   const prAct = (fn: () => Promise<unknown>) =>
     void fn()
       .catch((e) => useApp.getState().setError(String(e)))

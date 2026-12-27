@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
 import { api, type EditorInfo } from "../../lib/ipc";
-import { Row, Select, TextInput, Toggle, save, useSettings } from "./controls";
+import { useKeybindingLabels } from "../../lib/useKeybinding";
+import { useTheme, type ThemeMode } from "../../lib/theme";
+import { Row, Segmented, Select, TextInput, Toggle, save, useSettings } from "./controls";
 
 export function Editor() {
+  const keyLabel = useKeybindingLabels();
+  const mode = useTheme((t) => t.mode);
   const s = useSettings();
   const [editors, setEditors] = useState<EditorInfo[]>([]);
   useEffect(() => {
@@ -14,6 +18,18 @@ export function Editor() {
   const choice = cmd == null ? "" : isCustom ? "__custom" : cmd;
   return (
     <>
+      <Row label="Theme" description={"System follows your OS." + (keyLabel("workbench.theme") ? ` ${keyLabel("workbench.theme")} flips between dark and light.` : "")}>
+        <Segmented<ThemeMode>
+          label="Theme"
+          value={mode}
+          options={[
+            { value: "system", label: "System" },
+            { value: "dark", label: "Dark" },
+            { value: "light", label: "Light" },
+          ]}
+          onChange={(v) => useTheme.getState().setMode(v)}
+        />
+      </Row>
       <Row
         label="External editor"
         field="editorCommand"
