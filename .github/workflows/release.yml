@@ -28,6 +28,20 @@ jobs:
           if ("v$version" -ne "${{ github.ref_name }}") { throw "tag ${{ github.ref_name }} != package.json $version" }
           "VERSION=$version" | Out-File -Append $env:GITHUB_ENV
 
+      # Signed in-app updates need both halves of the key: the repo variable ORBIT_UPDATER_PUBKEY and
+      # the secret TAURI_SIGNING_PRIVATE_KEY. With neither, the release is built without them.
+      - name: Updater signing
+        shell: pwsh
+        env:
+          PUBKEY: ${{ vars.ORBIT_UPDATER_PUBKEY }}
+          HAS_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          $hasPublic = -not [string]::IsNullOrWhiteSpace($env:PUBKEY)
+          $hasPrivate = $env:HAS_PRIVATE_KEY -eq "true"
+          if ($hasPublic -and -not $hasPrivate) { throw "ORBIT_UPDATER_PUBKEY is set but the TAURI_SIGNING_PRIVATE_KEY secret is not. Set both, or remove the variable to release without in-app updates." }
+          if ($hasPrivate -and -not $hasPublic) { throw "The TAURI_SIGNING_PRIVATE_KEY secret is set but the ORBIT_UPDATER_PUBKEY variable is not. Set both, or remove the secret to release without in-app updates." }
+          "SIGN_UPDATES=$($hasPublic.ToString().ToLower())" | Out-File -Append $env:GITHUB_ENV
+
       - name: Release notes from CHANGELOG.md
         shell: pwsh
         run: |
@@ -36,14 +50,44 @@ jobs:
           if (-not $m.Success) { throw "no CHANGELOG.md section for $env:VERSION" }
           $install = "**Install:** download ``Orbit_$($env:VERSION)_x64-setup.exe`` below. The installer is not code-signed yet, so Windows SmartScreen shows a warning: click **More info → Run anyway**. Requires Claude Code and/or Codex CLI (logged in), git, and ``gh`` for the GitHub features."
           "$install`n`n$($m.Groups[1].Value.Trim())" | Out-File -Encoding utf8 notes.md
+          # The in-app updater shows only the changes.
+          $m.Groups[1].Value.Trim() | Out-File -Encoding utf8 changes.md
 
       - run: bun install --frozen-lockfile
       # scripts/tauri.cmd loads MSVC and strips the builder's home path from the binary.
-      - run: bun run app:build
+      - name: Build
+        if: env.SIGN_UPDATES != 'true'
+        run: bun run app:build
+
+      - name: Build with signed updater artifacts
+        if: env.SIGN_UPDATES == 'true'
+        shell: pwsh
+        env:
+          ORBIT_UPDATER_PUBKEY: ${{ vars.ORBIT_UPDATER_PUBKEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          # An override, not tauri.conf.json: these settings would break builds without a key.
+          $config = Join-Path $env:RUNNER_TEMP "updater.conf.json"
+          @{
+            bundle = @{ createUpdaterArtifacts = $true }
+            plugins = @{ updater = @{ pubkey = $env:ORBIT_UPDATER_PUBKEY.Trim() } }
+          } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8NoBOM $config
+          bun run app:build --config $config
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Inventory dependencies and checksum artifacts
         shell: pwsh
-        run: bun scripts/sbom.ts "src-tauri/target/release/bundle/nsis/Orbit_$($env:VERSION)_x64-setup.exe"
+        run: |
+          $name = "Orbit_$($env:VERSION)_x64-setup.exe"
+          $exe = "src-tauri/target/release/bundle/nsis/$name"
+          $extra = @()
+          if ($env:SIGN_UPDATES -eq "true") {
+            bun scripts/update-manifest.ts $env:VERSION changes.md $name "$exe.sig"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $extra = @("$exe.sig", "latest.json")
+          }
+          bun scripts/sbom.ts $exe . @extra
 
       - name: Draft release
         shell: pwsh
@@ -51,4 +95,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $exe = "src-tauri/target/release/bundle/nsis/Orbit_$($env:VERSION)_x64-setup.exe"
-          gh release create "${{ github.ref_name }}" $exe orbit.cdx.json SHA256SUMS --draft --title "Orbit $env:VERSION" --notes-file notes.md
+          $assets = @($exe, "orbit.cdx.json", "SHA256SUMS")
+          if ($env:SIGN_UPDATES -eq "true") { $assets += "$exe.sig", "latest.json" }
+          gh release create "${{ github.ref_name }}" @assets --draft --title "Orbit $env:VERSION" --notes-file notes.md

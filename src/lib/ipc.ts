@@ -665,6 +665,8 @@ export interface Settings {
   defaultProfile: string;
   notifications: boolean;
   notifyOnlyUnfocused: boolean;
+  /** Ask GitHub for a newer signed release at startup and daily. Ignored by builds without an update key. */
+  updateChecks: boolean;
   allowAutomationFullAccess: boolean;
   accessPending: boolean;
   claudePermissionMode: "bypassPermissions" | "acceptEdits";
@@ -949,6 +951,22 @@ export interface RoutineInput {
   enabled: boolean;
 }
 
+export interface UpdateFound {
+  version: string;
+  /** Release notes as written; plain text, never rendered. */
+  notes: string | null;
+  date: string | null;
+}
+
+export interface UpdateStatus {
+  currentVersion: string;
+  /** Whether this build was compiled with an update key. */
+  available: boolean;
+  enabled: boolean;
+  found: UpdateFound | null;
+  releasesUrl: string;
+}
+
 // Commands without a wrapper here (get_setting, set_setting, stop_session, workspace_summary,
 // workspace_usage) are still registered in Rust: the e2e scripts call workspace_summary via raw invoke and the
 // mobile bridge calls the others directly.
@@ -970,6 +988,9 @@ export const api = {
   listEditors: () => invoke<EditorInfo[]>("list_editors"),
   openInEditor: (path: string, editor?: string) => invoke<void>("open_in_editor", { path, editor: editor ?? null }),
   diagnostics: () => invoke<string>("copy_diagnostics"),
+  updateStatus: () => invoke<UpdateStatus>("update_status"),
+  updateCheck: () => invoke<UpdateStatus>("update_check"),
+  updateInstall: (version: string) => invoke<void>("update_install", { version }),
   getSettings: () => invoke<Settings>("get_settings"),
   updateSettings: (patch: Partial<Settings>) => invoke<Settings>("update_settings", { patch }),
   localModelsStatus: () => invoke<LocalStatus>("local_models_status"),
@@ -1376,6 +1397,7 @@ export const reviewApi = {
 };
 
 export const events = {
+  onUpdateFound: (cb: (found: UpdateFound) => void): Promise<UnlistenFn> => listen<UpdateFound>("update-found", (e) => cb(e.payload)),
   onForecast: (cb: (pairs: PairForecast[]) => void): Promise<UnlistenFn> => listen<PairForecast[]>("forecast", (e) => cb(e.payload)),
   onGoalChanged: (cb: (goal: Goal) => void): Promise<UnlistenFn> => listen<Goal>("goal-changed", (e) => cb(e.payload)),
   onSettingsChanged: (cb: (settings: Settings) => void): Promise<UnlistenFn> => listen<Settings>("settings-changed", (e) => cb(e.payload)),

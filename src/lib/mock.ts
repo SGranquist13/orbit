@@ -11,7 +11,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { previewTimes } from "./routines";
 import { LAUNCH, applyLaunchSeed, launchIssueName, launchMerge, launchSetHero, launchChanges, launchEvents, launchPr, launchSend, launchSuggestions } from "./mock-launch";
 import { fill as fillTemplate } from "./templates";
-import type { Target, TargetInput, Approval, ApprovalDecision, ApprovalRule, BacklogInput, BacklogItem, Template, TemplateInput, Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs, LinearIssue, LinearTeam, LinearFilter, SecretKind, IntegrationsStatus } from "./ipc";
+import type { Target, TargetInput, Approval, ApprovalDecision, ApprovalRule, BacklogInput, BacklogItem, Template, TemplateInput, Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs, LinearIssue, LinearTeam, LinearFilter, SecretKind, IntegrationsStatus, UpdateStatus } from "./ipc";
 
 const mockReviews = new Map<string, Review>();
 function fakeReview(workspaceId: string): Review {
@@ -538,6 +538,26 @@ function mockQr(): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + 4} ${n + 4}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><g fill="#000">${cells}</g></svg>`;
 }
 
+// `?updates=ready|found|error` mocks a build with an update key; without it there is none.
+function mockUpdates(): string | null {
+  return typeof location === "undefined" ? null : new URLSearchParams(location.search).get("updates");
+}
+
+function mockUpdateStatus(checked: boolean): UpdateStatus {
+  const mode = mockUpdates();
+  const available = mode === "ready" || mode === "found" || mode === "error";
+  const found = mode === "found" && checked
+    ? { version: "9.0.0", notes: "- Faster startup\n- <b>Notes are shown as plain text</b>", date: "2026-12-20T12:00:00Z" }
+    : null;
+  return {
+    currentVersion: "0.4.0",
+    available,
+    enabled: settings.updateChecks,
+    found: available && settings.updateChecks ? found : null,
+    releasesUrl: "https://github.com/SGranquist13/orbit/releases",
+  };
+}
+
 let settings: Settings = {
   allowAutomationFullAccess: false,
   accessPending: typeof location !== 'undefined' && new URLSearchParams(location.search).has('firstRun'),
@@ -548,6 +568,7 @@ let settings: Settings = {
   defaultProfile: "",
   notifications: true,
   notifyOnlyUnfocused: true,
+  updateChecks: ["ready", "found", "error"].includes(mockUpdates() ?? ""),
   claudePermissionMode: "bypassPermissions",
   codexSandbox: "danger-full-access",
   approvalsMode: "rules",
@@ -1772,6 +1793,20 @@ export function installMockBackend() {
           return settings;
         case "get_settings":
           return settings;
+        // `found` behaves as if the startup check already ran.
+        case "update_status": return mockUpdateStatus(true);
+        case "update_check":
+          if (!mockUpdateStatus(false).available) throw "This build has no in-app updates.";
+          if (!settings.updateChecks) throw "Update checks are off. Turn on Check for updates in Settings > About.";
+          await new Promise((r) => setTimeout(r, 500));
+          if (mockUpdates() === "error") throw "Couldn't check for updates: connection failed\nCheck your connection and try again.";
+          return mockUpdateStatus(true);
+        case "update_install": {
+          const busy = workspaces.find((w) => w.status === "running");
+          if (busy) throw `An agent is still working in "${busy.name}". Wait for it to finish or stop it, then install again.`;
+          await new Promise((r) => setTimeout(r, 1500));
+          return null;
+        }
         case "copy_diagnostics": return "Orbit mock\n0 startup\n";
         case "update_settings": {
           const patch = (args as { patch: Partial<Settings> }).patch;

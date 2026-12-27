@@ -5,6 +5,7 @@ import pkg from "../../../package.json";
 import { Button } from "../ui";
 import { Dot, Row, Toggle, save, useSettings } from "./controls";
 import { useEnvironment } from "./env";
+import { Updates } from "./Updates";
 
 export function GitHub() {
   const s = useSettings();
@@ -58,6 +59,7 @@ export function About() {
       <Row label="Orbit" description="A desktop IDE for running a fleet of coding agents in parallel git worktrees.">
         <span className="text-[12px] font-medium tabular-nums text-dim">v{pkg.version}</span>
       </Row>
+      <Updates />
       <Row label="Data folder" description={<span className="selectable">{info?.orbitHome ?? "Locating…"}</span>}>
         <Button variant="outline" disabled={!info} onClick={() => info && open(info.orbitHome)}>
           <FolderOpen className="size-3.5" /> Open

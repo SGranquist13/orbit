@@ -50,6 +50,7 @@ mod trunk;
 mod targets;
 mod forecast;
 mod deps;
+mod updates;
 mod usage;
 mod insights;
 mod mcp_server;
@@ -1026,6 +1027,8 @@ fn send_with_images(app: &AppHandle, state: &AppState, id: &str, display: String
 fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: String, skill: Option<String>, payload: String, images: Vec<ImageRef>, files: Vec<FileRef>, origin: Option<String>) -> anyhow::Result<()> {
     state.db().require_access()?;
     if handoff_busy(id) { anyhow::bail!("Writing hand-off brief..."); }
+    // Until the status says "running", this is what tells an update install a turn is starting.
+    let _sending = updates::sending()?;
     let automated = origin.as_deref() == Some("slack") || skill.as_deref() == Some(pr_comments::ORBIT_SKILL);
     let ws = state.db().workspace(id)?;
     let split_or_goal = matches!(skill.as_deref(), Some(orchestrator::ORBIT_SKILL | goals::ORBIT_SKILL));
@@ -1376,6 +1379,7 @@ fn interrupt(app: AppHandle, state: State<AppState>, id: String) {
 #[tauri::command]
 async fn compact_session(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<()> {
     if handoff_busy(&id) { return Err("Writing hand-off brief...".into()); }
+    let _sending = updates::sending().map_err(err)?;
     let ws = state.db().workspace(&id).map_err(err)?;
     if ws.status == "running" {
         return Err("Wait for the current turn to finish before compacting".into());
@@ -1938,7 +1942,8 @@ fn startup_dialog(app: &tauri::App, kind: tauri_plugin_dialog::MessageDialogKind
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     agent::job::init();
-    tauri::Builder::default()
+    let mut context = tauri::generate_context!();
+    updates::register(tauri::Builder::default(), &mut context)
         .on_permission_request(|webview, permission| {
             use tauri::webview::{PermissionKind, PermissionResponse};
             let own_origin = webview.url().is_ok_and(|url| {
@@ -1997,12 +2002,14 @@ pub fn run() {
             trunk::start(app.handle().clone(), state.clone());
             let (mcp_app, mcp_state) = (app.handle().clone(), state.clone());
             tauri::async_runtime::spawn(async move { let _ = mcp_server::apply(&mcp_app, &mcp_state).await; });
+            updates::start(app.handle().clone(), state.clone());
             routines::start(app.handle().clone(), state);
             Ok(())
         })
         .invoke_handler({
             let normal: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
               diagnostics::copy_diagnostics,
+            updates::update_status, updates::update_check, updates::update_install,
             insights::insights_report, insights::run_postmortem, insights::postmortem_save, insights::weekly_digest_get, insights::weekly_digest_dismiss,
             mcp_server::mcp_server_status, mcp_server::mcp_server_regenerate,
             targets::list_targets, targets::save_target, targets::delete_target, targets::test_target,
@@ -2225,7 +2232,7 @@ pub fn run() {
                 normal(invoke)
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|_, event| {
             if matches!(event, tauri::RunEvent::Exit) { code::pty::close_all(); setup::close_all(); }

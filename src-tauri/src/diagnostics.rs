@@ -4,12 +4,13 @@ use std::{fs, io::Write, path::Path, sync::Mutex};
 
 const LIMIT: u64 = 128 * 1024;
 static LOCK: Mutex<()> = Mutex::new(());
-const LABELS: [&str; 5] = [
+const LABELS: [&str; 6] = [
     "startup",
     "turn started",
     "turn failed",
     "turn stopped",
     "turn completed",
+    "update check failed",
 ];
 
 fn append(home: &Path, index: usize) -> std::io::Result<()> {
@@ -27,6 +28,12 @@ fn append(home: &Path, index: usize) -> std::io::Result<()> {
 
 pub fn startup(home: &Path) {
     if append(home, 0).is_err() {
+        eprintln!("Cannot write Orbit diagnostics");
+    }
+}
+
+pub fn update_check_failed(home: &Path) {
+    if append(home, 5).is_err() {
         eprintln!("Cannot write Orbit diagnostics");
     }
 }

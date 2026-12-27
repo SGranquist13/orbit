@@ -50,6 +50,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Inbox suggestions: instant rule-based ones plus AI suggestions, sent with one click or a number key | ✅ | |
 | Inbox: inline reply, open, dismiss (returns on new activity), snooze, j/k navigation | ✅ | |
 | Inbox "All" tab: every workspace and what it's doing | 🧪 | |
+| Signed in-app updates | 🧪 | Off by default; Settings > About. Needs a build made with an update signing key. Nothing installs without your confirmation. |
 | Clean up worktrees of merged branches (Settings > Data, with a dry run) | ✅ | |
 | **Board** (Alt+8): workspaces as cards in Backlog, Running, Needs you, Review and Done; drag a queued task to start it | 🧪 | Repo filter; drag Needs you to Done to dismiss |
 | Bulk actions: Ctrl-click several workspaces (board or sidebar) to message, sync, ship, archive or dismiss them at once | 🧪 | Progress and per-workspace failures shown |

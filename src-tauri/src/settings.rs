@@ -85,6 +85,9 @@ pub struct Settings {
     pub delete_branch_on_merge: bool,
     /// off | suggest | auto: what to do when reviewers leave new comments on the workspace's PR.
     pub auto_address_comments: String,
+    // updates (updates.rs)
+    /// Ask GitHub for a newer signed release at startup and daily. Builds without a key ignore it.
+    pub update_checks: bool,
     // inbox
     pub ai_suggestions: bool,
     /// Claude model behind every task set to "default" (kept under its old key for the stored blob).
@@ -256,6 +259,7 @@ impl Default for Settings {
             merge_method: "squash".into(),
             delete_branch_on_merge: false,
             auto_address_comments: "suggest".into(),
+            update_checks: false,
             ai_suggestions: true,
             suggestion_model: "haiku".into(),
             preview_reload_on_turn: true,
@@ -892,4 +896,12 @@ mod tests {
         let empty:Settings=serde_json::from_str("{}").unwrap();assert_eq!(empty,s);
     }
 
+    #[test]
+    fn update_checks_are_opt_in_and_off_for_saved_settings() {
+        assert!(!Settings::default().update_checks);
+        assert!(!Settings::load(None, None).update_checks);
+        assert!(!Settings::load(Some(r#"{"mergeMethod":"merge"}"#), None).update_checks);
+        let on = Settings::default().patched(&json!({"updateChecks": true})).unwrap();
+        assert!(on.update_checks && serde_json::to_string(&on).unwrap().contains("\"updateChecks\":true"));
+    }
 }

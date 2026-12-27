@@ -26,12 +26,12 @@ export async function inventory() {
 }
 
 if (import.meta.main) {
-  const [installer, dir = "."] = Bun.argv.slice(2);
+  const [installer, dir = ".", ...extra] = Bun.argv.slice(2);
   if (!installer) throw new Error("Pass the built installer path");
   const sbom = join(dir, "orbit.cdx.json");
   await Bun.write(sbom, JSON.stringify(await inventory(), null, 2));
   const sums = [];
-  for (const path of [installer, sbom]) {
+  for (const path of [installer, sbom, ...extra]) {
     const hash = createHash("sha256");
     for await (const chunk of Bun.file(path).stream()) hash.update(chunk);
     sums.push(hash.digest("hex") + "  " + basename(path));

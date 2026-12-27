@@ -11,6 +11,7 @@ New installations require an access choice. Existing installations retain their 
 - Agents receive task text, attachments, context and tool output. Their tools and providers can receive repository content. Utility tasks can send prompts to Claude or a configured endpoint. Check fallback behavior before assuming a local-only policy. See [adapters](../src-tauri/src/agent/), [utility models](../src-tauri/src/llm.rs) and [memory](../src-tauri/src/memory.rs).
 - Git synchronization and GitHub operations contact configured remotes. Reviews, comments and shipping can publish content. Review remote destinations before use. See [trunk](../src-tauri/src/trunk.rs), [GitHub](../src-tauri/src/gh.rs), [reviews](../src-tauri/src/pr_review.rs) and [shipping skills](../src-tauri/shipkit/).
 - Enabled [Slack](../src-tauri/src/slack.rs) and [Linear](../src-tauri/src/linear.rs) integrations read requests and can send reports or PR links back. [Voice downloads](../src-tauri/src/voice/models.rs) contact model hosts. [Avatars](../src-tauri/tauri.conf.json) may load from GitHub.
+- [In-app updates](../src-tauri/src/updates.rs) exist only in builds compiled with an update key, and are off until Check for updates is turned on in Settings > About. While on, Orbit requests `latest.json` from this repository's GitHub releases shortly after startup, every 24 hours and on Check now. Install and restart downloads the installer that file names. GitHub and its download hosts see the request address, IP address and the updater's user agent; Orbit adds no identifier, version or workspace data. The Windows system proxy is used. Nothing installs without confirmation, only a newer version is accepted, and the installer must carry a signature from the compiled-in key for the announced version. That signature is separate from Windows code signing. Builds without a key, and the setting off, make no update request. The Releases page link opens in your browser.
 - Leave [phone access](../src-tauri/src/remote/mod.rs) and [Orbit MCP](../src-tauri/src/mcp_server.rs) off unless required. The phone service binds all IPv4 interfaces and paired devices can read events and send tasks. [Expo notifications](../src-tauri/src/remote/push.rs) can include workspace names and status. MCP listens on loopback and bearer holders can read data and start turns. [Configured MCP tools](../src-tauri/src/mcp.rs) and [execution targets](../src-tauri/src/targets.rs) have separate trust boundaries.
 
 ## Storage and removal
@@ -20,3 +21,16 @@ New installations require an access choice. Existing installations retain their 
 To remove local data, first preserve uncommitted work, revoke devices and tokens, stop agents and close Orbit. Remove managed worktrees through Git, then remove the verified Orbit home including backups and any separate exports. Clear WebView site storage for [local preferences](../src/lib/theme.ts). This leaves external repositories, provider records, CLI credentials and copies held elsewhere for separate removal. See [workspace lifecycle](../src-tauri/src/lib.rs), [Git operations](../src-tauri/src/git.rs) and [mobile revocation](../src-tauri/src/remote/mod.rs).
 
 The [release workflow](../.github/workflows/release.yml) generates [a lockfile inventory and SHA-256 checksums](../scripts/sbom.ts). The inventory includes optional and build packages. Checksums alone cannot authenticate the publisher.
+
+## Update signing key
+
+For maintainers. Releases carry in-app updates only when both halves of a signing key are configured in the repository's GitHub Actions settings.
+
+1. Generate the pair once, outside the repository, with a password: `bunx tauri signer generate -w <path>/orbit-updater.key`.
+2. Store the contents of `orbit-updater.key.pub` in the repository variable `ORBIT_UPDATER_PUBKEY`. It is public and is compiled into the app.
+3. Store the contents of `orbit-updater.key` in the secret `TAURI_SIGNING_PRIVATE_KEY`, and its password in `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+4. Back up the private key and password somewhere safe. Never commit them.
+
+Installed copies accept only updates signed with the private key that matches their public key. Losing that key, or replacing it, strands them: their users have to install a new version by hand. With neither half set, the [release workflow](../.github/workflows/release.yml) builds without in-app updates; with only one, it fails.
+
+Installed copies read `latest.json` from the release GitHub marks as latest. A later release published without it makes their update check fail until a signed release is latest again.

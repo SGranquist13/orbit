@@ -34,6 +34,7 @@ Show the user the README "New in" line and the changelog section.
 ## 5. Publish
 - **Ask**, then `git push origin main next vX.Y.Z`.
 - The tag starts `.github/workflows/release.yml`: watch it (`gh run watch`, in the background). It drafts the GitHub release with `Orbit_X.Y.Z_x64-setup.exe` and the changelog section.
+- With the update signing key configured (docs/security.md, "Update signing key"), the draft also has `latest.json` and the installer's `.sig`; check both are attached before publishing. Installed copies see the release once it is published as latest.
 - Smoke-test the installer (silent install, launch, one turn, uninstall), then **ask** and publish: `gh release edit vX.Y.Z --draft=false --latest`.
 - Check the README's release badge and Download link now point to vX.Y.Z.
 
