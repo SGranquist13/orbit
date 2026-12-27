@@ -316,10 +316,14 @@ pub async fn test(server: &McpServer) -> anyhow::Result<ServerInfo> {
             "protocolVersion":"2025-03-26", "capabilities":{}, "clientInfo":{"name":"Orbit", "version":env!("CARGO_PKG_VERSION")}
         }});
         if server.transport == "http" {
-            let client = reqwest::Client::new();
+            // A redirect could carry secret headers to another host.
+            let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build()?;
             let mut post = client.post(server.url.as_deref().unwrap_or_default());
             for (key, value) in &server.headers { post = post.header(key, value); }
             let response = post.header("Accept", "application/json, text/event-stream").json(&request).send().await?.error_for_status()?;
+            if response.status().is_redirection() {
+                bail!("MCP server answered with a redirect, which Orbit doesn't follow. Enter the address it redirects to.");
+            }
             if response.headers().get("content-type").and_then(|h| h.to_str().ok()).is_some_and(|s| s.starts_with("text/event-stream")) {
                 // Streamable HTTP may keep the SSE connection open after initialize.
                 let mut response = response;
@@ -620,6 +624,32 @@ mod tests {
             let info = test(&server).await.unwrap();
             assert_eq!((info.name.as_str(), info.version.as_str()), ("fixture", "1.2"));
             server_task.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn http_probe_does_not_follow_redirects() {
+        use tokio::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let elsewhere = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (address, target) = (listener.local_addr().unwrap(), elsewhere.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut reader = BufReader::new(socket);
+            let mut line = String::new();
+            while line != "\r\n" {
+                line.clear();
+                reader.read_line(&mut line).await.unwrap();
+            }
+            let reply = format!("HTTP/1.1 307 Temporary Redirect\r\nLocation: http://{target}/mcp\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            reader.get_mut().write_all(reply.as_bytes()).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        });
+        let server = McpServer { transport: "http".into(), url: Some(format!("http://{address}/mcp")),
+            headers: BTreeMap::from([("X-Api-Key".into(), "secret".into())]), ..sample() };
+        tokio::select! {
+            _ = elsewhere.accept() => panic!("the redirect was followed"),
+            result = test(&server) => assert!(result.unwrap_err().to_string().contains("redirect")),
         }
     }
 
