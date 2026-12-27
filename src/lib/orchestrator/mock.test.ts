@@ -2,15 +2,35 @@ import { expect, test } from "bun:test";
 import type { AgentEvent, OrchestrationView, Settings, Workspace } from "../ipc";
 import { createOrchestratorMock } from "./mock";
 
-function setup() {
+function setup(paused = false) {
   const workspaces = [{ id: "base", repoId: "repo", path: "repo", branch: "main", agent: "claude", model: null }] as Workspace[];
   const settings = { orchestratorAgents: "both", orchestratorClaudeModel: "haiku", orchestratorCodexModel: "small", orchestratorCrossReview: true, orchestratorReviewRounds: 1 } as Settings;
   const events: { workspace: string; event: AgentEvent }[] = [];
   const emitted: string[] = [];
-  const mock = createOrchestratorMock(workspaces, () => settings, (workspace, event) => events.push({ workspace, event }), name => emitted.push(name));
+  const mock = createOrchestratorMock(workspaces, () => settings, (workspace, event) => events.push({ workspace, event }), name => emitted.push(name), [], undefined, paused);
   const command = (cmd: string, args?: unknown) => mock.command(cmd, args) as OrchestrationView;
   return { mock, command, events, workspaces, emitted };
 }
+test("restart waits for explicit resume, preserves the original worktree and blocks double start", () => {
+  const { mock, command, workspaces, events } = setup(true);
+  try {
+    const rows = mock.command("orchestrations_list", {}) as OrchestrationView[];
+    const o = rows[1];
+    expect(o.status).toBe("paused");
+    const id = o.parts[1].workspaceId;
+    expect(workspaces.find((w) => w.id === id)?.status).toBe("idle");
+    expect(events).toEqual([]);
+    const resumed = command("orchestrate_start", { id: o.id });
+    expect(resumed.parts[0].mergedSha).toBe("mock-merged-sha");
+    expect(resumed.parts[1].workspaceId).toBe(id);
+    expect(resumed.parts[1].attempts).toBe(1);
+    expect(resumed.parts[2].status).toBe("waiting");
+    expect(() => command("orchestrate_start", { id: o.id })).toThrow("paused");
+    command("orchestrate_cancel", { id: o.id });
+    expect(workspaces.find((w) => w.id === id)?.status).toBe("idle");
+  } finally { mock.dispose(); }
+});
+
 test("orchestrator mock exposes seeded plans and finds both lead and part workspaces", () => {
   const { mock, command, emitted } = setup();
   try {

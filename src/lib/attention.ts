@@ -1,7 +1,7 @@
 // Pure rules for the attention inbox: which workspaces need the user, and why.
 import type { Approval, OrchestrationView, Goal, PrStatus, Review, Summary, Workspace } from "./ipc";
 
-export type Reason = "approval" | "orchDone" | "orchPartFailed" | "orchConflict" | "goalDone" | "goalStuck" | "goalBudget" | "goalBlocked" | "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "stackRebase" | "conflictSoon" | "checks" | "changes" | "comments" | "commentsDone" | "review" | "done" | "stale";
+export type Reason = "approval" | "orchPaused" | "orchDone" | "orchPartFailed" | "orchConflict" | "goalDone" | "goalStuck" | "goalBudget" | "goalBlocked" | "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "stackRebase" | "conflictSoon" | "checks" | "changes" | "comments" | "commentsDone" | "review" | "done" | "stale";
 
 export type Suggestion =
   | { label: string; kind: "orchRetry" }
@@ -100,6 +100,7 @@ export function attentionReason(
   if (awaitingApproval) return "approval";
   if (!summary) return null;
   if (orchestration?.leadWorkspaceId === ws.id && !isSnoozed(ws) && ws.dismissedSeq < summary.lastSeq) {
+    if (orchestration.status === "paused") return "orchPaused";
     if (orchestration.parts.some(p => p.status === "merging")) return "orchConflict";
     if (orchestration.parts.some(p => p.status === "failed")) return "orchPartFailed";
     if (orchestration.status === "done" && summary.lastSeq > ws.seenSeq) return "orchDone";
@@ -144,6 +145,7 @@ export function hasApproval(approvals: Pick<Approval, "workspaceId" | "status">[
 
 const meta: Record<Reason, { label: string; tone: string }> = {
   approval: { label: "Needs approval", tone: "text-warn" },
+  orchPaused: { label: "Split paused", tone: "text-warn" },
   orchDone: { label: "Orchestration done", tone: "text-ok" },
   orchPartFailed: { label: "Part failed", tone: "text-bad" },
   orchConflict: { label: "Merge conflict", tone: "text-warn" },
@@ -202,6 +204,7 @@ export function ruleSuggestions(
   const skill = (label: string, skillId: string): Suggestion => ({ label, kind: "skill", skillId });
   const ship = (label: string, anyway = false): Suggestion => ({ label, kind: "ship", anyway });
   switch (reason) {
+    case "orchPaused":
     case "orchDone":
     case "orchConflict":
     // The inbox shows the approval card instead of reply chips.

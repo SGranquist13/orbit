@@ -1549,7 +1549,7 @@ export const goalApi = {
 };
 
 
-export type OrchestrationStatus = "planning" | "proposed" | "running" | "merging" | "done" | "failed" | "cancelled";
+export type OrchestrationStatus = "planning" | "proposed" | "paused" | "running" | "merging" | "done" | "failed" | "cancelled";
 export type OrchestrationPartStatus = "waiting" | "running" | "review" | "reviewing" | "merging" | "merged" | "failed" | "cancelled";
 export interface OrchestrationPart {
   id: string; idx: number; title: string; brief: string; agent: AgentKind; model: string | null;

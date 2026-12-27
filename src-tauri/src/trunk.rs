@@ -348,7 +348,7 @@ fn written_message(state: &AppState, settings: &crate::settings::Settings, workt
 fn sync_one(state: &AppState, id: &str, base: &str, mode: &str) -> Option<Workspace> {
     // Orchestrator dependencies must retain ancestry to the lead's merged commits.
     let orchestration = state.db().orchestration_for_workspace(id).ok().flatten();
-    let mode = if mode == "auto" && orchestration.is_some_and(|o| matches!(o.status.as_str(), "planning" | "proposed" | "running" | "merging")) { "suggest" } else { mode };
+    let mode = if mode == "auto" && orchestration.is_some_and(|o| matches!(o.status.as_str(), "planning" | "proposed" | "running" | "paused" | "merging")) { "suggest" } else { mode };
     let ws = state.db().workspace(id).ok()?;
     let path = PathBuf::from(&ws.path);
     // Auto-sync skips remote workspaces in this Preview (their worktree is not on this disk).

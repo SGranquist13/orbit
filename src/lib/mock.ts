@@ -1065,7 +1065,7 @@ function mockGoalRun(g: Goal) {
   }, 1000));
 }
 
-const mockOrchestrator = createOrchestratorMock(workspaces, () => settings, (id, event) => emitAgentEvent(id, event), (name, payload) => { void emit(name, payload); }, archived, { lead: "w3", tests: "w6" });
+const mockOrchestrator = createOrchestratorMock(workspaces, () => settings, (id, event) => emitAgentEvent(id, event), (name, payload) => { void emit(name, payload); }, archived, { lead: "w3", tests: "w6" }, new URLSearchParams(location.search).has("pausedSplit"));
 for (const w of workspaces.filter(w => w.id.startsWith("orch-mock-"))) {
   summaries.push(sum(w.id, 1, { lastSeq: 18, lastTurnSeq: 18, lastAssistantText: "Session restore and expiry checks are extracted. All 21 auth tests pass; ready for the Codex cross-review." }));
   demoTranscripts.set(w.id, [e({ type: "userMessage", text: "Extract session restore and expiry handling; preserve legacy cookies." }), e({ type: "message", text: "Extracted src/auth/session.ts and kept the legacy cookie adapter. All 21 auth tests pass. Waiting for cross-review before integration." }), e({ type: "turnCompleted", durationMs: 94000, costUsd: 0.24, isError: false, error: null })]);

@@ -54,6 +54,7 @@ test("orchestration lead reasons and actions", () => {
   const unseen = { ...summary, lastSeq: 11 };
   const reason = (value: typeof o, row = ws) => attentionReason(row, unseen, null, undefined, null, undefined, undefined, value);
   expect(reason(o)).toBe("orchPartFailed");
+  expect(reason({ ...o, status: "paused" })).toBe("orchPaused");
   expect(ruleSuggestions("orchPartFailed", { hasPr: false, changedFiles: 0 }).map(x => x.label)).toEqual(["Retry part", "Open part"]);
   expect(reason({ ...o, parts: [{ status: "merging" } as typeof o.parts[number]] }, { ...ws, status: "running" })).toBe("orchConflict");
   expect(reason({ ...o, status: "done", parts: [] })).toBe("orchDone");

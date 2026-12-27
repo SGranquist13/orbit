@@ -156,7 +156,8 @@ export function Palette() {
           <Command.Group heading="Orchestration" className={heading}>
             <Command.Item className={item} onSelect={run(() => useApp.getState().openNewOrchestration())}>Orchestrate a task...</Command.Item>
             {orchestration?.status === "proposed" && <Command.Item className={item} onSelect={run(() => prAct(() => orchestratorApi.start(orchestration.id)))}>Start orchestration</Command.Item>}
-            {orchestration && ["proposed", "running", "merging"].includes(orchestration.status) && <Command.Item className={item} onSelect={run(() => prAct(() => orchestratorApi.cancel(orchestration.id)))}>Cancel orchestration</Command.Item>}
+            {orchestration?.status === "paused" && <Command.Item className={item} onSelect={run(() => prAct(() => orchestratorApi.start(orchestration.id)))}>Resume interrupted split</Command.Item>}
+            {orchestration && ["proposed", "paused", "running", "merging"].includes(orchestration.status) && <Command.Item className={item} onSelect={run(() => prAct(() => orchestratorApi.cancel(orchestration.id)))}>Cancel orchestration</Command.Item>}
           </Command.Group>
           <Command.Group heading="Attempts" className={heading}>
             <Command.Item className={item} value="New workspace with attempts… (Best of N)" onSelect={run(() => useApp.getState().newWorkspaceWithAttempts())}>New workspace with attempts…</Command.Item>

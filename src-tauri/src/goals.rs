@@ -931,6 +931,15 @@ pub async fn goal_resume(
     id: String,
     extra_turns: Option<u32>,
 ) -> Result<Goal, String> {
+    resume_inner(&app, &state, id, extra_turns)
+}
+
+pub(crate) fn resume_inner(
+    app: &AppHandle,
+    state: &AppState,
+    id: String,
+    extra_turns: Option<u32>,
+) -> Result<Goal, String> {
     let _operation = crate::rewind::operation_lock();
     let mut g = state
         .db()
@@ -945,7 +954,7 @@ pub async fn goal_resume(
     if already_running {
         g.updated_at = db::now();
         state.db().save_goal(&g).map_err(crate::err)?;
-        publish(&app, &state, &g);
+        publish(app, state, &g);
         return Ok(g);
     }
     if g.turns_used >= g.max_turns
@@ -955,10 +964,13 @@ pub async fn goal_resume(
     {
         return Err("Goal budget exhausted; add turns or start a new goal".into());
     }
-    let g = transition(&app, &state, g, "running", None).map_err(crate::err)?;
-    let ws = state.db().workspace(&g.workspace_id).map_err(crate::err)?;
+    let ws = state.db().live_workspace(&g.workspace_id).map_err(crate::err)?;
+    let g = transition(app, state, g, "running", None).map_err(crate::err)?;
     if ws.status != "running" {
-        let _ = send_goal(&app, &state, &g, followup(&state, &g));
+        if let Err(error) = send_goal(app, state, &g, followup(state, &g)) {
+            transition(app, state, g, "paused", Some(error.to_string())).map_err(crate::err)?;
+            return Err(error.to_string());
+        }
     } else if !owns_turn(&g.workspace_id) {
         // Resume may be requested during a user-owned turn. Its completion advances the loop.
         let baseline = snapshot(&ws.path);

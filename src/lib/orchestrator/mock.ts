@@ -2,7 +2,7 @@ import type { AgentEvent, OrchestrationPart, OrchestrationPartInput, Orchestrati
 
 export const ORCHESTRATOR_COMMANDS = new Set(["orchestrate_plan", "orchestrate_edit", "orchestrate_start", "orchestrate_cancel", "orchestrate_retry_part", "orchestration_get", "orchestrations_list", "orchestration_for_workspace"]);
 
-export function createOrchestratorMock(workspaces: Workspace[], settings: () => Settings, event: (workspace: string, event: AgentEvent) => void, emit: (name: string, payload: unknown) => void, archived: Workspace[] = [], demo?: { lead: string; tests: string }) {
+export function createOrchestratorMock(workspaces: Workspace[], settings: () => Settings, event: (workspace: string, event: AgentEvent) => void, emit: (name: string, payload: unknown) => void, archived: Workspace[] = [], demo?: { lead: string; tests: string }, paused = false) {
   let serial = 0;
   let seeding = true;
   const uid = () => `orch-mock-${++serial}`;
@@ -44,6 +44,13 @@ export function createOrchestratorMock(workspaces: Workspace[], settings: () => 
     w.status = idx === 0 ? "done" : "running";
     if (idx === 0 && !demo) p.mergedSha = "mock-merged-sha";
   }
+  if (paused) {
+    running.status = "paused";
+    running.error = "Orbit restarted. Review the saved work before resuming. Resume can run agents and checks.";
+    for (const w of workspaces) {
+      if (running.parts.some((p) => p.workspaceId === w.id && p.status === "running")) w.status = "idle";
+    }
+  }
   const rows = demo ? [running] : [proposed, running];
   function archive(id: string) {
     const index = workspaces.findIndex(w => w.id === id);
@@ -57,15 +64,23 @@ export function createOrchestratorMock(workspaces: Workspace[], settings: () => 
     event(o.leadWorkspaceId, { type: "orchestration", status, part, title: part === null ? null : o.parts[part].title, detail });
     emit("orchestration-changed", structuredClone(o));
   }
-  function schedule(o: OrchestrationView) {
+  function schedule(o: OrchestrationView, resume = false) {
     if (o.status !== "running") return;
     for (const p of o.parts) {
-      if (p.status !== "waiting" || p.dependsOn.some(d => o.parts[d]?.status !== "merged")) continue;
+      const interrupted = resume && ["running", "review", "reviewing"].includes(p.status);
+      if (!interrupted && (p.status !== "waiting" || p.dependsOn.some(d => o.parts[d]?.status !== "merged"))) continue;
       const s = settings();
       if (s.orchestratorAgents !== "both" && p.agent !== s.orchestratorAgents) { p.agent = s.orchestratorAgents; p.model = null; p.reason = `Restricted to ${p.agent} by settings`; }
       p.model ??= p.agent === "claude" ? s.orchestratorClaudeModel : s.orchestratorCodexModel;
-      const w = workspace(p.title, o.repoId, p.agent, p.model);
-      w.status = "running"; p.workspaceId = w.id; p.status = "running"; p.attempts++; p.updatedAt = Date.now();
+      const w = interrupted ? workspaces.find(w => w.id === p.workspaceId) : workspace(p.title, o.repoId, p.agent, p.model);
+      if (!w) {
+        p.status = "failed";
+        p.reason = "Restore the workspace from Library.";
+        continue;
+      }
+      w.status = "running"; p.workspaceId = w.id; p.status = "running"; p.updatedAt = Date.now();
+      if (!interrupted) p.attempts++;
+      emit("workspace", structuredClone(w));
       publish(o, "running", p.idx, `Part started on ${p.agent} (${p.model})`);
       timers.set(p.id, setTimeout(() => {
         timers.delete(p.id);
@@ -109,12 +124,15 @@ export function createOrchestratorMock(workspaces: Workspace[], settings: () => 
         case "orchestrate_edit":
           if (o.status !== "proposed") throw "Only proposed plans can be edited";
           o.parts = validate(o, a.parts ?? []); publish(o, "proposed"); break;
-        case "orchestrate_start":
-          if (o.status !== "proposed") throw "This plan is not proposed";
-          o.status = "running"; publish(o, "running"); schedule(o); break;
+        case "orchestrate_start": {
+          const resume = o.status === "paused";
+          if (!resume && o.status !== "proposed") throw "Only a proposed or paused plan can start";
+          o.status = "running"; o.error = null;
+          publish(o, "running"); schedule(o, resume); break;
+        }
         case "orchestrate_cancel":
           if (["done", "cancelled"].includes(o.status)) break;
-          o.status = "cancelled";
+          o.status = "cancelled"; o.error = null;
           for (const p of o.parts) { clearTimeout(timers.get(p.id)); timers.delete(p.id); if (p.status !== "merged") { p.status = "cancelled"; const w = workspaces.find(w => w.id === p.workspaceId); if (w) { w.status = "idle"; emit("workspace", structuredClone(w)); } } }
           publish(o, "cancelled"); break;
         case "orchestrate_retry_part": {

@@ -1024,6 +1024,7 @@ fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: 
     if handoff_busy(id) { anyhow::bail!("Writing hand-off brief..."); }
     let automated = origin.as_deref() == Some("slack") || skill.as_deref() == Some(pr_comments::ORBIT_SKILL);
     let ws = state.db().workspace(id)?;
+    let split_or_goal = matches!(skill.as_deref(), Some(orchestrator::ORBIT_SKILL | goals::ORBIT_SKILL));
     let payload = if origin.as_deref() == Some("slack") { external_data("Slack", &payload) } else { payload };
     on_agent_event(app, state, id, AgentEvent::UserMessage { text: display, skill, images: images.clone(), files: files.clone(), origin });
     // Attached files are read by the agent with its own tools, so it gets their paths.
@@ -1038,11 +1039,29 @@ fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: 
     };
     let gate = setup::gate(id);
     if let Some(mut gate) = gate {
+        let split = if split_or_goal {
+            state.db().orchestration_for_workspace(id)?
+                .filter(|o| orchestrator::owns_split_turn(o, id)).map(|o| o.id)
+        } else { None };
         let running = state.db().set_status(id, "running")?;
         emit_workspace(app, &running);
         let (app, state) = (app.clone(), state.clone());
         tokio::spawn(async move {
             let note = gate.wait().await;
+            // A cancelled split may have been waiting for setup before an
+            // agent session existed. Check ownership again before dispatch.
+            let _operation = split.as_ref().map(|_| rewind::operation_lock());
+            if let Some(split_id) = split {
+                let current = state.db().orchestration(&split_id);
+                if !matches!(current, Ok(Some(ref o)) if orchestrator::owns_split_turn(o, &ws.id)) {
+                    on_agent_event(&app, &state, &ws.id, AgentEvent::TurnCompleted {
+                        duration_ms: None, cost_usd: None, is_error: true,
+                        error: Some("Split stopped before setup finished. No agent was started.".into()),
+                        interrupted: true,
+                    });
+                    return;
+                }
+            }
             let _ = deliver_message(&app, &state, &ws, format!("{note}{payload}"), images, automated);
         });
         return Ok(());

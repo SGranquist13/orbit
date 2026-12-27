@@ -646,7 +646,7 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
 }
 
 impl Db {
-    fn pause_running_goals_on(conn: &Connection) -> anyhow::Result<()> {
+    fn pause_interrupted_work_on(conn: &Connection) -> anyhow::Result<()> {
         let tx = conn.unchecked_transaction()?;
         let running = tx
             .prepare("SELECT * FROM goals WHERE status='running'")?
@@ -666,6 +666,10 @@ impl Db {
             )?;
         }
         tx.execute("UPDATE goals SET status='paused', reason='Orbit restarted', updated_at=?1 WHERE status='running'", [now()])?;
+        // No agent survives a restart. Leave the part records intact so only an
+        // explicit Resume command can continue work on the saved branches.
+        tx.execute("UPDATE orchestrations SET status='paused', error='Orbit restarted. Review the saved work before resuming. Resume can run agents and checks.', updated_at=?1 WHERE status IN ('running','merging')", [now()])?;
+        tx.execute("UPDATE orchestrations SET status='failed', error='Orbit restarted before the plan was ready. Start a new split.', updated_at=?1 WHERE status='planning'", [now()])?;
         tx.commit()?;
         Ok(())
     }
@@ -776,7 +780,7 @@ impl Db {
         // Never fall back to unrestricted defaults if another account owns this database.
         let settings: Option<String> = conn.query_row("SELECT value FROM settings WHERE key='app_settings'", [], |r| r.get(0)).optional()?;
         if let Some(value) = settings { crate::secrets::open("app_settings", value)?; }
-        Self::pause_running_goals_on(&conn)?;
+        Self::pause_interrupted_work_on(&conn)?;
         // Agents can't survive an app restart; anything mid-run is now idle.
         conn.execute("UPDATE workspaces SET status = 'idle' WHERE status = 'running'", [])?;
         let transcript_fts = crate::transcript_search::initialize(&conn)?;
@@ -977,6 +981,11 @@ impl Db {
     pub fn unarchive_workspace(&self, id: &str) -> anyhow::Result<Workspace> {
         self.conn.execute("UPDATE workspaces SET archived = 0, updated_at = ?2 WHERE id = ?1", params![id, now()])?;
         self.workspace(id)
+    }
+
+    pub fn live_workspace(&self, id: &str) -> anyhow::Result<Workspace> {
+        self.conn.query_row("SELECT * FROM workspaces WHERE id = ?1 AND archived = 0", [id], workspace_from_row)
+            .with_context(|| format!("Restore workspace {id} from Library before continuing"))
     }
 
     pub fn workspace(&self, id: &str) -> anyhow::Result<Workspace> {

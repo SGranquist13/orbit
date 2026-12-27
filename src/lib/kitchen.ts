@@ -33,7 +33,7 @@ export function stationFor(s: Signals, now: number): Station | null {
     const at = s.archivedAt ?? s.mergedAt;
     return at != null && at <= now && now - at < servedWindow ? "served" : null;
   }
-  if (s.status === "error" || s.split === "failed" || s.goal === "failed") return "needs";
+  if (s.status === "error" || s.split === "failed" || s.split === "paused" || s.goal === "failed") return "needs";
   if (s.waiting || s.split === "proposed") return "prep";
   if (s.status === "running" || s.goal === "running" || s.split === "running" ||
       s.split === "planning" || s.split === "merging") return "heat";

@@ -15,7 +15,7 @@ use tauri::{AppHandle, Emitter, State};
 
 pub const AGENT_STRENGTHS: &str = "Prefer Codex for well-specified mechanical or test-heavy parts. Prefer Claude for design-heavy or ambiguous parts.";
 const PLAN_SYSTEM: &str = "Split the request into 1-6 parts. Reply with JSON {summary,parts:[{title,brief,agent,model?,dependsOn,files,checks,why}]}. Agent is claude or codex. dependsOn contains zero-based indices. Split by independent areas to avoid file overlap. Each brief must be self-contained, stating what to change and what done means. A part depends on another only when it needs its result. files are advisory path globs; checks are shell commands. Do not ship or push branches.";
-const ORBIT_SKILL: &str = "orbit:orchestrator";
+pub(crate) const ORBIT_SKILL: &str = "orbit:orchestrator";
 // Includes commands, callbacks and partial-start cleanup. Never acquired on the event thread.
 static ADVANCE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -267,7 +267,7 @@ fn has_headroom(agent: &str, limits: &[RateLimits], settings: &Settings) -> bool
                 })
         })
 }
-fn alternate_allowed(agent: &str, limits: &[RateLimits], settings: &Settings) -> bool {
+fn agent_available(agent: &str, limits: &[RateLimits], settings: &Settings) -> bool {
     (settings.orchestrator_agents == "both" || settings.orchestrator_agents == agent)
         && has_headroom(agent, limits, settings)
 }
@@ -281,7 +281,7 @@ fn fallback_agent<'a>(
     (settings.orchestrator_fallback
         && part.attempts < 2
         && is_limit_error(error)
-        && alternate_allowed(other, limits, settings))
+        && agent_available(other, limits, settings))
     .then_some(other)
 }
 fn send_review_findings(part: &Part, settings: &Settings) -> bool {
@@ -577,6 +577,89 @@ pub async fn orchestrate_edit(
     );
     Ok(o)
 }
+// Recovery is explicit. Opening the database never runs an agent or merges a branch.
+// Merged parts keep their original SHA. An interrupted conflict is verified by
+// merge_part's ancestry check, never by trusting a stale completion event.
+fn prepare_resume(o: &mut OrchestrationView) -> CmdResult<Vec<usize>> {
+    if o.status != "paused" || o.parts.is_empty() {
+        return Err("Only an interrupted split with saved parts can resume".into());
+    }
+    let mut interrupted = Vec::new();
+    for (i, part) in o.parts.iter_mut().enumerate() {
+        match part.status.as_str() {
+            "running" => interrupted.push(i),
+            "reviewing" => {
+                // Recheck the same part with a fresh read-only reviewer. The
+                // interrupted review did not produce a verdict or use a round.
+                part.status = "review".into();
+                part.review_rounds = part.review_rounds.saturating_sub(1);
+                part.reviewer_workspace_id = None;
+                part.updated_at = db::now();
+            }
+            _ => {}
+        }
+    }
+    o.status = "running".into();
+    o.error = None;
+    Ok(interrupted)
+}
+
+fn resume_part(app: &AppHandle, state: &AppState, part: &Part) -> CmdResult<()> {
+    let id = part.workspace_id.as_deref().ok_or("Missing interrupted workspace")?;
+    let _operation = crate::rewind::operation_lock();
+    let ws = state.db().live_workspace(id).map_err(err)?;
+    if ws.status == "running" {
+        return Err("Workspace is already busy. Let it finish and review the existing work.".into());
+    }
+    let settings = state.settings();
+    let limits = crate::relock(&state.rate_limits).snapshots();
+    if !agent_available(&part.agent, &limits, &settings) {
+        return Err("The saved agent is unavailable or at its limit. Check the agent settings before retrying.".into());
+    }
+    let branch = git::run(Path::new(&ws.path), &["branch", "--show-current"]).map_err(err)?;
+    if branch != ws.branch || ws.agent != part.agent {
+        return Err("The saved branch or agent changed. Inspect the part workspace before retrying.".into());
+    }
+    let goal = state.db().goal_for_workspace(id).map_err(err)?;
+    if let Some(g) = goal {
+        if g.status != "paused" || g.reason.as_deref() != Some("Orbit restarted") {
+            return Err("The part goal changed. Inspect its workspace before retrying.".into());
+        }
+        // Keep the existing budget, checks, history and test-first phase.
+        goals::resume_inner(app, state, g.id, None)?;
+    } else {
+        let brief = format!("Orbit restarted. Inspect the existing changes and continue this part. Do not push or ship.\n{}", part.brief);
+        run_part(app, state, part, &ws, brief)?;
+    }
+    Ok(())
+}
+
+fn cancel_parts(o: &mut OrchestrationView) -> Vec<String> {
+    let mut stop = Vec::new();
+    // Only interrupt turns owned by this split. Failed, merged and previously
+    // paused parts may now be used for unrelated manual work.
+    let running = o.status == "running";
+    for p in &mut o.parts {
+        if running {
+            match p.status.as_str() {
+                "running" => stop.extend(p.workspace_id.clone()),
+                "reviewing" => stop.extend(p.reviewer_workspace_id.clone()),
+                "merging" => stop.push(o.lead_workspace_id.clone()),
+                _ => {}
+            }
+        }
+        if p.status != "merged" {
+            p.status = "cancelled".into();
+            p.updated_at = db::now();
+        }
+    }
+    stop.sort();
+    stop.dedup();
+    o.status = "cancelled".into();
+    o.error = None;
+    stop
+}
+
 #[tauri::command]
 pub async fn orchestrate_start(
     app: AppHandle,
@@ -586,19 +669,31 @@ pub async fn orchestrate_start(
     {
         let _guard = ADVANCE.lock().await;
         let mut o = load(&state, &id)?;
-        if o.status != "proposed" {
-            return Err("This plan is not proposed".into());
-        }
-        let limits = crate::relock(&state.rate_limits).snapshots();
-        let routes = route(&o.parts, &limits, &state.settings());
-        for (part, routed) in o.parts.iter_mut().zip(routes) {
-            part.agent = routed.agent;
-            part.model = Some(routed.model);
-            part.reason = Some(routed.why);
-            part.updated_at = db::now();
-        }
-        o.status = "running".into();
+        state.db().require_access().map_err(err)?;
+        let resume = if o.status == "paused" {
+            state.db().live_workspace(&o.lead_workspace_id).map_err(err)?;
+            prepare_resume(&mut o)?
+        } else {
+            if o.status != "proposed" {
+                return Err("Only a proposed or paused plan can start".into());
+            }
+            let limits = crate::relock(&state.rate_limits).snapshots();
+            let routes = route(&o.parts, &limits, &state.settings());
+            for (part, routed) in o.parts.iter_mut().zip(routes) {
+                part.agent = routed.agent;
+                part.model = Some(routed.model);
+                part.reason = Some(routed.why);
+                part.updated_at = db::now();
+            }
+            o.status = "running".into();
+            Vec::new()
+        };
         save(&state, &mut o)?;
+        for i in resume {
+            if let Err(reason) = resume_part(&app, &state, &o.parts[i]) {
+                fail_part(&app, &state, &mut o, i, reason);
+            }
+        }
         publish(&app, &state, &o, "running", None, None);
     }
     advance(&app, &state, &id).await;
@@ -615,29 +710,8 @@ pub async fn orchestrate_cancel(
     if matches!(o.status.as_str(), "done" | "cancelled") {
         return Ok(o);
     }
-    let conflict = o.parts.iter().any(|p| p.status == "merging");
-    o.status = "cancelled".into();
-    for p in &mut o.parts {
-        if p.status != "merged" {
-            p.status = "cancelled".into();
-            p.updated_at = db::now();
-        }
-    }
+    let workspaces = cancel_parts(&mut o);
     save(&state, &mut o)?;
-    let mut workspaces = o
-        .parts
-        .iter()
-        .filter(|p| p.status == "cancelled")
-        .filter_map(|p| p.workspace_id.clone())
-        .collect::<Vec<_>>();
-    workspaces.extend(
-        o.parts
-            .iter()
-            .filter_map(|p| p.reviewer_workspace_id.clone()),
-    );
-    if conflict {
-        workspaces.push(o.lead_workspace_id.clone());
-    }
     let (stop_app, stop_state) = (app.clone(), state.inner().clone());
     tauri::async_runtime::spawn_blocking(move || {
         let _operation = crate::rewind::operation_lock();
@@ -744,7 +818,11 @@ async fn start_part(
         return Ok(());
     };
     let limits = crate::relock(&state.rate_limits).snapshots();
-    let routed = route(&o.parts[i..=i], &limits, &state.settings()).remove(0);
+    let settings = state.settings();
+    let routed = route(&o.parts[i..=i], &limits, &settings).remove(0);
+    if !agent_available(&routed.agent, &limits, &settings) {
+        return Err("No permitted agent has enough usage left. Retry after the limit resets.".into());
+    }
     let p = &mut o.parts[i];
     p.agent = routed.agent;
     p.model = Some(routed.model);
@@ -878,10 +956,12 @@ async fn start_review(
     let settings = state.settings();
     let limits = crate::relock(&state.rate_limits).snapshots();
     let other = other_agent(&p.agent);
-    let agent = if alternate_allowed(other, &limits, &settings) {
+    let agent = if agent_available(other, &limits, &settings) {
         other
-    } else {
+    } else if agent_available(&p.agent, &limits, &settings) {
         &p.agent
+    } else {
+        return Err("No permitted reviewer has enough usage left. Retry after the limit resets.".into());
     };
     let model = if agent == "claude" {
         &settings.orchestrator_review_claude_model
@@ -918,16 +998,15 @@ async fn start_review(
         return Err(e);
     }
     publish(app, state, o, "reviewing", Some(i), None);
-    // Send failures also emit a completion, which is handled as an unclear review.
-    let _ = crate::send(
+    // A failed dispatch is never a review verdict.
+    crate::send(
         app,
         state,
         &reviewer.id,
         prompt.clone(),
         Some(ORBIT_SKILL.into()),
         prompt,
-    );
-    Ok(())
+    ).map_err(err)
 }
 async fn complete_review(
     app: &AppHandle,
@@ -944,17 +1023,14 @@ async fn complete_review(
     if reviewer.status == "running" {
         return Ok(());
     }
-    let last = if ok {
-        state
-            .db()
-            .summary(&id)
-            .map_err(err)?
-            .last_assistant_text
-            .unwrap_or_default()
-    } else {
-        String::new()
-    };
+    if !ok {
+        return Err("The reviewer stopped without completing the review. Inspect the part before retrying.".into());
+    }
+    let last = state.db().summary(&id).map_err(err)?.last_assistant_text.unwrap_or_default();
     let verdict = parse_review(&last);
+    if verdict == ReviewVerdict::Unclear {
+        return Err("The reviewer gave no clear verdict. Check the review before retrying.".into());
+    }
     let p = &mut o.parts[i];
     p.review_findings = match &verdict {
         ReviewVerdict::Changes(f) => f.clone(),
@@ -976,8 +1052,6 @@ async fn complete_review(
     let _ = app.emit("workspace-archived", &id);
     let detail = if fix {
         format!("{} findings sent back", o.parts[i].review_findings.len())
-    } else if verdict == ReviewVerdict::Unclear {
-        "approved (unclear review; continuing)".into()
     } else {
         "approved".into()
     };
@@ -1135,9 +1209,9 @@ fn merge_git(
             if !merging {
                 return Err(err(e));
             }
-            let conflicts =
-                git::run(lead, &["diff", "--name-only", "--diff-filter=U"]).map_err(err)?;
+            let conflicts = git::run(lead, &["diff", "--name-only", "--diff-filter=U"]);
             git::run(lead, &["merge", "--abort"]).map_err(err)?;
+            let conflicts = conflicts.map_err(err)?;
             if conflicts.is_empty() {
                 Err(err(e))
             } else {
@@ -1456,50 +1530,46 @@ pub fn finish_turn(
         ..
     } = event
     {
-        if *is_error && error.as_deref().is_some_and(is_limit_error) {
-            let current = state
-                .db()
-                .orchestration_for_workspace(workspace)
-                .ok()
-                .flatten();
-            if let Some(o) = current.filter(|o| o.status == "running") {
-                let limits = crate::relock(&state.rate_limits).snapshots();
-                if o.parts.iter().any(|p| {
-                    p.status == "running"
-                        && p.workspace_id.as_deref() == Some(workspace)
-                        && fallback_agent(
-                            p,
-                            error.as_deref().unwrap_or_default(),
-                            &limits,
-                            &state.settings(),
-                        )
-                        .is_some()
-                }) {
-                    goals::pause_workspace(
-                        app,
-                        state,
-                        workspace,
-                        "Agent limit; moving orchestration part",
-                    );
-                }
+        let limit = *is_error && error.as_deref().is_some_and(is_limit_error);
+        if limit && goal_turn {
+            let current = state.db().orchestration_for_workspace(workspace).ok().flatten();
+            if current.is_some_and(|o| o.status == "running" && o.parts.iter().any(|p|
+                p.status == "running" && p.workspace_id.as_deref() == Some(workspace))) {
+                // Invalidate the goal before after_turn can send a retry to the
+                // capped provider, even when a provider switch is disallowed.
+                goals::pause_workspace(app, state, workspace, "Agent limit reached");
             }
         }
-        enqueue_completion(
-            app,
-            state,
-            workspace,
-            (!goal_turn || *is_error).then(|| {
-                (
-                    !is_error && !interrupted,
-                    error
-                        .clone()
-                        .or_else(|| interrupted.then(|| "Interrupted".into())),
-                )
-            }),
-            true,
-        );
+        let outcome = split_outcome(goal_turn, *is_error, *interrupted, error.clone());
+        enqueue_completion(app, state, workspace, outcome, true);
     }
 }
+// Ordinary goal turns, including retryable errors, belong to the goal loop.
+// A limit or interruption must end this attempt without spending another turn.
+fn split_outcome(
+    goal_turn: bool,
+    is_error: bool,
+    interrupted: bool,
+    error: Option<String>,
+) -> Option<(bool, Option<String>)> {
+    if interrupted {
+        return Some((false, Some("Interrupted".into())));
+    }
+    if goal_turn && !(is_error && error.as_deref().is_some_and(is_limit_error)) {
+        return None;
+    }
+    Some((!is_error, error))
+}
+
+pub(crate) fn owns_split_turn(o: &OrchestrationView, workspace: &str) -> bool {
+    o.status == "running" && o.parts.iter().any(|p| match p.status.as_str() {
+        "running" => p.workspace_id.as_deref() == Some(workspace),
+        "reviewing" => p.reviewer_workspace_id.as_deref() == Some(workspace),
+        "merging" => o.lead_workspace_id == workspace,
+        _ => false,
+    })
+}
+
 fn enqueue_completion(
     app: &AppHandle,
     state: &AppState,
@@ -1915,6 +1985,104 @@ mod tests {
         assert!(db.orchestration("o").unwrap().unwrap().parts.is_empty());
         assert!(db.orchestration_for_workspace("child").unwrap().is_none());
     }
+    fn saved_split(status: &str, states: &[&str]) -> OrchestrationView {
+        OrchestrationView {
+            id: "split".into(), repo_id: "r".into(), lead_workspace_id: "lead".into(),
+            prompt: "Do it".into(), summary: "Split".into(), status: status.into(),
+            created_at: 1, updated_at: 2, error: None, overlaps: vec![],
+            parts: states.iter().enumerate().map(|(i, status)| Part {
+                id: format!("part-{i}"), idx: i, status: status.to_string(),
+                workspace_id: Some(format!("child-{i}")), attempts: 1, ..part("claude")
+            }).collect(),
+        }
+    }
+
+    #[test]
+    fn restart_stops_dispatch_and_resumes_only_incomplete_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.db");
+        let mut split = saved_split("running", &["merged", "running", "reviewing", "waiting", "merging"]);
+        split.parts[0].merged_sha = Some("saved".into());
+        split.parts[2].review_rounds = 1;
+        split.parts[2].reviewer_workspace_id = Some("reviewer".into());
+        split.parts[3].depends_on = vec![1];
+        db::Db::open(&path).unwrap().save_orchestration(&split).unwrap();
+        let mut recovered = db::Db::open(&path).unwrap().orchestration("split").unwrap().unwrap();
+        assert_eq!(recovered.status, "paused");
+        assert!(!owns_split_turn(&recovered, "child-1"));
+        assert_eq!(recovered.parts, split.parts);
+        assert_eq!(prepare_resume(&mut recovered).unwrap(), vec![1]);
+        assert_eq!(recovered.parts[0].merged_sha.as_deref(), Some("saved"));
+        assert_eq!(recovered.parts[1].workspace_id.as_deref(), Some("child-1"));
+        assert_eq!(recovered.parts[2].status, "review");
+        assert_eq!(recovered.parts[2].review_rounds, 0);
+        assert!(recovered.parts[2].reviewer_workspace_id.is_none());
+        assert_eq!(recovered.parts[4].status, "merging");
+        assert!(startable(&recovered.parts).is_empty());
+        assert!(prepare_resume(&mut recovered).is_err());
+    }
+
+    #[test]
+    fn restart_does_not_reopen_cancelled_plans_or_repeat_planning() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.db");
+        for (before, after) in [("planning", "failed"), ("proposed", "proposed"),
+            ("cancelled", "cancelled"), ("done", "done"), ("merging", "paused")] {
+            let split = saved_split(before, &["merged"]);
+            db::Db::open(&path).unwrap().save_orchestration(&split).unwrap();
+            let saved = db::Db::open(&path).unwrap().orchestration("split").unwrap().unwrap();
+            assert_eq!(saved.status, after);
+        }
+    }
+
+    #[test]
+    fn failed_part_only_blocks_its_dependents() {
+        let mut o = saved_split("running", &["failed", "waiting", "waiting", "waiting"]);
+        o.parts[1].depends_on = vec![0];
+        o.parts[3].depends_on = vec![1, 2];
+        assert_eq!(startable(&o.parts), vec![2]);
+        o.parts[2].status = "merged".into();
+        assert!(startable(&o.parts).is_empty());
+        o.parts[0].status = "merged".into();
+        assert_eq!(startable(&o.parts), vec![1]);
+        o.parts[1].status = "merged".into();
+        assert_eq!(startable(&o.parts), vec![3]);
+    }
+
+    #[test]
+    fn cancelling_interrupts_only_owned_turns_and_blocks_late_dispatch() {
+        let mut o = saved_split("running", &["running", "reviewing", "merging", "merged", "failed", "waiting"]);
+        o.parts[1].reviewer_workspace_id = Some("reviewer".into());
+        o.parts[3].merged_sha = Some("kept".into());
+        assert!(owns_split_turn(&o, "child-0"));
+        assert!(owns_split_turn(&o, "reviewer"));
+        assert!(!owns_split_turn(&o, "child-1"));
+        assert_eq!(cancel_parts(&mut o), ["child-0", "lead", "reviewer"]);
+        assert_eq!(o.parts[3].merged_sha.as_deref(), Some("kept"));
+        assert_eq!(o.parts[3].status, "merged");
+        assert!(o.parts.iter().all(|p| p.status == "cancelled" || p.status == "merged"));
+        assert!(startable(&o.parts).is_empty());
+        assert!(!owns_split_turn(&o, "child-0"));
+        assert!(!owns_split_turn(&o, "reviewer"));
+        assert!(cancel_parts(&mut o).is_empty());
+        let mut paused = saved_split("paused", &["running"]);
+        assert!(cancel_parts(&mut paused).is_empty());
+    }
+
+    #[test]
+    fn goal_retries_do_not_race_a_limit_switch_or_an_interrupt() {
+        let rate = Some("rate limit exceeded".to_string());
+        assert_eq!(split_outcome(true, true, false, rate.clone()), Some((false, rate.clone())));
+        assert_eq!(split_outcome(true, true, true, rate), Some((false, Some("Interrupted".into()))));
+        assert_eq!(split_outcome(true, true, false, Some("temporary".into())), None);
+        assert_eq!(split_outcome(true, false, false, None), None);
+        assert_eq!(split_outcome(false, false, false, None), Some((true, None)));
+        let settings = Settings::default();
+        let capped = [limits(AgentKind::Codex, "weekly", 100.0), limits(AgentKind::Claude, "fiveHour", 100.0)];
+        let routed = route(&[part("claude")], &capped, &settings);
+        assert!(!agent_available(&routed[0].agent, &capped, &settings));
+    }
+
     fn commit(path: &Path, file: &str, text: &str, message: &str) {
         std::fs::write(path.join(file), text).unwrap();
         git::run(path, &["add", "-A"]).unwrap();
@@ -2038,5 +2206,5 @@ pub(crate) fn active_workspace(state: &AppState, workspace: &str) -> bool {
         .orchestration_for_workspace(workspace)
         .ok()
         .flatten()
-        .is_some_and(|o| matches!(o.status.as_str(), "running" | "merging"))
+        .is_some_and(|o| matches!(o.status.as_str(), "running" | "merging" | "paused"))
 }
