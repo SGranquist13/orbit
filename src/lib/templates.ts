@@ -45,6 +45,11 @@ export function fill(body: string, values: Record<string, string>, loose = false
     .join("");
 }
 
+/** Required blanks still standing in `prompt`. Text typed over a blank no longer needs its value. */
+export function unfilled(body: string, prompt: string): string[] {
+  return placeholders(body).filter((p) => p.def === null && prompt.includes(`{{${p.name}}}`)).map((p) => p.name);
+}
+
 /** Templates matching what was typed after `#`, best first: prefix of the name, then a word prefix, then anywhere. */
 export function rankTemplates(list: Template[], query: string): Template[] {
   const q = query.trim().toLowerCase();

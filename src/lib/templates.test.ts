@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Template } from "./ipc";
-import { appendPrompt, fill, placeholders, rankTemplates } from "./templates";
+import { appendPrompt, fill, placeholders, rankTemplates, unfilled } from "./templates";
 
 describe("placeholders", () => {
   test("distinct names in order, with defaults", () => {
@@ -49,4 +49,11 @@ test("text added to an open task keeps what was typed", () => {
   expect(appendPrompt("  ", "added")).toBe("added");
   expect(appendPrompt("same", "same")).toBe("same");
   expect(appendPrompt("typed", "added")).toBe("typed\n\nadded");
+});
+
+test("a required blank only blocks while it is still in the prompt", () => {
+  const body = "Fix {{what}} ({{how:safely}})";
+  expect(unfilled(body, fill(body, {}, true))).toEqual(["what"]);
+  expect(unfilled(body, fill(body, { what: "login" }, true))).toEqual([]);
+  expect(unfilled(body, "something else entirely")).toEqual([]);
 });

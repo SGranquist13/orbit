@@ -7,7 +7,7 @@ import { FolderPlus, Lock, LoaderCircle, ShieldAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type AgentKind, type Profile, type Template } from "../lib/ipc";
 import { IMAGE_INTRO } from "../lib/debugPrompt";
-import { appendPrompt, fill, placeholders } from "../lib/templates";
+import { appendPrompt, fill, placeholders, unfilled } from "../lib/templates";
 import { defaultModelFor, modelLabelFor, modelsFor } from "../lib/settings";
 import { useApp } from "../stores/app";
 import { useTargets } from "../stores/targets";
@@ -88,7 +88,7 @@ export function NewWorkspace() {
   const [tvals, setTvals] = useState<Record<string, string>>({});
   const template = templates.find((t) => t.id === templateId);
   const slots = template ? placeholders(template.body) : [];
-  const missing = slots.filter((p) => p.def === null && !tvals[p.name]?.trim());
+  const missing = template ? unfilled(template.body, prompt) : [];
   // Best of N: attempt A is the agent/model chosen below; each extra attempt picks its own.
   const [count, setCount] = useState(() => useApp.getState().newWorkspaceAttempts);
   const [extras, setExtras] = useState<{ agent: AgentKind; model: string }[]>(() => {
