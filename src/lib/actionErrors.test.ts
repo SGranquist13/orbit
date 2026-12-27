@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { actionFailure, errorDetail, recoveryHint } from "./actionErrors";
+import { actionFailure, afterSuccess, errorDetail, recoveryHint } from "./actionErrors";
 
 test("failures include context and recovery without dumping command payloads or stacks", () => {
   expect(actionFailure("Couldn’t save.", new Error("Disk full"), "Free space and retry."))
@@ -19,4 +19,13 @@ test("recovery hints are specific and avoid duplicate directions", () => {
 
 test("a locked database says what to close", () => {
   expect(recoveryHint("database is locked: Error code 5")).toBe("Another program is using Orbit’s database. Close it, then try again.");
+});
+
+test("a later success clears only the earlier failure of the same action", () => {
+  const old = actionFailure("Couldn’t send the message.", "offline", "Retry.");
+  const action = "Couldn’t send the message.";
+  expect(afterSuccess(old, old, action)).toBeNull();
+  expect(afterSuccess(old, null, action)).toBe(old); // appeared during this attempt
+  expect(afterSuccess("Disk full", "Disk full", action)).toBe("Disk full");
+  expect(afterSuccess(null, old, action)).toBeNull();
 });

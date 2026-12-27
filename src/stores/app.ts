@@ -1,4 +1,4 @@
-import { actionFailure, errorDetail } from "../lib/actionErrors";
+import { actionFailure, afterSuccess, errorDetail } from "../lib/actionErrors";
 import { optimisticSettings } from "../lib/secrets";
 import { startScriptEvents } from "./scripts";
 import { archiveWithWorktree } from "../lib/archive";
@@ -560,8 +560,10 @@ export const useApp = create<AppState>((set, get) => ({
     const before = get().settings;
     // Keep first-run access gated until the native write succeeds.
     if (before && !before.accessPending) set({ settings: optimisticSettings(before, patch) });
+    const shown = get().error;
     try {
       set({ settings: await api.updateSettings(patch) });
+      set(s => ({ error: afterSuccess(s.error, shown, "Couldn’t save settings.") }));
       return true;
     } catch (e) {
       if (before) set({ settings: before });
@@ -598,8 +600,10 @@ export const useApp = create<AppState>((set, get) => ({
 
   trustRepoId: null,
   setRepoTrusted: async (repoId, trusted) => {
+    const shown = get().error;
     try {
       const repo = await api.setRepoTrusted(repoId, trusted);
+      set(s => ({ error: afterSuccess(s.error, shown, "Couldn’t change project trust.") }));
       set((s) => ({ repos: s.repos.map((r) => (r.id === repo.id ? repo : r)) }));
       return true;
     } catch (e) {
@@ -686,8 +690,10 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   pickAttachFolder: async (workspaceId) => {
+    const shown = get().error;
     try {
       if (!(await api.pickAttachFolder(workspaceId))) return;
+      set(s => ({ error: afterSuccess(s.error, shown, "Couldn’t attach the folder.") }));
       await get().refreshAttachments(workspaceId);
       void get().refreshRelated(workspaceId);
     } catch (e) {

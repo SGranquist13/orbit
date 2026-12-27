@@ -9,6 +9,14 @@ export function actionFailure(action: string, reason: unknown, recovery: string)
   return `${action}\n${errorDetail(reason)}\n${recovery}`;
 }
 
+/**
+ * The error toast after `actions` succeeded. `before` is what it showed when that attempt started, so
+ * only an earlier failure of the same action goes away, never one that arrived meanwhile.
+ */
+export function afterSuccess(current: string | null, before: string | null, ...actions: string[]) {
+  return current && current === before && actions.some(action => current.startsWith(action)) ? null : current;
+}
+
 /** Already actionable errors need no extra line. Never recommend replaying a partial write blindly. */
 export function recoveryHint(message: string) {
   if (/\b(try again|retry|reload|reopen|restart|check that|select another|install|sign in|choose a|from the inbox|open the|copy the|before trying|before retrying|can still|try a)\b/i.test(message)) return "";

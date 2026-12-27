@@ -1,4 +1,4 @@
-import { actionFailure } from "../lib/actionErrors";
+import { actionFailure, afterSuccess } from "../lib/actionErrors";
 import { usePrReview } from "../stores/prReview";
 import { usePreview } from "../stores/preview";
 import { useStacks } from "../stores/stacks";
@@ -1325,6 +1325,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
     if (!canSend) return;
     const sent = pending;
     setSending(true);
+    const shown = useApp.getState().error;
     const slash = /^\/(\S+)\s*([\s\S]*)$/.exec(t);
     const skill = slash && resolveSkill(skills, slash[1]);
     try {
@@ -1336,6 +1337,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
         const files = sent.flatMap((p) => (p.file ? [p.file] : []));
         await api.sendMessage(ws.id, t, images, files);
       }
+      useApp.setState(s => ({ error: afterSuccess(s.error, shown, "Couldn’t send the message.", "Couldn’t start the goal.") }));
       // A slow response must not overwrite edits or remove files added while sending.
       setText(current => current === text ? "" : current);
       setPending(current => current.filter(item => !sent.includes(item)));
