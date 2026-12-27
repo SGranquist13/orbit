@@ -578,7 +578,7 @@ const BlockView = memo(function BlockView({ block, wsId }: { block: Block; wsId:
     case "preview":
       return <figure data-preview-image className="my-2 space-y-1"><ChatImage workspaceId={wsId} image={block.image} /><figcaption className="text-[11px] text-mute">{block.url} ({block.width}px)</figcaption></figure>;
     case "info":
-      return <p className="text-[12px] text-mute">{block.message}</p>;
+      return <p className="whitespace-pre-wrap text-[12px] text-mute">{block.message}</p>;
     case "commentsAddressed":
       return <p data-comments-addressed className="text-[12px] text-mute">{commentsSummary(block.total, block.resolved, block.repliedOnly)} on #{block.prNumber}</p>;
     case "user":

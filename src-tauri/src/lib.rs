@@ -230,11 +230,11 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
     let check_turn = if let AgentEvent::TurnCompleted { is_error, interrupted, .. } = &ev {
         Some((turn_checks::generation(ws_id), *is_error, *interrupted, simplify::active(ws_id), state.db().running_run_for_workspace(ws_id).ok().flatten().is_some()))
     } else { None };
-    let commit_sha = if completion_guard.is_some() {
+    let (commit_sha, save_failure) = if completion_guard.is_some() {
         // The model message helper may block_on: run it outside the agent's Tokio task.
-        std::thread::scope(|scope| scope.spawn(|| trunk::save_point(app, state, ws_id)).join().unwrap_or(None))
+        std::thread::scope(|scope| scope.spawn(|| trunk::save_point(app, state, ws_id)).join().unwrap_or_default())
     } else {
-        None
+        (None, None)
     };
     let mut seq = None;
     let mut ts = db::now();
@@ -307,6 +307,9 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
     let _ = app.emit("agent-event", payload);
     if let Some(ws) = updated {
         emit_workspace(app, &ws);
+    }
+    if let Some(message) = save_failure {
+        on_agent_event(app, state, ws_id, AgentEvent::Info { message });
     }
     if let Some((generation, error, interrupted, simplify, routine)) = check_turn {
         if goal_turn { goals::after_turn(app, state, ws_id); }

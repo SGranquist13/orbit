@@ -294,17 +294,18 @@ pub fn try_rebase(worktree: &Path, base: &str) -> RebaseOutcome {
 
 /// After a turn: commit the worktree as a save point (if enabled), then refresh behind/ahead.
 /// Runs on a blocking thread; never holds the db lock across git calls.
-pub fn save_point(app: &AppHandle, state: &AppState, ws_id: &str) -> Option<String> {
+/// The commit of this turn's state if there is one, and what to tell the user when saving it failed.
+pub fn save_point(app: &AppHandle, state: &AppState, ws_id: &str) -> (Option<String>, Option<String>) {
     let settings = state.settings();
     let found = state.db().workspace(ws_id);
     let ws = match found {
         Ok(w) => w,
-        Err(_) => return None,
+        Err(_) => return (None, None),
     };
     // Committing runs the repository's hooks, so an untrusted project gets no save point.
     let trusted = state.db().require_trusted_repo(&ws.repo_id, "saving a commit");
     if trusted.is_err() {
-        return None;
+        return (None, None);
     }
     // A Simplify step commits (or reverts) its own result. Prepare the
     // optional message before taking the Git guard, outside any model wait.
@@ -319,12 +320,13 @@ pub fn save_point(app: &AppHandle, state: &AppState, ws_id: &str) -> Option<Stri
     });
     // Read HEAD in the same critical section as the commit so a rebase or
     // rewind cannot slip in between them. Never attach an older SHA on error.
+    let mut failure = None;
     let sha = {
         let _git = save_lock();
         let saved = message.as_deref().map(|msg| commit_save_point(path, msg)).transpose();
         match saved {
             Err(e) => {
-                eprintln!("save point for {} failed: {e}", ws.name);
+                failure = Some(save_failed(&format!("{e:#}")));
                 None
             }
             Ok(_) if git::is_clean(path) => git::run(path, &["rev-parse", "HEAD"]).ok(),
@@ -335,7 +337,11 @@ pub fn save_point(app: &AppHandle, state: &AppState, ws_id: &str) -> Option<Stri
     if let Some(w) = sync_one(state, ws_id, &base, "suggest") {
         emit_workspace(app, &w);
     }
-    sha
+    (sha, failure)
+}
+
+fn save_failed(reason: &str) -> String {
+    format!("Orbit couldn't save a commit for this turn. Your changes are still in the workspace folder.\n{reason}\nFix that, then send another message to save them.")
 }
 
 /// Stages everything and returns (stat, diff) of what a save point would commit; None when the tree is clean.
