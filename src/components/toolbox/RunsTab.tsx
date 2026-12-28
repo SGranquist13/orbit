@@ -46,7 +46,7 @@ export function RunsTab() {
                   className={cn("w-full rounded px-2 py-1.5 text-left hover:bg-hover", selected?.id === r.id && "bg-raised")}>
                   <span className={cn("line-clamp-2 text-[13px] [overflow-wrap:anywhere]", needsUser(r.state) && "font-medium")}>{runTitle(r)}</span>
                   <span className="mt-0.5 flex items-center gap-2">
-                    <StateText state={r.state} />
+                    <StateText state={r.state} shipping={r.shipping} />
                     <span className="min-w-0 flex-1 truncate text-right text-[11px] text-mute">{repos.find((x) => x.id === r.repoId)?.name ?? "Project removed"} · {timeAgo(r.updatedAt)}</span>
                   </span>
                 </button>

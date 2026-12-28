@@ -237,6 +237,7 @@ pub async fn toolbox_plan(app: AppHandle, state: State<'_, AppState>, repo_id: S
         actions: vec![],
         can_resume: false,
         markdown_differs: false,
+        shipping: false,
         created_at: ts,
         updated_at: ts,
     };
@@ -314,8 +315,17 @@ pub fn toolbox_stop(app: AppHandle, state: State<AppState>, run_id: String) -> C
         rec.run.state = RunState::Stopped;
         rec.run.reason = Some(Cancel::Stopped.reason().into());
         engine::settle(&app, &state, claim, rec);
+    } else if rec.run.shipping {
+        lost_shipping(&mut rec);
+        engine::settle(&app, &state, claim, rec);
     }
     Ok(())
+}
+
+/// A draft PR that nothing is opening any more. The run keeps the state it had.
+fn lost_shipping(rec: &mut Record) {
+    rec.run.shipping = false;
+    rec.run.reason = Some("Orbit stopped while it was opening the draft PR. Check the run's chat and GitHub before trying again.".into());
 }
 
 /// Forgets a run. Its workspace and changes are kept.
@@ -432,6 +442,7 @@ pub async fn toolbox_finish(app: AppHandle, state: State<'_, AppState>, run_id: 
             Ok(run)
         }
         HandoffAction::DraftPr => {
+            rec.run.shipping = true;
             rec.run.reason = Some("Opening a draft PR...".into());
             runs::publish(&app, &state, &mut rec);
             let run = rec.run.clone();
@@ -612,7 +623,7 @@ pub fn recover(app: &AppHandle, state: &AppState) {
     let runs = state.db().toolbox_runs(None).unwrap_or_default();
     for mut rec in runs {
         let cut_off = rec.run.state.working();
-        if !cut_off && !rec.internal.teardown_owed {
+        if !cut_off && !rec.internal.teardown_owed && !rec.run.shipping {
             continue;
         }
         let Ok(claim) = runs::claim(&rec.run.id, rec.run.workspace_id.as_deref()) else { continue };
@@ -626,10 +637,15 @@ pub fn recover(app: &AppHandle, state: &AppState) {
                 }
             }
         }
+        if rec.run.shipping {
+            lost_shipping(&mut rec);
+        }
         // Saved now, so the window never shows a run as working when nothing is.
-        runs::publish(app, state, &mut rec);
         if rec.internal.teardown_owed {
+            runs::publish(app, state, &mut rec);
             tauri::async_runtime::spawn(engine::teardown_after_restart(app.clone(), state.clone(), claim, rec));
+        } else {
+            engine::settle(app, state, claim, rec);
         }
     }
 }

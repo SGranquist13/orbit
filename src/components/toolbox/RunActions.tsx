@@ -128,7 +128,7 @@ export function RunCard({ run, detail }: { run: ToolboxRun; detail?: boolean }) 
   return (
     <section aria-label="Run result" data-run-card={run.state} className="space-y-2.5 rounded-md border border-line-strong bg-panel p-3 text-[13px]">
       <div className="flex flex-wrap items-baseline gap-x-3">
-        <h3 className="font-semibold">{headline[run.state] ?? stateLabel[run.state]}</h3>
+        <h3 className="font-semibold">{run.shipping ? "Opening a draft PR" : headline[run.state] ?? stateLabel[run.state]}</h3>
         <DiffStat additions={run.additions} deletions={run.deletions} />
         {run.files > 0 && <span className="text-[12px] tabular-nums text-mute">{run.files} {run.files === 1 ? "file" : "files"}</span>}
       </div>

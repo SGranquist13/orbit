@@ -1,6 +1,6 @@
 // The composer's `/toolbox` commands: parsing, and picking the toolbox or run they mean. Pure.
 import type { Toolbox, ToolboxRun } from "../ipc";
-import { isWorking, runTitle } from "./view";
+import { atWork, runTitle } from "./view";
 
 export const TOOLBOX_USAGE = "Use /toolbox plan [--profile=<name>] <task>, /toolbox implement [--run=<id>] or /toolbox stop.";
 
@@ -65,7 +65,7 @@ export function findRun(
   at: { repoId: string; workspaceId: string; run: string | null },
 ): { run: ToolboxRun } | { error: string } {
   const here = runs.filter((r) => r.repoId === at.repoId);
-  const fits = (r: ToolboxRun) => (kind === "implement" ? r.state === "awaitingApproval" : isWorking(r.state));
+  const fits = (r: ToolboxRun) => (kind === "implement" ? r.state === "awaitingApproval" : atWork(r));
   if (at.run) {
     const want = at.run.toLowerCase();
     const found = here.filter((r) => r.id.toLowerCase().startsWith(want));

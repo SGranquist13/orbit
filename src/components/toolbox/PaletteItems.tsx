@@ -2,7 +2,7 @@
 import { Command } from "cmdk";
 import { Wrench } from "lucide-react";
 import { toolboxApi } from "../../lib/ipc";
-import { isWorking, runTitle } from "../../lib/toolbox/view";
+import { atWork, runTitle } from "../../lib/toolbox/view";
 import { useApp } from "../../stores/app";
 import { sortedRuns, useToolbox } from "../../stores/toolbox";
 
@@ -36,7 +36,7 @@ export function ToolboxCommands({ className, item, run }: { className: string; i
       {entry("Import toolbox", () => useToolbox.getState().openLibrary("import"))}
       {current && entry("Open toolbox run", () => useToolbox.getState().openRun(current.id), about)}
       {current?.state === "awaitingApproval" && entry("Implement toolbox plan", act("implement", toolboxApi.implement), about)}
-      {current && isWorking(current.state) && entry("Stop toolbox run", act("stop", toolboxApi.stop), about)}
+      {current && atWork(current) && entry("Stop toolbox run", act("stop", toolboxApi.stop), about)}
       {current?.canResume && entry("Resume toolbox run", act("resume", toolboxApi.resume), about)}
     </Command.Group>
   );

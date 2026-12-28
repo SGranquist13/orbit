@@ -26,11 +26,11 @@ export function Md({ text, className }: { text: string; className?: string }) {
   );
 }
 
-export function StateText({ state }: { state: RunState }) {
+export function StateText({ state, shipping }: { state: RunState; shipping?: boolean }) {
   return (
-    <span data-run-state={state} className={cn("inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium", stateTone(state))}>
+    <span data-run-state={state} className={cn("inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium", shipping ? "text-run" : stateTone(state))}>
       <span aria-hidden className="size-1.5 rounded-full bg-current" />
-      {stateLabel[state]}
+      {shipping ? "Opening a draft PR" : stateLabel[state]}
     </span>
   );
 }

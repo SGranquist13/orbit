@@ -1025,6 +1025,28 @@ async fn a_draft_pr_goes_through_ship_and_keeps_the_link() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn opening_a_draft_pr_counts_as_work_that_can_be_stopped_and_survives_a_crash() {
+    let Some(b) = bench(|_| {}) else { return };
+    crate::skills::install_builtin(&b.rig.state.home).unwrap();
+    b.rules(reviewed(vec![json!({ "match": "Ship the work in this workspace", "hang": true })], &[]));
+    let run = b.go().await;
+    let ws = run.workspace_id.clone().unwrap();
+
+    let shipping = finish(&b, &run.id, HandoffAction::DraftPr, None).await.unwrap();
+    assert!(shipping.shipping && shipping.actions.is_empty(), "{shipping:?}");
+    assert!(toolbox::admit(&ws).is_err(), "another message must not slip into the ship turn");
+    toolbox::toolbox_stop(b.rig.handle(), b.rig.state_of(), run.id.clone()).unwrap();
+    let stopped = b.settled(&run.id).await;
+    assert_eq!((stopped.state, stopped.shipping), (RunState::Handoff, false), "{:?}", stopped.reason);
+
+    finish(&b, &run.id, HandoffAction::DraftPr, None).await.unwrap();
+    let after = crash_and_restart(&b, &run.id).await;
+    assert_eq!((after.state, after.shipping), (RunState::Handoff, false));
+    assert!(after.reason.as_ref().unwrap().contains("opening the draft PR"), "{:?}", after.reason);
+    assert!(after.actions.contains(&HandoffAction::DraftPr), "{:?}", after.actions);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_follow_up_is_an_ordinary_message() {
     let Some(b) = bench(|_| {}) else { return };
     b.rules(reviewed(vec![], &[]));

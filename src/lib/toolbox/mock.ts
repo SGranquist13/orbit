@@ -190,7 +190,7 @@ export function createToolboxMock(host: ToolboxMockHost) {
   function offers(run: ToolboxRun): Pick<ToolboxRun, "actions" | "canResume" | "markdownDiffers"> {
     const toolbox = extras.get(run.id)?.toolbox ?? mockTemplates()[1];
     const rolledBack = run.state === "escaped" && toolbox.onFailure === "rollback";
-    const busy = run.reason === "Opening a draft PR..." && run.state !== "complete";
+    const busy = run.shipping;
     const kept = run.state === "handoff" || run.state === "complete" || (run.state === "escaped" && !rolledBack);
     const allowed: HandoffAction[] = busy ? [] : toolbox.handoff.actions.filter((a) =>
       a === "draftPr" ? kept && !run.prUrl : a === "commitLocal" ? kept && run.state !== "complete"
@@ -292,6 +292,13 @@ export function createToolboxMock(host: ToolboxMockHost) {
     };
     extras.set(run.id, { toolbox: structuredClone(toolbox), source });
     return run;
+  }
+
+  function endShipping(run: ToolboxRun, reason: string) {
+    clear(run.id);
+    busyWorkspace(run, false);
+    Object.assign(run, { shipping: false, reason });
+    publish(run);
   }
 
   function stop(run: ToolboxRun, reason: string) {
@@ -415,7 +422,8 @@ export function createToolboxMock(host: ToolboxMockHost) {
       }
       case "toolbox_stop": {
         const run = get(a.runId);
-        if (["planning", "preflight", "implementing", "testing", "reviewing", "awaitingApproval", "interrupted"].includes(run.state) || run.reason === "Opening a draft PR...") {
+        if (run.shipping) endShipping(run, "You stopped the run while it was opening the draft PR. Check the chat and GitHub before trying again.");
+        else if (["planning", "preflight", "implementing", "testing", "reviewing", "awaitingApproval", "interrupted"].includes(run.state)) {
           stop(run, "You stopped the run. Its changes are in the run's workspace. Resume to continue.");
         }
         return null;
@@ -441,11 +449,12 @@ export function createToolboxMock(host: ToolboxMockHost) {
           run.reason = `Committed locally: 4f2c9ab ${a.text || `feat: ${run.task.split("\n")[0]}`}. Nothing was pushed; open a PR when you are ready.`;
           publish(run);
         } else if (a.action === "draftPr") {
+          run.shipping = true;
           run.reason = "Opening a draft PR...";
           publish(run);
           script(run.id, [[1600, () => {
             const url = "https://github.com/acme/relay/pull/842";
-            Object.assign(run, { state: "complete", prUrl: url, reason: `Draft PR opened: ${url}` });
+            Object.assign(run, { state: "complete", shipping: false, prUrl: url, reason: `Draft PR opened: ${url}` });
             publish(run);
           }]]);
         } else if (a.action === "fixRemaining") {
@@ -473,12 +482,15 @@ export function createToolboxMock(host: ToolboxMockHost) {
   }
 
   /** A run is at work in this chat, so others' messages are refused. */
-  const working = (workspaceId: string) => [...runs.values()].some((run) => run.workspaceId === workspaceId && ["planning", "preflight", "implementing", "testing", "reviewing"].includes(run.state));
+  const WORKING = ["planning", "preflight", "implementing", "testing", "reviewing"];
+  const atWork = (run: ToolboxRun) => WORKING.includes(run.state) || run.shipping;
+  const working = (workspaceId: string) => [...runs.values()].some((run) => run.workspaceId === workspaceId && atWork(run));
 
   function takeover(workspaceId: string) {
     for (const run of runs.values()) {
-      if (run.workspaceId === workspaceId && ["planning", "preflight", "implementing", "testing", "reviewing"].includes(run.state)) {
-        stop(run, "You sent a message to the run's workspace or started a new session in it, so the run stopped and left it to you. Resume to continue the run.");
+      if (run.workspaceId === workspaceId && atWork(run)) {
+        if (run.shipping) endShipping(run, "You took over the chat while the draft PR was being opened. Check the chat and GitHub before trying again.");
+        else stop(run, "You sent a message to the run's workspace or started a new session in it, so the run stopped and left it to you. Resume to continue the run.");
       }
     }
   }

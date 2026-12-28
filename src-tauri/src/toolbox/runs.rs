@@ -168,6 +168,9 @@ pub struct ToolboxRun {
     /// The plan's markdown, which the implementer reads, says something other than its fields do.
     #[serde(default)]
     pub markdown_differs: bool,
+    /// A draft PR is being opened: the state stays as it was, but the run is at work.
+    #[serde(default)]
+    pub shipping: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }

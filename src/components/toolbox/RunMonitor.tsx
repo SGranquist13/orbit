@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronRight, Circle, LoaderCircle, Minus, Pause, Square, X } from "lucide-react";
 import { toolboxApi, type ToolboxRun } from "../../lib/ipc";
 import {
-  activeSecondsNow, countsLabel, formatSeconds, isWorking, laneName, laneStatusLabel, number, openFindings, runTitle,
+  activeSecondsNow, countsLabel, formatSeconds, atWork, isWorking, laneName, laneStatusLabel, number, openFindings, runTitle,
   severityLabel, severityTone, stageStatusLabel, stages, type StageStatus,
 } from "../../lib/toolbox/view";
 import { useApp } from "../../stores/app";
@@ -146,7 +146,7 @@ function Tests({ run }: { run: ToolboxRun }) {
 
 function Output({ run }: { run: ToolboxRun }) {
   const lines = useToolbox((s) => s.output[run.id]);
-  const working = isWorking(run.state);
+  const working = atWork(run);
   const [open, setOpen] = useState(working);
   const box = useRef<HTMLPreElement>(null);
   const stick = useRef(true);
@@ -184,9 +184,7 @@ export function RunMonitor({ run }: { run: ToolboxRun }) {
   const busy = useToolbox((s) => s.busy[run.id]);
   const error = useToolbox((s) => s.errors[run.id]);
   const [whole, setWhole] = useState(false);
-  const working = isWorking(run.state);
-  // Opening a PR is a turn of the run too, so it can be stopped while the chat works.
-  const stoppable = working || ((run.state === "handoff" || run.state === "escaped") && ws?.status === "running" && !run.actions.length);
+  const working = atWork(run);
   const card = hasCard(run);
   const long = run.task.length > 160 || run.task.includes("\n");
   // The card and the plan show errors next to their own buttons.
@@ -201,10 +199,10 @@ export function RunMonitor({ run }: { run: ToolboxRun }) {
             {long && <button type="button" className="text-[12px] text-mute underline underline-offset-2 hover:text-fg" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? "Show less" : "Show the whole task"}</button>}
             <p className="truncate text-[12px] text-mute">{repo?.name ?? "Project removed"} · {run.toolboxName}</p>
           </div>
-          <StateText state={run.state} />
+          <StateText state={run.state} shipping={run.shipping} />
         </div>
         <div className="flex flex-wrap items-center gap-1">
-          {stoppable && (
+          {working && (
             <ActionButton variant="outline" className="text-bad" busy={busy === "stop"} busyLabel="Stopping…"
               onClick={() => void useToolbox.getState().act(run.id, "stop", () => toolboxApi.stop(run.id))}>
               <Square className="size-3 fill-current" />Stop

@@ -1,7 +1,7 @@
 // What a run's workspace chat shows about its run: a line above the transcript, and the result below it.
 import { Square } from "lucide-react";
 import { toolboxApi, type ToolboxRun } from "../../lib/ipc";
-import { isWorking, needsUser } from "../../lib/toolbox/view";
+import { atWork, needsUser } from "../../lib/toolbox/view";
 import { sortedRuns, useToolbox } from "../../stores/toolbox";
 import { Button, cn } from "../ui";
 import { RunCard, hasCard } from "./RunActions";
@@ -16,14 +16,14 @@ export function RunBar({ wsId }: { wsId: string }) {
   const busy = useToolbox((s) => (run ? s.busy[run.id] : undefined));
   const error = useToolbox((s) => (run ? s.errors[run.id] : undefined));
   if (!run || run.state === "complete") return null;
-  const working = isWorking(run.state);
+  const working = atWork(run);
   return (
     <div aria-label="Toolbox run" data-run-bar={run.state} className="border-b border-line bg-panel px-4 py-1.5 text-[12px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="font-medium">Agent Toolbox</span>
-        <StateText state={run.state} />
-        <span className={cn("min-w-0 flex-1 truncate", needsUser(run.state) ? "text-dim" : "text-mute")}>
-          {working ? `Pass ${run.iteration || 1} of ${run.maxIterations}. A message here takes the run over and stops it.` : run.state === "awaitingApproval" ? "Nothing changes until you approve the plan." : ""}
+        <StateText state={run.state} shipping={run.shipping} />
+        <span className={cn("min-w-0 flex-1 truncate", needsUser(run.state) && !working ? "text-dim" : "text-mute")}>
+          {run.shipping ? "A message here takes the run over and stops it." : working ? `Pass ${run.iteration || 1} of ${run.maxIterations}. A message here takes the run over and stops it.` : run.state === "awaitingApproval" ? "Nothing changes until you approve the plan." : ""}
         </span>
         {error && <span role="alert" className="w-full text-bad [overflow-wrap:anywhere]">{error}</span>}
         {working && (

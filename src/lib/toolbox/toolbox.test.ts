@@ -7,7 +7,7 @@ import type { ToolboxRun } from "../ipc";
 import { fromDraft, isDirty, sectionOf, toDraft, copyOf } from "./draft";
 import { createToolboxMock, mockPlan, mockTemplates } from "./mock";
 import { findProfile, findRun, isToolboxCommand, parseToolbox } from "./slash";
-import { activeSecondsNow, commitMessage, countsLabel, needsUser, openFindings, severityCounts, stages, worstCase } from "./view";
+import { activeSecondsNow, atWork, commitMessage, countsLabel, needsUser, openFindings, severityCounts, stages, worstCase } from "./view";
 
 const run = (patch: Partial<ToolboxRun> = {}): ToolboxRun => ({
   id: "aaaa1111-x", repoId: "r1", workspaceId: "w1", toolboxId: "builtin:rust", toolboxName: "Rust", task: "Add a thing", state: "planning",
@@ -233,4 +233,9 @@ describe("saving while typing", () => {
     const other = toDraft(mockTemplates()[1]);
     expect(afterSave(other, sent, saved)).toBe(other);
   });
+});
+
+test("a run opening its draft PR is at work whatever its state says", () => {
+  expect(atWork({ state: "handoff", shipping: true })).toBe(true);
+  expect(atWork({ state: "handoff", shipping: false })).toBe(false);
 });

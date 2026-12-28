@@ -96,6 +96,7 @@ pub fn pr_url(text: &str) -> Option<String> {
 /// Orbit's Ship path: the check gate and save-point squash, then the `shipkit:ship` skill.
 pub async fn draft_pr(app: AppHandle, state: AppState, claim: Claim, mut rec: Record, before: RunState) {
     let outcome = ship(&app, &state, &claim, &mut rec).await;
+    rec.run.shipping = false;
     match outcome {
         Ok(url) => {
             rec.run.state = RunState::Complete;
