@@ -107,3 +107,11 @@ export function sectionOf(problem: string): EditorSection {
   if (/name/i.test(problem)) return "name";
   return "guidance";
 }
+
+/** What the editor holds once `sent` was saved as `saved`: what was typed meanwhile stays. */
+export function afterSave(now: Draft | null, sent: Draft, saved: Toolbox): Draft | null {
+  if (now === sent) return toDraft(saved);
+  // Another toolbox is open by now.
+  if (!now || now.base !== sent.base) return now;
+  return { ...now, base: saved, name: now.name === sent.name ? saved.name : now.name };
+}

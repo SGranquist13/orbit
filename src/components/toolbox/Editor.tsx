@@ -4,7 +4,7 @@ import { Trash2 } from "lucide-react";
 import { toolboxApi, type AgentKind, type HandoffAction, type Toolbox } from "../../lib/ipc";
 import { confirmAction } from "../../lib/confirm";
 import { modelLabelFor, modelsFor } from "../../lib/settings";
-import { copyOf, fromDraft, isDirty, sectionOf, toDraft, type Draft, type EditorSection } from "../../lib/toolbox/draft";
+import { afterSave, copyOf, fromDraft, isDirty, sectionOf, toDraft, type Draft, type EditorSection } from "../../lib/toolbox/draft";
 import { laneName, sourceLabel } from "../../lib/toolbox/view";
 import { useApp } from "../../stores/app";
 import { useToolbox } from "../../stores/toolbox";
@@ -200,7 +200,7 @@ export function Editor({ draft }: { draft: Draft }) {
 
   const adopt = async (next: Toolbox | null) => {
     await useToolbox.getState().loadToolboxes();
-    useToolbox.setState({ editor: next ? toDraft(next) : null });
+    useToolbox.setState((s) => ({ editor: next ? afterSave(s.editor, draft, next) : null }));
   };
   const save = () => void action.run("save", async () => {
     // A template is never changed: saving it makes a copy under a name of its own.

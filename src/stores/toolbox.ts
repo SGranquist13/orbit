@@ -1,19 +1,20 @@
 // Agent Toolbox state: runs and their output from the backend, the library, and what is half typed.
 // Drafts (task, plan edits, the editor) live here so leaving the view loses nothing; none is stored.
 import { create } from "zustand";
-import { toolboxApi, type Toolbox, type ToolboxPlan, type ToolboxRun } from "../lib/ipc";
+import { toolboxApi, type Toolbox, type ToolboxRun } from "../lib/ipc";
 import { actionFailure, errorDetail } from "../lib/actionErrors";
 import { confirmAction } from "../lib/confirm";
 import { isDirty, toDraft, type Draft } from "../lib/toolbox/draft";
 import { isWorking, needsUser } from "../lib/toolbox/view";
 import { TAKEOVER_QUESTION } from "../lib/toolbox/takeover";
+import type { PlanDraft } from "../lib/toolbox/plan";
 import { useApp } from "./app";
 
 /** Output lines kept per run. */
 export const OUTPUT_LINES = 2000;
 
+export interface Finishing { open: "commitLocal" | "followUp" | null; commit: string; followUp: string }
 export interface StartForm { repoId: string; task: string; toolboxId: string }
-export interface PlanDraft { summary: string; filesToModify: string; steps: string; risks: string }
 
 interface ToolboxState {
   runs: Record<string, ToolboxRun>;
@@ -30,6 +31,11 @@ interface ToolboxState {
   ask: "new" | "import" | null;
   editor: Draft | null;
   planEdits: Record<string, PlanDraft | undefined>;
+  /** What is half typed under a run's finishing buttons. */
+  finishing: Record<string, Finishing | undefined>;
+  /** A plan is being started. Kept here so leaving the form cannot start it twice. */
+  planning: boolean;
+  planError: string;
   /** The action in flight per run, so two places showing a run cannot both send it. */
   busy: Record<string, string | undefined>;
   errors: Record<string, string | undefined>;
@@ -38,7 +44,9 @@ interface ToolboxState {
   refresh: () => Promise<void>;
   loadToolboxes: () => Promise<void>;
   openRun: (id: string | null) => void;
-  openStart: (form?: Partial<StartForm>) => void;
+  /** Shows the form. False when the user kept a task they had started writing. */
+  openStart: (form?: Partial<StartForm>) => Promise<boolean>;
+  startPlan: (repoId: string, task: string, toolboxId: string | null) => Promise<void>;
   openLibrary: (ask?: "new" | "import") => void;
   act: (runId: string, label: string, work: () => Promise<unknown>) => Promise<boolean>;
   dismiss: (run: ToolboxRun) => Promise<void>;
@@ -97,6 +105,9 @@ export const useToolbox = create<ToolboxState>((set, get) => ({
   ask: null,
   editor: null,
   planEdits: {},
+  finishing: {},
+  planning: false,
+  planError: "",
   busy: {},
   errors: {},
 
@@ -137,9 +148,34 @@ export const useToolbox = create<ToolboxState>((set, get) => ({
     set({ tab: "Runs", selectedRun: id });
     useApp.getState().setView("toolbox");
   },
-  openStart: (form) => {
-    set((s) => ({ tab: "Runs", selectedRun: null, form: { ...s.form, ...form } }));
+  openStart: async (form) => {
+    const half = get().form.task.trim();
+    const replaces = !!form?.task && !!half && half !== form.task.trim();
+    const keep = replaces && !(await confirmAction("New run already has a task you started writing. Replace it?", "Replace"));
+    set((s) => ({ tab: "Runs", selectedRun: null, planError: "", form: keep ? s.form : { ...s.form, ...form } }));
     useApp.getState().setView("toolbox");
+    return !keep;
+  },
+
+  startPlan: async (repoId, task, toolboxId) => {
+    if (get().planning) return;
+    const typed = get().form.task;
+    set({ planning: true, planError: "" });
+    try {
+      const run = await toolboxApi.plan(repoId, task, toolboxId);
+      // Shown only if the user is still waiting on the form; wherever else they went, they stay.
+      const app = useApp.getState();
+      const waiting = app.view === "toolbox" && !app.newWorkspaceOpen && get().tab === "Runs" && get().selectedRun === null;
+      set((s) => ({
+        planning: false,
+        runs: s.runs[run.id] ? s.runs : { ...s.runs, [run.id]: run },
+        selectedRun: waiting ? run.id : s.selectedRun,
+        form: s.form.task === typed ? { ...s.form, task: "" } : s.form,
+      }));
+    } catch (e) {
+      set({ planning: false, planError: errorDetail(e) });
+      throw e;
+    }
   },
   openLibrary: (ask) => {
     set({ tab: "Toolboxes", ask: ask ?? null });
@@ -172,7 +208,8 @@ export const useToolbox = create<ToolboxState>((set, get) => ({
         const { [run.id]: _run, ...runs } = s.runs;
         const { [run.id]: _out, ...output } = s.output;
         const { [run.id]: _plan, ...planEdits } = s.planEdits;
-        return { runs, output, planEdits, selectedRun: s.selectedRun === run.id ? null : s.selectedRun };
+        const { [run.id]: _finishing, ...finishing } = s.finishing;
+        return { runs, output, planEdits, finishing, selectedRun: s.selectedRun === run.id ? null : s.selectedRun };
       });
       // The button that was used went with the run: put the keyboard back on the list.
       requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-label="Runs"] button')?.focus());
@@ -208,16 +245,6 @@ export const waitingRun = (runs: Record<string, ToolboxRun>, workspaceId: string
 
 /** Newest first. */
 export const sortedRuns = (runs: Record<string, ToolboxRun>) => Object.values(runs).sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id));
-
-export function planDraft(plan: ToolboxPlan): PlanDraft {
-  return { summary: plan.summary, filesToModify: plan.filesToModify.join("\n"), steps: plan.steps.join("\n"), risks: plan.risks.join("\n") };
-}
-
-/** The markdown is sent back unchanged, so the engine writes it again from the edited fields. */
-export function planFrom(draft: PlanDraft, old: ToolboxPlan): ToolboxPlan {
-  const list = (text: string) => text.split("\n").map((l) => l.trim()).filter(Boolean);
-  return { summary: draft.summary.trim(), filesToModify: list(draft.filesToModify), steps: list(draft.steps), risks: list(draft.risks), markdown: old.markdown };
-}
 
 export const reportFailure = (what: string, e: unknown, next: string) => useApp.getState().setError(actionFailure(what, e, next));
 

@@ -19,17 +19,19 @@ async function plan(repoId: string, task: string, profile: string | null): Promi
     if ("error" in found) return { ok: false, message: found.error };
     toolboxId = found.id;
   }
+  // False when the user kept what they were already writing there: the command then stays in the chat.
   const form = () => useToolbox.getState().openStart({ repoId, task, toolboxId });
+  const kept: Handled = { ok: false, message: "Not planned: New run keeps the task you were writing." };
   const repo = useApp.getState().repos.find((r) => r.id === repoId);
   if (!repo) return { ok: false, message: "This workspace's project is no longer in Orbit." };
   if (!repo.trusted) {
-    form();
+    if (!(await form())) return kept;
     askToTrust(repoId);
     return { ok: true, message: "Trust the project to plan this task." };
   }
   const found = await toolboxApi.resolve(repoId, toolboxId || null);
   if (found.problem || !found.commandsApproved) {
-    form();
+    if (!(await form())) return kept;
     return { ok: true, message: found.problem ?? "Review the project's toolbox to plan this task." };
   }
   const run = await toolboxApi.plan(repoId, task, toolboxId || null);

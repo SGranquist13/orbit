@@ -26,7 +26,8 @@ export function StartForm() {
   const [resolveError, setResolveError] = useState("");
   const [hasProjectFile, setHasProjectFile] = useState(false);
   const [approving, setApproving] = useState(false);
-  const plan = useAction();
+  const planning = useToolbox((s) => s.planning);
+  const planError = useToolbox((s) => s.planError);
   const approve = useAction();
   const request = useRef(0);
   const set = (patch: Partial<typeof form>) => useToolbox.setState((s) => ({ form: { ...s.form, ...patch } }));
@@ -46,7 +47,7 @@ export function StartForm() {
     }
   }, [repo?.id, repo?.trusted, toolboxId]);
   useEffect(() => void resolve(), [resolve]);
-  useEffect(() => { plan.setError(""); setApproving(false); }, [repo?.id, toolboxId]);
+  useEffect(() => { useToolbox.setState({ planError: "" }); setApproving(false); }, [repo?.id, toolboxId]);
   useEffect(() => void useToolbox.getState().loadToolboxes(), []);
 
   if (!repos.length) {
@@ -67,16 +68,8 @@ export function StartForm() {
 
   const start = () => {
     if (!canPlan) return;
-    void plan.run("plan", async () => {
-      try {
-        const run = await toolboxApi.plan(repo!.id, task, toolboxId || null);
-        useToolbox.setState((s) => ({ runs: s.runs[run.id] ? s.runs : { ...s.runs, [run.id]: run }, selectedRun: run.id, form: { ...s.form, task: "" } }));
-      } catch (e) {
-        // The project's file may have changed since it was read.
-        void resolve();
-        throw e;
-      }
-    });
+    // The project's file may have changed since it was read.
+    void useToolbox.getState().startPlan(repo!.id, task, toolboxId || null).catch(() => void resolve());
   };
 
   return (
@@ -132,9 +125,9 @@ export function StartForm() {
             )}
           </>
         )}
-        {plan.error && <Problem>{plan.error}</Problem>}
+        {planError && <Problem>{planError}</Problem>}
         <div className="flex items-center gap-3">
-          <ActionButton type="submit" variant={approval ? "outline" : "primary"} busy={!!plan.busy} busyLabel="Creating the workspace…" disabled={!canPlan}>Plan</ActionButton>
+          <ActionButton type="submit" variant={approval ? "outline" : "primary"} busy={planning} busyLabel="Creating the workspace…" disabled={!canPlan || planning}>Plan</ActionButton>
           <span className="text-[12px] text-mute">Ctrl+Enter</span>
         </div>
       </form>

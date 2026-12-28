@@ -1,9 +1,26 @@
 // The plan: read it, edit it, copy or save it, and approve it.
 import { toolboxApi, type ToolboxRun } from "../../lib/ipc";
-import { planDraft, planFrom, reportFailure, useToolbox, type PlanDraft } from "../../stores/toolbox";
+import { planDraft, planFrom, type PlanDraft } from "../../lib/toolbox/plan";
+import { reportFailure, useToolbox } from "../../stores/toolbox";
 import { hasHidden, visible } from "../../lib/toolbox/visible";
-import { Button, cn } from "../ui";
+import { Trash2 } from "lucide-react";
+import { Button, IconButton, cn } from "../ui";
 import { ActionButton, CopyButton, Field, Heading, Problem, input, saveText } from "./shared";
+
+function Items({ title, one, items, onChange }: { title: string; one: string; items: string[]; onChange: (items: string[]) => void }) {
+  return (
+    <fieldset className="space-y-1.5">
+      <legend className="text-[12px] font-medium text-dim">{title}</legend>
+      {items.map((item, i) => (
+        <div key={i} className="flex items-start gap-1">
+          <textarea aria-label={`${one} ${i + 1}`} rows={Math.min(6, Math.max(2, item.split("\n").length))} className={input} value={item} onChange={(e) => onChange(items.map((old, n) => (n === i ? e.target.value : old)))} />
+          <IconButton label={`Remove ${one} ${i + 1}`} onClick={() => onChange(items.filter((_, n) => n !== i))}><Trash2 className="size-3.5" /></IconButton>
+        </div>
+      ))}
+      <Button onClick={() => onChange([...items, ""])}>Add {one}</Button>
+    </fieldset>
+  );
+}
 
 // Drawn as plain text, never as markdown: a comment, a link target or a tag would hide words from the
 // person approving that the implementer still reads.
@@ -48,7 +65,9 @@ export function PlanPanel({ run }: { run: ToolboxRun }) {
   const changed = !!draft && JSON.stringify(draft) !== JSON.stringify(planDraft(plan));
   const save = async () => {
     if (!draft) return;
-    if (await useToolbox.getState().act(run.id, "savePlan", () => toolboxApi.planSave(run.id, planFrom(draft, plan)))) setDraft(undefined);
+    if (!(await useToolbox.getState().act(run.id, "savePlan", () => toolboxApi.planSave(run.id, planFrom(draft, plan))))) return;
+    // Anything typed while it saved is still unsaved, so the editor stays open with it.
+    if (useToolbox.getState().planEdits[run.id] === draft) setDraft(undefined);
   };
   const implement = () => void useToolbox.getState().act(run.id, "implement", () => toolboxApi.implement(run.id));
   const editing = waiting && !!draft;
@@ -65,8 +84,8 @@ export function PlanPanel({ run }: { run: ToolboxRun }) {
     <div className="space-y-3">
       <Field label="Summary"><textarea autoFocus rows={3} className={input} value={draft.summary} onChange={(e) => setDraft({ ...draft, summary: e.target.value })} /></Field>
       <Field label="Files, one per line"><textarea rows={4} className={cn(input, "font-mono text-[12px]")} value={draft.filesToModify} onChange={(e) => setDraft({ ...draft, filesToModify: e.target.value })} /></Field>
-      <Field label="Steps, one per line"><textarea rows={6} className={input} value={draft.steps} onChange={(e) => setDraft({ ...draft, steps: e.target.value })} /></Field>
-      <Field label="Risks, one per line"><textarea rows={3} className={input} value={draft.risks} onChange={(e) => setDraft({ ...draft, risks: e.target.value })} /></Field>
+      <Items title="Steps" one="step" items={draft.steps} onChange={(steps) => setDraft({ ...draft, steps })} />
+      <Items title="Risks" one="risk" items={draft.risks} onChange={(risks) => setDraft({ ...draft, risks })} />
     </div>
   ) : (
     <PlanText run={run} />

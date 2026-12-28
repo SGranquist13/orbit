@@ -1,3 +1,5 @@
+import { planDraft, planFrom } from "./plan";
+import { afterSave } from "./draft";
 import { asUser, NOT_SENT, TOOLBOX_BUSY } from "./takeover";
 import { hasHidden, visible } from "./visible";
 import { describe, expect, test } from "bun:test";
@@ -200,5 +202,35 @@ describe("taking a run over", () => {
   });
   test("other failures pass through without asking", async () => {
     expect(await asUser(async () => { throw "no agent"; }, async () => { throw "asked"; }, async () => {}).catch((e) => e)).toBe("no agent");
+  });
+});
+
+describe("plan editor", () => {
+  const plan = { summary: "s", filesToModify: ["a.ts"], steps: ["one\n  still one", "two"], risks: ["r\n- nested"], markdown: "m" };
+  test("editing one part leaves the others exactly as they were", () => {
+    const saved = planFrom({ ...planDraft(plan), summary: "new" }, plan);
+    expect(saved).toEqual({ ...plan, summary: "new" });
+  });
+  test("a step of several lines stays one step when another is edited or added", () => {
+    const draft = planDraft(plan);
+    draft.steps = [draft.steps[0], "two, changed", "three", "  "];
+    expect(planFrom(draft, plan).steps).toEqual(["one\n  still one", "two, changed", "three"]);
+  });
+});
+
+describe("saving while typing", () => {
+  const sent = toDraft(mockTemplates()[0]);
+  const saved = { ...mockTemplates()[0], id: "new", builtin: false, name: "Saved name" };
+  test("untouched form takes the saved toolbox", () => {
+    expect(afterSave(sent, sent, saved)!.name).toBe("Saved name");
+  });
+  test("what was typed during the save stays, now against the saved toolbox", () => {
+    const now = { ...sent, guidance: "typed meanwhile" };
+    const after = afterSave(now, sent, saved)!;
+    expect([after.guidance, after.base.id, isDirty(after)]).toEqual(["typed meanwhile", "new", true]);
+  });
+  test("another toolbox opened meanwhile is left alone", () => {
+    const other = toDraft(mockTemplates()[1]);
+    expect(afterSave(other, sent, saved)).toBe(other);
   });
 });

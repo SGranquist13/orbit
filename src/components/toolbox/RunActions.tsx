@@ -1,12 +1,11 @@
 // The completion card and its buttons. Which buttons show comes from the run's `actions` and
 // `canResume`, never from rules of the UI's own.
-import { useState } from "react";
 import { toolboxApi, type HandoffAction, type ToolboxRun } from "../../lib/ipc";
 import { confirmAction } from "../../lib/confirm";
 import { openLink } from "../../lib/openExternal";
 import { commitMessage, laneName, number, openFindings, severityLabel, severityTone, stateLabel } from "../../lib/toolbox/view";
 import { useApp } from "../../stores/app";
-import { useToolbox } from "../../stores/toolbox";
+import { useToolbox, type Finishing } from "../../stores/toolbox";
 import { Button, DiffStat, cn } from "../ui";
 import { ActionButton, Problem, input, openChat, quiet } from "./shared";
 
@@ -22,12 +21,15 @@ export function ResumeButton({ run, variant = "primary" }: { run: ToolboxRun; va
   );
 }
 
+const nothing: Finishing = { open: null, commit: "", followUp: "" };
+
 function Actions({ run }: { run: ToolboxRun }) {
   const busy = useToolbox((s) => s.busy[run.id]);
   const conventional = useToolbox((s) => s.toolboxes?.find((t) => t.id === run.toolboxId)?.handoff.conventionalCommits ?? true);
-  const [open, setOpen] = useState<"commitLocal" | "followUp" | null>(null);
-  const [message, setMessage] = useState("");
-  const [followUp, setFollowUp] = useState("");
+  // In the store, so leaving the page or looking at another run loses nothing.
+  const { open, commit: message, followUp } = useToolbox((s) => s.finishing[run.id]) ?? nothing;
+  const patch = (next: Partial<Finishing>) => useToolbox.setState((s) => ({ finishing: { ...s.finishing, [run.id]: { ...nothing, ...s.finishing[run.id], ...next } } }));
+  const setOpen = (open: Finishing["open"]) => patch({ open });
   const has = (action: HandoffAction) => run.actions.includes(action);
   const finish = (action: HandoffAction, text?: string) => useToolbox.getState().act(run.id, action, () => toolboxApi.finish(run.id, action, text));
 
@@ -39,9 +41,10 @@ function Actions({ run }: { run: ToolboxRun }) {
   };
   const send = async () => {
     if (!followUp.trim()) return;
-    if (await finish("followUp", followUp.trim())) {
-      setOpen(null);
-      setFollowUp("");
+    const sent = followUp;
+    if (await finish("followUp", sent.trim())) {
+      // Anything typed since it was sent is kept.
+      if (useToolbox.getState().finishing[run.id]?.followUp === sent) patch({ open: null, followUp: "" });
       if (run.workspaceId) openChat(run.workspaceId);
     }
   };
@@ -55,13 +58,13 @@ function Actions({ run }: { run: ToolboxRun }) {
         <ResumeButton run={run} />
         {has("draftPr") && <ActionButton variant={main === "draftPr" ? "primary" : "outline"} busy={busy === "draftPr"} busyLabel="Starting…" disabled={!!busy} onClick={() => void draftPr()}>Open draft PR</ActionButton>}
         {has("commitLocal") && <Button variant={main === "commitLocal" ? "primary" : "outline"} disabled={!!busy} aria-expanded={open === "commitLocal"}
-          onClick={() => { setMessage((m) => m || commitMessage(run.task, conventional)); setOpen(open === "commitLocal" ? null : "commitLocal"); }}>Commit on this computer</Button>}
+          onClick={() => patch({ commit: message || commitMessage(run.task, conventional), open: open === "commitLocal" ? null : "commitLocal" })}>Commit on this computer</Button>}
         {has("fixRemaining") && <ActionButton variant="outline" busy={busy === "fixRemaining"} busyLabel="Starting…" disabled={!!busy} title="One more pass over the open findings" onClick={() => void finish("fixRemaining")}>Fix remaining</ActionButton>}
         {has("followUp") && <Button variant="outline" disabled={!!busy} aria-expanded={open === "followUp"} onClick={() => setOpen(open === "followUp" ? null : "followUp")}>Follow up</Button>}
       </div>
       {open === "commitLocal" && has("commitLocal") && (
         <div className="space-y-2">
-          <textarea aria-label="Commit message" autoFocus rows={2} value={message} onChange={(e) => setMessage(e.target.value)} className={cn(input, "font-mono text-[12px]")} />
+          <textarea aria-label="Commit message" autoFocus rows={2} value={message} onChange={(e) => patch({ commit: e.target.value })} className={cn(input, "font-mono text-[12px]")} />
           <div className="flex items-center gap-2">
             <ActionButton variant="primary" busy={busy === "commitLocal"} busyLabel="Committing…" disabled={!message.trim() || !!busy} onClick={() => void commit()}>Commit</ActionButton>
             <Button onClick={() => setOpen(null)}>Cancel</Button>
@@ -71,7 +74,7 @@ function Actions({ run }: { run: ToolboxRun }) {
       )}
       {open === "followUp" && has("followUp") && (
         <div className="space-y-2">
-          <textarea aria-label="Follow-up message" autoFocus rows={3} value={followUp} onChange={(e) => setFollowUp(e.target.value)} placeholder="What should the agent do next?" className={input} />
+          <textarea aria-label="Follow-up message" autoFocus rows={3} value={followUp} onChange={(e) => patch({ followUp: e.target.value })} placeholder="What should the agent do next?" className={input} />
           <div className="flex items-center gap-2">
             <ActionButton variant="primary" busy={busy === "followUp"} busyLabel="Sending…" disabled={!followUp.trim() || !!busy} onClick={() => void send()}>Send</ActionButton>
             <Button onClick={() => setOpen(null)}>Cancel</Button>
