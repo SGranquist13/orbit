@@ -279,9 +279,15 @@ impl Record {
         }
     }
 
-    /// Brings what the window may offer in line with the run. Nothing is offered while it is busy.
+    /// Brings what the window may offer in line with the run. Nothing is offered while it is busy, nor
+    /// what has already been done: a commit of a finished run, or a second PR.
     pub fn refresh(&mut self, busy: bool) {
-        let offered = self.internal.toolbox.handoff.actions.iter().copied().filter(|a| !busy && self.allows(*a)).collect();
+        let done = |a: HandoffAction| match a {
+            HandoffAction::CommitLocal => self.run.state == RunState::Complete,
+            HandoffAction::DraftPr => self.run.pr_url.is_some(),
+            _ => false,
+        };
+        let offered = self.internal.toolbox.handoff.actions.iter().copied().filter(|a| !busy && self.allows(*a) && !done(*a)).collect();
         self.run.actions = offered;
         self.run.can_resume = !busy && self.resumable();
     }

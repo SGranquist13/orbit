@@ -74,10 +74,10 @@ pub(crate) fn commands_still_approved(state: &AppState, repo_id: &str, toolbox: 
     let now = resolve(state, repo_id, Some(config::PROJECT_ID)).map_err(err)?;
     let planned = config::commands_hash(toolbox);
     if now.problem.is_some() || now.commands_hash != planned {
-        return Err("The project's toolbox file or its commands changed since this run was planned. Plan again.".into());
+        return Err("The project's toolbox file or its commands changed since this run was planned. Put the file back and resume, or start a new run.".into());
     }
     if !now.commands_approved {
-        return Err("Approve the project's toolbox and its commands first.".into());
+        return Err("Approve the project's toolbox and its commands in New run first, then resume.".into());
     }
     Ok(())
 }
@@ -165,6 +165,24 @@ pub fn toolbox_approve_commands(state: State<AppState>, repo_id: String, hash: S
     }
     state.db().approve_commands(&repo_id, &hash).map_err(err)?;
     resolve(&state, &repo_id, None).map_err(err)
+}
+
+/// Asks where to save a plan or a toolbox, and writes it there. Only the user picks the path. Returns
+/// whether it was saved.
+#[tauri::command]
+pub async fn toolbox_save_text(app: AppHandle, name: String, text: String) -> CmdResult<bool> {
+    use tauri_plugin_dialog::DialogExt;
+    if text.len() > 1024 * 1024 {
+        return Err("That is too long to save.".into());
+    }
+    let name: String = name.chars().filter(|c| c.is_alphanumeric() || " ._-".contains(*c)).take(100).collect();
+    let picked = tauri::async_runtime::spawn_blocking(move || app.dialog().file().set_title("Save").set_file_name(name).blocking_save_file())
+        .await
+        .map_err(err)?;
+    let Some(picked) = picked else { return Ok(false) };
+    let path = picked.into_path().map_err(err)?;
+    tokio::fs::write(&path, text).await.map_err(|e| format!("Could not save {}: {e}", path.display()))?;
+    Ok(true)
 }
 
 // ---- runs ----

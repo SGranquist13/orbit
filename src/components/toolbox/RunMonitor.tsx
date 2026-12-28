@@ -169,7 +169,7 @@ function Output({ run }: { run: ToolboxRun }) {
             const el = e.currentTarget;
             stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
           }}
-          className="selectable h-56 overflow-auto whitespace-pre-wrap rounded-md bg-panel px-3 py-2 font-mono text-[11px] leading-relaxed text-dim [overflow-wrap:anywhere]"
+          className="selectable max-h-56 overflow-auto whitespace-pre-wrap rounded-md bg-panel px-3 py-2 font-mono text-[11px] leading-relaxed text-dim [overflow-wrap:anywhere]"
         >
           {lines?.length ? lines.join("\n") : working ? "Waiting for output…" : "No output to show. Live output is not kept after Orbit closes."}
         </pre>

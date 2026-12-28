@@ -213,6 +213,11 @@ pub enum End {
 
 type Stage<T> = Result<T, End>;
 
+/// Lane ids as words: `test_coverage` reads as "test coverage".
+fn names<S: AsRef<str>>(ids: &[S]) -> String {
+    ids.iter().map(|id| id.as_ref().replace('_', " ")).collect::<Vec<_>>().join(", ")
+}
+
 fn failed(what: impl std::fmt::Display) -> End {
     End::Failed(format!("{what} Resume to try that stage again."))
 }
@@ -477,7 +482,7 @@ async fn preflight(cx: &mut Ctx, rec: &mut Record) -> Stage<()> {
         return Err(failed(problems.join(" ")));
     }
     if rec.internal.source == Source::Project {
-        super::commands_still_approved(&cx.state, &cx.repo_id, &toolbox).map_err(failed)?;
+        super::commands_still_approved(&cx.state, &cx.repo_id, &toolbox).map_err(End::Failed)?;
     }
     if rec.internal.start_sha.is_none() {
         let sha = git::run(&cx.path, &["rev-parse", "HEAD"]).map_err(|e| failed(format!("{e:#}.")))?;
@@ -676,7 +681,7 @@ async fn evaluate(cx: &mut Ctx, rec: &mut Record) -> Stage<()> {
         Some(_) => vec![],
         None => rec.run.lanes.iter().filter(|l| l.status == LaneStatus::Failed).map(|l| l.id.clone()).collect(),
     };
-    let not_reviewed = || format!("These review lanes gave no usable result, so the change is not fully reviewed: {}. Resume to run them again.", unreviewed.join(", "));
+    let not_reviewed = || format!("These review lanes gave no usable result, so the change is not fully reviewed: {}. Resume to run them again.", names(&unreviewed));
     if broken.is_none() && blocking.is_empty() {
         if unreviewed.is_empty() {
             return Err(End::Handoff);
@@ -761,14 +766,14 @@ fn summary(rec: &Record, now: Option<&str>) -> String {
     };
     let ran: Vec<&str> = rec.run.lanes.iter().filter(|l| l.status != LaneStatus::Skipped).map(|l| l.id.as_str()).collect();
     let skipped: Vec<&str> = t.lanes.iter().map(|l| l.id.as_str()).filter(|id| !ran.contains(id)).collect();
-    let list = |ids: &[&str]| if ids.is_empty() { "none".to_string() } else { ids.join(", ") };
+    let list = |ids: &[&str]| if ids.is_empty() { "none".to_string() } else { names(ids) };
     let mut out = format!("{tests} Review lanes run: {}. Not run: {}.", list(&ran), list(&skipped));
     if !rec.internal.stale.is_empty() {
-        out.push_str(&format!(" Not run again after the last fix: {}.", rec.internal.stale.join(", ")));
+        out.push_str(&format!(" Not run again after the last fix: {}.", names(&rec.internal.stale)));
     }
     let left = rec.run.findings.iter().filter(|f| f.status == FindingStatus::Open).count();
     if left > 0 {
-        out.push_str(&format!(" {left} minor findings remain."));
+        out.push_str(&format!(" {left} minor {} remain{}.", if left == 1 { "finding" } else { "findings" }, if left == 1 { "s" } else { "" }));
     }
     if let Some(max) = rec.run.max_tokens.filter(|max| rec.run.tokens_used > *max) {
         out.push_str(&format!(" The token budget was exceeded ({} of {max} tokens used).", rec.run.tokens_used));

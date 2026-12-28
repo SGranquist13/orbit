@@ -230,7 +230,7 @@ export function Editor({ draft }: { draft: Draft }) {
           {saved && <ActionButton busy={action.busy === "delete"} busyLabel="Deleting…" disabled={!!action.busy} onClick={remove}>Delete</ActionButton>}
           <CopyButton label="Copy YAML" disabled={!exportable} text={() => toolboxApi.export(draft.base.id)} />
           <ActionButton busy={action.busy === "export"} busyLabel="Saving…" disabled={!exportable || !!action.busy}
-            onClick={() => void action.run("export", async () => saveText(`${draft.base.name.replace(/[^\w.-]+/g, "-") || "toolbox"}.yaml`, await toolboxApi.export(draft.base.id)))}>
+            onClick={() => void action.run("export", async () => await saveText(`${draft.base.name.replace(/[^\w.-]+/g, "-") || "toolbox"}.yaml`, await toolboxApi.export(draft.base.id)))}>
             Save YAML file
           </ActionButton>
         </div>

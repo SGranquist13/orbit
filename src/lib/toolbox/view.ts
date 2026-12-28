@@ -104,6 +104,8 @@ export function stages(run: ToolboxRun): Stage[] {
       else status = run.state === "escaped" ? "queued" : "skipped";
     }
     let note = "";
+    // Only tests and reviews pass or fail; the other steps are done.
+    if (status === "passed" && id !== "test" && id !== "review") note = "Done";
     if (id === "implement" && fixing) note = `Pass ${run.iteration} of ${run.maxIterations}`;
     if (id === "test" && testsFailed && i !== at) note = "Tests failed";
     if (id === "review" && lanesSkipped && testsFailed) note = "Tests failed";

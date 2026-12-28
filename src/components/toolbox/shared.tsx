@@ -1,6 +1,7 @@
 // Pieces the Agent Toolbox views share.
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from "react";
-import type { RunState } from "../../lib/ipc";
+import { toolboxApi, type RunState } from "../../lib/ipc";
+import { isTauri } from "../../lib/env";
 import { errorDetail } from "../../lib/actionErrors";
 import { stateLabel, stateTone } from "../../lib/toolbox/view";
 import { useApp } from "../../stores/app";
@@ -131,8 +132,9 @@ export function CopyButton({ text, label, ...props }: { text: () => string | Pro
   );
 }
 
-/** Saves text as a download. */
-export function saveText(name: string, text: string) {
+/** Asks where to save the text. In the browser mock it is a download. */
+export async function saveText(name: string, text: string) {
+  if (isTauri()) return void (await toolboxApi.saveText(name, text));
   const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url;

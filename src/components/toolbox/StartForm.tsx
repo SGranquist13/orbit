@@ -120,6 +120,9 @@ export function StartForm() {
                 <Button variant="primary" onClick={() => setApproving(true)}>Review project toolbox…</Button>
               </div>
             )}
+            {found && !found.problem && !found.toolbox.environment.test.length && (
+              <p className="rounded-md bg-panel px-3 py-2 text-[12px] text-warn">This toolbox has no test commands, so nothing will be built or tested. Only the reviewers will check the change.</p>
+            )}
             {estimate && (
               <div className="rounded-md bg-panel px-3 py-2 text-[12px] text-dim" data-testid="estimate">
                 <p className="font-medium text-fg">Worst case</p>

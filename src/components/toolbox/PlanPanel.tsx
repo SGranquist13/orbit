@@ -1,6 +1,6 @@
 // The plan: read it, edit it, copy or save it, and approve it.
 import { toolboxApi, type ToolboxRun } from "../../lib/ipc";
-import { planDraft, planFrom, useToolbox, type PlanDraft } from "../../stores/toolbox";
+import { planDraft, planFrom, reportFailure, useToolbox, type PlanDraft } from "../../stores/toolbox";
 import { Button, cn } from "../ui";
 import { ActionButton, CopyButton, Field, Heading, Md, Problem, input, saveText } from "./shared";
 
@@ -24,7 +24,7 @@ export function PlanPanel({ run }: { run: ToolboxRun }) {
     <div className="flex flex-wrap items-center gap-1">
       {waiting && !editing && <Button onClick={() => setDraft(planDraft(plan))}>Edit</Button>}
       <CopyButton label="Copy" aria-label="Copy plan" text={() => plan.markdown} />
-      <Button aria-label="Save plan.md" onClick={() => saveText("plan.md", plan.markdown)}>Save plan.md</Button>
+      <Button aria-label="Save plan.md" onClick={() => void saveText("plan.md", plan.markdown).catch((e) => reportFailure("Couldn’t save the plan.", e, "Choose another folder and try again."))}>Save plan.md</Button>
     </div>
   );
 
