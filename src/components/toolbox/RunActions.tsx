@@ -129,7 +129,8 @@ export function RunCard({ run, detail }: { run: ToolboxRun; detail?: boolean }) 
         <DiffStat additions={run.additions} deletions={run.deletions} />
         {run.files > 0 && <span className="text-[12px] tabular-nums text-mute">{run.files} {run.files === 1 ? "file" : "files"}</span>}
       </div>
-      {run.reason && <p className="selectable whitespace-pre-wrap text-dim [overflow-wrap:anywhere]">{run.reason}</p>}
+      {/* The link below carries the address, so the sentence does not repeat it. */}
+      {run.reason && <p className="selectable whitespace-pre-wrap text-dim [overflow-wrap:anywhere]">{run.prUrl ? run.reason.replace(`: ${run.prUrl}`, ".") : run.reason}</p>}
       {run.prUrl && <p><button className="break-all text-left underline underline-offset-2 hover:text-fg" onClick={() => void openLink(run.prUrl!)}>{run.prUrl}</button></p>}
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-[12px]">
         {run.tests && <><dt className="text-mute">Tests</dt><dd className={run.tests.ok ? "text-ok" : "text-bad"}>{run.tests.ok ? "Last run passed" : "Failing"} <code className="selectable font-mono text-dim [overflow-wrap:anywhere]">{run.tests.command}</code></dd></>}
@@ -152,7 +153,8 @@ export function RunCard({ run, detail }: { run: ToolboxRun; detail?: boolean }) 
       {!hasWorkspace && run.state !== "complete" && <p className="text-[12px] text-warn">The run's workspace was archived or removed, so it cannot be resumed or finished here.</p>}
       {error && <Problem>{error}</Problem>}
       <Actions run={run} />
-      {detail && <Button className={quiet} onClick={() => useToolbox.getState().openRun(run.id)}>Open run</Button>}
+      {/* An unfinished run already has this in the bar above the chat. */}
+      {detail && run.state === "complete" && <Button className={quiet} onClick={() => useToolbox.getState().openRun(run.id)}>Open run</Button>}
     </section>
   );
 }

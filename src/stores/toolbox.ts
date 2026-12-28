@@ -173,6 +173,8 @@ export const useToolbox = create<ToolboxState>((set, get) => ({
         const { [run.id]: _plan, ...planEdits } = s.planEdits;
         return { runs, output, planEdits, selectedRun: s.selectedRun === run.id ? null : s.selectedRun };
       });
+      // The button that was used went with the run: put the keyboard back on the list.
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-label="Runs"] button')?.focus());
     });
   },
 

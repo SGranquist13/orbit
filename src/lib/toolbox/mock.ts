@@ -191,7 +191,7 @@ export function createToolboxMock(host: ToolboxMockHost) {
     const toolbox = extras.get(run.id)?.toolbox ?? mockTemplates()[1];
     const rolledBack = run.state === "escaped" && toolbox.onFailure === "rollback";
     const busy = run.reason === "Opening a draft PR..." && run.state !== "complete";
-    const kept = run.state === "handoff" || (run.state === "escaped" && !rolledBack);
+    const kept = run.state === "handoff" || run.state === "complete" || (run.state === "escaped" && !rolledBack);
     const allowed: HandoffAction[] = busy ? [] : toolbox.handoff.actions.filter((a) =>
       a === "draftPr" || a === "commitLocal" ? kept
         : a === "fixRemaining" ? run.state === "handoff" && run.findings.some((f) => f.status === "open")

@@ -90,8 +90,9 @@ export function stages(run: ToolboxRun): Stage[] {
       else if (run.state === "failed" || run.state === "escaped") status = "failed";
       else status = run.resumeFrom === "awaitingApproval" ? "passed" : "stopped";
     }
-    // Test and review report what they last did, also while a later fix pass runs.
-    const behind = i < at || (i > at && run.iteration > 1);
+    // Behind the current stage, test and review report what really happened. Ahead of it they stay
+    // queued, also on a fix pass: the last pass's result says nothing about the new change.
+    const behind = i < at;
     if (id === "test" && (behind || run.state === "escaped") && i !== at) {
       status = run.tests ? (run.tests.ok ? "passed" : "failed") : run.state === "escaped" ? "queued" : "skipped";
     }

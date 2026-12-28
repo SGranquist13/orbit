@@ -221,7 +221,7 @@ export function Editor({ draft }: { draft: Draft }) {
       <header className="shrink-0 space-y-2 border-b border-line px-4 py-3">
         <div className="flex items-center gap-2">
           <input aria-label="Toolbox name" className={cn(input, "!text-[15px] font-semibold")} value={draft.name} onChange={(e) => update({ name: e.target.value })} />
-          <ActionButton variant="primary" busy={action.busy === "save"} busyLabel="Saving…" disabled={!!action.busy || problems.length > 0 || (!builtin && !unsaved)} onClick={save}>
+          <ActionButton variant="primary" className="shrink-0 whitespace-nowrap" busy={action.busy === "save"} busyLabel="Saving…" disabled={!!action.busy || problems.length > 0 || (!builtin && !unsaved)} onClick={save}>
             {builtin ? "Save a copy" : "Save"}
           </ActionButton>
         </div>

@@ -66,6 +66,9 @@ describe("run view", () => {
     const escaped = run({ state: "escaped", tests: { ok: false, command: "t", tail: "" }, lanes: [{ id: "security", status: "skipped", summary: null, counts: severityCounts([]) }] });
     expect(status(escaped)).toEqual(["passed", "passed", "passed", "failed", "skipped", "failed"]);
     expect(stages(run({ state: "implementing", iteration: 2 }))[2].note).toBe("Pass 2 of 5");
+    // An earlier pass's results are not shown as this pass's.
+    const fixing = run({ state: "implementing", iteration: 2, tests: { ok: true, command: "t", tail: "" }, lanes: [{ id: "security", status: "findings", summary: null, counts: severityCounts([]) }] });
+    expect(status(fixing).slice(3, 5)).toEqual(["queued", "queued"]);
   });
   test("a lane with no result is not a pass", () => {
     const r = run({ state: "handoff", iteration: 1, lanes: [{ id: "security", status: "failed", summary: null, counts: severityCounts([]) }] });
