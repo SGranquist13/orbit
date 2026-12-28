@@ -343,6 +343,9 @@ pub fn remote_revoke(state: State<AppState>, id: String) -> CmdResult<()> {
     // Same read-modify-write path the server uses, so a concurrent auth cannot resurrect the record.
     hub.mutate_devices(&DeviceStore(state.inner().clone()), |list| list.retain(|d| d.id != id));
     hub.revoke(&id);
+    if load_devices(&state).iter().any(|d| d.id == id) {
+        return Err("Couldn't remove the phone: the change wasn't saved, so it can reconnect. Turn off Allow phone connections, free disk space, then revoke it again.".into());
+    }
     Ok(())
 }
 

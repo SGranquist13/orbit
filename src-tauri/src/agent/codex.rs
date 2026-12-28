@@ -474,6 +474,8 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
                 }
                 Some(done) = answered.recv() => answer_approval(&mut rpc, &mut st, done).await,
                 cmd = rx.recv() => match cmd {
+                    // Behind anything still waiting, so messages arrive in the order they were sent.
+                    Some(Command::User { text, images }) if !st.queued.is_empty() => st.queued.push((text, images)),
                     Some(Command::User { text, images }) => send_user(&mut rpc, &mut st, text, images).await,
                     Some(Command::Compact) => compact(&mut rpc, &mut st).await,
                     Some(Command::Interrupt) => interrupt(&mut rpc, &mut st, &sink).await,
@@ -523,6 +525,10 @@ async fn compact(rpc: &mut Rpc, st: &mut State) {
 
 async fn interrupt(rpc: &mut Rpc, st: &mut State, sink: &EventSink) {
     let waiting = !st.queued.is_empty();
+    // They are in the transcript, so say that Codex never got them.
+    if waiting {
+        sink(AgentEvent::Info { message: format!("Stopped before Codex received {}. Send again anything you still want done.", messages(st.queued.len())) });
+    }
     st.queued.clear();
     if st.turn_id.is_some() {
         send_interrupt(rpc, st).await;
@@ -532,6 +538,10 @@ async fn interrupt(rpc: &mut Rpc, st: &mut State, sink: &EventSink) {
         // The message never reached Codex, so nothing else will end its turn.
         sink(AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: false, error: None, interrupted: true });
     }
+}
+
+fn messages(n: usize) -> String {
+    if n == 1 { "your last message".into() } else { format!("your last {n} messages") }
 }
 
 async fn send_interrupt(rpc: &mut Rpc, st: &mut State) {
@@ -604,8 +614,13 @@ async fn handle_message(rpc: &mut Rpc, st: &mut State, sink: &EventSink, msg: Va
                     Pending::Turn => {
                         st.turn_starting = false;
                         st.interrupt_pending = false;
+                        let mut error = turn_error(err);
+                        // The refused message is reported by the error itself; these were waiting behind it.
+                        if !st.queued.is_empty() {
+                            error.push_str(&format!("\nCodex also never received {}. Send again anything you still want done.", messages(st.queued.len())));
+                        }
                         st.queued.clear();
-                        sink(failed_turn(turn_error(err)));
+                        sink(failed_turn(error));
                     }
                     Pending::Steer(text, images) => {
                         st.queued.push((text, images));

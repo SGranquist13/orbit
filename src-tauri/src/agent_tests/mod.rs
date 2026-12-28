@@ -8,6 +8,7 @@
 extern "C" {}
 
 mod codex;
+mod failures;
 mod toolbox;
 mod trust_gates;
 

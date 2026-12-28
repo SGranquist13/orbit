@@ -272,15 +272,22 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
     let mut seq = None;
     let mut ts = db::now();
     let mut updated = None;
+    let mut unsaved = None;
     {
         let db = state.db();
         if ev.is_persistent() {
-            if let Ok(stored) = db.append_event(ws_id, &ev) {
-                if let Some(sha) = &commit_sha {
-                    let _ = db.set_turn_commit(ws_id, stored.seq, sha);
+            match db.append_event(ws_id, &ev) {
+                Ok(stored) => {
+                    if let Some(sha) = &commit_sha {
+                        let _ = db.set_turn_commit(ws_id, stored.seq, sha);
+                    }
+                    seq = Some(stored.seq);
+                    ts = stored.ts;
+                    relock(unsaved_workspaces()).remove(ws_id);
                 }
-                seq = Some(stored.seq);
-                ts = stored.ts;
+                // A constraint means a late event for a workspace that was removed: nothing was lost.
+                Err(e) if e.downcast_ref::<rusqlite::Error>().and_then(|e| e.sqlite_error_code()) == Some(rusqlite::ErrorCode::ConstraintViolation) => {}
+                Err(e) => unsaved = Some(e),
             }
         }
         match &ev {
@@ -335,8 +342,18 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
     if matches!(ev, AgentEvent::TurnCompleted { .. } | AgentEvent::Exited { .. }) {
         approvals::expire_workspace(app, state, ws_id);
     }
-    let payload = AgentEventPayload { workspace_id: ws_id.to_string(), seq, ts, event: ev };
+    let mut payload = AgentEventPayload { workspace_id: ws_id.to_string(), seq, ts, event: ev };
     remote::publish_event(&payload);
+    if let Some(e) = unsaved {
+        // The window only keeps numbered events: a number below zero shows this one without claiming
+        // it was stored.
+        static UNSAVED: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(-1);
+        payload.seq = Some(UNSAVED.fetch_sub(1, std::sync::atomic::Ordering::SeqCst));
+        // Once per workspace until a write works again.
+        if relock(unsaved_workspaces()).insert(ws_id.to_string()) {
+            let _ = app.emit("app-error", format!("Couldn’t save this conversation to disk: {e}. Messages shown now may be gone after a restart. Free disk space, then copy the text you need to keep."));
+        }
+    }
     let _ = app.emit("agent-event", payload);
     if let Some(ws) = updated {
         emit_workspace(app, &ws);
@@ -351,6 +368,12 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
     drop(completion_guard);
     if let Some(changed) = preview_changed { preview::after_turn(app, state, ws_id, changed, seq); }
     if ends_turn { toolbox::turn_over(ws_id); }
+}
+
+/// Workspaces whose transcript the database is currently refusing.
+fn unsaved_workspaces() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static SET: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+    SET.get_or_init(Default::default)
 }
 
 pub(crate) fn notify_turn_done(app: &AppHandle, settings: &settings::Settings, ws: Option<&Workspace>, is_error: bool, error: Option<&str>) {
@@ -894,7 +917,14 @@ async fn create_workspace(
         if issue_number.is_none() && is_derived_name(&ws.name, &p) {
             tauri::async_runtime::spawn(name_workspace(app.clone(), state.inner().clone(), ws.id.clone(), ws.name.clone(), p.clone()));
         }
-        send(&app, &state, &ws.id, p.clone(), None, p).map_err(err)?;
+        if let Err(e) = send(&app, &state, &ws.id, p.clone(), None, p) {
+            // The workspace exists. With the task and the failure in its transcript, open it instead
+            // of leaving the dialog to create a second one.
+            let recorded = state.db().events(&ws.id).is_ok_and(|all| all.iter().any(|e| matches!(e.event, AgentEvent::UserMessage { .. })));
+            if !recorded {
+                return Err(err(e));
+            }
+        }
     }
     Ok(ws)
 }
@@ -1341,7 +1371,9 @@ fn deliver_message(app: &AppHandle, state: &AppState, ws: &Workspace, payload: S
     if !handle.send(Command::User { text: payload.clone(), images: images.clone() }) {
         // Session died between lookup and send: drop it and retry once with a fresh process.
         state.sessions_lock().remove(id);
-        ensure_session(app, state, ws, automated)?.send(Command::User { text: payload, images });
+        if !ensure_session(app, state, ws, automated)?.send(Command::User { text: payload, images }) {
+            anyhow::bail!("The agent stopped before it got your message. Send it again.");
+        }
     }
     state.db().set_setting(&format!("rewind_note:{id}"), "")?;
     let ws = state.db().set_status(id, "running")?;

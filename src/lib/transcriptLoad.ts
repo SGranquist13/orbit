@@ -14,7 +14,8 @@ export function transcriptLoader<E extends { seq: number }>() {
       try {
         const history = await read();
         const last = history.length ? history[history.length - 1].seq : -Infinity;
-        apply([...history, ...arrived.filter((e) => e.seq > last)]);
+        // A number below zero is an event that could not be stored: the history never has it.
+        apply([...history, ...arrived.filter((e) => e.seq < 0 || e.seq > last)]);
       } finally {
         waiting.delete(arrived);
       }

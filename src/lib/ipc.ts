@@ -1420,6 +1420,8 @@ export const reviewApi = {
 };
 
 export const events = {
+  /** A failure with no command to return it to, such as a transcript write during a turn. */
+  onAppError: (cb: (message: string) => void): Promise<UnlistenFn> => listen<string>("app-error", (e) => cb(e.payload)),
   onUpdateFound: (cb: (found: UpdateFound) => void): Promise<UnlistenFn> => listen<UpdateFound>("update-found", (e) => cb(e.payload)),
   onForecast: (cb: (pairs: PairForecast[]) => void): Promise<UnlistenFn> => listen<PairForecast[]>("forecast", (e) => cb(e.payload)),
   onGoalChanged: (cb: (goal: Goal) => void): Promise<UnlistenFn> => listen<Goal>("goal-changed", (e) => cb(e.payload)),

@@ -695,7 +695,7 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
                         }
                     };
                     if stdin.write_all(format!("{line}\n").as_bytes()).await.is_err() {
-                        sink(AgentEvent::Error { message: "claude stdin closed".into() });
+                        sink(AgentEvent::Error { message: "Claude's process stopped taking input, so your last message didn't reach it. Send it again.".into() });
                     }
                     let _ = stdin.flush().await;
                 }

@@ -437,6 +437,7 @@ export const useApp = create<AppState>((set, get) => ({
       await events.onWorkspace((ws) => get().upsertWorkspace(ws));
       await events.onForecast((forecast) => set({ forecast }));
       await events.onAgentEvent(onAgentEvent);
+      await events.onAppError((message) => get().setError(message));
       await events.onWorkspaceArchived((id) => get().removeWorkspace(id));
       await events.onRoutinesChanged(() => void get().refreshRoutines());
       void get().refreshRoutines();
