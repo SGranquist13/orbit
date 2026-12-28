@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { attentionReason, contextAlmostFull, hasApproval, reasonMeta, ruleSuggestions } from "./attention";
+import { attentionReason, contextAlmostFull, hasApproval, isOnScreen, reasonMeta, ruleSuggestions } from "./attention";
 import type { Goal, Summary, Workspace } from "./ipc";
 
 const ws: Workspace = {
@@ -115,4 +115,12 @@ test("a waiting toolbox run does not hide newer trouble or a running chat", () =
   expect(reason(ws, unseen, 50)).toBe("error");
   expect(reason({ ...ws, checksFailed: true }, unseen, 200)).toBe("checksFailed");
   expect(reason({ ...ws, status: "running" }, unseen, 50)).toBeNull();
+});
+
+test("a chat behind New chat or another view is not on screen", () => {
+  const app = { selectedId: "w1", view: "workspace", newWorkspaceOpen: false };
+  expect(isOnScreen(app, "w1")).toBe(true);
+  expect(isOnScreen(app, "w2")).toBe(false);
+  expect(isOnScreen({ ...app, view: "inbox" }, "w1")).toBe(false);
+  expect(isOnScreen({ ...app, newWorkspaceOpen: true }, "w1")).toBe(false);
 });

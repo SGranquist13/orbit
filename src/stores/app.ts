@@ -1,3 +1,4 @@
+import { isOnScreen } from "../lib/attention";
 import { actionFailure, afterSuccess, errorDetail } from "../lib/actionErrors";
 import { optimisticSettings } from "../lib/secrets";
 import { startScriptEvents } from "./scripts";
@@ -895,7 +896,12 @@ Uncommitted work is saved as a commit first.`, "Rewind");
     view: "plugins", pluginTab, newWorkspaceOpen: false,
   })),
   closePlugins: () => set(s => ({ view: s.pluginsFrom })),
-  setNewWorkspaceOpen: (open) => set({ newWorkspaceOpen: open, ...(!open ? { newWorkspacePrefill: null, newWorkspaceAttempts: 1, newOrchestration: false } : {}) }),
+  setNewWorkspaceOpen: (open) => {
+    set({ newWorkspaceOpen: open, ...(!open ? { newWorkspacePrefill: null, newWorkspaceAttempts: 1, newOrchestration: false } : {}) });
+    // The chat behind New chat comes back into view: what finished there is now read.
+    const { selectedId } = get();
+    if (!open && selectedId && isOnScreen(get(), selectedId)) void markSeen(selectedId);
+  },
   newWorkspaceWithAttempts: () => set({ newWorkspaceOpen: true, newWorkspaceAttempts: 2, paletteOpen: false }),
   openAttempts: (id) => set((s) => ({ selectedAttemptGroup: id, view: "attempts", previousView: "attempts", paletteOpen: false, selectedId: s.selectedId })),
   upsertAttemptGroup: (g) => set((s) => ({ attemptGroups: { ...s.attemptGroups, [g.id]: g } })),
@@ -1072,8 +1078,7 @@ function onAgentEvent({ workspaceId: id, seq, ts, event }: AgentEventPayload) {
   // The workspace the user is looking at never counts as unread.
   if (
     event.type === "turnCompleted" &&
-    get().selectedId === id &&
-    get().view === "workspace" &&
+    isOnScreen(get(), id) &&
     document.visibilityState === "visible"
   ) {
     void markSeen(id);

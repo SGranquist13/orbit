@@ -51,6 +51,11 @@ export function formatSnooze(until: number, now = new Date()) {
   return d.toDateString() === now.toDateString() ? time : `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
 }
 
+/** Whether this workspace's chat is what the user sees. New chat covers it while `view` stays "workspace". */
+export function isOnScreen(app: { selectedId: string | null; view: string; newWorkspaceOpen: boolean }, id: string) {
+  return app.selectedId === id && app.view === "workspace" && !app.newWorkspaceOpen;
+}
+
 /** Unread = a turn finished since the user last looked at the workspace. */
 export function isUnread(ws: Workspace, summary: Summary | undefined) {
   return !!summary && summary.lastTurnSeq > ws.seenSeq;
