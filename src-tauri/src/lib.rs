@@ -325,7 +325,7 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
         deps::on_turn_finished(app, state, ws_id, *is_error, *interrupted);
         pr_comments::finish_turn(app, state, ws_id, *is_error, *interrupted);
         orchestrator::finish_turn(app, state, ws_id, &ev, goal_turn);
-        slack::on_turn_finished(state, ws_id, *is_error, error.as_deref(), *interrupted);
+        slack::on_turn_finished(app, state, ws_id, *is_error, error.as_deref(), *interrupted);
         if !*is_error && !*interrupted { review::after_ship(app, state, ws_id); }
         // A routine run defers its notification until it knows whether the run was worth reporting.
         let routine = routines::finish_turn(app, state, ws_id, updated.as_ref(), *is_error, error.as_deref(), *interrupted);
@@ -368,6 +368,17 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
     drop(completion_guard);
     if let Some(changed) = preview_changed { preview::after_turn(app, state, ws_id, changed, seq); }
     if ends_turn { toolbox::turn_over(ws_id); }
+}
+
+/// Something an integration was asked to post did not arrive: a line in the workspace's chat, once
+/// per problem, since some of these are retried on every status check.
+pub(crate) fn note_once(app: &AppHandle, state: &AppState, ws_id: &str, message: String) -> bool {
+    static SAID: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+    if !relock(SAID.get_or_init(Default::default)).insert(format!("{ws_id}\n{message}")) {
+        return false;
+    }
+    on_agent_event(app, state, ws_id, AgentEvent::Info { message });
+    true
 }
 
 /// Workspaces whose transcript the database is currently refusing.
@@ -1577,7 +1588,7 @@ async fn pr_status(app: AppHandle, state: State<'_, AppState>, id: String) -> Cm
     insights::observe_pr(&state, &id, pr.as_ref());
     if pr.as_ref().is_some_and(|p| p.state == "OPEN") { review::after_ship(&app, &state, &id); }
     if pr.as_ref().is_some_and(|p| p.state == "MERGED") { deps::on_merged(&app, &state, &id); }
-    if let Some(p) = &pr { pr_comments::observe(&app, &state, &id, p); linear::observe(&state, &id, &p.state, &p.url); }
+    if let Some(p) = &pr { pr_comments::observe(&app, &state, &id, p); linear::observe(&app, &state, &id, &p.state, &p.url); }
     stacks::observe(&app, &state, &id);
     Ok(pr)
 }

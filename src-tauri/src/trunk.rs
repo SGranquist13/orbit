@@ -494,13 +494,13 @@ pub async fn after_merge(app: &AppHandle, state: &AppState, ws_id: &str) -> Merg
     crate::deps::on_merged(app, state, ws_id);
     {
         // Tell Linear (comment / complete) before the archive step removes the worktree `gh` reads the PR from.
-        let (st, id) = (state.clone(), ws_id.to_string());
+        let (handle, st, id) = (app.clone(), state.clone(), ws_id.to_string());
         let _ = tauri::async_runtime::spawn_blocking(move || {
             let ws = st.db().workspace(&id);
             if let Ok(ws) = ws {
                 if let Ok(pr) = crate::gh::pr_status(std::path::Path::new(&ws.path), &ws.branch) { crate::insights::observe_pr(&st, &id, pr.as_ref()); }
             }
-            crate::linear::on_merged(&st, &id)
+            crate::linear::on_merged(&handle, &st, &id)
         }).await;
     }
     let Ok(ws) = state.db().workspace(ws_id) else { return MergeOutcome { archived: false } };

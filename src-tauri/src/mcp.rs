@@ -320,7 +320,11 @@ pub async fn test(server: &McpServer) -> anyhow::Result<ServerInfo> {
             let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build()?;
             let mut post = client.post(server.url.as_deref().unwrap_or_default());
             for (key, value) in &server.headers { post = post.header(key, value); }
-            let response = post.header("Accept", "application/json, text/event-stream").json(&request).send().await?.error_for_status()?;
+            let response = post.header("Accept", "application/json, text/event-stream").json(&request).send().await?;
+            if matches!(response.status().as_u16(), 401 | 403) {
+                bail!("{} rejected the sign-in (HTTP {}). Replace its header values, then test again.", server.name, response.status().as_u16());
+            }
+            let response = response.error_for_status()?;
             if response.status().is_redirection() {
                 bail!("MCP server answered with a redirect, which Orbit doesn't follow. Enter the address it redirects to.");
             }
@@ -355,7 +359,7 @@ pub async fn test(server: &McpServer) -> anyhow::Result<ServerInfo> {
             let mut stdout = BufReader::new(child.stdout.take().context("MCP stdout unavailable")?).take(1024 * 1024);
             loop {
                 let mut line = String::new();
-                if stdout.read_line(&mut line).await? == 0 { bail!("MCP server closed stdout before initialize response (or response exceeded 1 MiB)"); }
+                if stdout.read_line(&mut line).await? == 0 { bail!("MCP server closed stdout before initialize response (or response exceeded 1 MiB). Check its command, arguments and saved values, then test again."); }
                 let value: Value = serde_json::from_str(&line).context("Invalid MCP JSON-RPC response")?;
                 if value.get("id") == Some(&json!(1)) { return server_info(&value); }
             }
@@ -625,6 +629,27 @@ mod tests {
             assert_eq!((info.name.as_str(), info.version.as_str()), ("fixture", "1.2"));
             server_task.await.unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn an_expired_token_names_the_server_and_the_fix() {
+        use tokio::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut reader = BufReader::new(socket);
+            let mut line = String::new();
+            while line != "\r\n" {
+                line.clear();
+                reader.read_line(&mut line).await.unwrap();
+            }
+            reader.get_mut().write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        });
+        let server = McpServer { transport: "http".into(), url: Some(format!("http://{address}/mcp")), ..sample() };
+        let error = test(&server).await.unwrap_err().to_string();
+        assert!(error.contains("local-files rejected the sign-in") && error.contains("header"), "{error}");
     }
 
     #[tokio::test]

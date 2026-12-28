@@ -333,7 +333,18 @@ async fn call(token: &str, method: &str, body: Value) -> Result<Value, String> {
         .await
         .map_err(|e| format!("Could not reach Slack: {e}"))?;
     let v: Value = reply.json().await.map_err(|_| "Slack answered with something unexpected".to_string())?;
-    if v["ok"].as_bool() == Some(true) { Ok(v) } else { Err(v["error"].as_str().unwrap_or("unknown_error").to_string()) }
+    if v["ok"].as_bool() == Some(true) { Ok(v) } else { Err(explain(v["error"].as_str().unwrap_or("unknown_error"))) }
+}
+
+/// Slack answers with a bare code; say what to do about it.
+fn explain(code: &str) -> String {
+    let fix = match code {
+        "invalid_auth" | "not_authed" | "token_revoked" | "token_expired" | "account_inactive" | "not_allowed_token_type" => "Paste a new token in Settings > Integrations.",
+        "missing_scope" => "Add the scopes listed in Settings > Integrations, reinstall the Slack app, then paste its new token.",
+        "not_in_channel" | "channel_not_found" | "is_archived" => "Invite the Slack app to that channel.",
+        _ => return format!("Slack returned an error: {code}"),
+    };
+    format!("Slack refused the request ({code}). {fix}")
 }
 
 pub async fn auth_test(bot: &str) -> Result<AuthInfo, String> {
@@ -342,13 +353,18 @@ pub async fn auth_test(bot: &str) -> Result<AuthInfo, String> {
     Ok(AuthInfo { user_id: t("user_id"), user: t("user"), team: t("team") })
 }
 
-async fn post(bot: &str, channel: &str, thread_ts: &str, text: &str) {
+async fn try_post(bot: &str, channel: &str, thread_ts: &str, text: &str) -> Result<(), String> {
     for chunk in chunk_message(text, CHUNK) {
         let body = json!({ "channel": channel, "thread_ts": thread_ts, "text": chunk, "unfurl_links": false, "unfurl_media": false });
-        if let Err(e) = call(bot, "chat.postMessage", body).await {
-            eprintln!("slack: could not post to {channel}: {e}");
-            return;
-        }
+        call(bot, "chat.postMessage", body).await?;
+    }
+    Ok(())
+}
+
+/// For replies inside Slack, where there is nowhere else to say that posting failed.
+async fn post(bot: &str, channel: &str, thread_ts: &str, text: &str) {
+    if let Err(e) = try_post(bot, channel, thread_ts, text).await {
+        eprintln!("slack: could not post to {channel}: {e}");
     }
 }
 
@@ -565,11 +581,11 @@ async fn process(app: AppHandle, state: AppState, bot: String, bot_user: String,
 }
 
 /// `on_agent_event` calls this when a turn ends; workspaces not started from Slack are ignored.
-pub fn on_turn_finished(state: &AppState, ws_id: &str, is_error: bool, error: Option<&str>, interrupted: bool) {
+pub fn on_turn_finished(app: &AppHandle, state: &AppState, ws_id: &str, is_error: bool, error: Option<&str>, interrupted: bool) {
     let thread = state.db().slack_thread_for_workspace(ws_id);
     let Some((channel, thread_ts)) = thread.ok().flatten() else { return };
     let Some(bot) = crate::integrations::get(state, crate::integrations::SLACK_BOT_KEY) else { return };
-    let (state, ws_id, error) = (state.clone(), ws_id.to_string(), error.map(String::from));
+    let (app, state, ws_id, error) = (app.clone(), state.clone(), ws_id.to_string(), error.map(String::from));
     tauri::async_runtime::spawn(async move {
         let failure = if interrupted {
             Some("Stopped before finishing. Reply here to continue.".to_string())
@@ -589,7 +605,9 @@ pub fn on_turn_finished(state: &AppState, ws_id: &str, is_error: bool, error: Op
             _ => None,
         };
         let text = if let (Some(f), true) = (&failure, interrupted) { escape(f) } else { report_text(&summary, pr.as_deref(), failure.as_deref()) };
-        post(&bot, &channel, &thread_ts, &text).await;
+        if let Err(e) = try_post(&bot, &channel, &thread_ts, &text).await {
+            crate::note_once(&app, &state, &ws_id, format!("Couldn't post the result to the Slack thread. {e}"));
+        }
     });
 }
 
@@ -609,6 +627,13 @@ async fn summarise(state: &AppState, ws_id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_token_says_how_to_fix_it() {
+        assert!(explain("invalid_auth").contains("Paste a new token in Settings > Integrations"));
+        assert!(explain("not_in_channel").contains("Invite"));
+        assert_eq!(explain("ratelimited"), "Slack returned an error: ratelimited");
+    }
 
     fn policy() -> Policy {
         Policy { bot_user: "UBOT".into(), channels: vec!["C1".into(), "dm".into()], users: vec![] }

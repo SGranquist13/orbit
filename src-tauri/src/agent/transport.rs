@@ -239,6 +239,7 @@ pub fn refuse_remote(path: &Path, feature: Feature) -> Result<(), String> {
 /// Runs `program args` on this PC (windowless, stdin closed) and returns stdout. Used for the ssh /
 /// docker wrappers `exec_argv` builds. Errors carry stderr.
 pub fn run_argv(program: &str, args: &[String]) -> anyhow::Result<String> {
+    let wrapper = program;
     let (program, args) = test_shim(program, args.to_vec());
     let (program, args) = (program.as_str(), args.as_slice());
     let mut cmd = std::process::Command::new(program);
@@ -260,9 +261,24 @@ pub fn run_argv(program: &str, args: &[String]) -> anyhow::Result<String> {
         let err = String::from_utf8_lossy(&out.stderr);
         let out_text = String::from_utf8_lossy(&out.stdout);
         let detail = if err.trim().is_empty() { out_text.trim().to_string() } else { err.trim().to_string() };
-        return Err(anyhow!("{program} failed: {detail}"));
+        let hint = fix_hint(wrapper, out.status.code(), &detail).map(|h| format!("\n{h}")).unwrap_or_default();
+        return Err(anyhow!("{program} failed: {detail}{hint}"));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// What to do when `ssh` or `docker` itself could not connect. A command that failed on the target
+/// keeps its own message: ssh reserves exit code 255 for its own failures.
+fn fix_hint(wrapper: &str, code: Option<i32>, detail: &str) -> Option<&'static str> {
+    let has = |words: &[&str]| words.iter().any(|w| detail.contains(w));
+    match wrapper {
+        "ssh" if code != Some(255) => None,
+        "ssh" if has(&["Host key verification failed"]) => Some("Connect once with ssh in a terminal to check the host's key, then try again."),
+        "ssh" if has(&["Permission denied"]) => Some("The SSH target refused the sign-in. Make sure ssh to it works in a terminal without a password prompt."),
+        "ssh" => Some("Orbit couldn't reach the SSH target. Check its host and port in Settings, and that ssh to it works in a terminal."),
+        "docker" if has(&["Cannot connect to the Docker daemon", "error during connect", "daemon is not running", "docker_engine", "dockerDesktopLinuxEngine"]) => Some("Start Docker Desktop, then try again."),
+        _ => None,
+    }
 }
 
 /// Runs a shell snippet on the target and returns its stdout.
@@ -401,6 +417,14 @@ mod tests {
         assert_eq!(sh_path("~/orbit/my repo"), "\"$HOME\"/'orbit/my repo'");
         assert_eq!(sh_path("~"), "\"$HOME\"");
         assert_eq!(sh_path("/srv/my repo"), "'/srv/my repo'");
+    }
+
+    #[test]
+    fn connection_failures_say_what_to_fix() {
+        assert!(fix_hint("ssh", Some(255), "git@host: Permission denied (publickey).").unwrap().contains("refused the sign-in"));
+        assert!(fix_hint("ssh", Some(1), "git@github.com: Permission denied (publickey).").is_none());
+        assert!(fix_hint("docker", Some(1), "Cannot connect to the Docker daemon").unwrap().contains("Docker Desktop"));
+        assert!(fix_hint("docker", Some(1), "No such image").is_none());
     }
 
     #[test]

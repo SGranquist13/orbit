@@ -239,6 +239,14 @@ pub fn comment_body(pr_url: &str, merged: bool) -> String {
 
 // ---------------------------------------------------------------- http
 
+fn explain(status: u16, message: String) -> String {
+    if status == 401 || message.contains("not authenticated") {
+        "Linear rejected the API key. Paste a new one in Settings > Integrations.".into()
+    } else {
+        message
+    }
+}
+
 async fn graphql(token: &str, query: &str, variables: Value) -> Result<Value, String> {
     let client = reqwest::Client::builder().timeout(Duration::from_secs(20)).build().map_err(err)?;
     let reply = client
@@ -251,7 +259,7 @@ async fn graphql(token: &str, query: &str, variables: Value) -> Result<Value, St
         .map_err(|e| format!("Could not reach Linear: {e}"))?;
     let status = reply.status();
     let body: Value = reply.json().await.map_err(|_| format!("Linear answered {status} with something unexpected"))?;
-    data_of(&body).cloned().map_err(|m| if status.as_u16() == 401 { "Linear rejected the API key".to_string() } else { m })
+    data_of(&body).cloned().map_err(|m| explain(status.as_u16(), m))
 }
 
 const ISSUE_FIELDS: &str = "id identifier title description url priority priorityLabel updatedAt state { name type } team { id key name } project { name } labels { nodes { name } }";
@@ -397,7 +405,7 @@ fn marker(state: &AppState, key: &str) -> bool {
 }
 
 /// Called with every fresh PR status of a workspace (`pr_status`) and when a merge goes through.
-pub fn observe(state: &AppState, ws_id: &str, pr_state: &str, pr_url: &str) {
+pub fn observe(app: &AppHandle, state: &AppState, ws_id: &str, pr_state: &str, pr_url: &str) {
     let settings = state.settings();
     if !settings.linear_report_back && !settings.linear_auto_complete {
         return;
@@ -413,18 +421,18 @@ pub fn observe(state: &AppState, ws_id: &str, pr_state: &str, pr_url: &str) {
     if !in_flight().lock().map(|mut s| s.insert(ws_id.to_string())).unwrap_or(false) {
         return;
     }
-    let (state, ws_id, pr_url, merged) = (state.clone(), ws_id.to_string(), pr_url.to_string(), pr_state == "MERGED");
+    let (app, state, ws_id, pr_url, merged) = (app.clone(), state.clone(), ws_id.to_string(), pr_url.to_string(), pr_state == "MERGED");
     tauri::async_runtime::spawn(async move {
         if plan.comment {
             match comment(&token, &identifier, &comment_body(&pr_url, merged)).await {
                 Ok(()) => { let _ = state.db().set_setting(&commented_key, &pr_url); }
-                Err(e) => eprintln!("linear: could not comment on {identifier}: {e}"),
+                Err(e) => report_failed(&app, &state, &ws_id, format!("Couldn't comment on the Linear issue {identifier}. {e}")),
             }
         }
         if plan.complete {
             match complete(&token, &identifier).await {
                 Ok(_) => { let _ = state.db().set_setting(&completed_key, "1"); }
-                Err(e) => eprintln!("linear: could not complete {identifier}: {e}"),
+                Err(e) => report_failed(&app, &state, &ws_id, format!("Couldn't mark the Linear issue {identifier} done. {e}")),
             }
         }
         if let Ok(mut set) = in_flight().lock() {
@@ -433,8 +441,15 @@ pub fn observe(state: &AppState, ws_id: &str, pr_state: &str, pr_url: &str) {
     });
 }
 
+/// A merged workspace is archived straight away, so this is also shown as an error.
+fn report_failed(app: &AppHandle, state: &AppState, ws_id: &str, message: String) {
+    if crate::note_once(app, state, ws_id, message.clone()) {
+        let _ = tauri::Emitter::emit(app, "app-error", message);
+    }
+}
+
 /// After a merge from Orbit (the workspace may be archived before the next PR poll).
-pub fn on_merged(state: &AppState, ws_id: &str) {
+pub fn on_merged(app: &AppHandle, state: &AppState, ws_id: &str) {
     let ws = state.db().workspace(ws_id);
     let Ok(ws) = ws else { return };
     if ws.linear_issue.is_none() {
@@ -442,12 +457,20 @@ pub fn on_merged(state: &AppState, ws_id: &str) {
     }
     let pr = crate::gh::pr_status(std::path::Path::new(&ws.path), &ws.branch);
     let url = pr.ok().flatten().map(|p| p.url).unwrap_or_default();
-    observe(state, ws_id, "MERGED", &url);
+    observe(app, state, ws_id, "MERGED", &url);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rejected_key_says_where_to_replace_it() {
+        for reply in [explain(401, "Authentication required".into()), explain(400, "Authentication required, not authenticated".into())] {
+            assert!(reply.contains("Linear") && reply.contains("Settings > Integrations"), "{reply}");
+        }
+        assert_eq!(explain(400, "Bad query".into()), "Bad query");
+    }
 
     fn fixture(name: &str) -> Value {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name);
