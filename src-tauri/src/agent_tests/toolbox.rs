@@ -261,9 +261,31 @@ async fn stopping_the_planner_ends_its_process() {
     let run = b.settled(&run.id).await;
     assert_eq!((run.state, run.resume_from), (RunState::Stopped, Some(RunState::Planning)));
     let log = std::fs::read_to_string(b.path(&run).join("codex-pid")).unwrap();
+    // Already gone by the time the run has let go, not merely told to go.
     for pid in log.lines().filter_map(|l| l.parse().ok()) {
-        b.rig.until("the planner process to end", || !super::alive(pid)).await;
+        assert!(!super::alive(pid), "the planner is still running");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_review_has_no_process_left_when_the_run_lets_go() {
+    let Some(b) = bench(|t| {
+        t.lanes.iter_mut().for_each(|l| l.enabled = l.id == "correctness");
+        t.environment.test = vec![];
+    }) else {
+        return;
+    };
+    let mut rules = builder("a\n", &[]);
+    rules.as_array_mut().unwrap().insert(0, json!({ "match": "reviewer of one change", "hang": true }));
+    b.rules(rules);
+    let run = b.plan("x").await;
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    b.rig.until("the reviewer", || b.prompts().iter().any(|p| p.0.contains("reviewer of one change"))).await;
+    let log = std::fs::read_to_string(b.path(&run).join("codex-pid")).unwrap();
+    let reviewer: u32 = log.lines().last().unwrap().parse().unwrap();
+    toolbox::toolbox_stop(b.rig.handle(), b.rig.state_of(), run.id.clone()).unwrap();
+    assert_eq!(b.settled(&run.id).await.state, RunState::Stopped);
+    assert!(!super::alive(reviewer), "the reviewer is still running");
 }
 
 #[tokio::test(flavor = "multi_thread")]

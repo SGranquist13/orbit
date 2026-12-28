@@ -20,7 +20,6 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 use crate::AppHandle;
 use tauri::{Emitter, State};
-use tokio::io::AsyncWriteExt;
 use tokio::sync::{oneshot, Notify};
 
 /// The most one edit turn may take before Orbit interrupts it and skips the candidate.
@@ -531,7 +530,8 @@ fn commit_step(wt: &Path, pre: &str, title: &str) -> anyhow::Result<(String, i64
 // ---- find ----
 
 /// Shared one-shot analysis runner. Tool availability and permissions enforce read-only access.
-pub(crate) async fn readonly_analysis(wt: &Path, model: &str, prompt: &str, schema: &str) -> Result<String, String> {
+/// `hold` is dropped once the process and what it started have gone (`process::output_in_tree`).
+pub(crate) async fn readonly_analysis(wt: &Path, model: &str, prompt: &str, schema: &str, hold: impl Send + 'static) -> Result<String, String> {
     // Enforced read-only: the built-in tool set itself is limited to Read/Grep/Glob (no Edit, Write or Bash
     // exists for this process), on top of the default permission mode and an explicit allowlist. The prompt
     // goes through stdin because a big diff would not fit a Windows command line.
@@ -547,14 +547,10 @@ pub(crate) async fn readonly_analysis(wt: &Path, model: &str, prompt: &str, sche
     .collect();
     let mut cmd = crate::agent::process::command("claude", &args, wt).map_err(err)?;
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = crate::agent::process::spawn(&mut cmd).map_err(err)?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(prompt.as_bytes()).await.map_err(err)?;
-    }
-    let out = tokio::time::timeout(FIND_LIMIT, child.wait_with_output())
-        .await
-        .map_err(|_| "the analysis timed out".to_string())?
-        .map_err(err)?;
+    let out = crate::agent::process::output_in_tree(cmd, prompt.as_bytes().to_vec(), FIND_LIMIT, hold).await.map_err(|e| match e.kind() {
+        std::io::ErrorKind::TimedOut => "the analysis timed out".to_string(),
+        _ => err(e),
+    })?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     if !out.status.success() {
         return Err(format!("Claude analysis failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
@@ -576,7 +572,7 @@ async fn run_find(ws: &Workspace, base: String, kind: Scope, model: String, max:
         return Ok((vec![], 0, None));
     }
     let prompt = find_prompt(kind, &base, &scope.text, max);
-    let stdout = readonly_analysis(&wt, &model, &prompt, FIND_SCHEMA).await?;
+    let stdout = readonly_analysis(&wt, &model, &prompt, FIND_SCHEMA, ()).await?;
     let candidates = parse_find_output(&stdout, max)?;
     let note = (scope.omitted > 0).then(|| {
         format!("The change is large: {} of {} files were too big to include whole, so the analysis read them itself.", scope.omitted, scope.files)
@@ -1002,6 +998,7 @@ pub fn simplify_cancel(app: AppHandle, workspace_id: String) -> SimplifyState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::AsyncWriteExt;
     use serde_json::json;
 
     #[test]

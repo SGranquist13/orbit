@@ -405,6 +405,8 @@ pub struct Control {
     pub sending: AtomicBool,
     /// Masks what the run's own agent turns write into the chat.
     pub masker: Mutex<Option<Arc<Masker>>>,
+    /// Planner and reviewer processes, to wait for before the run lets go.
+    pub calls: super::agent::Calls,
 }
 
 impl Control {
@@ -463,6 +465,7 @@ pub fn claim(run_id: &str, workspace_id: Option<&str>) -> Result<Claim, String> 
         turn: Mutex::default(),
         sending: AtomicBool::new(false),
         masker: Mutex::default(),
+        calls: Default::default(),
     });
     all.insert(run_id.to_string(), control.clone());
     Ok(Claim { run_id: run_id.to_string(), control })

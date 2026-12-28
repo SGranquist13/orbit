@@ -1,6 +1,6 @@
 //! Review lanes: concurrent, stateless, read-only reviewers of the run's diff. A lane that gives no
 //! usable result is `failed`, which blocks success; it is never read as "nothing found".
-use super::agent::{self, CallError};
+use super::agent::{self, CallError, Calls};
 use super::config::{Lane, ReReview, Severity};
 use super::engine::{self, Ctx, End};
 use super::prompts;
@@ -114,14 +114,14 @@ struct Done {
 }
 
 /// One lane: a call, and one repair if the reply cannot be used.
-async fn run_lane(state: AppState, path: PathBuf, lane: Lane, fallback: crate::agent::AgentKind, prompt: String, masker: Arc<super::exec::Masker>) -> Done {
+async fn run_lane(state: AppState, path: PathBuf, lane: Lane, fallback: crate::agent::AgentKind, prompt: String, masker: Arc<super::exec::Masker>, calls: Calls) -> Done {
     let kind = lane.agent.unwrap_or(fallback);
     let schema = schema();
     let mut ask = prompt.clone();
     let mut tokens = 0;
     let mut problem = String::new();
     for _ in 0..2 {
-        let text = match agent::ask(&state, &path, kind, lane.model.as_deref(), &ask, &schema).await {
+        let text = match agent::ask(&state, &path, kind, lane.model.as_deref(), &ask, &schema, &calls).await {
             Ok(reply) => {
                 tokens += reply.tokens;
                 masker.mask(&reply.text)
@@ -198,13 +198,13 @@ pub async fn review(cx: &mut Ctx, rec: &mut Record) -> Result<(), End> {
     for lane in lanes {
         let prompt = cx.masker.mask(&prompt(&lane, &toolbox.guidance, &plan, &diff.text));
         let (state, path, masker, permits, spent) = (cx.state.clone(), cx.path.clone(), cx.masker.clone(), permits.clone(), spent.clone());
-        let fallback = toolbox.planner.agent;
+        let (fallback, calls) = (toolbox.planner.agent, cx.control.calls.clone());
         tasks.spawn(async move {
             let _permit = permits.acquire_owned().await;
             if max.is_some_and(|max| spent.load(Ordering::SeqCst) >= max) {
                 return Done { lane: lane.id, result: None, tokens: 0 };
             }
-            let done = run_lane(state, path, lane, fallback, prompt, masker).await;
+            let done = run_lane(state, path, lane, fallback, prompt, masker, calls).await;
             spent.fetch_add(done.tokens, Ordering::SeqCst);
             done
         });
@@ -216,10 +216,17 @@ pub async fn review(cx: &mut Ctx, rec: &mut Record) -> Result<(), End> {
     let mut over_budget = false;
     let control = cx.control.clone();
     loop {
-        // Dropping the set on a stop ends every reviewer's process.
+        // Ending the set on a stop ends every reviewer's process; `drive` waits for them to go.
         let done = tokio::select! {
-            done = tasks.join_next() => done,
-            why = control.stop_requested() => return Err(End::Cancelled(why)),
+            done = tasks.join_next() => Ok(done),
+            why = control.stop_requested() => Err(why),
+        };
+        let done = match done {
+            Ok(done) => done,
+            Err(why) => {
+                tasks.shutdown().await;
+                return Err(End::Cancelled(why));
+            }
         };
         let Some(done) = done else { break };
         let done = done.map_err(|e| End::Failed(format!("A review lane crashed ({e}). Resume to try again.")))?;

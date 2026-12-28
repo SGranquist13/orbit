@@ -98,11 +98,12 @@ pub fn unchanged_or_discard(path: &Path, run_id: &str, before: &(String, u64)) -
 pub async fn plan(app: AppHandle, state: AppState, claim: Claim, mut rec: Record) {
     let control = claim.control.clone();
     let started = std::time::Instant::now();
-    let work = plan_steps(&app, &state, &mut rec);
+    let work = plan_steps(&app, &state, &mut rec, &control.calls);
     let outcome = tokio::select! {
         done = work => done,
         why = control.stop_requested() => Err((RunState::Stopped, why.reason().to_string())),
     };
+    control.calls.gone().await;
     rec.internal.active_ms += started.elapsed().as_millis() as u64;
     rec.run.active_seconds = rec.internal.active_ms / 1000;
     match outcome {
@@ -120,7 +121,7 @@ pub async fn plan(app: AppHandle, state: AppState, claim: Claim, mut rec: Record
     settle(&app, &state, claim, rec);
 }
 
-async fn plan_steps(app: &AppHandle, state: &AppState, rec: &mut Record) -> Result<(), (RunState, String)> {
+async fn plan_steps(app: &AppHandle, state: &AppState, rec: &mut Record, calls: &agent::Calls) -> Result<(), (RunState, String)> {
     let failed = |e: String| (RunState::Failed, format!("Planning failed: {e} Resume to plan again."));
     let (ws, path) = worktree(state, rec).map_err(failed)?;
     super::gate(state, &ws.repo_id, "planning with an agent").map_err(|e| failed(format!("{e:#}")))?;
@@ -132,7 +133,7 @@ async fn plan_steps(app: &AppHandle, state: &AppState, rec: &mut Record) -> Resu
     for attempt in 0..2 {
         runs::output(app, &rec.run.id, if attempt == 0 { "Planning (read-only)..." } else { "The plan could not be read; asking once more..." });
         let before = fingerprint(&path);
-        let reply = agent::ask(state, &path, toolbox.planner.agent, toolbox.planner.model.as_deref(), &ask, &schema).await;
+        let reply = agent::ask(state, &path, toolbox.planner.agent, toolbox.planner.model.as_deref(), &ask, &schema, calls).await;
         unchanged_or_discard(&path, &rec.run.id, &before).map_err(failed)?;
         let reply = match reply {
             Ok(r) => r,
@@ -869,6 +870,8 @@ pub async fn drive(app: AppHandle, state: AppState, claim: Claim, mut rec: Recor
     let end = stages(&mut cx, &mut rec).await.expect_err("the loop only ends by returning an end");
     drop(watchdog);
     let stopped_in = rec.run.state;
+    // Reviewers that were stopped may still be on their way out.
+    cx.control.calls.gone().await;
     // Anything but a finished run or a takeover: nothing the agent started may still be writing when
     // teardown runs or the changes are kept or rolled back.
     if !matches!(end, End::Handoff | End::Cancelled(Cancel::TookOver)) {

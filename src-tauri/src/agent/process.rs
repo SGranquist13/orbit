@@ -295,6 +295,56 @@ pub fn spawn(cmd: &mut Command) -> std::io::Result<tokio::process::Child> {
     Ok(child)
 }
 
+/// Runs a one-shot command in a process tree of its own, as sessions are: nothing it started outlives
+/// the call. Dropping the future ends the tree too. `hold` is dropped only once the process has gone,
+/// so a caller that dropped the call can still wait for that. `cmd` needs all three pipes.
+pub async fn output_in_tree(mut cmd: Command, input: Vec<u8>, limit: Duration, hold: impl Send + 'static) -> std::io::Result<std::process::Output> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    super::job::Tree::prepare(&mut cmd);
+    cmd.kill_on_drop(true);
+    let mut child = spawn(&mut cmd)?;
+    let tree = super::job::Tree::of(&child);
+    let stdin = child.stdin.take();
+    let read = |pipe: Option<Box<dyn tokio::io::AsyncRead + Send + Unpin>>| {
+        tokio::spawn(async move {
+            let mut all = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut all).await;
+            }
+            all
+        })
+    };
+    let stdout = read(child.stdout.take().map(|p| Box::new(p) as _));
+    let stderr = read(child.stderr.take().map(|p| Box::new(p) as _));
+    let (mut done, result) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        let run = async {
+            if let Some(mut stdin) = stdin {
+                stdin.write_all(&input).await?;
+            }
+            child.wait().await
+        };
+        let status = tokio::select! {
+            status = tokio::time::timeout(limit, run) => status.unwrap_or_else(|_| Err(std::io::ErrorKind::TimedOut.into())),
+            _ = done.closed() => Err(std::io::ErrorKind::Interrupted.into()),
+        };
+        if status.is_err() {
+            let _ = child.kill().await;
+        }
+        // Before the pipes are read to their end: something left behind could hold them open.
+        drop(tree);
+        // Bounded: a process that left the tree could keep a pipe open for ever.
+        let all = |pipe| async { tokio::time::timeout(Duration::from_secs(5), pipe).await.ok().and_then(Result::ok).unwrap_or_default() };
+        let status = match status {
+            Ok(status) => Ok(std::process::Output { status, stdout: all(stdout).await, stderr: all(stderr).await }),
+            Err(e) => Err(e),
+        };
+        drop(hold);
+        let _ = done.send(status);
+    });
+    result.await.unwrap_or_else(|_| Err(std::io::ErrorKind::BrokenPipe.into()))
+}
+
 /// Synchronous counterpart used by git/gh, version probes and check commands.
 pub fn spawn_std(cmd: &mut std::process::Command) -> std::io::Result<std::process::Child> {
     if let Some(path) = child_path() {
@@ -551,5 +601,64 @@ mod tests {
         .await;
         eprintln!("{got:?}");
         assert!(matches!(&got, Ok(s) if s.contains("result")), "{got:?}");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tree_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    fn sh(script: String) -> Command {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", &script]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd
+    }
+
+    async fn gone(pid: u32) -> bool {
+        for _ in 0..100 {
+            // A dead process nobody has reaped yet is a zombie.
+            if std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |s| s.contains(") Z")) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    }
+
+    #[tokio::test]
+    async fn a_finished_call_takes_what_it_started_with_it() {
+        let out = output_in_tree(sh("cat; sleep 30 & echo $!".into()), b"in:".to_vec(), Duration::from_secs(20), ()).await.unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert!(out.status.success() && text.starts_with("in:"), "{text}");
+        assert!(gone(text.trim_start_matches("in:").trim().parse().unwrap()).await);
+    }
+
+    #[tokio::test]
+    async fn a_dropped_or_overdue_call_ends_its_tree_before_letting_go() {
+        let tmp = tempfile::tempdir().unwrap();
+        for overdue in [false, true] {
+            let mark = tmp.path().join(format!("pid-{overdue}"));
+            let held = Arc::new(());
+            let limit = if overdue { Duration::from_secs(1) } else { Duration::from_secs(60) };
+            let call = output_in_tree(sh(format!("sleep 30 & echo $! > {}; wait", mark.display())), vec![], limit, held.clone());
+            let call = tokio::spawn(call);
+            while !std::fs::read_to_string(&mark).is_ok_and(|s| s.ends_with('\n')) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            if overdue {
+                assert_eq!(call.await.unwrap().unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+            } else {
+                call.abort();
+            }
+            for _ in 0..100 {
+                if Arc::strong_count(&held) == 1 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            assert_eq!(Arc::strong_count(&held), 1);
+            assert!(gone(std::fs::read_to_string(&mark).unwrap().trim().parse().unwrap()).await);
+        }
     }
 }
