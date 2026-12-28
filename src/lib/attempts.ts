@@ -1,13 +1,13 @@
 // Pure helpers for the Best of N compare view (mirrors `attempts::rank` in Rust).
 import type { Attempt } from "./ipc";
 
-/** Passing checks first, then the smallest total line delta; attempts without a summary last. Stable. */
+/** Changed something, then passing checks, then the smallest total line delta; attempts without a summary last. Stable. */
 export function rankAttempts(attempts: Attempt[]): Attempt[] {
-  const key = (a: Attempt): [number, number] =>
-    a.summary ? [a.summary.checks === "pass" ? 0 : 1, a.summary.additions + a.summary.deletions] : [2, Number.MAX_SAFE_INTEGER];
+  const key = (a: Attempt): [number, number, number] =>
+    a.summary ? [a.summary.filesChanged === 0 ? 1 : 0, a.summary.checks === "pass" ? 0 : 1, a.summary.additions + a.summary.deletions] : [2, 0, Number.MAX_SAFE_INTEGER];
   return attempts
     .map((a, i) => ({ a, i, k: key(a) }))
-    .sort((x, y) => x.k[0] - y.k[0] || x.k[1] - y.k[1] || x.i - y.i)
+    .sort((x, y) => x.k[0] - y.k[0] || x.k[1] - y.k[1] || x.k[2] - y.k[2] || x.i - y.i)
     .map((x) => x.a);
 }
 

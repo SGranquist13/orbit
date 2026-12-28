@@ -60,12 +60,13 @@ pub struct StartArgs {
     pub images: Vec<ImageRef>,
 }
 
-/// Stable ordering: passing checks first, then smallest total line delta. Missing summaries last.
+/// Stable ordering: attempts that changed something, then passing checks, then smallest total line delta.
+/// An attempt that changed nothing can't be the best one; missing summaries last.
 pub fn rank(attempts: &[Attempt]) -> Vec<Attempt> {
     let mut ranked = attempts.to_vec();
     ranked.sort_by_key(|a| match &a.summary {
-        Some(s) => (if s.checks == CheckStatus::Pass { 0 } else { 1 }, s.additions.saturating_add(s.deletions)),
-        None => (2, u64::MAX),
+        Some(s) => (u8::from(s.files_changed == 0), u8::from(s.checks != CheckStatus::Pass), s.additions.saturating_add(s.deletions)),
+        None => (2, 0, u64::MAX),
     });
     ranked
 }
@@ -256,6 +257,10 @@ mod tests {
         let rows = vec![attempt("fail", CheckStatus::Fail, 0, 0), attempt("large", CheckStatus::Pass, 3, 5), attempt("small", CheckStatus::Pass, 1, 2), attempt("tie", CheckStatus::Pass, 2, 1), attempt("none", CheckStatus::None, 1, 0), attempt("timeout", CheckStatus::TimedOut, 2, 0)];
         assert_eq!(rank(&rows).iter().map(|a| a.workspace_id.as_str()).collect::<Vec<_>>(), vec!["small", "tie", "large", "fail", "none", "timeout"]);
         assert!(rank(&[]).is_empty());
+        let mut empty = attempt("empty", CheckStatus::Pass, 0, 0);
+        empty.summary.as_mut().unwrap().files_changed = 0;
+        let changed = attempt("changed", CheckStatus::Fail, 4, 0);
+        assert_eq!(rank(&[empty, changed])[0].workspace_id, "changed");
     }
     #[test]
     fn persists_initial_completion_and_claims_checks_once() {
