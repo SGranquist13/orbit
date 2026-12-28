@@ -241,7 +241,7 @@ export async function confirmTakeover(workspaceId: string) {
 
 /** The run in this workspace that waits for the user, if one does. */
 export const waitingRun = (runs: Record<string, ToolboxRun>, workspaceId: string) =>
-  Object.values(runs).find((r) => r.workspaceId === workspaceId && needsUser(r.state));
+  Object.values(runs).find((r) => r.workspaceId === workspaceId && needsUser(r.state) && !r.shipping);
 
 /** A run is at work in this workspace. */
 export const runAtWork = (runs: Record<string, ToolboxRun>, workspaceId: string) =>

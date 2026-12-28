@@ -86,7 +86,7 @@ export function stages(run: ToolboxRun): Stage[] {
   return STAGES.map(([id, label], i) => {
     let status: StageStatus = i < at ? "passed" : "queued";
     if (i === at) {
-      if (isWorking(run.state)) status = "running";
+      if (atWork(run)) status = "running";
       else if (run.state === "awaitingApproval") status = "waiting";
       else if (run.state === "handoff") status = "waiting";
       else if (run.state === "complete") status = "passed";
