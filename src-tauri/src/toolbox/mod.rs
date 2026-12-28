@@ -34,6 +34,7 @@ pub struct Resolution {
     pub commands_approved: bool,
     pub commands_hash: String,
     pub problem: Option<String>,
+    pub warnings: Vec<String>,
 }
 
 /// A saved toolbox plus what the import did not use.
@@ -58,28 +59,25 @@ pub(crate) fn resolve(state: &AppState, repo_id: &str, override_id: Option<&str>
         let db = state.db();
         (db.bound_toolbox(repo_id)?, db.saved_toolboxes()?)
     };
-    let (toolbox, source, problem) =
+    let config::Found { toolbox, source, problem, warnings } =
         config::resolve(Path::new(&repo.path), override_id, bound.as_deref(), |id| saved.iter().find(|t| t.id == id).cloned());
     let commands_hash = config::commands_hash(&toolbox);
     let commands = config::commands(&toolbox);
     // Built-in and saved toolboxes are the user's own; only the project's file needs a yes.
-    let commands_approved = source != Source::Project || commands.is_empty() || state.db().commands_approved(repo_id, &commands_hash)?;
-    Ok(Resolution { toolbox, source, commands, commands_approved, commands_hash, problem })
+    let commands_approved = source != Source::Project || state.db().commands_approved(repo_id, &commands_hash)?;
+    Ok(Resolution { toolbox, source, commands, commands_approved, commands_hash, problem, warnings })
 }
 
-/// A run planned from the project's file only ever runs those commands, and only while they are
-/// both approved and still what the file says.
+/// A run planned from the project's file only goes on while that toolbox is both approved and still
+/// what the file says.
 pub(crate) fn commands_still_approved(state: &AppState, repo_id: &str, toolbox: &Toolbox) -> Result<(), String> {
-    if config::commands(toolbox).is_empty() {
-        return Ok(());
-    }
     let now = resolve(state, repo_id, Some(config::PROJECT_ID)).map_err(err)?;
     let planned = config::commands_hash(toolbox);
     if now.problem.is_some() || now.commands_hash != planned {
-        return Err("The project's commands changed since this run was planned. Plan again.".into());
+        return Err("The project's toolbox file or its commands changed since this run was planned. Plan again.".into());
     }
     if !now.commands_approved {
-        return Err("Approve the project's commands first.".into());
+        return Err("Approve the project's toolbox and its commands first.".into());
     }
     Ok(())
 }
@@ -222,6 +220,7 @@ pub async fn toolbox_plan(app: AppHandle, state: State<'_, AppState>, repo_id: S
         updated_at: ts,
     };
     let mut rec = Record { internal: Internal::new(t, found.source), run };
+    rec.internal.notes = found.warnings;
     let claim = runs::claim(&rec.run.id, Some(&ws.id))?;
     runs::publish(&app, &state, &mut rec);
     let started = rec.run.clone();

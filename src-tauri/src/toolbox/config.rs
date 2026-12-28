@@ -305,10 +305,10 @@ pub fn commands(t: &Toolbox) -> Vec<String> {
     e.setup.iter().chain(&e.test).chain(&e.teardown).cloned().collect()
 }
 
-/// Changes when any command changes, is added, removed or moved between setup, test and teardown.
+/// What an approval covers: the whole toolbox, since its guidance, instructions, lanes and limits
+/// steer the run as much as its commands do.
 pub fn commands_hash(t: &Toolbox) -> String {
-    let e = &t.environment;
-    let body = serde_json::to_vec(&(&e.setup, &e.test, &e.teardown)).unwrap_or_default();
+    let body = serde_json::to_vec(t).unwrap_or_default();
     format!("{:x}", Sha256::digest(body))
 }
 
@@ -800,28 +800,41 @@ pub enum Source {
     Template,
 }
 
+/// The toolbox to use and where it came from. A `problem` means it must not be run.
+pub struct Found {
+    pub toolbox: Toolbox,
+    pub source: Source,
+    pub problem: Option<String>,
+    /// What the project's file says that was not used.
+    pub warnings: Vec<String>,
+}
+
+fn found(toolbox: Toolbox, source: Source, problem: Option<String>) -> Found {
+    Found { toolbox, source, problem, warnings: vec![] }
+}
+
 /// Override, then the project's file, then the user's binding, then the template for the stack.
 /// `saved` looks up one of the user's toolboxes. A problem means the toolbox returned must not be run.
-pub fn resolve(repo: &Path, override_id: Option<&str>, bound_id: Option<&str>, saved: impl Fn(&str) -> Option<Toolbox>) -> (Toolbox, Source, Option<String>) {
+pub fn resolve(repo: &Path, override_id: Option<&str>, bound_id: Option<&str>, saved: impl Fn(&str) -> Option<Toolbox>) -> Found {
     let fallback = || template(detect_stack(repo), Some(repo));
     let by_id = |id: &str| builtin(id, Some(repo)).or_else(|| saved(id));
     if let Some(id) = override_id.filter(|id| !id.is_empty() && *id != PROJECT_ID) {
         return match by_id(id) {
-            Some(t) => (t, Source::Override, None),
-            None => (fallback(), Source::Template, Some("That toolbox no longer exists. Choose another.".into())),
+            Some(t) => found(t, Source::Override, None),
+            None => found(fallback(), Source::Template, Some("That toolbox no longer exists. Choose another.".into())),
         };
     }
     match project_toolbox(repo) {
-        Ok(Some((t, _))) => return (t, Source::Project, None),
-        Ok(None) if override_id == Some(PROJECT_ID) => return (fallback(), Source::Template, Some(format!("This project has no {PROJECT_FILE}."))),
+        Ok(Some((t, warnings))) => return Found { toolbox: t, source: Source::Project, problem: None, warnings },
+        Ok(None) if override_id == Some(PROJECT_ID) => return found(fallback(), Source::Template, Some(format!("This project has no {PROJECT_FILE}."))),
         Ok(None) => {}
         // A broken project file is not silently replaced by something else.
-        Err(problem) => return (fallback(), Source::Project, Some(problem)),
+        Err(problem) => return found(fallback(), Source::Project, Some(problem)),
     }
     if let Some(t) = bound_id.and_then(by_id) {
-        return (t, Source::Binding, None);
+        return found(t, Source::Binding, None);
     }
-    (fallback(), Source::Template, None)
+    found(fallback(), Source::Template, None)
 }
 
 #[cfg(test)]
@@ -981,8 +994,8 @@ extra: 1
         (mine.id, mine.builtin, mine.name) = ("u1".into(), false, "Mine".into());
         let saved = |id: &str| (id == "u1").then(|| mine.clone());
         let pick = |over: Option<&str>, bound: Option<&str>| {
-            let (t, source, problem) = resolve(repo, over, bound, saved);
-            (t.id, source, problem)
+            let found = resolve(repo, over, bound, saved);
+            (found.toolbox.id, found.source, found.problem)
         };
         assert_eq!(pick(None, None), ("builtin:generic".into(), Source::Template, None));
         assert_eq!(pick(None, Some("u1")), ("u1".into(), Source::Binding, None));
@@ -1021,12 +1034,17 @@ extra: 1
     }
 
     #[test]
-    fn the_hash_follows_the_commands_and_their_places() {
+    fn the_hash_follows_everything_in_the_toolbox() {
         let mut t = template(Stack::Generic, None);
         t.environment.test = vec!["make test".into()];
         let first = commands_hash(&t);
-        t.name = "other".into();
-        assert_eq!(commands_hash(&t), first);
+        assert_eq!(commands_hash(&t.clone()), first);
+        let changes: [fn(&mut Toolbox); 4] = [|t| t.guidance.push('x'), |t| t.implementer.instructions.push('x'), |t| t.lanes[1].enabled = false, |t| t.limits.max_iterations += 1];
+        for change in changes {
+            let mut other = t.clone();
+            change(&mut other);
+            assert_ne!(commands_hash(&other), first);
+        }
         t.environment.setup = std::mem::take(&mut t.environment.test);
         assert_ne!(commands_hash(&t), first);
     }

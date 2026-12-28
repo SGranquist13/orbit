@@ -111,6 +111,15 @@ impl Masker {
             .flat_map(|v| v.split(['\n', '\r']).chain(v.split("\\n")).map(|l| l.trim().to_string()).collect::<Vec<_>>())
             .filter(|v| v.chars().count() >= MIN_SECRET && v != MASK)
             .collect();
+        // Text fenced as a JSON string (once, or twice for a list inside one) spells `\` and `"` differently.
+        let escaped = |s: &str| serde_json::Value::from(s).to_string().strip_prefix('"')?.strip_suffix('"').map(String::from);
+        for i in 0..secrets.len() {
+            let once = escaped(&secrets[i]).filter(|e| *e != secrets[i]);
+            if let Some(once) = once {
+                secrets.extend(escaped(&once));
+                secrets.push(once);
+            }
+        }
         secrets.sort_by(|a, b| b.len().cmp(&a.len()).then(a.cmp(b)));
         secrets.dedup();
         Masker { secrets }
@@ -360,6 +369,14 @@ mod tests {
         // A secret-looking name is always masked, whatever its value looks like.
         assert_eq!(m.mask("production 1234567 postgres://u:pw@localhost/db https://internal.example.com"), "[masked] [masked] [masked] [masked]");
         assert!(plain_value("development") && plain_value("true") && !plain_value("http://localhost.evil.com") && !plain_value("http://localhost/?k=abc"));
+        let odd = r#"pa\ss"word"#;
+        let masker = Masker::new([odd.to_string()]);
+        let once = crate::toolbox::prompts::data("Diff", odd);
+        let twice = crate::toolbox::prompts::data("Findings", &serde_json::to_string(odd).unwrap());
+        for text in [odd, &once, &twice] {
+            let masked = masker.mask(text);
+            assert!(masked.contains(MASK) && !masked.contains("word") && !masked.contains("ss"), "{masked}");
+        }
         assert_eq!(Masker::new(["abcdef".into(), "abcdefghij".into()]).mask("abcdefghij abcdef"), "[masked] [masked]");
     }
 

@@ -51,18 +51,26 @@ pub async fn commit_local(state: &AppState, rec: &Record, text: Option<String>) 
     Ok(format!("Committed locally: {made}. Nothing was pushed; open a PR when you are ready."))
 }
 
-/// The plan and the review scorecard, for the PR description.
-fn notes(rec: &Record) -> String {
+/// The plan and the review scorecard, for the PR description. `now` is the hash of the change as it
+/// stands, so results for an earlier version are not passed off as current.
+fn notes(rec: &Record, now: Option<&str>) -> String {
     let mut out = String::from("Open it as a draft. In the description, include the plan's summary and this review scorecard, without calling the change secure or verified.\n");
     if let Some(plan) = &rec.run.plan {
         out.push_str(&prompts::data("Plan summary", prompts::clip(&plan.summary, 2000)));
     }
+    let current = |hash: &Option<String>| now.is_some() && hash.as_deref() == now;
     let tests = match &rec.run.tests {
+        Some(t) if t.ok && !current(&rec.internal.tested) => "passed on an EARLIER version of the change, not on this one".to_string(),
         Some(t) if t.ok => "passed".to_string(),
         Some(t) => format!("FAILED: {}", t.command),
         None => "not run".to_string(),
     };
     out.push_str(&format!("Tests in the last run: {tests}.\n"));
+    let mut earlier: Vec<&str> = rec.internal.lanes.iter().filter(|(_, m)| m.reviewed_diff.is_some() && !current(&m.reviewed_diff)).map(|(id, _)| id.as_str()).collect();
+    earlier.sort_unstable();
+    if !earlier.is_empty() {
+        out.push_str(&format!("These reviews were of an EARLIER version of the change, so say so in the description: {}.\n", earlier.join(", ")));
+    }
     for lane in &rec.run.lanes {
         let c = &lane.counts;
         out.push_str(&format!("{}: {:?}, {} critical, {} high, {} medium, {} low, {} nit\n", lane.id, lane.status, c.critical, c.high, c.medium, c.low, c.nit));
@@ -113,7 +121,8 @@ async fn ship(app: &AppHandle, state: &AppState, claim: &Claim, rec: &mut Record
         let command = prepared.checks.map(|c| c.command).unwrap_or_default();
         return Err(format!("No PR was opened: the check \"{}\" failed. Fix it in the run's workspace, then try again.", cx.masker.mask(&command)));
     }
-    let args = [prepared.notes.unwrap_or_default(), notes(rec)].join("\n");
+    let now = engine::current_diff(&cx, rec).await.ok().map(|d| d.hash);
+    let args = [prepared.notes.unwrap_or_default(), notes(rec, now.as_deref())].join("\n");
     let message = Message::Skill { id: "shipkit:ship", display: "Open a draft PR".into(), args };
     let turn = engine::turn(&mut cx, rec, message).await.map_err(|end| match end {
         engine::End::Cancelled(why) => why.reason().to_string(),
