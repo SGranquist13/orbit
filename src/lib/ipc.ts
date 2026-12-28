@@ -1053,8 +1053,8 @@ export const api = {
   /** Summarise the conversation to free context (`/compact`). */
   compactSession: (id: string) => orTakeOver(id, () => invoke<void>("compact_session", { id })),
   /** Fresh agent session in the same worktree; the old context is dropped. */
-  newSessionWithBrief: (id: string) => invoke<void>("new_session_with_brief", { id }),
-  newSession: (id: string) => invoke<void>("new_session", { id }),
+  newSessionWithBrief: (id: string) => orTakeOver(id, () => invoke<void>("new_session_with_brief", { id })),
+  newSession: (id: string) => orTakeOver(id, () => invoke<void>("new_session", { id })),
   allWorkspaceUsage: () => invoke<WorkspaceUsage[]>("all_workspace_usage"),
   getRateLimits: () => invoke<RateLimits[]>("get_rate_limits"),
   usageReport: (sinceMs: number | null) => invoke<UsageReport>("usage_report", { sinceMs }),

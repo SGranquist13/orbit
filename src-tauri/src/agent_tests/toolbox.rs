@@ -696,11 +696,14 @@ async fn a_message_from_the_user_takes_the_run_over_and_the_time_budget_ends_it(
     let say = || crate::send(&b.rig.handle(), &b.rig.state, &ws, "stop, do it my way".into(), None, "stop".into());
     let before = chat();
     refused(say(), toolbox::BUSY);
+    refused(crate::new_session(b.rig.handle(), b.rig.state_of(), ws.clone()), toolbox::BUSY);
+    refused(crate::new_session_with_brief(b.rig.handle(), b.rig.state_of(), ws.clone()).await, toolbox::BUSY);
     assert!(crate::goals::start_inner(&b.rig.handle(), &b.rig.state, ws.clone(), "goal".into(), vec!["true".into()], None, None, None, false).is_err());
     assert_eq!(chat(), before);
     assert_eq!(b.run(&run.id).state, RunState::Implementing);
     assert!(b.rig.state.db().goals().unwrap().is_empty(), "no goal is left behind");
     toolbox::toolbox_take_over(ws.clone());
+    crate::new_session(b.rig.handle(), b.rig.state_of(), ws.clone()).unwrap();
     say().unwrap();
     let run = b.settled(&run.id).await;
     assert_eq!(run.state, RunState::Stopped);

@@ -1304,9 +1304,8 @@ export function installMockBackend() {
         }).slice(0,200);
       }
       if (cmd.startsWith("toolbox_")) return mockToolbox.command(cmd, (args ?? {}) as Record<string, unknown>);
-      if (cmd === "new_session" || cmd === "new_session_with_brief") mockToolbox.takeover(id);
       // As the backend: a working run refuses anyone else's message.
-      if (["send_message", "run_skill", "compact_session"].includes(cmd) && mockToolbox.working(id)) throw "An Agent Toolbox run is working in this chat. Stop it first, or take it over.";
+      if (["send_message", "run_skill", "compact_session", "new_session", "new_session_with_brief"].includes(cmd) && mockToolbox.working(id)) throw "An Agent Toolbox run is working in this chat. Stop it first, or take it over.";
       if (ORCHESTRATOR_COMMANDS.has(cmd)) return mockOrchestrator.command(cmd, args);
       if (cmd === "goals_list") return structuredClone(mockGoals);
       if (cmd === "goal_get") return structuredClone(mockGoals.find(g => g.workspaceId === a.workspaceId) ?? null);

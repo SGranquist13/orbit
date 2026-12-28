@@ -35,7 +35,7 @@ A [Toolbox run](../src-tauri/src/toolbox/) starts only in a trusted project with
 - The token budget is checked between stages and stops a turn that reports usage past it while running. Claude and Codex sessions currently report usage when a turn ends, so a run can overshoot by a whole turn; planner and review calls also report at the end.
 - Draft PR uses the normal Ship path. Commit on this computer publishes nothing.
 - While you approve a plan, its summary, files, steps and risks are drawn as plain text, so nothing in them is hidden by formatting. If the markdown the implementer reads says something else than those fields, its raw source is shown too. Characters that draw nothing or reorder text are shown by their code in the plan and the approval dialog, and a toolbox command that contains one is refused.
-- While a run is working in a chat, opening its draft PR included, messages from you or from automations are refused until you choose to take the run over. Automations skip or report the refusal instead of taking over.
+- While a run is working in a chat, opening its draft PR included, messages from you or from automations, and starting a new session, are refused until you choose to take the run over. Automations skip or report the refusal instead of taking over.
 - `/toolbox` text is a command for Orbit, not a message: sending, scheduling or queueing it for an agent is refused.
 - Importing a toolbox file reads only the `.yaml` or `.yml` file you pick in the system dialog, up to 64 KB of UTF-8, into the import box. Nothing is saved until you choose Import.
 

@@ -40,6 +40,7 @@ import {
 } from "../lib/ipc";
 import type { ReviewState } from "../lib/ipc";
 import { confirmTakeover } from "./toolbox";
+import { NOT_SENT } from "../lib/toolbox/takeover";
 import { confirmAction } from "../lib/confirm";
 import { applyUsage } from "../lib/usage";
 
@@ -599,7 +600,8 @@ export const useApp = create<AppState>((set, get) => ({
       if (withBrief ?? get().settings?.handoffBrief ?? true) await api.newSessionWithBrief(id);
       else await api.newSession(id);
     } catch (e) {
-      get().setError(String(e));
+      // Declining the takeover is not an error; there was no message to lose.
+      if (e !== NOT_SENT) get().setError(String(e));
     }
   },
 

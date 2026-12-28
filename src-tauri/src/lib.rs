@@ -1658,6 +1658,7 @@ async fn compact_session(app: AppHandle, state: State<'_, AppState>, id: String)
 /// Drops the agent session so the next message starts from a clean context in the same worktree.
 #[tauri::command]
 fn new_session(app: AppHandle, state: State<AppState>, id: String) -> CmdResult<()> {
+    toolbox::admit(&id).map_err(err)?;
     if handoff_busy(&id) { return Err("Writing hand-off brief...".into()); }
     reset_session(&app, &state, &id)
 }
@@ -1687,6 +1688,7 @@ impl Drop for HandoffWriting {
 
 #[tauri::command]
 async fn new_session_with_brief(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    toolbox::admit(&id).map_err(err)?;
     let ws = state.db().workspace(&id).map_err(err)?;
     if ws.status == "running" { return Err("Wait for the current turn to finish".into()); }
     let repo = state.db().repo(&ws.repo_id).map_err(err)?;
@@ -1721,6 +1723,8 @@ async fn new_session_with_brief(app: AppHandle, state: State<'_, AppState>, id: 
         }
         let mut text = handoff_brief::render(&brief);
         if fallback { text.push_str("\nBrief generation failed. Only the original task and changed files were retained.\n"); }
+        // A toolbox run may have started while the brief was written.
+        toolbox::admit(&id).map_err(err)?;
         reset_session(&app, &state, &id)?;
         state.notices_lock().insert(id.clone(), format!("{text}\n\n"));
         on_agent_event(&app, &state, &id, AgentEvent::HandoffBrief { text, fallback });
