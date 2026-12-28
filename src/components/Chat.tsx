@@ -1485,7 +1485,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
         )}
         {pending.length > 0 && <PendingStrip items={pending} onRemove={removePending} />}
         {failedUpload && <p role="alert" className="break-words px-3 pt-1 text-xs text-bad">
-          Couldn’t attach {failedUpload.name}. {failedUpload.error!.replace(/\.$/, "")}. {recoveryHint(failedUpload.error!)} Remove it to send.
+          Couldn’t attach {failedUpload.name}. {failedUpload.error!.replace(/\.$/, "")}. {/space|denied|read.only/i.test(failedUpload.error!) && recoveryHint(failedUpload.error!)} Remove it to send, then attach it again.
         </p>}
         {draftUnsaved && <p role="alert" className="px-4 pt-2 text-[11.5px] font-medium text-warn">This draft couldn’t be saved to disk. Send or copy it before closing Orbit.</p>}
         {isSkill && ready.length > 0 && <p className="px-4 pt-2 text-[11.5px] font-medium text-mute">Skills can't take attachments. Remove them or send as a plain message.</p>}
