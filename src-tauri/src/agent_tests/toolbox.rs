@@ -548,7 +548,8 @@ pub(super) async fn crash_and_restart(b: &Bench, id: &str) -> ToolboxRun {
     b.rig.until("the crashed task to let go", || toolbox::runs::control(id).is_none()).await;
     let sessions: Vec<_> = b.rig.state.sessions_lock().drain().collect();
     for (ws, s) in sessions {
-        s.send(crate::Command::Shutdown);
+        // Waits for its last events, which would otherwise land after the reset below.
+        s.shutdown().await;
         let _ = b.rig.state.db().set_status(&ws, "idle");
     }
     toolbox::recover(&b.rig.handle(), &b.rig.state);
