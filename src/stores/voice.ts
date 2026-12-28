@@ -36,6 +36,8 @@ export interface VoiceTextDetail {
   workspaceId: string;
   text: string;
   handled?: boolean;
+  /** The recording was cut off: never send this without the user looking at it. */
+  partial?: boolean;
 }
 
 /** What the hands-free bar says about the last thing it heard. */
@@ -284,7 +286,7 @@ function pushLevel(rms: number) {
 function startDictation(workspaceId: string): Promise<void> {
   useVoice.setState({ error: null, workspaceId, mode: "dictate" });
   const deviceId = useApp.getState().settings?.voiceDevice ?? "";
-  starting = startRecorder(deviceId, pushLevel)
+  starting = startRecorder(deviceId, pushLevel, () => void stopDictation(true))
     .then((r) => {
       recorder = r;
       useVoice.setState({ status: "listening" });
@@ -297,7 +299,9 @@ function startDictation(workspaceId: string): Promise<void> {
   return starting;
 }
 
-async function stopDictation(): Promise<void> {
+const MIC_LOST = "The microphone disconnected. Check what was added to your message, then plug it in or pick another in Settings > Voice.";
+
+async function stopDictation(lost = false): Promise<void> {
   await starting;
   const rec = recorder;
   if (!rec || useVoice.getState().status !== "listening") return;
@@ -308,22 +312,23 @@ async function stopDictation(): Promise<void> {
     const audio = await rec.stop();
     log("dictation: stopped", { seconds: +(audio.length / 16000).toFixed(2) });
     if (audio.length < MIN_DICTATION_SAMPLES) return deliver({ workspaceId, text: "", raw: "", dropped: true });
-    deliver(await voiceApi.transcribe(workspaceId, f32ToBase64(audio), "dictate"));
+    deliver(await voiceApi.transcribe(workspaceId, f32ToBase64(audio), "dictate"), lost);
   } catch (e) {
     fail(e, workspaceId);
   } finally {
     if (useVoice.getState().status === "transcribing") useVoice.setState({ status: "idle", mode: null, workspaceId: null, level: 0 });
+    if (lost) useVoice.setState({ error: { kind: "other", message: MIC_LOST, workspaceId } });
   }
 }
 
 /** Hands the transcript to the composer; if none is mounted for that workspace, it lands in the draft. */
-function deliver(r: VoiceResult) {
+function deliver(r: VoiceResult, partial = false) {
   if (!r.workspaceId) return;
   if (r.dropped || !r.text.trim()) {
     useVoice.setState({ error: { kind: "other", message: "Didn't catch anything. Try again closer to the microphone.", workspaceId: r.workspaceId } });
     return;
   }
-  const detail: VoiceTextDetail = { workspaceId: r.workspaceId, text: r.text };
+  const detail: VoiceTextDetail = { workspaceId: r.workspaceId, text: r.text, partial };
   window.dispatchEvent(new CustomEvent<VoiceTextDetail>("orbit-voice-text", { detail }));
   if (!detail.handled && !appendDraft(r.workspaceId, r.text.trim())) {
     useApp.getState().setError("Couldn’t save the dictated text. Open the conversation before closing Orbit.");
@@ -415,6 +420,11 @@ async function startHandsFree(workspaceId: string) {
       silenceMs: settings?.voiceSilenceMs ?? 1500,
       minSpeechMs: settings?.voiceMinSpeechMs ?? 400,
       onLevel: (rms) => hf?.token === token && pushLevel(rms),
+      onLost: () => {
+        if (hf?.token !== token) return;
+        void stopHandsFree();
+        useVoice.setState({ error: { kind: "other", message: "The microphone disconnected, so hands-free stopped. Plug it in or pick another in Settings > Voice.", workspaceId } });
+      },
       onSpeechStart: () => {
         const bargeIn = useApp.getState().settings?.voiceBargeIn ?? true;
         // Also covers a read-aloud started by hand while hands-free is on.

@@ -40,6 +40,11 @@ export async function openMic(deviceId: string): Promise<MediaStream> {
   }
 }
 
+/** Calls `lost` when the device goes away (unplugged, or access withdrawn). Stopping the stream ourselves does not. */
+export function watchStream(stream: MediaStream, lost?: () => void) {
+  if (lost) stream.getAudioTracks?.().forEach((t) => t.addEventListener("ended", lost, { once: true }));
+}
+
 export function stopStream(stream: MediaStream | null | undefined) {
   stream?.getTracks().forEach((t) => t.stop());
 }
@@ -75,8 +80,9 @@ export interface Recorder {
  * Dictation capture: records everything between start and stop (no voice-activity gating), resampled to
  * 16 kHz mono f32. `onLevel` gets the RMS of each ~64 ms block.
  */
-export async function startRecorder(deviceId: string, onLevel: (rms: number) => void): Promise<Recorder> {
+export async function startRecorder(deviceId: string, onLevel: (rms: number) => void, onLost?: () => void): Promise<Recorder> {
   const stream = await openMic(deviceId);
+  watchStream(stream, onLost);
   let ctx: AudioContext | null = null;
   try {
     // Chromium resamples the microphone to the context's rate for us.

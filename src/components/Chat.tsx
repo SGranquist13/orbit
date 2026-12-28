@@ -1266,7 +1266,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
       const cur = textRef.current;
       const r = insertAtCursor(cur, el?.selectionStart ?? cur.length, el?.selectionEnd ?? cur.length, d.text);
       cursorAfter.current = r.cursor;
-      if (useApp.getState().settings?.voiceAutoSend) autoSend.current = r.value;
+      if (!d.partial && useApp.getState().settings?.voiceAutoSend) autoSend.current = r.value;
       setText(r.value);
       el?.focus();
     };
