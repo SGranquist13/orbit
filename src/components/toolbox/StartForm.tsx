@@ -47,7 +47,7 @@ export function StartForm() {
     }
   }, [repo?.id, repo?.trusted, toolboxId]);
   useEffect(() => void resolve(), [resolve]);
-  useEffect(() => { useToolbox.setState({ planError: "" }); setApproving(false); }, [repo?.id, toolboxId]);
+  useEffect(() => setApproving(false), [repo?.id, toolboxId]);
   useEffect(() => void useToolbox.getState().loadToolboxes(), []);
 
   if (!repos.length) {

@@ -152,7 +152,7 @@ export const useToolbox = create<ToolboxState>((set, get) => ({
     const half = get().form.task.trim();
     const replaces = !!form?.task && !!half && half !== form.task.trim();
     const keep = replaces && !(await confirmAction("New run already has a task you started writing. Replace it?", "Replace"));
-    set((s) => ({ tab: "Runs", selectedRun: null, planError: "", form: keep ? s.form : { ...s.form, ...form } }));
+    set((s) => ({ tab: "Runs", selectedRun: null, form: keep ? s.form : { ...s.form, ...form } }));
     useApp.getState().setView("toolbox");
     return !keep;
   },
@@ -260,3 +260,8 @@ export const sortedRuns = (runs: Record<string, ToolboxRun>) => Object.values(ru
 
 export const reportFailure = (what: string, e: unknown, next: string) => useApp.getState().setError(actionFailure(what, e, next));
 
+
+// Why a plan did not start stays on the form, through leaving it, until another project or toolbox is chosen.
+useToolbox.subscribe((s, before) => {
+  if (s.planError && (s.form.repoId !== before.form.repoId || s.form.toolboxId !== before.form.toolboxId)) useToolbox.setState({ planError: "" });
+});

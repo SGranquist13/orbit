@@ -391,7 +391,8 @@ function runEffect(effect: HfEffect, workspaceId: string, token: number) {
         useApp.getState().setError(errorText(e));
         setHeard("error", errorText(e), HEARD_MS);
         // Held back on purpose: the words go to the composer instead of being lost.
-        if (String(e).includes(NOT_SENT)) deliver({ workspaceId, text: effect.text, dropped: false } as VoiceResult);
+        // Partial, so the composer keeps them and does not send them itself.
+        if (String(e).includes(NOT_SENT)) deliver({ workspaceId, text: effect.text, dropped: false } as VoiceResult, true);
         hfDispatch({ type: "sendFailed" }, token);
       });
       break;
