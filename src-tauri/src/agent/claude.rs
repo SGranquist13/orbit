@@ -632,7 +632,7 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
     // Lines the reader wants written to stdin (permission answers, which arrive after the user decides).
     let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<String>();
     let gate: Option<ApprovalGate> = cfg.approvals.clone().filter(|_| !cfg.readonly);
-    tokio::spawn(async move {
+    super::run_session(sink.clone(), async move {
         let mut lines = BufReader::new(stdout).lines();
         let mut parser = ClaudeParser::default();
         while let Ok(Some(line)) = lines.next_line().await {
@@ -660,7 +660,7 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
         }
     });
 
-    tokio::spawn(async move {
+    super::run_session(sink.clone(), async move {
         let mut tail = Vec::new();
         let mut interrupts = 0u64;
         let code = loop {

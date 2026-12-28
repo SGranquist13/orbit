@@ -281,10 +281,37 @@ pub fn spawn(cfg: SessionConfig, generation: u64, sink: EventSink) -> anyhow::Re
     Ok(SessionHandle { tx, generation, capped: false })
 }
 
+/// Runs a session's task. If it fails with an internal error the session counts as exited, so its turn
+/// ends with a reason instead of running for ever; what the task owned, the process included, goes with it.
+pub(crate) fn run_session(sink: EventSink, task: impl std::future::Future<Output = ()> + Send + 'static) {
+    tokio::spawn(async move {
+        if tokio::spawn(task).await.is_err_and(|e| e.is_panic()) {
+            sink(AgentEvent::Exited { code: Some(-1), stderr: "[orbit] An internal error in Orbit ended this session. Copy diagnostics in Settings > Storage shows where.".into() });
+        }
+    });
+}
+
 /// Keeps the last few stderr lines for error reporting on exit.
 pub(crate) fn push_tail(tail: &mut Vec<String>, line: String) {
     tail.push(line);
     if tail.len() > 20 {
         tail.remove(0);
+    }
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn an_internal_error_in_a_session_ends_it_with_a_reason() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let sink: EventSink = Arc::new(move |ev| { let _ = tx.send(ev); });
+        run_session(sink.clone(), async { panic!("on purpose") });
+        let ev = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv()).await.unwrap().unwrap();
+        assert!(matches!(&ev, AgentEvent::Exited { code: Some(-1), stderr } if stderr.contains("internal error")), "{ev:?}");
+        run_session(sink, async {});
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert!(rx.try_recv().is_err(), "a normal end says nothing of its own");
     }
 }

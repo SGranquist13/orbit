@@ -431,7 +431,7 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
         }
     });
 
-    tokio::spawn(async move {
+    super::run_session(sink.clone(), async move {
         let mut rpc = Rpc { stdin, next_id: 0, pending: HashMap::new() };
         let (answers, mut answered) = mpsc::unbounded_channel::<Answered>();
         let mut st = State { cfg, thread_id: None, turn_id: None, turn_starting: false, interrupt_pending: false, compact_pending: false, start_failed: false, queued_error: String::new(), queued: vec![], parser: CodexParser::default(), file_items: HashMap::new(), answers };
