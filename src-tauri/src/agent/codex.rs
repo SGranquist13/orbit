@@ -415,9 +415,7 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
         }
     }
     let binary = (!cfg.transport.is_remote()).then(|| cmd.as_std().get_program().to_string_lossy().into_owned());
-    super::job::Tree::prepare(&mut cmd);
-    let mut child = process::spawn(&mut cmd)?;
-    let tree = super::job::Tree::of(&child);
+    let (mut child, tree) = process::spawn_tree(&mut cmd)?;
     let stdin = child.stdin.take().expect("piped stdin");
     let stdout = child.stdout.take().expect("piped stdout");
     #[cfg(all(test, windows))]

@@ -64,6 +64,21 @@ mod windows {
         Ok(job)
     }
 
+    #[link(name = "ntdll", kind = "raw-dylib")]
+    extern "system" {
+        fn NtResumeProcess(process: RawHandle) -> i32;
+    }
+
+    /// Lets a process that was created suspended run.
+    pub(super) fn resume(process: RawHandle) -> std::io::Result<()> {
+        // SAFETY: the handle is live for this call and came from CreateProcess, with full access.
+        let status = unsafe { NtResumeProcess(process) };
+        if status < 0 {
+            return Err(std::io::Error::other(format!("could not start the process (status {status:#x})")));
+        }
+        Ok(())
+    }
+
     #[cfg(test)]
     mod tests {
         #[test]
@@ -81,11 +96,6 @@ pub struct Job(#[allow(dead_code)] std::os::windows::io::OwnedHandle);
 #[cfg(windows)]
 impl Job {
     /// None (and a log line) if the job cannot be made; Orbit's own job still holds the process.
-    pub fn holding(child: &std::process::Child) -> Option<Job> {
-        use std::os::windows::io::AsRawHandle;
-        Job::of(child.as_raw_handle())
-    }
-
     fn of(process: std::os::windows::io::RawHandle) -> Option<Job> {
         windows::own(process).map_err(|e| eprintln!("could not give a process its own job: {e}")).ok().map(Job)
     }
@@ -100,22 +110,52 @@ pub struct Tree {
     _job: Option<Job>,
 }
 
-impl Tree {
-    /// Before the spawn.
-    pub fn prepare(cmd: &mut tokio::process::Command) {
-        #[cfg(unix)]
-        cmd.process_group(0);
-        #[cfg(not(unix))]
-        let _ = cmd;
-    }
+/// CREATE_NO_WINDOW and CREATE_SUSPENDED: the process joins its jobs before it runs a single
+/// instruction, so nothing it starts can be outside them.
+#[cfg(windows)]
+const HELD: u32 = 0x0800_0000 | 0x0000_0004;
 
-    /// Right after the spawn, of a command that was [`Tree::prepare`]d.
-    pub fn of(child: &tokio::process::Child) -> Tree {
-        Tree {
-            #[cfg(not(windows))]
-            leader: child.id(),
-            #[cfg(windows)]
-            _job: child.raw_handle().and_then(Job::of),
+#[cfg(windows)]
+fn admit(process: std::os::windows::io::RawHandle) -> std::io::Result<Option<Job>> {
+    windows::assign(process);
+    let job = Job::of(process);
+    windows::resume(process)?;
+    Ok(job)
+}
+
+/// Spawns `cmd` in a process tree of its own. Used through `process::spawn_tree`.
+pub(super) fn spawn_tree(cmd: &mut tokio::process::Command) -> std::io::Result<(tokio::process::Child, Tree)> {
+    #[cfg(unix)]
+    cmd.process_group(0);
+    #[cfg(windows)]
+    cmd.creation_flags(HELD);
+    #[allow(unused_mut)]
+    let mut child = cmd.spawn()?;
+    #[cfg(windows)]
+    let tree = match child.raw_handle().map(admit) {
+        Some(Ok(job)) => Tree { _job: job },
+        Some(Err(e)) => {
+            let _ = child.start_kill();
+            return Err(e);
+        }
+        None => Tree { _job: None },
+    };
+    #[cfg(not(windows))]
+    let tree = Tree { leader: child.id() };
+    Ok((child, tree))
+}
+
+/// As [`spawn_tree`], for a blocking command. The job is `None` off Windows, where the caller made a
+/// process group.
+#[cfg(windows)]
+pub(super) fn spawn_std_held(cmd: &mut std::process::Command) -> std::io::Result<(std::process::Child, Option<Job>)> {
+    use std::os::windows::{io::AsRawHandle, process::CommandExt};
+    let mut child = cmd.creation_flags(HELD).spawn()?;
+    match admit(child.as_raw_handle()) {
+        Ok(job) => Ok((child, job)),
+        Err(e) => {
+            let _ = child.kill();
+            Err(e)
         }
     }
 }
@@ -161,9 +201,7 @@ mod tree_tests {
         let mut cmd = tokio::process::Command::new("cmd");
         // Raw: cmd.exe does not understand the escaping Rust would add around the quotes.
         cmd.raw_arg("/D /C start /b cmd /c \"ping -n 5 127.0.0.1 >nul & echo x> late.txt\" & ping -n 30 127.0.0.1 >nul").current_dir(tmp.path());
-        super::Tree::prepare(&mut cmd);
-        let mut child = cmd.spawn().unwrap();
-        let tree = super::Tree::of(&child);
+        let (mut child, tree) = super::spawn_tree(&mut cmd).unwrap();
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         child.kill().await.unwrap();
         drop(tree);

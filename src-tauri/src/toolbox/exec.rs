@@ -245,7 +245,12 @@ pub struct Group {
 /// command left running. Blocking.
 pub fn run_command(dir: &Path, command: &str, timeout: Duration, masker: &Masker, cancel: &AtomicBool, groups: &mut Vec<Group>, on_line: &mut dyn FnMut(&str)) -> Ran {
     let mut out = Output { masker, tail: VecDeque::new(), on_line };
-    let mut child = match crate::agent::process::spawn_std(&mut crate::checks::shell(dir, command)) {
+    #[cfg(windows)]
+    let spawned = crate::agent::process::spawn_std_held(&mut crate::checks::shell(dir, command));
+    #[cfg(not(windows))]
+    let spawned = crate::agent::process::spawn_std(&mut crate::checks::shell(dir, command)).map(|c| (c, ()));
+    #[cfg_attr(not(windows), allow(unused_variables))]
+    let (mut child, job) = match spawned {
         Ok(c) => c,
         Err(e) => {
             out.emit(masker.mask(&format!("Could not start `{command}`: {e}")));
@@ -255,7 +260,7 @@ pub fn run_command(dir: &Path, command: &str, timeout: Duration, masker: &Masker
     groups.push(Group {
         pid: child.id(),
         #[cfg(windows)]
-        _job: crate::agent::job::Job::holding(&child),
+        _job: job,
     });
     let (tx, rx) = mpsc::sync_channel::<(usize, Vec<u8>)>(64);
     let pipes: [Option<Box<dyn Read + Send>>; 2] =

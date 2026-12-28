@@ -79,13 +79,17 @@ fn canonical(path: &Path) -> PathBuf {
     dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Replaces the list (see `trust::sync_git`).
+/// Replaces the list (see `trust::sync_git`). A folder that is only being looked at stays untrusted
+/// until it is listed itself, so another change meanwhile cannot lift that.
 pub fn set_projects(projects: Vec<(PathBuf, bool)>) {
-    let projects = projects.into_iter().map(|(p, trusted)| (canonical(&p), trusted)).collect();
-    *PROJECTS.write().unwrap_or_else(|p| p.into_inner()) = projects;
+    let mut projects: Vec<(PathBuf, bool)> = projects.into_iter().map(|(p, trusted)| (canonical(&p), trusted)).collect();
+    let mut current = PROJECTS.write().unwrap_or_else(|p| p.into_inner());
+    let looking: Vec<_> = current.iter().filter(|(p, trusted)| !*trusted && !projects.iter().any(|(q, _)| q == p) && p.exists()).cloned().collect();
+    projects.extend(looking);
+    *current = projects;
 }
 
-/// Treats `path` as untrusted until the next `set_projects`: for looking at a folder being added.
+/// Treats `path` as untrusted until it is listed: for looking at a folder being added.
 pub fn distrust(path: &Path) {
     let path = canonical(path);
     PROJECTS.write().unwrap_or_else(|p| p.into_inner()).push((path, false));

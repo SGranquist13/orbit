@@ -1,5 +1,6 @@
 import { actionFailure, errorDetail, recoveryHint } from "./lib/actionErrors";
 import { Button } from "./components/ui";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Postmortem } from "./components/Postmortem";
 import { TrustDialog } from "./components/ProjectTrust";
 import { ShareRun } from "./components/ShareRun";
@@ -37,9 +38,9 @@ const ToolboxView = lazy(() => import("./components/toolbox/ToolboxView").then((
 const Attempts = lazy(() => import("./components/Attempts").then((m) => ({ default: m.Attempts })));
 const SimplifyPanel = lazy(() => import("./components/SimplifyPanel").then((m) => ({ default: m.SimplifyPanel })));
 
-/** Quiet placeholder while a lazy view loads. */
-function Lazy({ children, fallback }: { children: React.ReactNode; fallback?: React.ReactNode }) {
-  return <Suspense fallback={fallback === undefined ? <main className="flex-1 bg-bg" /> : fallback}>{children}</Suspense>;
+/** Quiet placeholder while a lazy view loads, and a message in its place if it cannot be shown. */
+function Lazy({ name, children, fallback }: { name: string; children: React.ReactNode; fallback?: React.ReactNode }) {
+  return <ErrorBoundary key={name} name={name}><Suspense fallback={fallback === undefined ? <main className="flex-1 bg-bg" /> : fallback}>{children}</Suspense></ErrorBoundary>;
 }
 
 function AccessChoice() {
@@ -117,50 +118,50 @@ export default function App() {
   if (pending == null) return <div role="status" className="grid h-full place-items-center text-dim">Loading settings…<ErrorToast /></div>;
   return (
     <div className="flex h-full">
-      {!focusMode && <Sidebar />}
+      {!focusMode && <ErrorBoundary name="The sidebar"><Sidebar /></ErrorBoundary>}
       {(codeLoaded || view === "code") && (
         <div className={view === "code" && !newOpen ? "flex min-w-0 flex-1" : "hidden"}>
-          <Lazy><CodeView /></Lazy>
+          <Lazy name="Code"><CodeView /></Lazy>
         </div>
       )}
-      {newOpen ? <NewWorkspace key="explicit" /> : view === "code" ? null : view === "settings" ? (
-        <Lazy><Settings /></Lazy>
+      {newOpen ? <ErrorBoundary key="new" name="New chat"><NewWorkspace key="explicit" /></ErrorBoundary> : view === "code" ? null : view === "settings" ? (
+        <Lazy name="Settings"><Settings /></Lazy>
       ) : view === "plugins" ? (
-        <Lazy><Packs /></Lazy>
+        <Lazy name="Plugins"><Packs /></Lazy>
       ) : view === "inbox" ? (
-        <Lazy><Inbox /></Lazy>
+        <Lazy name="Inbox"><Inbox /></Lazy>
       ) : view === "issues" ? (
-        <Lazy><Issues /></Lazy>
+        <Lazy name="Issues"><Issues /></Lazy>
       ) : view === "memory" ? (
-        <Lazy><Memory /></Lazy>
+        <Lazy name="Memory"><Memory /></Lazy>
       ) : view === "routines" ? (
-        <Lazy><Routines /></Lazy>
+        <Lazy name="Routines"><Routines /></Lazy>
       ) : view === "review" ? (
-        <Lazy><ReviewView /></Lazy>
+        <Lazy name="Review"><ReviewView /></Lazy>
       ) : view === "board" || view === "control" ? (
-        <Lazy><Board /></Lazy>
+        <Lazy name="Mission control"><Board /></Lazy>
       ) : view === "toolbox" ? (
-        <Lazy><ToolboxView /></Lazy>
+        <Lazy name="Agent Toolbox"><ToolboxView /></Lazy>
       ) : view === "attempts" ? (
-        <Lazy><Attempts /></Lazy>
+        <Lazy name="Attempts"><Attempts /></Lazy>
       ) : ws ? (
         <>
-          <Chat key={ws.id} ws={ws} />
-          {simplifyOpen && !focusMode ? <Lazy fallback={null}><SimplifyPanel key={`simplify-${ws.id}`} ws={ws} /></Lazy> : shipOpen && !focusMode && <RightPanel ws={ws} />}
+          <ErrorBoundary name="This chat" resetKey={ws.id}><Chat key={ws.id} ws={ws} /></ErrorBoundary>
+          {simplifyOpen && !focusMode ? <Lazy name="Simplify" fallback={null}><SimplifyPanel key={`simplify-${ws.id}`} ws={ws} /></Lazy> : shipOpen && !focusMode && <ErrorBoundary name="The Ship panel" resetKey={ws.id}><RightPanel ws={ws} /></ErrorBoundary>}
         </>
       ) : (
-        <NewWorkspace key="start" />
+        <ErrorBoundary key="start" name="New chat"><NewWorkspace key="start" /></ErrorBoundary>
       )}
 
-      {paletteOpen && <Palette />}
-      <ShareRun />
-      <TrustDialog />
-      <Postmortem />
-      <ReleasePanel />
-      {ticketOpen && <Lazy fallback={null}><NewTicket /></Lazy>}
+      {paletteOpen && <ErrorBoundary quiet name="Search"><Palette /></ErrorBoundary>}
+      <ErrorBoundary quiet name="ShareRun"><ShareRun /></ErrorBoundary>
+      <ErrorBoundary quiet name="TrustDialog"><TrustDialog /></ErrorBoundary>
+      <ErrorBoundary quiet name="Postmortem"><Postmortem /></ErrorBoundary>
+      <ErrorBoundary quiet name="ReleasePanel"><ReleasePanel /></ErrorBoundary>
+      {ticketOpen && <Lazy name="New ticket" fallback={null}><NewTicket /></Lazy>}
       {chordHint && <div role="status" className="fixed bottom-2 left-2 z-[70] rounded-[4px] border border-line bg-raised px-3 py-2 font-sans text-[12px] text-mute">{chordHint}</div>}
-      <VoiceSetup />
-      <BulkBar />
+      <ErrorBoundary quiet name="VoiceSetup"><VoiceSetup /></ErrorBoundary>
+      <ErrorBoundary quiet name="BulkBar"><BulkBar /></ErrorBoundary>
       <ErrorToast />
     </div>
   );

@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useApp } from "./stores/app";
 import { isTauri } from "./lib/env";
 import { installDitherTiles } from "./lib/dither";
@@ -17,7 +18,7 @@ async function boot() {
   installDitherTiles();
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
-      <App />
+      <ErrorBoundary name="Orbit"><App /></ErrorBoundary>
     </React.StrictMode>,
   );
 }

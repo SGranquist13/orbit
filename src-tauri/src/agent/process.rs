@@ -295,15 +295,21 @@ pub fn spawn(cmd: &mut Command) -> std::io::Result<tokio::process::Child> {
     Ok(child)
 }
 
+/// As [`spawn`], in a process tree of its own: dropping the tree ends everything the child started.
+pub fn spawn_tree(cmd: &mut Command) -> std::io::Result<(tokio::process::Child, super::job::Tree)> {
+    if let Some(path) = child_path() {
+        cmd.env("PATH", path);
+    }
+    super::job::spawn_tree(cmd)
+}
+
 /// Runs a one-shot command in a process tree of its own, as sessions are: nothing it started outlives
 /// the call. Dropping the future ends the tree too. `hold` is dropped only once the process has gone,
 /// so a caller that dropped the call can still wait for that. `cmd` needs all three pipes.
 pub async fn output_in_tree(mut cmd: Command, input: Vec<u8>, limit: Duration, hold: impl Send + 'static) -> std::io::Result<std::process::Output> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    super::job::Tree::prepare(&mut cmd);
     cmd.kill_on_drop(true);
-    let mut child = spawn(&mut cmd)?;
-    let tree = super::job::Tree::of(&child);
+    let (mut child, tree) = spawn_tree(&mut cmd)?;
     let stdin = child.stdin.take();
     let read = |pipe: Option<Box<dyn tokio::io::AsyncRead + Send + Unpin>>| {
         tokio::spawn(async move {
@@ -343,6 +349,15 @@ pub async fn output_in_tree(mut cmd: Command, input: Vec<u8>, limit: Duration, h
         let _ = done.send(status);
     });
     result.await.unwrap_or_else(|_| Err(std::io::ErrorKind::BrokenPipe.into()))
+}
+
+/// A blocking command in a job of its own: closing the job ends everything the command started.
+#[cfg(windows)]
+pub fn spawn_std_held(cmd: &mut std::process::Command) -> std::io::Result<(std::process::Child, Option<super::job::Job>)> {
+    if let Some(path) = child_path() {
+        cmd.env("PATH", path);
+    }
+    super::job::spawn_std_held(cmd)
 }
 
 /// Synchronous counterpart used by git/gh, version probes and check commands.
