@@ -2360,6 +2360,7 @@ pub fn run() {
                 eprintln!("failed to install shipkit: {e}");
             }
             diagnostics::startup(&home);
+            diagnostics::watch_internal_errors(&home);
             mcp::sweep_configs(&home);
             let rate_limits = Mutex::new(usage::RateLimitStore::load(&db));
             let state: AppState = Arc::new(Inner { db: Mutex::new(db), rate_limits, sessions: Mutex::default(), role_notices: Mutex::default(), home });

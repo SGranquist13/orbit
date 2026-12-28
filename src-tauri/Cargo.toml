@@ -81,5 +81,6 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Secur
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
+# Not "abort": an internal error must end one task, not every running agent (see `relock` in lib.rs).
+panic = "unwind"
 strip = true

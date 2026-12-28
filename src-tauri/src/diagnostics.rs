@@ -13,8 +13,16 @@ const LABELS: [&str; 6] = [
     "update check failed",
 ];
 
+/// Starts the line for an internal error. Only the place in the source follows it, never the message, which
+/// can hold the user's text.
+const CRASH: &str = "internal error at ";
+
 fn append(home: &Path, index: usize) -> std::io::Result<()> {
     let _guard = crate::relock(&LOCK);
+    write_line(home, LABELS[index])
+}
+
+fn write_line(home: &Path, line: &str) -> std::io::Result<()> {
     let path = home.join("diagnostics.log");
     if fs::metadata(&path).is_ok_and(|m| m.len() >= LIMIT) {
         fs::rename(&path, home.join("diagnostics.previous.log"))?;
@@ -23,7 +31,33 @@ fn append(home: &Path, index: usize) -> std::io::Result<()> {
         .append(true)
         .create(true)
         .open(path)?;
-    writeln!(file, "{} {}", crate::db::now(), LABELS[index])
+    writeln!(file, "{} {line}", crate::db::now())
+}
+
+/// The source file name and line of an internal error, without any folder.
+fn crash_line(file: &str, line: u32) -> String {
+    let name: String = file.rsplit(['/', '\\']).next().unwrap_or("").chars().filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c)).collect();
+    format!("{CRASH}{name}:{line}")
+}
+
+fn is_crash_line(label: &str) -> bool {
+    label.strip_prefix(CRASH).and_then(|p| p.rsplit_once(':')).is_some_and(|(file, line)| {
+        line.parse::<u32>().is_ok_and(|n| crash_line(file, n) == label)
+    })
+}
+
+/// Notes every internal error in the diagnostics log. The error ends only the task it happened in.
+pub fn watch_internal_errors(home: &Path) {
+    let home = home.to_path_buf();
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if let Some(at) = info.location() {
+            // Never waits: the thread that failed may be the one holding the lock.
+            let _guard = LOCK.try_lock();
+            let _ = write_line(&home, &crash_line(at.file(), at.line()));
+        }
+        usual(info);
+    }));
 }
 
 pub fn startup(home: &Path) {
@@ -68,7 +102,7 @@ fn report(home: &Path) -> std::io::Result<String> {
         };
         for line in input.lines() {
             if let Some((timestamp, label)) = line.split_once(' ') {
-                if timestamp.parse::<i64>().is_ok() && LABELS.contains(&label) {
+                if timestamp.parse::<i64>().is_ok() && (LABELS.contains(&label) || is_crash_line(label)) {
                     output.push_str(line);
                     output.push('\n');
                 }
@@ -121,4 +155,15 @@ fn rotation_and_export_exclude_sensitive_text() {
     for token in secret.split_whitespace() {
         assert!(!output.contains(token));
     }
+}
+
+#[test]
+fn an_internal_error_is_noted_by_place_only() {
+    let temp = tempfile::tempdir().unwrap();
+    assert_eq!(crash_line(r"C:\Users\me\orbit\src\toolbox\engine.rs", 42), "internal error at engine.rs:42");
+    write_line(temp.path(), &crash_line("src/git.rs", 7)).unwrap();
+    write_line(temp.path(), "internal error at my secret: 7").unwrap();
+    write_line(temp.path(), "internal error at git.rs:7 secret").unwrap();
+    let shown = report(temp.path()).unwrap();
+    assert!(shown.contains("internal error at git.rs:7\n") && !shown.contains("secret"), "{shown}");
 }

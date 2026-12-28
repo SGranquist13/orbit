@@ -13,6 +13,7 @@ Track active agents in Mission control, start tasks from New chat and decide wha
 - Preview — Choose a project and agent in New chat. Open Options for model, issue and split controls. The sidebar shows Recents or Projects at a time. Pin frequent workspaces, search commands and chats together, find previous work in Inbox → Library and manage tools from Plugins.
 - Preview — Paper and Void have separate surface and text colours. The composer shows the current access level and lets you change models between turns.
 - Preview — New installations require an access choice. Existing installations keep their settings. Slack and automatic review comment tasks start with limited permissions unless explicitly allowed to use the normal access setting.
+- An internal error in one task no longer closes Orbit and every running agent with it. Diagnostics note where it happened, without any of your text.
 - A screen that fails to display no longer takes the whole window with it: the rest keeps working and the screen offers to try again.
 - Security: git in a project you have not trusted no longer runs programs named by that repository's own configuration.
 - Security: the Orbit window stays on its own pages and opens no new windows, the live preview can no longer open pop-ups, dialogs or downloads, and links open only if they are web addresses.

@@ -64,7 +64,9 @@ const FATAL_PAGE_ERROR = /Warning: |same key|Maximum update depth|Cannot update 
 const HARMLESS_PAGE_ERRORS = [];
 
 export function createHarness({ scratch, port = 9333, only, selected, catalog }) {
-  const exe = path.join(root, "src-tauri", "target", "debug", "orbit.exe");
+  // ORBIT_E2E_EXE drives a built app, which carries its own screens and needs no dev server.
+  const exe = process.env.ORBIT_E2E_EXE ? path.resolve(process.env.ORBIT_E2E_EXE) : path.join(root, "src-tauri", "target", "debug", "orbit.exe");
+  const address = process.env.ORBIT_E2E_EXE ? "tauri.localhost" : "localhost:1420";
   const home = path.join(scratch, "home");
   const shots = path.join(scratch, "shots");
   const results = [];
@@ -100,7 +102,7 @@ export function createHarness({ scratch, port = 9333, only, selected, catalog })
     for (let i = 0; i < 60; i++) {
       try {
         const pages = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
-        const page = pages.find((p) => p.type === "page" && p.url.includes("localhost:1420"));
+        const page = pages.find((p) => p.type === "page" && p.url.includes(address));
         if (page) {
           await connect(page.webSocketDebuggerUrl);
           await cdp("Runtime.enable");
