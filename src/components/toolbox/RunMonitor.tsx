@@ -17,7 +17,7 @@ const stageIcon: Record<StageStatus, [typeof Check, string]> = {
   queued: [Circle, "text-mute"],
   running: [LoaderCircle, "text-run motion-safe:animate-spin"],
   passed: [Check, "text-ok"],
-  waiting: [Pause, "text-warn"],
+  waiting: [Pause, "text-info"],
   skipped: [Minus, "text-mute"],
   failed: [X, "text-bad"],
   stopped: [Square, "text-mute"],

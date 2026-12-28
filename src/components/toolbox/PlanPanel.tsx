@@ -50,7 +50,7 @@ export function PlanPanel({ run }: { run: ToolboxRun }) {
   return (
     <section aria-label="Plan" className="space-y-3 rounded-md border border-line-strong bg-panel p-3">
       <Heading>Review the plan</Heading>
-      <p className="text-[13px] text-warn">Nothing has been changed yet. No file is written and no command is run until you choose Implement plan.</p>
+      <p className="text-[13px] text-dim">Nothing has been changed yet. No file is written and no command is run until you choose Implement plan.</p>
       {tools}
       {body}
       {error && <Problem>{error}</Problem>}

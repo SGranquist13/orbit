@@ -27,7 +27,8 @@ export const stateLabel: Record<RunState, string> = {
 
 export function stateTone(state: RunState) {
   if (isWorking(state)) return "text-run";
-  if (state === "awaitingApproval" || state === "interrupted") return "text-warn";
+  if (state === "awaitingApproval") return "text-info"; // yours to act on, unlike the amber of a run at work
+  if (state === "interrupted") return "text-warn";
   if (state === "failed" || state === "escaped") return "text-bad";
   if (state === "handoff" || state === "complete") return "text-ok";
   return "text-mute";
