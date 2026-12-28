@@ -195,6 +195,8 @@ async fn planning_is_read_only_saved_editable_and_changes_nothing() {
     edited.markdown = "My own words.".into();
     toolbox::toolbox_plan_save(b.rig.handle(), b.rig.state_of(), run.id.clone(), edited).unwrap();
     assert_eq!(b.run(&run.id).plan.unwrap().markdown, "My own words.");
+    // The person approving must be told that what is read differs from what the fields say.
+    assert!(b.run(&run.id).markdown_differs && !run.markdown_differs);
     assert_eq!(toolbox::toolbox_runs(b.rig.state_of(), Some("r".into())).unwrap().len(), 1);
     assert!(toolbox::toolbox_runs(b.rig.state_of(), Some("other".into())).unwrap().is_empty());
     toolbox::toolbox_dismiss(b.rig.state_of(), run.id.clone()).unwrap();

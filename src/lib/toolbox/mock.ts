@@ -187,7 +187,7 @@ export function createToolboxMock(host: ToolboxMockHost) {
   }
 
   /** The engine's rules for what a run offers right now. */
-  function offers(run: ToolboxRun): Pick<ToolboxRun, "actions" | "canResume"> {
+  function offers(run: ToolboxRun): Pick<ToolboxRun, "actions" | "canResume" | "markdownDiffers"> {
     const toolbox = extras.get(run.id)?.toolbox ?? mockTemplates()[1];
     const rolledBack = run.state === "escaped" && toolbox.onFailure === "rollback";
     const busy = run.reason === "Opening a draft PR..." && run.state !== "complete";
@@ -196,7 +196,7 @@ export function createToolboxMock(host: ToolboxMockHost) {
       a === "draftPr" ? kept && !run.prUrl : a === "commitLocal" ? kept && run.state !== "complete"
         : a === "fixRemaining" ? run.state === "handoff" && run.findings.some((f) => f.status === "open")
           : kept || ["stopped", "failed", "escaped"].includes(run.state));
-    return { actions: allowed, canResume: ["interrupted", "stopped", "failed"].includes(run.state) || (run.state === "escaped" && !rolledBack) };
+    return { actions: allowed, markdownDiffers: !!run.plan && run.plan.markdown.trim() !== renderPlan(run.plan).trim(), canResume: ["interrupted", "stopped", "failed"].includes(run.state) || (run.state === "escaped" && !rolledBack) };
   }
 
   function publish(run: ToolboxRun) {
@@ -288,7 +288,7 @@ export function createToolboxMock(host: ToolboxMockHost) {
       id: newId(), repoId, workspaceId: ws.id, toolboxId: toolbox.id, toolboxName: toolbox.name, task, state, resumeFrom: null,
       iteration: 0, maxIterations: toolbox.loop.maxIterations, plan: null, lanes: [], findings: [], tests: null,
       tokensUsed: 0, maxTokens: toolbox.loop.maxTokens, activeSeconds: 0, maxMinutes: toolbox.loop.maxMinutes,
-      additions: 0, deletions: 0, files: 0, reason: null, prUrl: null, createdAt: at, updatedAt: at, actions: [], canResume: false,
+      additions: 0, deletions: 0, files: 0, reason: null, prUrl: null, createdAt: at, updatedAt: at, actions: [], canResume: false, markdownDiffers: false,
     };
     extras.set(run.id, { toolbox: structuredClone(toolbox), source });
     return run;

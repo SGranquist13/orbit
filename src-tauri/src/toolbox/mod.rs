@@ -236,6 +236,7 @@ pub async fn toolbox_plan(app: AppHandle, state: State<'_, AppState>, repo_id: S
         pr_url: None,
         actions: vec![],
         can_resume: false,
+        markdown_differs: false,
         created_at: ts,
         updated_at: ts,
     };

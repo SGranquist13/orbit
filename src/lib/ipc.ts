@@ -1798,6 +1798,8 @@ export interface ToolboxRun {
   /** The finish actions allowed right now; the engine decides, the UI only draws them. */
   actions: HandoffAction[];
   canResume: boolean;
+  /** The plan's markdown (what the implementer reads) says something other than its fields. */
+  markdownDiffers: boolean;
 }
 export interface ToolboxResolution {
   toolbox: Toolbox;

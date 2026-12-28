@@ -361,7 +361,9 @@ pub fn validate(t: &Toolbox) -> Vec<String> {
             out.push(format!("{what}: use at most 20 commands."));
         }
         for command in list {
-            if command.trim().is_empty() {
+            if let Some(c) = command.chars().find(|c| hidden(*c)) {
+                out.push(format!("{what}: a command has a hidden character (U+{:04X}), so it may not run as it reads. Type it again.", u32::from(c)));
+            } else if command.trim().is_empty() {
                 out.push(format!("{what}: remove the empty command."));
             } else if command.contains(['\n', '\r', '\0']) || command.len() > 2000 {
                 out.push(format!("{what}: each command must be one line of at most 2000 characters. Put longer scripts in a file."));
@@ -405,6 +407,16 @@ pub fn validate(t: &Toolbox) -> Vec<String> {
         out.push("The time budget must be between 1 and 1440 minutes, or empty for no limit.".into());
     }
     out
+}
+
+/// Characters that draw nothing or reorder what is around them: a command holding one can read as
+/// something else than what runs. The window escapes the same set (`lib/toolbox/visible.ts`).
+pub fn hidden(c: char) -> bool {
+    matches!(c,
+        '\0'..='\u{8}' | '\u{b}'..='\u{c}' | '\u{e}'..='\u{1f}' | '\u{7f}'..='\u{9f}'
+        | '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180e}'
+        | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
+        | '\u{3164}' | '\u{feff}' | '\u{ffa0}' | '\u{e0000}'..='\u{e007f}')
 }
 
 // ---- YAML ----
@@ -840,6 +852,16 @@ pub fn resolve(repo: &Path, override_id: Option<&str>, bound_id: Option<&str>, s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_with_a_hidden_character_is_refused() {
+        for c in ['\u{202e}', '\u{200b}', '\u{2066}', '\u{e0041}', '\u{7}'] {
+            let mut t = templates().remove(0);
+            t.environment.test = vec![format!("make {c}test")];
+            let problems = validate(&t);
+            assert!(problems.iter().any(|p| p.contains("hidden character")), "{c:?}: {problems:?}");
+        }
+    }
 
     #[test]
     fn every_template_is_valid_and_the_default_lanes_are_four_of_eight() {

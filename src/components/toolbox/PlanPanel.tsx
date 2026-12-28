@@ -1,8 +1,41 @@
 // The plan: read it, edit it, copy or save it, and approve it.
 import { toolboxApi, type ToolboxRun } from "../../lib/ipc";
 import { planDraft, planFrom, reportFailure, useToolbox, type PlanDraft } from "../../stores/toolbox";
+import { hasHidden, visible } from "../../lib/toolbox/visible";
 import { Button, cn } from "../ui";
-import { ActionButton, CopyButton, Field, Heading, Md, Problem, input, saveText } from "./shared";
+import { ActionButton, CopyButton, Field, Heading, Problem, input, saveText } from "./shared";
+
+// Drawn as plain text, never as markdown: a comment, a link target or a tag would hide words from the
+// person approving that the implementer still reads.
+function PlanText({ run }: { run: ToolboxRun }) {
+  const plan = run.plan!;
+  const lists = [["Files", plan.filesToModify], ["Steps", plan.steps], ["Risks", plan.risks]] as const;
+  const wrap = "selectable whitespace-pre-wrap [overflow-wrap:anywhere]";
+  return (
+    <div data-plan-text className="space-y-3 text-[13px]">
+      {hasHidden(plan) && <Problem tone="warn">This plan has hidden characters. They are shown as ⟨U+…⟩.</Problem>}
+      {plan.summary && <p className={wrap}>{visible(plan.summary)}</p>}
+      {lists.map(([title, items]) => {
+        const List = title === "Steps" ? "ol" : "ul";
+        return items.length > 0 && (
+          <section key={title}>
+            <h3 className="font-semibold">{title}</h3>
+            <List className={cn("mt-1 space-y-1 pl-5", title === "Steps" ? "list-decimal" : "list-disc")}>
+              {items.map((item, i) => <li key={i} className={cn(wrap, title === "Files" && "font-mono text-[12px]")}>{visible(item)}</li>)}
+            </List>
+          </section>
+        );
+      })}
+      {run.markdownDiffers && (
+        <section className="space-y-1">
+          <h3 className="font-semibold">Full text the implementer reads</h3>
+          <p className="text-[12px] text-warn">It differs from the plan above. Read it before you approve.</p>
+          <pre className={cn(wrap, "max-h-[320px] overflow-y-auto rounded bg-bg px-2 py-1.5 font-mono text-[12px]")} tabIndex={0}>{visible(plan.markdown)}</pre>
+        </section>
+      )}
+    </div>
+  );
+}
 
 export function PlanPanel({ run }: { run: ToolboxRun }) {
   const plan = run.plan!;
@@ -36,7 +69,7 @@ export function PlanPanel({ run }: { run: ToolboxRun }) {
       <Field label="Risks, one per line"><textarea rows={3} className={input} value={draft.risks} onChange={(e) => setDraft({ ...draft, risks: e.target.value })} /></Field>
     </div>
   ) : (
-    <Md text={plan.markdown} className="!text-[13px]" />
+    <PlanText run={run} />
   );
 
   if (!waiting) {

@@ -1,3 +1,4 @@
+import { hasHidden, visible } from "./visible";
 import { describe, expect, test } from "bun:test";
 import type { ToolboxRun } from "../ipc";
 import { fromDraft, isDirty, sectionOf, toDraft, copyOf } from "./draft";
@@ -9,7 +10,7 @@ const run = (patch: Partial<ToolboxRun> = {}): ToolboxRun => ({
   id: "aaaa1111-x", repoId: "r1", workspaceId: "w1", toolboxId: "builtin:rust", toolboxName: "Rust", task: "Add a thing", state: "planning",
   resumeFrom: null, iteration: 1, maxIterations: 5, plan: null, lanes: [], findings: [], tests: null, tokensUsed: 0, maxTokens: null,
   activeSeconds: 0, maxMinutes: null, additions: 0, deletions: 0, files: 0, reason: null, prUrl: null, createdAt: 1, updatedAt: 1,
-  actions: [], canResume: false, ...patch,
+  actions: [], canResume: false, markdownDiffers: false, ...patch,
 });
 
 describe("slash commands", () => {
@@ -162,5 +163,15 @@ describe("mock engine", () => {
   });
   test("the plan reads as the engine renders it", () => {
     expect(mockPlan("t").markdown).toContain("## Steps\n\n1. ");
+  });
+});
+
+describe("hidden characters", () => {
+  test("are shown by their code, and ordinary text is left alone", () => {
+    expect(visible("rm \u202Egpj.exe\u200B")).toBe("rm ⟨U+202E⟩gpj.exe⟨U+200B⟩");
+    expect(visible("tag\u{E0041}s")).toBe("tag⟨U+E0041⟩s");
+    expect(visible("a\nb\tc é 漢")).toBe("a\nb\tc é 漢");
+    expect(hasHidden({ a: ["x\u2066"] })).toBe(true);
+    expect(hasHidden({ a: ["x"] })).toBe(false);
   });
 });

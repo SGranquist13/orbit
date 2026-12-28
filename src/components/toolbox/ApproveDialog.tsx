@@ -2,6 +2,7 @@
 import type { ReactNode } from "react";
 import type { Toolbox, ToolboxResolution } from "../../lib/ipc";
 import { laneName, number } from "../../lib/toolbox/view";
+import { hasHidden, visibleDeep } from "../../lib/toolbox/visible";
 import { agentLabel, Button } from "../ui";
 import { ActionButton, Modal, Problem } from "./shared";
 
@@ -25,7 +26,9 @@ const failure = { pause: "Stop and keep the changes", wipBranch: "Keep the chang
 export function ApproveDialog({ project, found, busy, error, onApprove, onClose }: {
   project: string; found: ToolboxResolution; busy: boolean; error: string; onApprove: () => void; onClose: () => void;
 }) {
-  const t = found.toolbox;
+  // The file comes from the repository: nothing in it may hide from the person reading it.
+  const t = visibleDeep(found.toolbox);
+  const warnings = visibleDeep(found.warnings);
   const off = t.lanes.filter((l) => !l.enabled);
   const environment = t.environment;
   return (
@@ -39,7 +42,8 @@ export function ApproveDialog({ project, found, busy, error, onApprove, onClose 
         <strong className="font-medium text-fg">{project}</strong> ships its own toolbox in <code className="font-mono text-[12px]">.toolbox/config.yaml</code>.
         It comes from the repository, so read it first. Its commands run on this PC. Any change to the file asks you again.
       </p>
-      {found.warnings.length > 0 && <Problem tone="warn">{found.warnings.join("\n")}</Problem>}
+      {hasHidden(found.toolbox) && <Problem tone="warn">This file has hidden characters. They are shown as ⟨U+…⟩.</Problem>}
+      {warnings.length > 0 && <Problem tone="warn">{warnings.join("\n")}</Problem>}
       <Part title="Setup commands">{mono(environment.setup)}</Part>
       <Part title="Test commands">{mono(environment.test)}</Part>
       <Part title="Teardown commands">{mono(environment.teardown)}</Part>

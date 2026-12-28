@@ -165,6 +165,9 @@ pub struct ToolboxRun {
     pub actions: Vec<HandoffAction>,
     #[serde(default)]
     pub can_resume: bool,
+    /// The plan's markdown, which the implementer reads, says something other than its fields do.
+    #[serde(default)]
+    pub markdown_differs: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -290,6 +293,7 @@ impl Record {
         let offered = self.internal.toolbox.handoff.actions.iter().copied().filter(|a| !busy && self.allows(*a) && !done(*a)).collect();
         self.run.actions = offered;
         self.run.can_resume = !busy && self.resumable();
+        self.run.markdown_differs = self.run.plan.as_ref().is_some_and(|p| p.markdown.trim() != p.render().trim());
     }
 }
 
