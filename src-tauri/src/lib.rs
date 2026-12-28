@@ -942,6 +942,8 @@ async fn create_workspace(
                 return Err(err(e));
             }
         }
+        // Sending changed the status. Returning the row from before would show a working chat as idle.
+        return state.db().workspace(&ws.id).map_err(err);
     }
     Ok(ws)
 }

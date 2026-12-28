@@ -82,6 +82,8 @@ async fn a_new_workspace_opens_when_its_first_message_cannot_be_delivered() {
     let ws = crate::create_workspace(rig.handle(), rig.state_of(), "r".into(), "task".into(), "codex".into(), None, Some("do it".into()), None, None, None, None, None)
         .await
         .unwrap();
+    // The window replaces its copy with this one, so it must say what sending left behind.
+    assert_eq!(ws.status, "error");
     let events = rig.state.db().events(&ws.id).unwrap();
     assert!(events.iter().any(|e| matches!(e.event, AgentEvent::TurnCompleted { is_error: true, .. })), "{events:#?}");
 }

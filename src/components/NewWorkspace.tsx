@@ -279,7 +279,8 @@ export function NewWorkspace() {
         }
         if (goalMode) await goalApi.start(ws.id, prompt.trim(), goalChecks(checks), turns, undefined, minutes, testFirst);
       });
-      useApp.getState().upsertWorkspace(ws);
+      // A message or goal sent above has already changed the status; don't put the old row back over it.
+      if (!useApp.getState().workspaces.some((w) => w.id === ws.id)) useApp.getState().upsertWorkspace(ws);
       useApp.getState().select(ws.id);
       close();
       created();
