@@ -46,8 +46,8 @@ mod windows {
         if let Some(job) = job() {
             // Orbit itself stays outside the job so ShellExecute/opener-launched browsers,
             // Explorer and editors survive it. Only agents/git/check commands are assigned;
-            // their descendants inherit membership. The small spawn-to-assignment race is
-            // accepted rather than creating suspended processes and managing their threads.
+            // their descendants inherit membership. Plain spawns accept a small race between spawn and
+            // assignment; `spawn_tree` and `spawn_std_held` close it by starting the process suspended.
             // SAFETY: both handles are live for this call; assignment does not take ownership.
             if unsafe { AssignProcessToJobObject(job.as_raw_handle(), process) } == 0 {
                 eprintln!("could not assign child to Orbit job: {}", std::io::Error::last_os_error());
@@ -198,14 +198,25 @@ mod tree_tests {
     #[tokio::test]
     async fn dropping_a_session_tree_ends_what_the_session_started() {
         let tmp = tempfile::tempdir().unwrap();
+        let written = || std::fs::metadata(tmp.path().join("beat.txt")).map_or(0, |m| m.len());
         let mut cmd = tokio::process::Command::new("cmd");
-        // Raw: cmd.exe does not understand the escaping Rust would add around the quotes.
-        cmd.raw_arg("/D /C start /b cmd /c \"ping -n 5 127.0.0.1 >nul & echo x> late.txt\" & ping -n 30 127.0.0.1 >nul").current_dir(tmp.path());
+        // Writes about once a second. A single late write would prove nothing: the job ends its processes
+        // one by one, so a cmd whose ping ended first may still get to its next command.
+        std::fs::write(tmp.path().join("beat.cmd"), "@echo off\r\n:again\r\necho x>> beat.txt\r\nping -n 2 127.0.0.1 >nul\r\ngoto again\r\n").unwrap();
+        cmd.raw_arg("/D /C start /b cmd /D /C beat.cmd & ping -n 60 127.0.0.1 >nul").current_dir(tmp.path());
         let (mut child, tree) = super::spawn_tree(&mut cmd).unwrap();
-        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        for _ in 0..50 {
+            if written() > 4 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+        assert!(written() > 4, "the inner process never ran, so this would prove nothing");
         child.kill().await.unwrap();
         drop(tree);
-        tokio::time::sleep(std::time::Duration::from_secs(8)).await;
-        assert!(!tmp.path().join("late.txt").exists());
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let then = written();
+        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+        assert_eq!(written(), then, "it is still writing");
     }
 }
