@@ -1,6 +1,7 @@
 import { ExternalLink, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, events, type Workspace } from "../lib/ipc";
+import { previewAddress } from "../lib/previewAddress";
 import { isTauri } from "../lib/env";
 import { openLink } from "../lib/openExternal";
 import { useApp } from "../stores/app";
@@ -24,7 +25,7 @@ export function PreviewPanel({ ws }: { ws: Workspace }) {
   const settingsOpen = useApp(s => s.view === "settings");
   const reloadOnTurn = useApp(s => s.settings?.previewReloadOnTurn ?? true);
   const running = run?.status === "running" && run.port != null;
-  const url = running ? `http://localhost:${run.port}${target.path}` : "";
+  const url = run?.port != null ? previewAddress(run.port, target.path, window.location.origin) : null;
 
   useEffect(() => {
     let live = true;
@@ -62,8 +63,11 @@ export function PreviewPanel({ ws }: { ws: Workspace }) {
     usePreview.getState().setTarget(ws.id, { ...target, path });
     setReload(n => n + 1);
   };
+  if (running && !url) return <p role="alert" className="p-4 text-[13px] text-dim">
+    Orbit can’t preview this address. Choose a different local port and a path starting with /, then restart the workspace server.
+  </p>;
   return <section aria-label="Live preview" className="flex min-h-0 flex-1 flex-col">
-    {running ? <>
+    {running && url ? <>
       <form className="flex items-center gap-1 border-b border-line p-2" onSubmit={e => { e.preventDefault(); navigate(); }}>
         <span className="text-[11px] text-mute">:{run.port}</span>
         <input aria-label="Preview URL path" className="min-w-0 flex-1 rounded-[4px] border border-line bg-bg px-2 py-1 text-[12px]" value={input} onChange={e => setInput(e.target.value)} />

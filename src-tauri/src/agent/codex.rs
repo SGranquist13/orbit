@@ -4,8 +4,7 @@
 use super::{process, push_tail, AgentEvent, AgentKind, ApprovalDecision, ApprovalRequest, Command, EventSink, ImageRef, LimitWindow, RateLimits, SessionConfig};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
-use tokio::process::ChildStdout;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
 /// Workspaces are isolated worktrees and shipping needs network (git push, gh), so the
@@ -418,7 +417,10 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
     let binary = (!cfg.transport.is_remote()).then(|| cmd.as_std().get_program().to_string_lossy().into_owned());
     let mut child = process::spawn(&mut cmd)?;
     let stdin = child.stdin.take().expect("piped stdin");
-    let mut stdout: Lines<BufReader<ChildStdout>> = BufReader::new(child.stdout.take().expect("piped stdout")).lines();
+    let stdout = child.stdout.take().expect("piped stdout");
+    #[cfg(all(test, windows))]
+    let stdout = crate::agent_tests::stand_in_stdout(stdout);
+    let mut stdout = BufReader::new(stdout).lines();
     let stderr = child.stderr.take().expect("piped stderr");
 
     let (err_tx, mut err_rx) = mpsc::unbounded_channel::<String>();

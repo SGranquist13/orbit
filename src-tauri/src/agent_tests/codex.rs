@@ -281,8 +281,14 @@ async fn a_replaced_sessions_late_exit_does_not_fail_the_new_turn() {
 async fn a_process_that_closed_its_output_is_killed_though_it_keeps_logging() {
     let rig = rig!();
     rig.send("fake:mute");
+    rig.until("last message before EOF", || rig.events().iter().any(|event|
+        matches!(event, AgentEvent::Message { text, .. } if text == "Going quiet.")
+    )).await;
     let (is_error, ..) = rig.turn_end(1).await;
     assert!(is_error);
+    rig.until("shutdown after EOF with stderr still active", || rig.events().iter().any(|event|
+        matches!(event, AgentEvent::Exited { code: Some(-1), stderr } if stderr.contains("still here"))
+    )).await;
     rig.close().await;
 }
 

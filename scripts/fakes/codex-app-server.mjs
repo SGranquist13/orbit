@@ -72,7 +72,9 @@ function turn(prompt) {
   } else if (has("mute")) {
     // Closes its output but stays alive, still logging.
     say("Going quiet.");
-    process.stdout.write("", () => {
+    // On Windows libuv retains another handle to fd 1. Ask the test pipe to
+    // close its write half after the last complete message.
+    process.stdout.write(process.platform === "win32" ? "fake:end-of-stdout\n" : "", () => {
       closeSync(1);
       setInterval(() => process.stderr.write("still here\n"), 1000);
     });

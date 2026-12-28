@@ -10,8 +10,10 @@ use std::{
 use crate::AppHandle;
 use tauri::{Emitter, State};
 struct Terminal {
-    master: Box<dyn MasterPty + Send>,
+    // Drop stdin before the master so ConPTY can finish its initial
+    // cursor query even when the tab closed before xterm could reply.
     writer: Box<dyn Write + Send>,
+    master: Box<dyn MasterPty + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
     cwd: std::path::PathBuf,
 }
@@ -186,11 +188,14 @@ pub fn pty_resize(id: String, cols: u16, rows: u16) -> Result<()> {
 #[tauri::command]
 pub fn pty_close(id: String) -> Result<()> {
     let removed = crate::relock(terminals()).remove(&id);
-    // Dropping the master closes the pseudoconsole, which ends the shell even when the kill
-    // itself fails (ConPTY can report a timeout for a process that is already going away).
     if let Some(mut terminal) = removed {
+        // Revoke access and stop the child now. ClosePseudoConsole can
+        // wait for our reader to emit its final data on the UI thread,
+        // so never drop the master on the command's UI thread.
         let _ = terminal.killer.kill();
-        drop(terminal);
+        drop(terminal.writer);
+        #[cfg(windows)]
+        tauri::async_runtime::spawn_blocking(move || drop(terminal.master));
     }
     Ok(())
 }
@@ -219,6 +224,22 @@ mod tests {
         b.extend_from_slice(&[0x98, 0x80, 0xff, b'x', 0xc3]);
         assert_eq!(decode(&mut b, false), "😀�x");
         assert_eq!(decode(&mut b, true), "�");
+    }
+    #[cfg(windows)]
+    #[test]
+    fn closing_before_the_terminal_answers_the_cursor_query_does_not_block() {
+        let t = tempfile::tempdir().unwrap();
+        for _ in 0..3 {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let (ended, exit) = std::sync::mpsc::channel();
+            let id = open(&t.path().to_string_lossy(), 80, 24, "", |_| {}, move |_| {
+                let _ = ended.send(());
+            }).unwrap();
+            pty_resize(id.clone(), 100, 30).unwrap();
+            std::thread::spawn(move || tx.send(pty_close(id)).ok());
+            rx.recv_timeout(std::time::Duration::from_secs(5)).expect("close blocked before first input").unwrap();
+            exit.recv_timeout(std::time::Duration::from_secs(5)).expect("shell or pipe stayed open");
+        }
     }
     #[test]
     fn shell_echo() {

@@ -1,5 +1,12 @@
 //! Tests that drive the real commands and the `on_agent_event` hub with a mock Tauri app.
 //! Codex is `scripts/fakes/codex-app-server.mjs`, run by node; no agent CLI, account or network.
+// Tauri links its manifest only into binary targets. The mock app also
+// links TaskDialogIndirect, which requires Common Controls v6 at startup.
+// Reuse Tauri's generated Windows resource for the lib test executable.
+#[cfg(all(windows, target_env = "msvc"))]
+#[link(name = "resource", kind = "static", modifiers = "-bundle")]
+extern "C" {}
+
 mod codex;
 mod trust_gates;
 
@@ -11,6 +18,26 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{Listener, Manager};
+
+/// Node on Windows can retain a second handle after closeSync(1). Supply
+/// EOF from a separate pipe, leaving the real child and stderr running.
+/// The adapter still has to detect EOF, wait five seconds and kill the child.
+#[cfg(windows)]
+pub(crate) fn stand_in_stdout(input: tokio::process::ChildStdout) -> tokio::io::DuplexStream {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let (reader, mut writer) = tokio::io::duplex(8192);
+    tokio::spawn(async move {
+        let mut input = BufReader::new(input);
+        let mut line = Vec::new();
+        while let Ok(1..) = input.read_until(b'\n', &mut line).await {
+            if line == b"fake:end-of-stdout\n" || writer.write_all(&line).await.is_err() {
+                break;
+            }
+            line.clear();
+        }
+    });
+    reader
+}
 
 pub(crate) struct Rig {
     pub tmp: tempfile::TempDir,
