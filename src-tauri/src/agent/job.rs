@@ -5,8 +5,9 @@ mod windows {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
     use std::sync::OnceLock;
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
-        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
+        QueryInformationJobObject, SetInformationJobObject, TerminateJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     };
 
     fn create() -> std::io::Result<OwnedHandle> {
@@ -64,6 +65,33 @@ mod windows {
         Ok(job)
     }
 
+    /// Ends every process in the job and waits until they are gone, usually a few milliseconds. Closing the
+    /// handle alone returns before that, while they can still hold files open.
+    pub(super) fn end(job: &OwnedHandle) {
+        // SAFETY: the handle is live for this call.
+        unsafe { TerminateJobObject(job.as_raw_handle(), 1) };
+        let start = std::time::Instant::now();
+        while active(job) > 0 && start.elapsed() < std::time::Duration::from_secs(2) {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    /// Processes still in the job; 0 when that cannot be told.
+    fn active(job: &OwnedHandle) -> u32 {
+        let mut info = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+        // SAFETY: the buffer has the layout and size required by this information class.
+        let known = unsafe {
+            QueryInformationJobObject(
+                job.as_raw_handle(),
+                JobObjectBasicAccountingInformation,
+                (&mut info as *mut JOBOBJECT_BASIC_ACCOUNTING_INFORMATION).cast(),
+                std::mem::size_of_val(&info) as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        if known == 0 { 0 } else { info.ActiveProcesses }
+    }
+
     #[link(name = "ntdll", kind = "raw-dylib")]
     extern "system" {
         fn NtResumeProcess(process: RawHandle) -> i32;
@@ -91,7 +119,14 @@ mod windows {
 /// A job of one command's own, nested in Orbit's: dropping it ends the command's whole tree.
 #[cfg(windows)]
 #[derive(Debug)]
-pub struct Job(#[allow(dead_code)] std::os::windows::io::OwnedHandle);
+pub struct Job(std::os::windows::io::OwnedHandle);
+
+#[cfg(windows)]
+impl Drop for Job {
+    fn drop(&mut self) {
+        windows::end(&self.0);
+    }
+}
 
 #[cfg(windows)]
 impl Job {
@@ -195,6 +230,18 @@ pub fn track_std(child: &std::process::Child) {
 
 #[cfg(all(test, windows))]
 mod tree_tests {
+    #[tokio::test]
+    async fn the_processes_are_gone_when_the_drop_returns() {
+        let mut cmd = tokio::process::Command::new("ping");
+        cmd.args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null());
+        for _ in 0..10 {
+            let (mut child, tree) = super::spawn_tree(&mut cmd).unwrap();
+            assert!(child.try_wait().unwrap().is_none());
+            drop(tree);
+            assert!(child.try_wait().unwrap().is_some(), "still running after the drop");
+        }
+    }
+
     #[tokio::test]
     async fn dropping_a_session_tree_ends_what_the_session_started() {
         let tmp = tempfile::tempdir().unwrap();
