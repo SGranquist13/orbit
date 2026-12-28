@@ -219,7 +219,11 @@ pub async fn toolbox_save_text(app: AppHandle, name: String, text: String) -> Cm
         .map_err(err)?;
     let Some(picked) = picked else { return Ok(false) };
     let path = picked.into_path().map_err(err)?;
-    tokio::fs::write(&path, text).await.map_err(|e| format!("Could not save {}: {e}", path.display()))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::code::fs::replace_file(&path, text.as_bytes()).map_err(|e| format!("Could not save {}: {e}", path.display()))
+    })
+    .await
+    .map_err(err)??;
     Ok(true)
 }
 

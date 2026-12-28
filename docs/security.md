@@ -39,6 +39,10 @@ A [Toolbox run](../src-tauri/src/toolbox/) starts only in a trusted project with
 - `/toolbox` text is a command for Orbit, not a message: sending, scheduling or queueing it for an agent is refused.
 - Importing a toolbox file reads only the `.yaml` or `.yml` file you pick in the system dialog, up to 64 KB of UTF-8, into the import box. Nothing is saved until you choose Import.
 
+## Files Orbit writes
+
+Saving from the Code view, saving or exporting to a file you choose and storing attachments write a new `.orbit-write-*` file and rename it into place. A symbolic link is followed and its target written; the Code view still refuses links that lead outside its folder. If the rename is refused but the file itself is writable, it is overwritten in place, where a failure can leave it partly written. In a Git repository Orbit adds `.orbit-write-*` to the local `.git/info/exclude`, so a file left by a crash does not reach a commit or a diff.
+
 ## When data leaves the PC
 
 - Agents receive task text, attachments, context and tool output. Their tools and providers can receive repository content. Utility tasks can send prompts to Claude or a configured endpoint. Check fallback behavior before assuming a local-only policy. See [adapters](../src-tauri/src/agent/), [utility models](../src-tauri/src/llm.rs) and [memory](../src-tauri/src/memory.rs).

@@ -123,23 +123,99 @@ pub(crate) fn write_file(root: String, rel: String, text: String, expected_mtime
     mtime(&fs::metadata(&path).map_err(error)?)
 }
 /// Writes a whole file or leaves what was there: a full disk must not truncate it, or leave half a
-/// new one behind for a later "already saved" check to pick up.
+/// new one behind for a later "already saved" check to pick up. A link stays a link, and what it
+/// points to is written: callers confined to a folder resolve the path before they get here. Where
+/// the new file may not be put in the old one's place but the old one may be written, it is.
 pub(crate) fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    replace_with(path, bytes, |from, to| fs::rename(from, to))
+}
+
+fn replace_with(path: &Path, bytes: &[u8], rename: impl Fn(&Path, &Path) -> std::io::Result<()>) -> std::io::Result<()> {
     use std::io::Write;
+    let path = link_target(path)?;
     let parent = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
-    let temp = parent.join(format!(".orbit-write-{}", uuid::Uuid::new_v4()));
+    ignore_leftovers(parent);
+    let temp = parent.join(format!("{LEFTOVER}{}", uuid::Uuid::new_v4()));
     let result = (|| {
         let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
+        // A script stays runnable.
+        #[cfg(unix)]
+        if let Ok(meta) = fs::metadata(&path) {
+            f.set_permissions(meta.permissions())?;
+        }
         f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);
-        fs::rename(&temp, path)
+        // Windows refuses for as long as a scanner or an indexer has the file open.
+        retry(|| rename(&temp, &path), transient)
     })();
     if result.is_err() {
         let _ = fs::remove_file(temp);
     }
-    result
+    match result {
+        Err(e) if refused(&e) => fs::write(&path, bytes).map_err(|_| e),
+        other => other,
+    }
 }
+
+/// The start of the name of a file being written, which a crash can leave behind.
+const LEFTOVER: &str = ".orbit-write-";
+
+/// Keeps a leftover out of save points and diffs, through the repository's own exclude file, which
+/// is never committed. Best effort: a folder outside a repository needs nothing.
+fn ignore_leftovers(folder: &Path) {
+    let Some(dot_git) = folder.ancestors().map(|dir| dir.join(".git")).find(|p| p.exists()) else { return };
+    // A worktree has a file that points to its own git folder, which points to the shared one.
+    let git_dir = match fs::read_to_string(&dot_git) {
+        Ok(text) => match (text.trim().strip_prefix("gitdir: "), dot_git.parent()) {
+            (Some(to), Some(dir)) => dir.join(to),
+            _ => return,
+        },
+        Err(_) => dot_git,
+    };
+    let common = fs::read_to_string(git_dir.join("commondir")).map_or_else(|_| git_dir.clone(), |to| git_dir.join(to.trim()));
+    let exclude = common.join("info").join("exclude");
+    let have = match fs::read_to_string(&exclude) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && common.is_dir() => String::new(),
+        Err(_) => return,
+    };
+    let pattern = format!("{LEFTOVER}*");
+    if have.lines().any(|line| line == pattern) {
+        return;
+    }
+    let gap = if have.is_empty() || have.ends_with('\n') { "" } else { "\n" };
+    let _ = fs::create_dir_all(common.join("info")).and_then(|_| fs::write(&exclude, format!("{have}{gap}{pattern}\n")));
+}
+
+fn link_target(path: &Path) -> std::io::Result<std::path::PathBuf> {
+    let mut path = path.to_path_buf();
+    for _ in 0..40 {
+        let Ok(to) = fs::read_link(&path) else { return Ok(path) };
+        path = path.parent().unwrap_or(Path::new("")).join(to);
+    }
+    Err(std::io::Error::other("too many links in a row"))
+}
+
+/// Access denied, a sharing violation or a lock, as Windows numbers them.
+fn transient(e: &std::io::Error) -> bool {
+    cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33))
+}
+
+fn refused(e: &std::io::Error) -> bool {
+    transient(e) || matches!(e.kind(), std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ResourceBusy)
+}
+
+fn retry(mut attempt: impl FnMut() -> std::io::Result<()>, again: impl Fn(&std::io::Error) -> bool) -> std::io::Result<()> {
+    for wait in [10, 30, 60, 100, 200] {
+        match attempt() {
+            Err(e) if again(&e) => std::thread::sleep(std::time::Duration::from_millis(wait)),
+            done => return done,
+        }
+    }
+    attempt()
+}
+
 pub(crate) fn create(root: String, rel: String, dir: bool) -> Result<()> {
     let p = resolve_inside(Path::new(&root), &rel)?;
     if p.exists() {
@@ -314,6 +390,59 @@ mod tests {
         fs::create_dir(&target).unwrap();
         assert!(replace_file(&target, b"new").is_err());
         assert_eq!(fs::read_dir(t.path()).unwrap().count(), 1);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn a_link_stays_a_link_and_its_target_keeps_its_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let (real, link) = (t.path().join("run.sh"), t.path().join("link"));
+        fs::write(&real, "old").unwrap();
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink("run.sh", &link).unwrap();
+        replace_file(&link, b"new").unwrap();
+        assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(fs::read_to_string(&real).unwrap(), "new");
+        assert_eq!(fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o755);
+    }
+    #[test]
+    fn a_refused_rename_writes_in_place_and_a_full_disk_does_not() {
+        let t = tempfile::tempdir().unwrap();
+        let target = t.path().join("notes.md");
+        fs::write(&target, "old").unwrap();
+        replace_with(&target, b"new", |_, _| Err(std::io::ErrorKind::PermissionDenied.into())).unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "new");
+        assert!(replace_with(&target, b"half", |_, _| Err(std::io::ErrorKind::StorageFull.into())).is_err());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "new");
+        assert_eq!(fs::read_dir(t.path()).unwrap().count(), 1);
+    }
+    #[test]
+    fn a_passing_refusal_is_tried_again() {
+        let mut tries = 0;
+        let done = retry(
+            || {
+                tries += 1;
+                if tries < 3 { Err(std::io::ErrorKind::PermissionDenied.into()) } else { Ok(()) }
+            },
+            |e| e.kind() == std::io::ErrorKind::PermissionDenied,
+        );
+        assert!(done.is_ok() && tries == 3);
+    }
+    #[test]
+    fn a_leftover_is_in_no_save_point_or_diff_of_a_worktree() {
+        let t = tempfile::tempdir().unwrap();
+        let (repo, tree) = (t.path().join("repo"), t.path().join("tree"));
+        fs::create_dir(&repo).unwrap();
+        let git = |dir: &Path, args: &[&str]| crate::git::run(dir, args).unwrap();
+        for args in [&["init", "-q", "-b", "main"][..], &["config", "user.name", "t"], &["config", "user.email", "t@t"], &["commit", "-q", "--allow-empty", "-m", "start"]] {
+            git(&repo, args);
+        }
+        git(&repo, &["worktree", "add", "-q", "-b", "work", tree.to_str().unwrap()]);
+        replace_file(&tree.join("a.txt"), b"a").unwrap();
+        fs::write(tree.join(format!("{LEFTOVER}crashed")), "half").unwrap();
+        assert!(crate::trunk::commit_save_point(&tree, "wip: x").unwrap());
+        assert_eq!(git(&tree, &["show", "--name-only", "--format=", "HEAD"]).trim(), "a.txt");
+        assert_eq!(git(&tree, &["status", "--porcelain"]), "");
     }
     #[test]
     fn write_read_conflict() {
