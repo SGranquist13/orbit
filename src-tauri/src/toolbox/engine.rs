@@ -25,6 +25,7 @@ const PROMPT_TAIL_BYTES: usize = 6000;
 /// must not find the run still busy.
 pub fn settle(app: &AppHandle, state: &AppState, claim: Claim, mut rec: Record) {
     rec.run.updated_at = crate::db::now();
+    rec.refresh(false);
     let saved = state.db().save_toolbox_run(&rec);
     if let Err(e) = saved {
         eprintln!("could not save toolbox run {}: {e:#}", rec.run.id);

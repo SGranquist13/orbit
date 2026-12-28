@@ -1,5 +1,5 @@
 //! A toolbox run: what the window sees, what Orbit keeps to resume it, and the one-owner rule.
-use super::config::{Severity, Source, Toolbox};
+use super::config::{HandoffAction, OnFailure, Severity, Source, Toolbox};
 use super::exec::Masker;
 use crate::db::{now, Db};
 use crate::{relock, AppHandle, AppState};
@@ -160,6 +160,11 @@ pub struct ToolboxRun {
     pub files: u32,
     pub reason: Option<String>,
     pub pr_url: Option<String>,
+    /// What the user can do with the run right now; [`Record::refresh`] keeps both up to date.
+    #[serde(default)]
+    pub actions: Vec<HandoffAction>,
+    #[serde(default)]
+    pub can_resume: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -254,6 +259,34 @@ pub struct Record {
     pub internal: Internal,
 }
 
+impl Record {
+    /// A failed polish pass keeps the work that had already passed, whatever the toolbox says.
+    fn rolled_back(&self) -> bool {
+        self.run.state == RunState::Escaped && self.internal.toolbox.on_failure == OnFailure::Rollback && !self.internal.polish
+    }
+
+    pub fn resumable(&self) -> bool {
+        matches!(self.run.state, RunState::Interrupted | RunState::Stopped | RunState::Failed) || (self.run.state == RunState::Escaped && !self.rolled_back())
+    }
+
+    pub fn allows(&self, action: HandoffAction) -> bool {
+        let state = self.run.state;
+        let kept = matches!(state, RunState::Handoff | RunState::Complete | RunState::Escaped) && !self.rolled_back();
+        match action {
+            HandoffAction::DraftPr | HandoffAction::CommitLocal => kept,
+            HandoffAction::FixRemaining => state == RunState::Handoff && self.run.findings.iter().any(|f| f.status == FindingStatus::Open),
+            HandoffAction::FollowUp => matches!(state, RunState::Handoff | RunState::Complete | RunState::Escaped | RunState::Stopped | RunState::Failed),
+        }
+    }
+
+    /// Brings what the window may offer in line with the run. Nothing is offered while it is busy.
+    pub fn refresh(&mut self, busy: bool) {
+        let offered = self.internal.toolbox.handoff.actions.iter().copied().filter(|a| !busy && self.allows(*a)).collect();
+        self.run.actions = offered;
+        self.run.can_resume = !busy && self.resumable();
+    }
+}
+
 impl Db {
     pub fn save_toolbox_run(&self, rec: &Record) -> anyhow::Result<()> {
         let r = &rec.run;
@@ -295,6 +328,7 @@ impl Db {
 /// Saves the run and tells the window.
 pub fn publish(app: &AppHandle, state: &AppState, rec: &mut Record) {
     rec.run.updated_at = now();
+    rec.refresh(control(&rec.run.id).is_some());
     let saved = state.db().save_toolbox_run(rec);
     if let Err(e) = saved {
         eprintln!("could not save toolbox run {}: {e:#}", rec.run.id);

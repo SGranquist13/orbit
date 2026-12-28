@@ -430,7 +430,9 @@ async fn giving_up_can_keep_a_wip_branch_or_roll_the_runs_worktree_back() {
         if on_failure == config::OnFailure::Rollback {
             assert!(!path.join("hello.txt").exists() && git(&path, &["rev-parse", "HEAD"]) == main, "{:?}", run.reason);
             refused(toolbox::toolbox_resume(b.rig.handle(), b.rig.state_of(), run.id.clone()).await, "cannot be resumed");
+            assert!(!run.can_resume && run.actions == [HandoffAction::FollowUp], "{:?}", run.actions);
         } else {
+            assert!(run.can_resume && run.actions.contains(&HandoffAction::DraftPr), "{:?}", run.actions);
             let branch = format!("toolbox/wip-{}", &run.id[..8]);
             assert_eq!(git(&b.repo(), &["show", &format!("{branch}:hello.txt")]), "a");
             assert!(git(&b.repo(), &["log", "-1", "--format=%B", &branch]).contains("Failing command: false"));
@@ -927,8 +929,11 @@ async fn the_remaining_nits_get_one_polish_pass() {
     b.rules(reviewed(vec![nit], &["polished\n"]));
     let run = b.go().await;
     assert_eq!((run.state, run.iteration), (RunState::Handoff, 1), "{:?}", run.reason);
-    finish(&b, &run.id, HandoffAction::FixRemaining, None).await.unwrap();
+    assert!(!run.can_resume && run.actions.contains(&HandoffAction::FixRemaining), "{:?}", run.actions);
+    let started = finish(&b, &run.id, HandoffAction::FixRemaining, None).await.unwrap();
+    assert!(started.actions.is_empty(), "nothing is offered while the run works");
     let run = b.settled(&run.id).await;
+    assert!(!run.actions.contains(&HandoffAction::FixRemaining) && run.actions.contains(&HandoffAction::CommitLocal), "{:?}", run.actions);
     assert_eq!((run.state, run.iteration, run.findings[0].status), (RunState::Handoff, 2, FindingStatus::Fixed), "{:?}", run.reason);
     assert!(b.prompts().iter().any(|p| p.0.contains("## Fix pass") && p.0.contains("Spelling")));
     assert_eq!(b.reviews("security"), 2);

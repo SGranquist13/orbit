@@ -216,6 +216,8 @@ pub async fn toolbox_plan(app: AppHandle, state: State<'_, AppState>, repo_id: S
         files: 0,
         reason: None,
         pr_url: None,
+        actions: vec![],
+        can_resume: false,
         created_at: ts,
         updated_at: ts,
     };
@@ -272,7 +274,11 @@ pub fn toolbox_plan_save(app: AppHandle, state: State<AppState>, run_id: String,
 #[tauri::command]
 pub fn toolbox_runs(state: State<AppState>, repo_id: Option<String>) -> CmdResult<Vec<ToolboxRun>> {
     let list = state.db().toolbox_runs(repo_id.as_deref()).map_err(err)?;
-    Ok(list.into_iter().map(|r| r.run).collect())
+    let current = |mut rec: Record| {
+        rec.refresh(runs::control(&rec.run.id).is_some());
+        rec.run
+    };
+    Ok(list.into_iter().map(current).collect())
 }
 
 /// Stops a run. Never gated: stopping must always work.
@@ -339,12 +345,7 @@ pub async fn toolbox_resume(app: AppHandle, state: State<'_, AppState>, run_id: 
     let state: AppState = state.inner().clone();
     let (claim, mut rec) = own(&state, &run_id)?;
     gate(&state, &rec.run.repo_id, "resuming a run").map_err(err)?;
-    let resumable = match rec.run.state {
-        RunState::Interrupted | RunState::Stopped | RunState::Failed => true,
-        RunState::Escaped => rec.internal.toolbox.on_failure != config::OnFailure::Rollback,
-        _ => false,
-    };
-    if !resumable {
+    if !rec.resumable() {
         return Err("This run cannot be resumed. Plan the task again.".into());
     }
     idle_workspace(&state, &rec)?;
@@ -393,16 +394,11 @@ pub async fn toolbox_finish(app: AppHandle, state: State<'_, AppState>, run_id: 
         return Err(format!("Keep it under {TASK_BYTES} characters."));
     }
     let state_now = rec.run.state;
-    // A rolled-back run has nothing to ship.
-    let kept = state_now == RunState::Handoff
-        || state_now == RunState::Complete
-        || (state_now == RunState::Escaped && (rec.internal.toolbox.on_failure != config::OnFailure::Rollback || rec.internal.polish));
-    let allowed = match action {
-        HandoffAction::DraftPr | HandoffAction::CommitLocal => kept,
-        HandoffAction::FixRemaining => state_now == RunState::Handoff,
-        HandoffAction::FollowUp => kept || matches!(state_now, RunState::Stopped | RunState::Failed | RunState::Escaped),
-    };
-    if !allowed {
+    let left = rec.run.findings.iter().any(|f| f.status == runs::FindingStatus::Open);
+    if action == HandoffAction::FixRemaining && rec.run.state == RunState::Handoff && !left {
+        return Err("No findings remain.".into());
+    }
+    if !rec.allows(action) {
         return Err("That action is not available for this run as it stands.".into());
     }
     idle_workspace(&state, &rec)?;
@@ -411,6 +407,7 @@ pub async fn toolbox_finish(app: AppHandle, state: State<'_, AppState>, run_id: 
             let result = finish::commit_local(&state, &rec, text).await?;
             rec.run.state = RunState::Complete;
             rec.run.reason = Some(result);
+            rec.refresh(false);
             let run = rec.run.clone();
             engine::settle(&app, &state, claim, rec);
             Ok(run)
@@ -423,9 +420,6 @@ pub async fn toolbox_finish(app: AppHandle, state: State<'_, AppState>, run_id: 
             Ok(run)
         }
         HandoffAction::FixRemaining => {
-            if !rec.run.findings.iter().any(|f| f.status == runs::FindingStatus::Open) {
-                return Err("No findings remain.".into());
-            }
             fresh_allowance(&mut rec);
             rec.internal.polish = true;
             rec.internal.next = runs::Step::Implement;
