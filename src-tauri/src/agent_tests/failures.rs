@@ -85,3 +85,28 @@ async fn a_new_workspace_opens_when_its_first_message_cannot_be_delivered() {
     let events = rig.state.db().events(&ws.id).unwrap();
     assert!(events.iter().any(|e| matches!(e.event, AgentEvent::TurnCompleted { is_error: true, .. })), "{events:#?}");
 }
+
+/// An error here reads as "not sent", and the user sends it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delivered_message_is_not_reported_as_unsent_when_its_status_cannot_be_written() {
+    if !node_present() {
+        return;
+    }
+    let rig = Rig::new(true);
+    let toasts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = toasts.clone();
+    rig.app.listen("app-error", move |e| seen.lock().unwrap().push(serde_json::from_str(e.payload()).unwrap()));
+    let statuses: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = statuses.clone();
+    rig.app.listen("workspace", move |e| {
+        let payload: Value = serde_json::from_str(e.payload()).unwrap();
+        seen.lock().unwrap().push(payload["status"].as_str().unwrap_or_default().to_string());
+    });
+    rig.state.db().conn.execute_batch("CREATE TRIGGER no_status BEFORE UPDATE OF status ON workspaces BEGIN SELECT RAISE(ABORT, 'disk full'); END").unwrap();
+    let sent = crate::send(&rig.handle(), &rig.state, &rig.ws, "hello".into(), None, "hello".into());
+    assert!(sent.is_ok(), "{sent:?}");
+    rig.turn_end(1).await;
+    rig.until("the finished status", || statuses.lock().unwrap().last().is_some_and(|s| s == "done")).await;
+    assert!(toasts.lock().unwrap().iter().any(|t| t.contains("don’t send it again")), "{:?}", toasts.lock().unwrap());
+    rig.close().await;
+}

@@ -303,11 +303,11 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
             AgentEvent::TurnStarted => updated = db.set_status(ws_id, "running").ok(),
             AgentEvent::TurnCompleted { is_error, interrupted, .. } => {
                 let status = if *interrupted { "idle" } else if *is_error { "error" } else { "done" };
-                updated = db.set_status(ws_id, status).ok()
+                updated = finished_status(&db, ws_id, status);
             }
             AgentEvent::Exited { .. } => {
                 let status = db.workspace(ws_id).map(|w| w.status).unwrap_or_default();
-                updated = db.set_status(ws_id, if status == "running" { "error" } else { &status }).ok();
+                updated = finished_status(&db, ws_id, if status == "running" { "error" } else { &status });
             }
             _ => {}
         }
@@ -368,6 +368,12 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
     drop(completion_guard);
     if let Some(changed) = preview_changed { preview::after_turn(app, state, ws_id, changed, seq); }
     if ends_turn { toolbox::turn_over(ws_id); }
+}
+
+/// Stores how a turn ended. When that cannot be written the window is still told, or it would show
+/// the chat as running for ever.
+fn finished_status(db: &db::Db, ws_id: &str, status: &str) -> Option<Workspace> {
+    db.set_status(ws_id, status).ok().or_else(|| db.workspace(ws_id).ok().map(|w| Workspace { status: status.into(), ..w }))
 }
 
 /// Something an integration was asked to post did not arrive: a line in the workspace's chat, once
@@ -1386,10 +1392,28 @@ fn deliver_message(app: &AppHandle, state: &AppState, ws: &Workspace, payload: S
             anyhow::bail!("The agent stopped before it got your message. Send it again.");
         }
     }
-    state.db().set_setting(&format!("rewind_note:{id}"), "")?;
-    let ws = state.db().set_status(id, "running")?;
-    emit_workspace(app, &ws);
+    record_delivery(app, state, ws);
     Ok(())
+}
+
+/// What is written down once the agent has the message. A failure here is said on its own: returned
+/// as the send's error it would read as "not sent", and the user would send it twice.
+fn record_delivery(app: &AppHandle, state: &AppState, ws: &Workspace) {
+    let cleared = state.db().set_setting(&format!("rewind_note:{}", ws.id), "");
+    let marked = state.db().set_status(&ws.id, "running");
+    let failure = match marked {
+        Ok(updated) => {
+            emit_workspace(app, &updated);
+            cleared.err()
+        }
+        Err(e) => {
+            emit_workspace(app, &Workspace { status: "running".into(), ..ws.clone() });
+            Some(e)
+        }
+    };
+    if let Some(e) = failure {
+        let _ = app.emit("app-error", format!("The agent has your message, so don’t send it again. Orbit couldn’t record that: {e}"));
+    }
 }
 
 /// Async so agent processes are spawned inside the Tokio runtime.
@@ -1649,8 +1673,11 @@ async fn compact_session(app: AppHandle, state: State<'_, AppState>, id: String)
     // Claude runs `/compact` as a turn (status follows its events); Codex's compaction has no
     // turn/started, so only mark Claude as running.
     if ws.agent == "claude" {
-        let ws = state.db().set_status(&id, "running").map_err(err)?;
-        emit_workspace(&app, &ws);
+        let marked = state.db().set_status(&id, "running");
+        match marked {
+            Ok(updated) => emit_workspace(&app, &updated),
+            Err(_) => emit_workspace(&app, &Workspace { status: "running".into(), ..ws.clone() }),
+        }
     }
     Ok(())
 }
