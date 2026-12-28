@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 pub fn initialize(c: &Connection) -> anyhow::Result<bool> {
     c.execute_batch("CREATE TABLE IF NOT EXISTS transcript_index(seq INTEGER PRIMARY KEY, workspace_id TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS transcript_index_workspace ON transcript_index(workspace_id);
         CREATE TABLE IF NOT EXISTS transcript_backfill(id INTEGER PRIMARY KEY CHECK(id=1), seq INTEGER NOT NULL);
         INSERT OR IGNORE INTO transcript_backfill VALUES(1,0);")?;
     // Probe the linked SQLite, rather than trusting a compile option string.

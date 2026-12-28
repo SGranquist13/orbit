@@ -47,7 +47,7 @@ fn is_crash_line(label: &str) -> bool {
 }
 
 /// Notes every internal error in the diagnostics log. The error ends only the task it happened in.
-pub fn watch_internal_errors(home: &Path) {
+pub fn watch_internal_errors(home: &Path, app: crate::AppHandle) {
     let home = home.to_path_buf();
     let usual = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -57,6 +57,12 @@ pub fn watch_internal_errors(home: &Path) {
             let _ = write_line(&home, &crash_line(at.file(), at.line()));
         }
         usual(info);
+        // From another thread: this one may hold what sending the event needs.
+        let app = app.clone();
+        let _ = std::thread::Builder::new().spawn(move || {
+            use tauri::Emitter;
+            let _ = app.emit("app-error", "Orbit hit an internal error and stopped what it was doing. If something stays busy, restart Orbit. Settings > Storage > Copy diagnostics shows where it happened.");
+        });
     }));
 }
 

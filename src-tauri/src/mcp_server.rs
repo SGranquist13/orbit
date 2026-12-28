@@ -480,12 +480,12 @@ pub async fn apply(app: &AppHandle, state: &AppState) -> CmdResult<()> {
     apply_locked(app, state).await
 }
 async fn apply_locked(app: &AppHandle, state: &AppState) -> CmdResult<()> {
-    let old = service().running.lock().unwrap().take();
+    let old = crate::relock(&service().running).take();
     if let Some(old) = old {
         old.stop().await;
     }
     let settings = state.settings();
-    *service().error.lock().unwrap() = None;
+    *crate::relock(&service().error) = None;
     if !settings.mcp_server {
         return Ok(());
     }
@@ -496,12 +496,12 @@ async fn apply_locked(app: &AppHandle, state: &AppState) -> CmdResult<()> {
     let result = start(settings.mcp_server_port, token(state)?, backend).await;
     match result {
         Ok(server) => {
-            *service().running.lock().unwrap() = Some(server);
+            *crate::relock(&service().running) = Some(server);
             Ok(())
         }
         Err(e) => {
             let message = format!("MCP server: {e}{}", crate::port_hint(&e.to_string()));
-            *service().error.lock().unwrap() = Some(message.clone());
+            *crate::relock(&service().error) = Some(message.clone());
             Err(message)
         }
     }
@@ -509,13 +509,10 @@ async fn apply_locked(app: &AppHandle, state: &AppState) -> CmdResult<()> {
 #[tauri::command]
 pub fn mcp_server_status(state: State<AppState>) -> CmdResult<Value> {
     let token = token(&state)?;
-    let addr = service()
-        .running
-        .lock()
-        .unwrap()
+    let addr = crate::relock(&service().running)
         .as_ref()
         .map(|r| r.addr.to_string());
-    let error = service().error.lock().unwrap().clone();
+    let error = crate::relock(&service().error).clone();
     Ok(json!({"token":token,"address":addr,"error":error}))
 }
 #[tauri::command]

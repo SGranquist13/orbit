@@ -154,14 +154,14 @@ export default function App() {
       )}
 
       {paletteOpen && <ErrorBoundary quiet name="Search"><Palette /></ErrorBoundary>}
-      <ErrorBoundary quiet name="ShareRun"><ShareRun /></ErrorBoundary>
-      <ErrorBoundary quiet name="TrustDialog"><TrustDialog /></ErrorBoundary>
-      <ErrorBoundary quiet name="Postmortem"><Postmortem /></ErrorBoundary>
-      <ErrorBoundary quiet name="ReleasePanel"><ReleasePanel /></ErrorBoundary>
+      <ErrorBoundary quiet name="The share dialog"><ShareRun /></ErrorBoundary>
+      <ErrorBoundary quiet name="The trust dialog"><TrustDialog /></ErrorBoundary>
+      <ErrorBoundary quiet name="The postmortem"><Postmortem /></ErrorBoundary>
+      <ErrorBoundary quiet name="The release panel"><ReleasePanel /></ErrorBoundary>
       {ticketOpen && <Lazy name="New ticket" fallback={null}><NewTicket /></Lazy>}
       {chordHint && <div role="status" className="fixed bottom-2 left-2 z-[70] rounded-[4px] border border-line bg-raised px-3 py-2 font-sans text-[12px] text-mute">{chordHint}</div>}
-      <ErrorBoundary quiet name="VoiceSetup"><VoiceSetup /></ErrorBoundary>
-      <ErrorBoundary quiet name="BulkBar"><BulkBar /></ErrorBoundary>
+      <ErrorBoundary quiet name="Voice setup"><VoiceSetup /></ErrorBoundary>
+      <ErrorBoundary quiet name="The selection bar"><BulkBar /></ErrorBoundary>
       <ErrorToast />
     </div>
   );

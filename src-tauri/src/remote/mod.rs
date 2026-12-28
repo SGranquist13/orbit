@@ -226,19 +226,19 @@ pub async fn apply(app: &AppHandle, state: &AppState) {
     let b = bridge();
     let _op = b.op.lock().await;
     let want = s.remote_enabled.then_some(s.remote_port);
-    let current = b.running.lock().unwrap().as_ref().map(|(p, _)| *p);
-    if current == want && (want.is_some() || b.error.lock().unwrap().is_none()) {
+    let current = crate::relock(&b.running).as_ref().map(|(p, _)| *p);
+    if current == want && (want.is_some() || crate::relock(&b.error).is_none()) {
         return;
     }
     // Dropping the old server stops it and closes its sockets.
-    let old = b.running.lock().unwrap().take();
+    let old = crate::relock(&b.running).take();
     drop(old);
-    *b.error.lock().unwrap() = None;
+    *crate::relock(&b.error) = None;
     let Some(port) = want else { return };
     let cfg = ServerConfig {
         keypair: match orbit_keypair(state) {
             Ok(k) => k,
-            Err(e) => { *b.error.lock().unwrap() = Some(e); return; }
+            Err(e) => { *crate::relock(&b.error) = Some(e); return; }
         },
         name: machine_name(),
         version: env!("CARGO_PKG_VERSION").to_string(),
@@ -247,8 +247,8 @@ pub async fn apply(app: &AppHandle, state: &AppState) {
     };
     let backend = Arc::new(OrbitBackend { app: app.clone(), state: state.clone() });
     match server::start(cfg, backend, b.hub.clone()).await {
-        Ok(srv) => *b.running.lock().unwrap() = Some((port, srv)),
-        Err(e) => *b.error.lock().unwrap() = Some(format!("Could not listen on port {port}: {e}{}", crate::port_hint(&e.to_string()))),
+        Ok(srv) => *crate::relock(&b.running) = Some((port, srv)),
+        Err(e) => *crate::relock(&b.error) = Some(format!("Could not listen on port {port}: {e}{}", crate::port_hint(&e.to_string()))),
     }
 }
 
@@ -310,15 +310,15 @@ pub struct RemotePairing {
 #[tauri::command]
 pub fn remote_status(state: State<AppState>) -> RemoteStatus {
     let b = bridge();
-    let running = b.running.lock().unwrap().as_ref().map(|(p, _)| *p);
+    let running = crate::relock(&b.running).as_ref().map(|(p, _)| *p);
     let port = running.unwrap_or_else(|| state.settings().remote_port);
-    let error = b.error.lock().unwrap().clone();
+    let error = crate::relock(&b.error).clone();
     RemoteStatus { running: running.is_some(), port, addresses: local_addresses(), error }
 }
 
 #[tauri::command]
 pub fn remote_pairing(state: State<AppState>) -> CmdResult<RemotePairing> {
-    let port = bridge().running.lock().unwrap().as_ref().map(|(p, _)| *p).ok_or("Turn on \"Allow phone connections\" first")?;
+    let port = crate::relock(&bridge().running).as_ref().map(|(p, _)| *p).ok_or("Turn on \"Allow phone connections\" first")?;
     let hosts = local_addresses();
     if hosts.is_empty() {
         return Err("No network address found for this computer".into());

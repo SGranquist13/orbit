@@ -152,11 +152,11 @@ pub fn allowed_terminal(state: &AppState, cwd: &str) -> Result<PathBuf, String> 
     Ok(cwd)
 }
 
-/// Takes a project out of Orbit: its archived chats, backlog, routines and settings go, the repository,
+/// Takes a project out of Orbit: its archived chats, backlog, routines, notes and settings go, the repository,
 /// its branches and any worktree folder still on disk stay. Refused while it has open chats, so nothing
 /// running or unsaved can be lost.
 #[tauri::command]
-pub async fn remove_repo(state: tauri::State<'_, crate::AppState>, repo_id: String) -> crate::CmdResult<()> {
+pub async fn remove_repo(app: crate::AppHandle, state: tauri::State<'_, crate::AppState>, repo_id: String) -> crate::CmdResult<()> {
     let (repo, chats) = {
         // One lock for the check and the removal: no chat can open in between.
         let db = state.db();
@@ -171,12 +171,14 @@ pub async fn remove_repo(state: tauri::State<'_, crate::AppState>, repo_id: Stri
     // No longer a project, so nothing it configures may run until it is added and trusted again.
     crate::git::distrust(Path::new(&repo.path));
     sync_git(&state);
-    crate::code::pty::close_under(Path::new(&repo.path));
+    crate::code::pty::close_untrusted(&state);
+    let _ = std::fs::remove_file(crate::memory::path(&state.home, &crate::memory::Scope::Repo(repo_id)));
     for id in &chats {
         for dir in [crate::images::images_dir(&state.home), crate::images::files_dir(&state.home)] {
             let _ = std::fs::remove_dir_all(dir.join(id));
         }
     }
+    let _ = tauri::Emitter::emit(&app, "routines-changed", ());
     Ok(())
 }
 
@@ -314,7 +316,7 @@ mod tests {
     #[test]
     fn removing_a_project_keeps_its_folder_and_refuses_with_open_chats() {
         let rig = crate::agent_tests::Rig::new(true);
-        let remove = || tauri::async_runtime::block_on(remove_repo(rig.state_of(), "r".into()));
+        let remove = || tauri::async_runtime::block_on(remove_repo(rig.handle(), rig.state_of(), "r".into()));
         let error = remove().unwrap_err();
         assert!(error.contains("1 open chat"), "{error}");
         assert_eq!(rig.state.db().repos().unwrap().len(), 1, "nothing was removed");

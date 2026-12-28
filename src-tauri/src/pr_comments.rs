@@ -175,13 +175,13 @@ fn viewer(cwd: &Path) -> Result<String> {
             return Ok(v.trim().to_string());
         }
     }
-    let cached = VIEWER.lock().unwrap().clone();
+    let cached = crate::relock(&VIEWER).clone();
     if let Some(v) = cached {
         return Ok(v);
     }
     let login = crate::git::exec("gh", cwd, &["api", "user", "--jq", ".login"])?;
     anyhow::ensure!(!login.is_empty(), "gh returned no login");
-    *VIEWER.lock().unwrap() = Some(login.clone());
+    *crate::relock(&VIEWER) = Some(login.clone());
     Ok(login)
 }
 
@@ -207,7 +207,7 @@ pub fn observe(app: &AppHandle, state: &AppState, id: &str, pr: &PrStatus) {
         return;
     }
     {
-        let mut last = LAST_CHECK.lock().unwrap();
+        let mut last = crate::relock(&LAST_CHECK);
         if last.get(id).is_some_and(|t| t.elapsed() < MIN_INTERVAL) {
             return;
         }
@@ -259,10 +259,10 @@ fn start_run(app: &AppHandle, state: &AppState, id: &str, repo: &str, number: u6
     crate::toolbox::admit(id)?;
     let ws = state.db().set_comments_state(id, newest(threads), Some(0), Some(None))?;
     crate::emit_workspace(app, &ws);
-    RUNS.lock().unwrap().insert(id.to_string(), Run { repo: repo.to_string(), pr_number: number, threads: threads.iter().map(|t| t.id.clone()).collect() });
+    crate::relock(&RUNS).insert(id.to_string(), Run { repo: repo.to_string(), pr_number: number, threads: threads.iter().map(|t| t.id.clone()).collect() });
     let args = address_args(threads);
     if let Err(e) = crate::run_skill_marked(app, state, id, SKILL, &display_text(threads.len()), &args, Some(ORBIT_SKILL)) {
-        RUNS.lock().unwrap().remove(id);
+        crate::relock(&RUNS).remove(id);
         bail!(e);
     }
     Ok(())
@@ -270,7 +270,7 @@ fn start_run(app: &AppHandle, state: &AppState, id: &str, repo: &str, number: u6
 
 /// Hook for `TurnCompleted`: reports a finished run once, from a fresh look at the threads.
 pub fn finish_turn(app: &AppHandle, state: &AppState, id: &str, is_error: bool, interrupted: bool) {
-    let run = RUNS.lock().unwrap().remove(id);
+    let run = crate::relock(&RUNS).remove(id);
     let Some(run) = run else { return };
     if is_error || interrupted {
         return;

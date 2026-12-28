@@ -10,7 +10,7 @@ It is a preview. Read the diff before you ship it: a run with no findings is not
 2. Open **Agent Toolbox** in the sidebar and choose **New run**.
 3. Pick the project, describe the task and choose **Plan**. Orbit suggests a toolbox from what it finds in the repository: .NET, TypeScript or JavaScript, Rust, Python, or a generic one.
 4. Read the plan. You can edit it. Nothing has been changed yet.
-5. Choose **Implement plan**. The run works in its own copy of the repository (a git worktree), so you can keep working in yours.
+5. Choose **Implement plan**. The run works in its own copy of the repository (a git worktree), so you can keep working in yours. It starts from the project's base branch: uncommitted work and other branches are not included.
 6. When it finishes, the card shows the changes, the test result and what the reviewers left open. Choose **Open draft PR**, **Commit on this computer**, fix what is left, or ask for a follow-up.
 
 **Stop** ends the agents and everything they started. A run that was stopped, or cut off because Orbit closed, can be resumed from the stage it was in.
@@ -28,8 +28,9 @@ From a project chat, the same steps are:
 | Stage | What happens |
 |---|---|
 | Plan | A read-only agent reads the code and writes the plan. The run then waits for you. |
-| Implement | An agent makes the change in the run's worktree. |
-| Setup and tests | Your commands run in order. If one fails, the reviewers are skipped and the failure goes back to the agent. |
+| Setup | Your setup commands run in the run's worktree. If one fails the run ends, and you can resume it once the cause is fixed. |
+| Implement | An agent makes the change. |
+| Tests | Your test commands run in order. If one fails, the reviewers are skipped and the failure goes back to the agent. |
 | Review | One read-only reviewer for each lane, side by side. Each sees the plan and the diff, not the chat. |
 | Fix | Findings above your threshold go back to the agent, then tests and review run again. |
 
@@ -47,7 +48,7 @@ A misspelled or unknown key is reported, not silently skipped.
 
 ## Cost
 
-Every pass is one coding turn plus one review for each lane that runs, on your own Claude or Codex plan. New toolboxes have four of the eight built-in lanes on: correctness, security, test coverage and codebase standards. Turn on the others where they earn their cost. After a fix, only the lanes that reported something run again, and correctness when source files changed, unless you choose a full review.
+Every pass is one coding turn plus one review for each lane that runs, on your own Claude or Codex plan. New toolboxes have four of the eight built-in lanes on: correctness, security, test coverage and codebase standards. Turn on the others where they earn their cost. After a fix, only the lanes with a finding above your threshold run again, and correctness when source files changed, unless you choose a full review.
 
 The token limit is checked between steps, so one agent turn can go past it.
 

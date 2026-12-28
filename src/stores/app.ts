@@ -43,6 +43,7 @@ import type { ReviewState, UpdateStatus } from "../lib/ipc";
 import { confirmTakeover } from "./toolbox";
 import { NOT_SENT } from "../lib/toolbox/takeover";
 import { confirmAction } from "../lib/confirm";
+import { samePath } from "../lib/code/agentEdits";
 import { applyUsage } from "../lib/usage";
 
 export type RoutinesTab = "routines" | "backlog";
@@ -638,10 +639,17 @@ export const useApp = create<AppState>((set, get) => ({
       get().setError(`${repo.name} has ${open === 1 ? "1 open chat" : `${open} open chats`}. Archive ${open === 1 ? "it" : "them"} first, then remove the project.`);
       return;
     }
-    if (!await confirmAction(`Remove ${repo.name} from Orbit?\n\nIts archived chats, backlog, routines and project settings in Orbit are deleted. The repository, its branches and any files on disk stay.`, "Remove project")) return;
+    if (!await confirmAction(`Remove ${repo.name} from Orbit?\n\nIts archived chats, backlog, routines, project notes and settings in Orbit are deleted. The repository, its branches and any files on disk stay.`, "Remove project")) return;
     try {
+      // Unsaved edits could not be saved once Orbit no longer knows the folder.
+      const { useCode } = await import("./code");
+      const roots = () => useCode.getState().roots.filter((r) => samePath(r.path, repo.path));
+      for (const root of roots()) await useCode.getState().closeRoot(root.path);
+      if (roots().length) return;
       await api.removeRepo(repoId);
-      set((s) => ({ repos: s.repos.filter((r) => r.id !== repoId) }));
+      set((s) => ({ repos: s.repos.filter((r) => r.id !== repoId), backlogRepo: s.backlogRepo === repoId ? null : s.backlogRepo, selectedRoutine: null }));
+      const { useMemory } = await import("./memory");
+      if (useMemory.getState().scope === repoId) useMemory.getState().selectScope(null);
       const { useToolbox } = await import("./toolbox");
       useToolbox.setState((s) => ({ runs: Object.fromEntries(Object.entries(s.runs).filter(([, r]) => r.repoId !== repoId)) }));
     } catch (e) {

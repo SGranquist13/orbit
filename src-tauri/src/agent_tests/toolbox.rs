@@ -580,6 +580,21 @@ pub(super) async fn crash_and_restart(b: &Bench, id: &str) -> ToolboxRun {
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
+async fn an_internal_error_in_a_run_shows_it_interrupted_at_once() {
+    let Some(b) = loop_bench(&["true"], |_| {}) else { return };
+    let run = b.plan("Add a file").await;
+    let mut rec = b.rig.state.db().toolbox_run(&run.id).unwrap();
+    rec.run.state = RunState::Implementing;
+    b.rig.state.db().save_toolbox_run(&rec).unwrap();
+    toolbox::launch(&b.rig.handle(), &b.rig.state, run.id.clone(), async { panic!("on purpose") });
+    b.rig.until("the run to be marked", || b.run(&run.id).state == RunState::Interrupted).await;
+    let now = b.settled(&run.id).await;
+    assert_eq!((now.state, now.resume_from), (RunState::Interrupted, Some(RunState::Implementing)));
+    assert!(now.reason.unwrap().contains("internal error") && now.can_resume);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_crash_in_any_stage_is_recovered_and_resumed_from_that_stage() {
     for stage in ["planning", "setup", "implement", "test"] {
         let Some(mut b) = loop_bench(&["test -f hello.txt"], |_| {}) else { return };

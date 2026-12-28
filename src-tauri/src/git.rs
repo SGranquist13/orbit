@@ -79,17 +79,38 @@ fn canonical(path: &Path) -> PathBuf {
     dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Replaces the list (see `trust::sync_git`). A folder that is only being looked at stays untrusted
-/// until it is listed itself, so another change meanwhile cannot lift that.
+/// Replaces the list (see `trust::sync_git`). The folder of a removed project stays untrusted until it is
+/// listed again.
 pub fn set_projects(projects: Vec<(PathBuf, bool)>) {
     let mut projects: Vec<(PathBuf, bool)> = projects.into_iter().map(|(p, trusted)| (canonical(&p), trusted)).collect();
     let mut current = PROJECTS.write().unwrap_or_else(|p| p.into_inner());
-    let looking: Vec<_> = current.iter().filter(|(p, trusted)| !*trusted && !projects.iter().any(|(q, _)| q == p) && p.exists()).cloned().collect();
-    projects.extend(looking);
+    let removed: Vec<_> = current.iter().filter(|(p, trusted)| !*trusted && !projects.iter().any(|(q, _)| q == p) && p.exists()).cloned().collect();
+    projects.extend(removed);
     *current = projects;
 }
 
-/// Treats `path` as untrusted until it is listed: for looking at a folder being added.
+/// Folders being added. Kept apart from the list, so a change to that meanwhile cannot lift them.
+static LOOKING: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Holds a folder untrusted while it is being looked at.
+pub struct Looking(PathBuf);
+
+impl Drop for Looking {
+    fn drop(&mut self) {
+        let mut all = crate::relock(&LOOKING);
+        if let Some(at) = all.iter().position(|p| *p == self.0) {
+            all.swap_remove(at);
+        }
+    }
+}
+
+pub fn look_at(path: &Path) -> Looking {
+    let path = canonical(path);
+    crate::relock(&LOOKING).push(path.clone());
+    Looking(path)
+}
+
+/// Treats `path` as untrusted until it is listed.
 pub fn distrust(path: &Path) {
     let path = canonical(path);
     PROJECTS.write().unwrap_or_else(|p| p.into_inner()).push((path, false));
@@ -97,7 +118,8 @@ pub fn distrust(path: &Path) {
 
 /// The deepest listed folder containing `cwd` decides. Folders Orbit does not list are left alone.
 fn is_untrusted(cwd: &Path) -> bool {
-    let projects = PROJECTS.read().unwrap_or_else(|p| p.into_inner());
+    let mut projects = PROJECTS.read().unwrap_or_else(|p| p.into_inner()).clone();
+    projects.extend(crate::relock(&LOOKING).iter().map(|p| (p.clone(), false)));
     if projects.iter().all(|(_, trusted)| *trusted) {
         return false;
     }

@@ -240,15 +240,19 @@ pub(crate) fn start(app: AppHandle, state: AppState) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(FIRST_CHECK).await;
         loop {
-            if current_gate(&state) == Gate::Ready {
-                match check(&app, &state).await {
-                    Ok(Some(found)) => {
-                        let _ = app.emit("update-found", found);
+            let (app, state) = (app.clone(), state.clone());
+            crate::contained(async move {
+                if current_gate(&state) == Gate::Ready {
+                    match check(&app, &state).await {
+                        Ok(Some(found)) => {
+                            let _ = app.emit("update-found", found);
+                        }
+                        Ok(None) => {}
+                        Err(_) => diagnostics::update_check_failed(&state.home),
                     }
-                    Ok(None) => {}
-                    Err(_) => diagnostics::update_check_failed(&state.home),
                 }
-            }
+            })
+            .await;
             tokio::time::sleep(CHECK_EVERY).await;
         }
     });

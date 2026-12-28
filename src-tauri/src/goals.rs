@@ -379,25 +379,19 @@ struct Stage {
 }
 static STAGES: LazyLock<Mutex<HashMap<String, Stage>>> = LazyLock::new(Default::default);
 fn generation(id: &str) -> u64 {
-    STAGES
-        .lock()
-        .unwrap()
+    crate::relock(&STAGES)
         .get(id)
         .map(|s| s.generation)
         .unwrap_or(0)
 }
 fn invalidate(id: &str) {
-    STAGES
-        .lock()
-        .unwrap()
+    crate::relock(&STAGES)
         .entry(id.into())
         .or_default()
         .generation += 1;
 }
 pub fn owns_turn(id: &str) -> bool {
-    STAGES
-        .lock()
-        .unwrap()
+    crate::relock(&STAGES)
         .get(id)
         .is_some_and(|s| s.waiting && s.goal_id.is_some())
 }
@@ -480,7 +474,7 @@ pub fn on_event(app: &AppHandle, state: &AppState, id: &str, event: &AgentEvent)
                 None
             };
             let baseline = workspace.map(|ws| snapshot(&ws.path)).unwrap_or(0);
-            let mut all = STAGES.lock().unwrap();
+            let mut all = crate::relock(&STAGES);
             let stage = all.entry(id.into()).or_default();
             // A steer takes over the in-flight turn; its final Usage still belongs to this goal.
             if goal.is_some() || !stage.waiting {
@@ -531,7 +525,7 @@ fn record_signature(history: &mut Vec<TurnSig>, sig: TurnSig) {
 pub fn after_turn(app: &AppHandle, state: &AppState, id: &str) {
     let _operation = crate::rewind::operation_lock(id);
     let owned = {
-        let mut all = STAGES.lock().unwrap();
+        let mut all = crate::relock(&STAGES);
         let Some(stage) = all.get_mut(id).filter(|s| s.waiting) else {
             return;
         };
@@ -610,9 +604,7 @@ fn run_turn(app: &AppHandle, state: &AppState, mut g: Goal, events: Vec<AgentEve
             return Ok(());
         }
         let changed = snapshot(&ws.path)
-            != STAGES
-                .lock()
-                .unwrap()
+            != crate::relock(&STAGES)
                 .get(&g.workspace_id)
                 .map(|s| s.baseline)
                 .unwrap_or(0);
@@ -986,7 +978,7 @@ pub(crate) fn resume_inner(
     } else if !owns_turn(&g.workspace_id) {
         // Resume may be requested during a user-owned turn. Its completion advances the loop.
         let baseline = snapshot(&ws.path);
-        let mut all = STAGES.lock().unwrap();
+        let mut all = crate::relock(&STAGES);
         let stage = all.entry(g.workspace_id.clone()).or_default();
         stage.goal_id = Some(g.id.clone());
         stage.waiting = true;
@@ -1468,11 +1460,11 @@ mod tests {
         let epoch = generation(id);
         invalidate(id);
         assert_ne!(epoch, generation(id));
-        STAGES.lock().unwrap().get_mut(id).unwrap().goal_id = Some("g".into());
+        crate::relock(&STAGES).get_mut(id).unwrap().goal_id = Some("g".into());
         assert!(!owns_turn(id));
-        STAGES.lock().unwrap().get_mut(id).unwrap().waiting = true;
+        crate::relock(&STAGES).get_mut(id).unwrap().waiting = true;
         assert!(owns_turn(id));
-        STAGES.lock().unwrap().remove(id);
+        crate::relock(&STAGES).remove(id);
     }
 
     #[test]

@@ -116,7 +116,7 @@ pub fn on_event(state: &AppState, id: &str, event: &AgentEvent) {
         event,
         AgentEvent::TurnStarted | AgentEvent::TurnCompleted { .. }
     ) {
-        let mut all = WORKSPACES.lock().unwrap();
+        let mut all = crate::relock(&WORKSPACES);
         let entry = all.entry(id.into()).or_default();
         entry.generation += 1;
         entry.pending = None;
@@ -127,7 +127,7 @@ pub fn on_event(state: &AppState, id: &str, event: &AgentEvent) {
         let ws = enabled.then(|| state.db().workspace(id).ok()).flatten();
         let head =
             ws.and_then(|ws| crate::git::run(Path::new(&ws.path), &["rev-parse", "HEAD"]).ok());
-        let mut all = WORKSPACES.lock().unwrap();
+        let mut all = crate::relock(&WORKSPACES);
         let entry = all.entry(id.into()).or_default();
         entry.generation += 1;
         entry.pending = None;
@@ -139,9 +139,7 @@ pub fn on_event(state: &AppState, id: &str, event: &AgentEvent) {
 }
 
 pub fn generation(id: &str) -> u64 {
-    WORKSPACES
-        .lock()
-        .unwrap()
+    crate::relock(&WORKSPACES)
         .get(id)
         .map(|s| s.generation)
         .unwrap_or(0)
@@ -163,7 +161,7 @@ pub fn after_turn(
     // Turn checks run on this PC; skipped for remote workspaces in this Preview.
     let remote = state.db().workspace(id).map(|w| crate::targets::refuses(&w, crate::agent::transport::Feature::TurnChecks)).unwrap_or(false);
     if remote { return; }
-    let mut all = WORKSPACES.lock().unwrap();
+    let mut all = crate::relock(&WORKSPACES);
     let entry = all.entry(id.into()).or_default();
     if entry.generation != generation {
         return;
@@ -191,7 +189,7 @@ pub fn after_turn(
     let (app, state, id) = (app.clone(), state.clone(), id.to_string());
     tauri::async_runtime::spawn_blocking(move || loop {
         let job = {
-            let mut all = WORKSPACES.lock().unwrap();
+            let mut all = crate::relock(&WORKSPACES);
             let entry = all.get_mut(&id).unwrap();
             match entry.pending.take() {
                 Some(job) => job,
@@ -201,14 +199,13 @@ pub fn after_turn(
                 }
             }
         };
-        run_job(&app, &state, &id, job);
+        // An internal error ends this check, not every later one of the chat.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_job(&app, &state, &id, job)));
     });
 }
 
 fn current(id: &str, generation: u64) -> bool {
-    WORKSPACES
-        .lock()
-        .unwrap()
+    crate::relock(&WORKSPACES)
         .get(id)
         .is_some_and(|s| s.generation == generation)
 }
@@ -255,7 +252,7 @@ fn run_job(app: &AppHandle, state: &AppState, id: &str, job: Job) {
         return;
     }
     let max = settings.turn_check_retries as u32;
-    let attempts = WORKSPACES.lock().unwrap().get(id).unwrap().attempts;
+    let attempts = crate::relock(&WORKSPACES).get(id).unwrap().attempts;
     {
         let _operation = crate::rewind::operation_lock(id);
         if !current(id, job.generation) {
@@ -331,7 +328,7 @@ fn run_job(app: &AppHandle, state: &AppState, id: &str, job: Job) {
         crate::emit_workspace(app, &ws);
     }
     if action == Action::SendFix {
-        WORKSPACES.lock().unwrap().get_mut(id).unwrap().attempts = attempt;
+        crate::relock(&WORKSPACES).get_mut(id).unwrap().attempts = attempt;
         let prompt = fix_prompt(&command, &tail, attempt, settings.turn_check_retries as u32);
         if crate::send(
             app,

@@ -1612,6 +1612,10 @@ impl Db {
             let rows = stmt.query_map([], |r| r.get(0))?;
             rows.collect::<Result<_, _>>()?
         };
+        for id in &ws_ids {
+            tx.execute("DELETE FROM settings WHERE key IN ('postmortem:' || ?1, 'insights_pr:' || ?1, 'rewind_note:' || ?1)", [id])?;
+        }
+        tx.execute("DELETE FROM routine_runs WHERE routine_id IN (SELECT id FROM routines WHERE repo_id = ?1)", [repo_id])?;
         tx.execute("DELETE FROM orchestration_parts WHERE orchestration_id IN (SELECT id FROM orchestrations WHERE repo_id = ?1)", [repo_id])?;
         for table in &tables {
             let cols: Vec<String> = {

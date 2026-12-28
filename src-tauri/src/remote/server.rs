@@ -103,13 +103,13 @@ impl Hub {
     pub fn new_pairing_ttl(&self, ttl: Duration) -> (String, i64) {
         let code = b64u(&random_bytes::<16>());
         let expires_at_ms = now_ms() + ttl.as_millis() as i64;
-        *self.pairing.lock().unwrap() = Some(Pairing { code: code.clone(), expires: Instant::now() + ttl });
+        *crate::relock(&self.pairing) = Some(Pairing { code: code.clone(), expires: Instant::now() + ttl });
         (code, expires_at_ms)
     }
 
     /// Consumes the code if it is the current one. Errors are protocol codes.
     fn take_pairing(&self, code: &str) -> Result<(), &'static str> {
-        let mut slot = self.pairing.lock().unwrap();
+        let mut slot = crate::relock(&self.pairing);
         match slot.as_ref() {
             Some(p) if p.code == code => {
                 let expired = Instant::now() >= p.expires;
@@ -126,7 +126,7 @@ impl Hub {
 
     /// Read-modify-write on the persisted device list, serialized across connections.
     pub fn mutate_devices<R>(&self, backend: &dyn Backend, f: impl FnOnce(&mut Vec<Device>) -> R) -> R {
-        let _g = self.devices_lock.lock().unwrap();
+        let _g = crate::relock(&self.devices_lock);
         let mut list = backend.devices();
         let r = f(&mut list);
         backend.save_devices(&list);

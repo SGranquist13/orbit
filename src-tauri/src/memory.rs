@@ -270,6 +270,10 @@ pub fn memory_set(
     text: String,
 ) -> CmdResult<()> {
     let scope = Scope::parse(&scope, repo_id.as_deref()).map_err(err)?;
+    if let Some(repo) = &repo_id {
+        // Notes of a removed project would never be read again.
+        state.db().repo(repo).map_err(|_| "That project is no longer in Orbit, so its notes were not saved.")?;
+    }
     {
         let _edit = crate::relock(&EDIT);
         write(&state.home, &scope, &text).map_err(err)?;

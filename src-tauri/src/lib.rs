@@ -85,6 +85,11 @@ fn err(e: impl std::fmt::Display) -> String {
     format!("{e:#}")
 }
 
+/// One round of a background loop. An internal error ends that round, not the loop.
+pub(crate) async fn contained(round: impl std::future::Future<Output = ()> + Send + 'static) {
+    let _ = tauri::async_runtime::spawn(round).await;
+}
+
 /// Locks a mutex even if a panicking thread poisoned it: one panic must not brick every command.
 pub(crate) fn relock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
@@ -625,7 +630,18 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: 
                 return;
             }
             let exited = matches!(ev, AgentEvent::Exited { .. });
-            on_session_event(&app2, &state2, &id, generation, ev);
+            let handled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| on_session_event(&app2, &state2, &id, generation, ev)));
+            if let Err(panic) = handled {
+                if !exited {
+                    // Ends the session's task, which comes back here with Exited.
+                    std::panic::resume_unwind(panic);
+                }
+                // Even that failed: at least the chat must not look as if it were working.
+                let marked = state2.db().set_status(&id, "error");
+                if let Ok(ws) = marked {
+                    emit_workspace(&app2, &ws);
+                }
+            }
             if exited {
                 // Only forget this session if it is still the current one: a restarted or reset
                 // workspace may already have a newer session that must keep running.
@@ -677,33 +693,35 @@ async fn add_repo(state: State<'_, AppState>, path: String) -> CmdResult<Repo> {
 
 async fn add_repo_at(state: &AppState, path: String) -> CmdResult<Repo> {
     // git runs off the main thread; the db lock is only taken afterwards.
-    let repo = tauri::async_runtime::spawn_blocking(move || -> CmdResult<Repo> {
+    let repo = tauri::async_runtime::spawn_blocking(move || -> CmdResult<(Repo, [git::Looking; 2])> {
         if !git::git_available() {
             return Err(git::not_installed("git").replace("`git` is not installed", "Git is not installed"));
         }
         // Inspected as untrusted: nothing its configuration names may run.
-        git::distrust(Path::new(&path));
+        let picked = git::look_at(Path::new(&path));
         let top = git::toplevel(Path::new(&path)).map_err(|e| unreadable_repo(&path, &format!("{e:#}")))?;
-        git::distrust(&top);
+        let held = [picked, git::look_at(&top)];
         let name = top.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
-        Ok(Repo {
+        let repo = Repo {
             id: uuid::Uuid::new_v4().to_string(),
             name,
             base_branch: git::default_branch(&top),
             path: top.to_string_lossy().to_string(),
             trusted: false,
-        })
+        };
+        Ok((repo, held))
     })
     .await;
-    let added = repo.map_err(err).and_then(|r| r).and_then(|repo| {
+    let (repo, _held) = repo.map_err(err)??;
+    let added = (|| {
         let db = state.db();
         if let Some(existing) = db.repos().map_err(err)?.into_iter().find(|r| r.path == repo.path) {
             return Ok(existing);
         }
         db.insert_repo(&repo).map_err(err)?;
         Ok(repo)
-    });
-    // Also on failure, so that a trusted folder looked at above is trusted again.
+    })();
+    // Listed before `_held` lets go of the folder.
     trust::sync_git(state);
     added
 }
@@ -2360,7 +2378,7 @@ pub fn run() {
                 eprintln!("failed to install shipkit: {e}");
             }
             diagnostics::startup(&home);
-            diagnostics::watch_internal_errors(&home);
+            diagnostics::watch_internal_errors(&home, app.handle().clone());
             mcp::sweep_configs(&home);
             let rate_limits = Mutex::new(usage::RateLimitStore::load(&db));
             let state: AppState = Arc::new(Inner { db: Mutex::new(db), rate_limits, sessions: Mutex::default(), role_notices: Mutex::default(), home });

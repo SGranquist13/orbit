@@ -288,7 +288,7 @@ pub async fn toolbox_plan(app: AppHandle, state: State<'_, AppState>, repo_id: S
     let claim = runs::claim(&rec.run.id, Some(&ws.id))?;
     runs::publish(&app, &state, &mut rec);
     let started = rec.run.clone();
-    launch(claim.run_id.clone(), engine::plan(app, state, claim, rec));
+    launch(&app.clone(), &state.clone(), claim.run_id.clone(), engine::plan(app, state, claim, rec));
     Ok(started)
 }
 
@@ -407,7 +407,7 @@ fn start(app: AppHandle, state: AppState, claim: runs::Claim, rec: &mut Record) 
     rec.run.state = RunState::Preflight;
     (rec.run.resume_from, rec.run.reason) = (None, None);
     runs::publish(&app, &state, rec);
-    launch(claim.run_id.clone(), engine::drive(app, state, claim, rec.clone()));
+    launch(&app.clone(), &state.clone(), claim.run_id.clone(), engine::drive(app, state, claim, rec.clone()));
 }
 
 /// Picks up a run that was interrupted, stopped or failed, or gives one that gave up a further
@@ -425,7 +425,7 @@ pub async fn toolbox_resume(app: AppHandle, state: State<'_, AppState>, run_id: 
         rec.run.state = RunState::Planning;
         (rec.run.resume_from, rec.run.reason) = (None, None);
         runs::publish(&app, &state, &mut rec);
-        launch(claim.run_id.clone(), engine::plan(app, state, claim, rec));
+        launch(&app.clone(), &state.clone(), claim.run_id.clone(), engine::plan(app, state, claim, rec));
         return Ok(());
     }
     if rec.run.resume_from == Some(RunState::AwaitingApproval) {
@@ -489,7 +489,7 @@ pub async fn toolbox_finish(app: AppHandle, state: State<'_, AppState>, run_id: 
             rec.run.shipping = true;
             runs::publish(&app, &state, &mut rec);
             let run = rec.run.clone();
-            launch(claim.run_id.clone(), finish::draft_pr(app, state, claim, rec, state_now));
+            launch(&app.clone(), &state.clone(), claim.run_id.clone(), finish::draft_pr(app, state, claim, rec, state_now));
             Ok(run)
         }
         HandoffAction::FixRemaining => {
@@ -518,15 +518,31 @@ pub async fn toolbox_finish(app: AppHandle, state: State<'_, AppState>, run_id: 
 // ---- hooks ----
 
 #[cfg(test)]
-static TASKS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, tauri::async_runtime::JoinHandle<()>>>> =
+static TASKS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>>> =
     std::sync::LazyLock::new(Default::default);
 
-fn launch(_run_id: String, work: impl std::future::Future<Output = ()> + Send + 'static) {
+pub(crate) fn launch(app: &AppHandle, state: &AppState, run_id: String, work: impl std::future::Future<Output = ()> + Send + 'static) {
     let task = tauri::async_runtime::spawn(work);
     #[cfg(test)]
-    relock(&TASKS).insert(_run_id, task);
-    #[cfg(not(test))]
-    drop(task);
+    let task = {
+        let abort = task.inner().abort_handle();
+        relock(&TASKS).insert(run_id.clone(), abort);
+        task
+    };
+    let (app, state) = (app.clone(), state.clone());
+    tauri::async_runtime::spawn(async move {
+        let failed = matches!(task.await, Err(tauri::Error::JoinError(e)) if e.is_panic());
+        if !failed {
+            return;
+        }
+        let Ok(rec) = state.db().toolbox_run(&run_id) else { return };
+        // The agent of the turn that was cut off must not go on writing.
+        let session = rec.run.workspace_id.as_ref().and_then(|ws| state.sessions_lock().remove(ws));
+        if let Some(session) = session {
+            session.shutdown().await;
+        }
+        recover_run(&app, &state, rec, "Orbit hit an internal error while this run was working. Resume to continue from the same stage.");
+    });
 }
 
 /// Tests only: ends the run's task as a crash would, saving nothing and running no teardown.
@@ -713,33 +729,38 @@ pub fn mask_event(workspace_id: &str, event: AgentEvent) -> AgentEvent {
 
 /// At startup: whatever was being worked on was cut off. Owed teardowns run in the background.
 pub fn recover(app: &AppHandle, state: &AppState) {
+    // Taken first: the loop's own body needs the database.
     let runs = state.db().toolbox_runs(None).unwrap_or_default();
-    for mut rec in runs {
-        let cut_off = rec.run.state.working();
-        if !cut_off && !rec.internal.teardown_owed && !rec.run.shipping {
-            continue;
-        }
-        let Ok(claim) = runs::claim(&rec.run.id, rec.run.workspace_id.as_deref()) else { continue };
-        if cut_off {
-            rec.run.resume_from = Some(rec.run.state);
-            rec.run.state = RunState::Interrupted;
-            rec.run.reason = Some("Orbit closed while this run was working. Resume to continue from the same stage.".into());
-            for lane in &mut rec.run.lanes {
-                if matches!(lane.status, runs::LaneStatus::Queued | runs::LaneStatus::Running) {
-                    lane.status = runs::LaneStatus::Skipped;
-                }
+    for rec in runs {
+        recover_run(app, state, rec, "Orbit closed while this run was working. Resume to continue from the same stage.");
+    }
+}
+
+fn recover_run(app: &AppHandle, state: &AppState, mut rec: Record, reason: &str) {
+    let cut_off = rec.run.state.working();
+    if !cut_off && !rec.internal.teardown_owed && !rec.run.shipping {
+        return;
+    }
+    let Ok(claim) = runs::claim(&rec.run.id, rec.run.workspace_id.as_deref()) else { return };
+    if cut_off {
+        rec.run.resume_from = Some(rec.run.state);
+        rec.run.state = RunState::Interrupted;
+        rec.run.reason = Some(reason.into());
+        for lane in &mut rec.run.lanes {
+            if matches!(lane.status, runs::LaneStatus::Queued | runs::LaneStatus::Running) {
+                lane.status = runs::LaneStatus::Skipped;
             }
         }
-        if rec.run.shipping {
-            lost_shipping(&mut rec);
-        }
-        // Saved now, so the window never shows a run as working when nothing is.
-        if rec.internal.teardown_owed {
-            runs::publish(app, state, &mut rec);
-            tauri::async_runtime::spawn(engine::teardown_after_restart(app.clone(), state.clone(), claim, rec));
-        } else {
-            engine::settle(app, state, claim, rec);
-        }
+    }
+    if rec.run.shipping {
+        lost_shipping(&mut rec);
+    }
+    // Saved now, so the window never shows a run as working when nothing is.
+    if rec.internal.teardown_owed {
+        runs::publish(app, state, &mut rec);
+        tauri::async_runtime::spawn(engine::teardown_after_restart(app.clone(), state.clone(), claim, rec));
+    } else {
+        engine::settle(app, state, claim, rec);
     }
 }
 

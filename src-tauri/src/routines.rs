@@ -468,9 +468,12 @@ pub fn start(app: AppHandle, state: AppState) {
         let _ = state.db().fail_stale_runs(db::now(), "Orbit closed during the run");
         crate::backlog::init(&state);
         loop {
-            crate::insights::digest_tick(&app, &state).await;
-            tick(&app, &state).await;
-            crate::backlog::pickup(&app, &state).await;
+            let (a, s) = (app.clone(), state.clone());
+            crate::contained(async move { crate::insights::digest_tick(&a, &s).await }).await;
+            let (a, s) = (app.clone(), state.clone());
+            crate::contained(async move { tick(&a, &s).await }).await;
+            let (a, s) = (app.clone(), state.clone());
+            crate::contained(async move { crate::backlog::pickup(&a, &s).await; }).await;
             tokio::time::sleep(std::time::Duration::from_secs(TICK_SECS)).await;
         }
     });

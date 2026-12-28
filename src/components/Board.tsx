@@ -38,7 +38,9 @@ export function Board() {
   // Toolbox runs feed reasonOf.
   const toolboxRuns = useToolbox((s) => s.runs);
   const bulk = useApp((s) => s.bulk);
-  const [repoId, setRepoId] = useState<string>("");
+  const [chosenRepo, setRepoId] = useState<string>("");
+  // The filter of a project that has since been removed no longer applies.
+  const repoId = useApp((s) => s.repos.some((r) => r.id === chosenRepo)) ? chosenRepo : "";
   const [backlog, setBacklog] = useState<BacklogItem[]>([]);
   const [archived, setArchived] = useState<Workspace[]>([]);
   const [backlogReady, setBacklogReady] = useState(false);

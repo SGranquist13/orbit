@@ -449,12 +449,15 @@ pub fn start(app: AppHandle, state: AppState) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(20)).await;
         loop {
-            let repos = state.db().repos().unwrap_or_default();
-            for r in repos {
-                sync_repo(&app, &state, &r.id, &[], None).await;
-            }
-            crate::forecast::refresh(&app, &state).await;
-            crate::deps::sweep(&app, &state);
+            let (app, state_now) = (app.clone(), state.clone());
+            crate::contained(async move {
+                let repos = state_now.db().repos().unwrap_or_default();
+                for r in repos {
+                    sync_repo(&app, &state_now, &r.id, &[], None).await;
+                }
+                crate::forecast::refresh(&app, &state_now).await;
+                crate::deps::sweep(&app, &state_now);
+            }).await;
             let minutes = state.settings().sync_interval_minutes.max(1) as u64;
             tokio::time::sleep(Duration::from_secs(minutes * 60)).await;
         }
