@@ -80,9 +80,9 @@ pub fn on_turn_completed(state: &AppState, ws: Option<&Workspace>, is_error: boo
     #[cfg(debug_assertions)]
     if std::env::var_os("ORBIT_TEST_EXPO_URL").is_some() {
         devices.push(Device { id: "e2e".into(), name: "E2E".into(), public_key: String::new(),
-            push_token: Some("ExponentPushToken[e2e]".into()), paired_at: 0, last_seen_at: 0 });
+            push_token: Some("ExponentPushToken[e2e]".into()), paired_at: 0, last_seen_at: 0, push_error: None });
     }
-    push::notify_turn_done(devices, ws, is_error, error);
+    push::notify_turn_done(devices, ws, is_error, error, push_report(state));
 }
 
 /// An agent is waiting for an approval: the phone gets a notification (no protocol change).
@@ -91,7 +91,15 @@ pub fn on_approval(state: &AppState, ws: &Workspace) {
     if !(s.remote_enabled && s.remote_push) {
         return;
     }
-    push::notify_approval(load_devices(state), ws);
+    push::notify_approval(load_devices(state), ws, push_report(state));
+}
+
+/// Keeps each phone's last push failure for Settings > Mobile.
+fn push_report(state: &AppState) -> push::Report {
+    let store = DeviceStore(state.clone());
+    Arc::new(move |id: &str, token: &str, result| {
+        bridge().hub.mutate_devices(&store, |list| push::record(list, id, token, &result, server::now_ms()));
+    })
 }
 
 // ---- persistence ----

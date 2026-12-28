@@ -32,6 +32,15 @@ pub struct Device {
     pub push_token: Option<String>,
     pub paired_at: i64,
     pub last_seen_at: i64,
+    /// The last notification that did not arrive; cleared by the next one that does.
+    #[serde(default)]
+    pub push_error: Option<PushError>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PushError {
+    pub at: i64,
+    pub message: String,
 }
 
 /// Orbit-specific half of the bridge.
@@ -353,6 +362,10 @@ fn register_push(backend: &dyn Backend, hub: &Hub, device_id: &str, params: &Val
     };
     let found = hub.mutate_devices(backend, |list| match list.iter_mut().find(|d| d.id == device_id) {
         Some(d) => {
+            // A new token (or none) makes an old failure moot; the same one does not.
+            if d.push_token != token {
+                d.push_error = None;
+            }
             d.push_token = token;
             true
         }
@@ -410,7 +423,7 @@ async fn handshake(ws: &mut Ws, cfg: &ServerConfig, backend: &dyn Backend, hub: 
                 .map(|d| d.id.clone())
                 .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
             list.retain(|d| d.id != id);
-            let device = Device { id, name, public_key: pk_b64.clone(), push_token: None, paired_at: now, last_seen_at: now };
+            let device = Device { id, name, public_key: pk_b64.clone(), push_token: None, paired_at: now, last_seen_at: now, push_error: None };
             list.push(device.clone());
             device
         });
@@ -609,6 +622,19 @@ mod tests {
         assert_eq!(got[&3]["ok"], true);
         assert_eq!(r.backend.devices()[0].push_token.as_deref(), Some("ExponentPushToken[abc]"));
         assert!(r.backend.devices()[0].last_seen_at >= saved[0].last_seen_at);
+    }
+
+    #[test]
+    fn registering_a_new_token_clears_the_old_failure() {
+        let failed = Device { id: "d".into(), name: "n".into(), public_key: "pk".into(), push_token: Some("a".into()),
+            paired_at: 0, last_seen_at: 0, push_error: Some(PushError { at: 1, message: "m".into() }) };
+        let backend = Fake::default();
+        backend.save_devices(&[failed]);
+        let hub = Hub::new();
+        register_push(&backend, &hub, "d", &json!({ "token": "a" })).unwrap();
+        assert!(backend.devices()[0].push_error.is_some());
+        register_push(&backend, &hub, "d", &json!({ "token": "b" })).unwrap();
+        assert!(backend.devices()[0].push_error.is_none());
     }
 
     #[tokio::test]

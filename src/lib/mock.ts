@@ -528,6 +528,8 @@ function mockCompact(id: string) {
 
 let remoteDevices: RemoteDevice[] = [
   { id: "dev-1", name: "Alex's iPhone", publicKey: "mock", pushToken: "ExponentPushToken[mock]", pairedAt: Date.now() - 3 * 86_400_000, lastSeenAt: Date.now() - 4 * 60_000 },
+  { id: "dev-2", name: "Old iPad", publicKey: "mock2", pushToken: null, pairedAt: Date.now() - 40 * 86_400_000, lastSeenAt: Date.now() - 9 * 86_400_000,
+    pushError: { at: Date.now() - 2 * 3_600_000, message: "This phone no longer accepts notifications. Open Orbit on the phone and turn notifications on again." } },
 ];
 
 /** A fake, non-scannable QR-like grid so the pairing panel has something to show in the mock. */

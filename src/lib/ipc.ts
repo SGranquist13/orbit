@@ -886,6 +886,8 @@ export interface RemoteDevice {
   pushToken: string | null;
   pairedAt: number;
   lastSeenAt: number;
+  /** The last notification that did not arrive; cleared by the next one that does. */
+  pushError?: { at: number; message: string } | null;
 }
 
 /** Output of `environment_info`: each tool is probed independently, so any may be missing. */

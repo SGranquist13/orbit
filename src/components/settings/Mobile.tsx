@@ -6,6 +6,11 @@ import { useApp } from "../../stores/app";
 import { Button } from "../ui";
 import { Dot, Row, SubHeading, TextInput, Toggle, save, useSettings } from "./controls";
 
+const ago = (at: number) => {
+  const t = timeAgo(at);
+  return t === "now" ? "just now" : `${t} ago`;
+};
+
 function useCountdown(expiresAt: number | null) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -181,6 +186,11 @@ export function Mobile() {
                 Last seen {timeAgo(d.lastSeenAt)} · paired {new Date(d.pairedAt).toLocaleDateString()}
                 {d.pushToken ? " · notifications on" : ""}
               </span>
+              {d.pushError && (
+                <span className="selectable block leading-relaxed text-[11.5px] text-bad">
+                  Last notification failed {ago(d.pushError.at)}. {d.pushError.message}
+                </span>
+              )}
             </span>
             <Button variant="outline" onClick={() => void revoke(d)}>
               Revoke
