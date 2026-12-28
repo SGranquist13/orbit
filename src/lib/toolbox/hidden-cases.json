@@ -1,0 +1,237 @@
+[
+ {
+  "name": "plain command",
+  "text": "cargo test --locked",
+  "hidden": null
+ },
+ {
+  "name": "tabs and line ends",
+  "text": "a\tb\r\nc",
+  "hidden": null
+ },
+ {
+  "name": "U+0007",
+  "text": "ab\u0007c",
+  "hidden": "U+0007@3"
+ },
+ {
+  "name": "U+00AD",
+  "text": "ab\u00adc",
+  "hidden": "U+00AD@3"
+ },
+ {
+  "name": "U+034F",
+  "text": "ab\u034fc",
+  "hidden": "U+034F@3"
+ },
+ {
+  "name": "U+180B",
+  "text": "ab\u180bc",
+  "hidden": "U+180B@3"
+ },
+ {
+  "name": "U+180D",
+  "text": "ab\u180dc",
+  "hidden": "U+180D@3"
+ },
+ {
+  "name": "U+180E",
+  "text": "ab\u180ec",
+  "hidden": "U+180E@3"
+ },
+ {
+  "name": "U+180F",
+  "text": "ab\u180fc",
+  "hidden": "U+180F@3"
+ },
+ {
+  "name": "U+200B",
+  "text": "ab\u200bc",
+  "hidden": "U+200B@3"
+ },
+ {
+  "name": "U+200E",
+  "text": "ab\u200ec",
+  "hidden": "U+200E@3"
+ },
+ {
+  "name": "U+202E",
+  "text": "ab\u202ec",
+  "hidden": "U+202E@3"
+ },
+ {
+  "name": "U+2028",
+  "text": "ab\u2028c",
+  "hidden": "U+2028@3"
+ },
+ {
+  "name": "U+2029",
+  "text": "ab\u2029c",
+  "hidden": "U+2029@3"
+ },
+ {
+  "name": "U+2066",
+  "text": "ab\u2066c",
+  "hidden": "U+2066@3"
+ },
+ {
+  "name": "U+2800",
+  "text": "ab\u2800c",
+  "hidden": "U+2800@3"
+ },
+ {
+  "name": "U+3164",
+  "text": "ab\u3164c",
+  "hidden": "U+3164@3"
+ },
+ {
+  "name": "U+FE00",
+  "text": "ab\ufe00c",
+  "hidden": "U+FE00@3"
+ },
+ {
+  "name": "U+FE0E",
+  "text": "ab\ufe0ec",
+  "hidden": "U+FE0E@3"
+ },
+ {
+  "name": "U+FEFF",
+  "text": "ab\ufeffc",
+  "hidden": "U+FEFF@3"
+ },
+ {
+  "name": "U+FFF9",
+  "text": "ab\ufff9c",
+  "hidden": "U+FFF9@3"
+ },
+ {
+  "name": "U+FFFB",
+  "text": "ab\ufffbc",
+  "hidden": "U+FFFB@3"
+ },
+ {
+  "name": "U+1BCA0",
+  "text": "ab\ud82f\udca0c",
+  "hidden": "U+1BCA0@3"
+ },
+ {
+  "name": "U+1BCA3",
+  "text": "ab\ud82f\udca3c",
+  "hidden": "U+1BCA3@3"
+ },
+ {
+  "name": "U+1D173",
+  "text": "ab\ud834\udd73c",
+  "hidden": "U+1D173@3"
+ },
+ {
+  "name": "U+1D17A",
+  "text": "ab\ud834\udd7ac",
+  "hidden": "U+1D17A@3"
+ },
+ {
+  "name": "U+E0041",
+  "text": "ab\udb40\udc41c",
+  "hidden": "U+E0041@3"
+ },
+ {
+  "name": "U+E0100",
+  "text": "ab\udb40\udd00c",
+  "hidden": "U+E0100@3"
+ },
+ {
+  "name": "U+E01EF",
+  "text": "ab\udb40\uddefc",
+  "hidden": "U+E01EF@3"
+ },
+ {
+  "name": "position counts characters, not UTF-16 units",
+  "text": "\ud83d\ude00 \u200b",
+  "hidden": "U+200B@3"
+ },
+ {
+  "name": "emoji presentation selector",
+  "text": "echo \u2764\ufe0f",
+  "hidden": null
+ },
+ {
+  "name": "keycap",
+  "text": "1\ufe0f\u20e3",
+  "hidden": null
+ },
+ {
+  "name": "selector after a letter",
+  "text": "a\ufe0f",
+  "hidden": "U+FE0F@2"
+ },
+ {
+  "name": "selector after a digit that is not a keycap",
+  "text": "1\ufe0f",
+  "hidden": "U+FE0F@2"
+ },
+ {
+  "name": "joined emoji",
+  "text": "\ud83d\udc69\u200d\ud83d\udcbb",
+  "hidden": null
+ },
+ {
+  "name": "joined emoji after a selector",
+  "text": "\ud83c\udff3\ufe0f\u200d\ud83c\udf08",
+  "hidden": null
+ },
+ {
+  "name": "joined emoji after a skin tone",
+  "text": "\ud83d\udc69\ud83c\udffd\u200d\ud83d\udcbb",
+  "hidden": null
+ },
+ {
+  "name": "joiner after emoji before text",
+  "text": "\ud83d\udc69\u200dx",
+  "hidden": "U+200D@2"
+ },
+ {
+  "name": "joiner between Latin letters",
+  "text": "r\u200dm",
+  "hidden": "U+200D@2"
+ },
+ {
+  "name": "non-joiner between Latin letters",
+  "text": "r\u200cm",
+  "hidden": "U+200C@2"
+ },
+ {
+  "name": "Persian non-joiner",
+  "text": "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
+  "hidden": null
+ },
+ {
+  "name": "Arabic non-joiner after a vowel mark",
+  "text": "\u0628\u064e\u200c\u0628",
+  "hidden": null
+ },
+ {
+  "name": "Devanagari joiner after a virama",
+  "text": "\u0915\u094d\u200d\u0937",
+  "hidden": null
+ },
+ {
+  "name": "Sinhala joiner",
+  "text": "\u0dc1\u0dca\u200d\u0dbb\u0dd3",
+  "hidden": null
+ },
+ {
+  "name": "non-joiner at the end of Arabic",
+  "text": "\u0628\u200c",
+  "hidden": "U+200C@2"
+ },
+ {
+  "name": "non-joiner between Arabic and Latin",
+  "text": "\u0628\u200cx",
+  "hidden": "U+200C@2"
+ },
+ {
+  "name": "two non-joiners",
+  "text": "\u0628\u200c\u200c\u0628",
+  "hidden": "U+200C@2"
+ }
+]

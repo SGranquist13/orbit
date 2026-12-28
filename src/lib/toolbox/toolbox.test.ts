@@ -3,6 +3,8 @@ import { afterSave } from "./draft";
 import { asUser, NOT_SENT, TOOLBOX_BUSY } from "./takeover";
 import { hasHidden, visible } from "./visible";
 import { describe, expect, test } from "bun:test";
+import hiddenCases from "./hidden-cases.json";
+import { firstHidden } from "./visible";
 import type { ToolboxRun } from "../ipc";
 import { fromDraft, isDirty, sectionOf, toDraft, copyOf } from "./draft";
 import { createToolboxMock, mockPlan, mockTemplates } from "./mock";
@@ -245,4 +247,8 @@ test("New chat refuses a /toolbox command that would drop something chosen", () 
   expect(droppedByToolbox(none)).toBeNull();
   expect(droppedByToolbox({ ...none, image: true })).toContain("the pasted image");
   expect(droppedByToolbox({ ...none, remote: true, attempts: 3, after: true })).toContain("the remote target, several attempts, \"start after\"");
+});
+
+test("the window marks the same hidden characters the backend refuses", () => {
+  for (const c of hiddenCases) expect([c.name, firstHidden(c.text)]).toEqual([c.name, c.hidden]);
 });

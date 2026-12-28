@@ -7,7 +7,9 @@ use crate::agent::AgentKind;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
+use regex::Regex;
 use std::io::Read;
+use std::sync::LazyLock;
 use std::path::{Component, Path};
 
 /// Largest YAML document accepted, from a file or from the import box.
@@ -361,8 +363,8 @@ pub fn validate(t: &Toolbox) -> Vec<String> {
             out.push(format!("{what}: use at most 20 commands."));
         }
         for command in list {
-            if let Some(c) = command.chars().find(|c| hidden(*c)) {
-                out.push(format!("{what}: a command has a hidden character (U+{:04X}), so it may not run as it reads. Type it again.", u32::from(c)));
+            if let Some((at, c)) = hidden(command) {
+                out.push(format!("{what}: a command has a hidden character, U+{:04X} at position {at}, so it may not run as it reads. Delete that character.", u32::from(c)));
             } else if command.trim().is_empty() {
                 out.push(format!("{what}: remove the empty command."));
             } else if command.contains(['\n', '\r', '\0']) || command.len() > 2000 {
@@ -409,14 +411,34 @@ pub fn validate(t: &Toolbox) -> Vec<String> {
     out
 }
 
-/// Characters that draw nothing or reorder what is around them: a command holding one can read as
-/// something else than what runs. The window escapes the same set (`lib/toolbox/visible.ts`).
-pub fn hidden(c: char) -> bool {
-    matches!(c,
-        '\0'..='\u{8}' | '\u{b}'..='\u{c}' | '\u{e}'..='\u{1f}' | '\u{7f}'..='\u{9f}'
-        | '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180e}'
-        | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
-        | '\u{3164}' | '\u{feff}' | '\u{ffa0}' | '\u{e0000}'..='\u{e007f}')
+/// The first character that draws nothing or reorders what is around it, with its place counted from
+/// one: a command holding one can read as something else than what runs. Emoji and scripts that need
+/// joiners keep theirs. The window marks the same ones (`lib/toolbox/visible.ts`); both are tested
+/// against `lib/toolbox/hidden-cases.json`.
+pub fn hidden(text: &str) -> Option<(usize, char)> {
+    static EMOJI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\p{Extended_Pictographic}$").unwrap());
+    static JOINING: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^[[\p{scx=Arabic}\p{scx=Syriac}\p{scx=Nko}\p{scx=Devanagari}\p{scx=Bengali}\p{scx=Gurmukhi}\p{scx=Gujarati}\p{scx=Oriya}\p{scx=Tamil}\p{scx=Telugu}\p{scx=Kannada}\p{scx=Malayalam}\p{scx=Sinhala}\p{scx=Myanmar}\p{scx=Khmer}]&&[\p{L}\p{M}]]$").unwrap()
+    });
+    let chars: Vec<char> = text.chars().collect();
+    let is = |set: &Regex, c: Option<char>| c.is_some_and(|c| set.is_match(c.encode_utf8(&mut [0; 4])));
+    let found = chars.iter().enumerate().find(|&(i, &c)| {
+        let (before, after) = (i.checked_sub(1).map(|j| chars[j]), chars.get(i + 1).copied());
+        match c {
+            '\u{fe0f}' => !(is(&EMOJI, before) || before.is_some_and(|b| b.is_ascii_digit() || b == '#' || b == '*') && after == Some('\u{20e3}')),
+            '\u{200c}' | '\u{200d}' => {
+                let emoji = c == '\u{200d}' && is(&EMOJI, after) && (is(&EMOJI, before) || matches!(before, Some('\u{fe0f}' | '\u{1f3fb}'..='\u{1f3ff}')));
+                !(emoji || is(&JOINING, before) && is(&JOINING, after))
+            }
+            _ => matches!(c,
+                '\0'..='\u{8}' | '\u{b}'..='\u{c}' | '\u{e}'..='\u{1f}' | '\u{7f}'..='\u{9f}'
+                | '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}'
+                | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{2800}'
+                | '\u{3164}' | '\u{fe00}'..='\u{fe0e}' | '\u{feff}' | '\u{ffa0}' | '\u{fff9}'..='\u{fffb}'
+                | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e007f}' | '\u{e0100}'..='\u{e01ef}'),
+        }
+    });
+    found.map(|(i, &c)| (i + 1, c))
 }
 
 // ---- YAML ----
@@ -860,6 +882,15 @@ mod tests {
             t.environment.test = vec![format!("make {c}test")];
             let problems = validate(&t);
             assert!(problems.iter().any(|p| p.contains("hidden character")), "{c:?}: {problems:?}");
+        }
+    }
+
+    #[test]
+    fn hidden_characters_are_the_ones_the_window_marks() {
+        let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!("../../../src/lib/toolbox/hidden-cases.json")).unwrap();
+        for case in cases {
+            let found = hidden(case["text"].as_str().unwrap()).map(|(at, c)| format!("U+{:04X}@{at}", u32::from(c)));
+            assert_eq!(found.as_deref(), case["hidden"].as_str(), "{}", case["name"]);
         }
     }
 
