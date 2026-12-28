@@ -264,6 +264,12 @@ impl SessionHandle {
     pub fn send(&self, cmd: Command) -> bool {
         self.tx.send(cmd).is_ok()
     }
+
+    /// Ends the session and waits until its process tree has gone (bounded).
+    pub async fn shutdown(&self) {
+        self.send(Command::Shutdown);
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(10), self.tx.closed()).await;
+    }
 }
 
 pub fn spawn(cfg: SessionConfig, generation: u64, sink: EventSink) -> anyhow::Result<SessionHandle> {

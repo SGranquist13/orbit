@@ -366,7 +366,7 @@ pub async fn turn(cx: &mut Ctx, rec: &mut Record, message: Message) -> Stage<Tur
                 // Ends the agent's process tree, and the turn if it would not stop.
                 let taken = cx.state.sessions_lock().remove(&id);
                 if let Some(s) = taken {
-                    s.send(Command::Shutdown);
+                    s.shutdown().await;
                 }
                 let stuck = cx.state.db().workspace(&id).is_ok_and(|w| w.status == "running");
                 if stuck {
@@ -504,7 +504,11 @@ async fn preflight(cx: &mut Ctx, rec: &mut Record) -> Stage<()> {
             let control = cx.control.clone();
             let note = tokio::select! {
                 note = gate.wait() => note,
-                why = control.stop_requested() => return Err(End::Cancelled(why)),
+                why = control.stop_requested() => {
+                    // The script goes too, before the run lets go of the folder.
+                    setup::cancel(&cx.workspace_id).await;
+                    return Err(End::Cancelled(why));
+                }
             };
             if !note.trim().is_empty() {
                 cx.say(&note);
@@ -859,11 +863,12 @@ pub async fn drive(app: AppHandle, state: AppState, claim: Claim, mut rec: Recor
     let end = stages(&mut cx, &mut rec).await.expect_err("the loop only ends by returning an end");
     drop(watchdog);
     let stopped_in = rec.run.state;
-    // Stop means nothing of the run is left running, the implementer's idle session included.
-    if matches!(end, End::Cancelled(why) if why != Cancel::TookOver) {
+    // Anything but a finished run or a takeover: nothing the agent started may still be writing when
+    // teardown runs or the changes are kept or rolled back.
+    if !matches!(end, End::Handoff | End::Cancelled(Cancel::TookOver)) {
         let taken = cx.state.sessions_lock().remove(&cx.workspace_id);
         if let Some(s) = taken {
-            s.send(Command::Shutdown);
+            s.shutdown().await;
         }
     }
     let problems = teardown(&mut cx, &mut rec).await;

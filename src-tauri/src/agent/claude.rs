@@ -621,7 +621,9 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
     for (k, v) in local_env(&cfg) {
         cmd.env(k, v);
     }
+    super::job::Tree::prepare(&mut cmd);
     let mut child = process::spawn(&mut cmd)?;
+    let tree = super::job::Tree::of(&child);
     let mut stdin = child.stdin.take().expect("piped stdin");
     let stdout = child.stdout.take().expect("piped stdout");
     let stderr = child.stderr.take().expect("piped stderr");
@@ -699,6 +701,8 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
                 }
             }
         };
+        // Whatever the agent started goes with it, and before anyone is told it has gone.
+        drop(tree);
         while let Ok(line) = err_rx.try_recv() {
             push_tail(&mut tail, line);
         }

@@ -3,11 +3,12 @@
 // an optional `fake-codex.json` in the working folder changes the rest: {"fail": "initialize" | "thread" | "turn"}
 // refuses that step, {"stubborn": true} keeps running after its input closes.
 // `{"script": "<folder>"}` answers from `<folder>/rules.json` instead: the first rule whose `match` is in the
-// prompt (and has `times` left) may `write` files, `approve` (ask to run that command), `quit` cleanly, `hang`, `crash`, `fail`, `delay`,
+// prompt (and has `times` left) may `write` files, `approve` (ask to run that command), `quit` cleanly, start a `child` (pid written to that file), `hang`, `crash`, `fail`, `delay`,
 // report `tokens` or `reply`. Prompts go to `<folder>/prompts.jsonl`.
 // Everything received is appended to `codex-received.jsonl` there, and the process id to `codex-pid`.
 import { appendFileSync, closeSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
 const options = existsSync("fake-codex.json") ? JSON.parse(readFileSync("fake-codex.json", "utf8") || "{}") : {};
@@ -69,6 +70,12 @@ function scripted(prompt) {
       finish();
     };
     return void out({ id: "srv-3", method: "item/commandExecution/requestApproval", params: { threadId, turnId, itemId: "cmd-3", command: rule.approve, cwd: process.cwd() } });
+  }
+  // Starts a process of its own, as an agent running a command would, and notes its id there.
+  if (rule.child) {
+    const started = spawn("sleep", ["60"], { stdio: "ignore" });
+    started.unref();
+    writeFileSync(rule.child, `${started.pid}\n`);
   }
   if (rule.quit) return void setTimeout(() => process.exit(0), 100);
   if (rule.hang) return say("Working.");

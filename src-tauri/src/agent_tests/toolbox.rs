@@ -1264,3 +1264,42 @@ async fn undo_last_turn_waits_for_the_run_to_stop() {
     toolbox::toolbox_stop(b.rig.handle(), b.rig.state_of(), run.id.clone()).unwrap();
     b.settled(&run.id).await;
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_ends_the_repositorys_setup_script_and_resume_runs_one_again() {
+    let Some(b) = loop_bench(&["true"], |_| {}) else { return };
+    let script = format!("echo $$ > {}; echo start >> {}; sleep 30; echo late >> {}", b.mark("pid"), b.mark("starts"), b.mark("late"));
+    b.rig.state.db().set_repo_scripts("r", &crate::setup::RepoScripts { setup_script: Some(script), ..Default::default() }).unwrap();
+    b.rules(builder("a\n", &[]));
+    let run = b.plan("x").await;
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    let first = pid_in(&b, "pid").await;
+    toolbox::toolbox_stop(b.rig.handle(), b.rig.state_of(), run.id.clone()).unwrap();
+    assert_eq!(b.settled(&run.id).await.state, RunState::Stopped);
+    // Gone by the time the run lets go.
+    assert!(!alive_or_zombie(first));
+    std::fs::remove_file(b.mark("pid")).unwrap();
+    toolbox::toolbox_resume(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    let second = pid_in(&b, "pid").await;
+    // Archiving does not remove the folder under it.
+    crate::archive_inner(&b.rig.state, run.workspace_id.as_deref().unwrap(), true, true).await.unwrap();
+    assert!(!alive_or_zombie(second));
+    assert_eq!((b.marks("starts"), b.marks("late")), (2, 0));
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_ends_what_the_agent_started_too() {
+    let Some(b) = loop_bench(&["true"], |_| {}) else { return };
+    let mut rules = builder("a\n", &[]);
+    rules[1] = json!({ "match": "Implement the approved plan", "child": b.mark("child"), "hang": true });
+    b.rules(rules);
+    let run = b.plan("x").await;
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    let child = pid_in(&b, "child").await;
+    assert!(alive_or_zombie(child));
+    toolbox::toolbox_stop(b.rig.handle(), b.rig.state_of(), run.id.clone()).unwrap();
+    assert_eq!(b.settled(&run.id).await.state, RunState::Stopped);
+    b.rig.until("the agent's child to die", || !alive_or_zombie(child)).await;
+}

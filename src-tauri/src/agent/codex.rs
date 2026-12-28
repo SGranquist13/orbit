@@ -415,7 +415,9 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
         }
     }
     let binary = (!cfg.transport.is_remote()).then(|| cmd.as_std().get_program().to_string_lossy().into_owned());
+    super::job::Tree::prepare(&mut cmd);
     let mut child = process::spawn(&mut cmd)?;
+    let tree = super::job::Tree::of(&child);
     let stdin = child.stdin.take().expect("piped stdin");
     let stdout = child.stdout.take().expect("piped stdout");
     #[cfg(all(test, windows))]
@@ -499,6 +501,8 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
         while let Ok(Some(line)) = tokio::time::timeout(std::time::Duration::from_millis(500), err_rx.recv()).await {
             push_tail(&mut tail, line);
         }
+        // Whatever the agent started goes with it, and before anyone is told it has gone.
+        drop(tree);
         sink(AgentEvent::Exited { code, stderr: tail.join("\n") });
     });
     Ok(())

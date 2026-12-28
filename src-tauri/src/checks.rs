@@ -150,7 +150,8 @@ pub(crate) fn kill_tree(pid: u32) {
     #[cfg(not(windows))]
     {
         // The child leads its own process group (see `shell`), so a negative pid reaches the tree.
-        let _ = Command::new("kill").args(["-KILL", "--", &format!("-{pid}")]).status();
+        // Quiet: the group is often already gone.
+        let _ = Command::new("kill").args(["-KILL", "--", &format!("-{pid}")]).stderr(Stdio::null()).status();
     }
 }
 

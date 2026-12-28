@@ -83,7 +83,49 @@ impl Job {
     /// None (and a log line) if the job cannot be made; Orbit's own job still holds the process.
     pub fn holding(child: &std::process::Child) -> Option<Job> {
         use std::os::windows::io::AsRawHandle;
-        windows::own(child.as_raw_handle()).map_err(|e| eprintln!("could not give a command its own job: {e}")).ok().map(Job)
+        Job::of(child.as_raw_handle())
+    }
+
+    fn of(process: std::os::windows::io::RawHandle) -> Option<Job> {
+        windows::own(process).map_err(|e| eprintln!("could not give a process its own job: {e}")).ok().map(Job)
+    }
+}
+
+/// An agent session's whole process tree: a process group of its own on Unix, a nested job of its own
+/// on Windows. Dropping it ends whatever the agent started and left running.
+pub struct Tree {
+    #[cfg(not(windows))]
+    leader: Option<u32>,
+    #[cfg(windows)]
+    _job: Option<Job>,
+}
+
+impl Tree {
+    /// Before the spawn.
+    pub fn prepare(cmd: &mut tokio::process::Command) {
+        #[cfg(unix)]
+        cmd.process_group(0);
+        #[cfg(not(unix))]
+        let _ = cmd;
+    }
+
+    /// Right after the spawn, of a command that was [`Tree::prepare`]d.
+    pub fn of(child: &tokio::process::Child) -> Tree {
+        Tree {
+            #[cfg(not(windows))]
+            leader: child.id(),
+            #[cfg(windows)]
+            _job: child.raw_handle().and_then(Job::of),
+        }
+    }
+}
+
+#[cfg(not(windows))]
+impl Drop for Tree {
+    fn drop(&mut self) {
+        if let Some(pid) = self.leader {
+            crate::checks::kill_tree(pid);
+        }
     }
 }
 
@@ -109,4 +151,22 @@ pub fn track_std(child: &std::process::Child) {
     }
     #[cfg(not(windows))]
     let _ = child;
+}
+
+#[cfg(all(test, windows))]
+mod tree_tests {
+    #[tokio::test]
+    async fn dropping_a_session_tree_ends_what_the_session_started() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut cmd = tokio::process::Command::new("cmd");
+        cmd.args(["/D", "/C", "start /b cmd /c \"ping -n 5 127.0.0.1 >nul & echo x> late.txt\" & ping -n 30 127.0.0.1 >nul"]).current_dir(tmp.path());
+        super::Tree::prepare(&mut cmd);
+        let mut child = cmd.spawn().unwrap();
+        let tree = super::Tree::of(&child);
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        child.kill().await.unwrap();
+        drop(tree);
+        tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+        assert!(!tmp.path().join("late.txt").exists());
+    }
 }

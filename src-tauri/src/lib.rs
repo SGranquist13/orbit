@@ -701,6 +701,7 @@ async fn set_repo_trusted(app: AppHandle, state: State<'_, AppState>, repo_id: S
             toolbox::stop_workspace(&ws.id, toolbox::runs::Cancel::Untrusted);
             stop_session(state.clone(), ws.id.clone());
             setup::stop_run(app.clone(), ws.id.clone());
+            setup::request_cancel(&ws.id);
             if ws.status == "running" {
                 on_agent_event(&app, &state, &ws.id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: true, error: Some("Stopped: the project is no longer trusted.".into()), interrupted: true });
             }
@@ -1836,9 +1837,11 @@ pub(crate) async fn archive_inner(state: &AppState, id: &str, remove_worktree: b
         }
     }
     toolbox::stop_and_wait(&id).await;
+    // The folder is about to go: nothing may still be writing in it.
+    setup::cancel(&id).await;
     let taken = state.sessions_lock().remove(&id);
     if let Some(h) = taken {
-        h.send(Command::Shutdown);
+        h.shutdown().await;
     }
     if remote {
         let found = ws.target_id.as_deref().map(|t| state.db().target(t));

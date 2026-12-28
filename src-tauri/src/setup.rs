@@ -1,7 +1,7 @@
 //! Per-repository worktree preparation and development servers.
 use crate::{agent::process, checks, db::Workspace, err, git, relock, AppState, CmdResult};
 use serde::{Deserialize, Serialize};
-use std::{collections::{HashMap, VecDeque}, io::{BufRead, BufReader, Read}, path::{Path, PathBuf}, process::Child, sync::{Arc, Mutex, OnceLock}, time::{Duration, Instant}};
+use std::{collections::{HashMap, VecDeque}, io::{BufRead, BufReader, Read}, path::{Path, PathBuf}, process::Child, sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex, OnceLock}, time::{Duration, Instant}};
 use crate::AppHandle;
 use tauri::{Emitter, State};
 use tokio::sync::{oneshot, watch};
@@ -146,12 +146,13 @@ fn spawn_script(path: &Path, script: &str, port: Option<u16>) -> std::io::Result
     Ok((process::spawn_std(&mut cmd)?, file))
 }
 
-fn wait_setup(child: &mut Child, timeout: Duration) -> std::io::Result<Status> {
+fn wait_setup(child: &mut Child, timeout: Duration, cancel: &AtomicBool) -> std::io::Result<Status> {
     let started = Instant::now();
     let result = loop {
         match child.try_wait() {
             Err(e) => break Err(e),
             Ok(Some(s)) => break Ok(if s.success() { Status::Done } else { Status::Failed }),
+            Ok(None) if cancel.load(Ordering::SeqCst) => break Ok(Status::Stopped),
             Ok(None) if started.elapsed() >= timeout => break Ok(Status::TimedOut),
             Ok(None) => std::thread::sleep(Duration::from_millis(40)),
         }
@@ -194,7 +195,7 @@ fn stream(child: &mut Child, app: &AppHandle, topic: &'static str, id: &str, out
     }).collect()
 }
 
-struct Preparation { done: watch::Receiver<bool>, output: Arc<Mutex<Output>>, status: Arc<Mutex<Status>>, notified: bool, tail: Option<oneshot::Receiver<()>>, sequence: u64 }
+struct Preparation { cancel: Arc<AtomicBool>, done: watch::Receiver<bool>, output: Arc<Mutex<Output>>, status: Arc<Mutex<Status>>, notified: bool, tail: Option<oneshot::Receiver<()>>, sequence: u64 }
 static SETUPS: OnceLock<Mutex<HashMap<String, Preparation>>> = OnceLock::new();
 fn setups() -> &'static Mutex<HashMap<String, Preparation>> { SETUPS.get_or_init(Default::default) }
 
@@ -204,7 +205,8 @@ pub fn begin(app: &AppHandle, state: &AppState, ws: &Workspace, root: PathBuf, s
     let (tx, done) = watch::channel(false);
     let output = Arc::new(Mutex::new(Output::default()));
     let status = Arc::new(Mutex::new(Status::Running));
-    relock(setups()).insert(ws.id.clone(), Preparation { done, output: output.clone(), status: status.clone(), notified: false, tail: None, sequence: 0 });
+    let cancel = Arc::new(AtomicBool::new(false));
+    relock(setups()).insert(ws.id.clone(), Preparation { cancel: cancel.clone(), done, output: output.clone(), status: status.clone(), notified: false, tail: None, sequence: 0 });
     let (app, id, path, timeout) = (app.clone(), ws.id.clone(), PathBuf::from(&ws.path), Duration::from_secs(u64::from(state.settings().setup_timeout_minutes) * 60));
     event(&app, "workspace-setup", &id, Status::Running, None);
     tokio::spawn(async move {
@@ -214,9 +216,10 @@ pub fn begin(app: &AppHandle, state: &AppState, ws: &Workspace, root: PathBuf, s
         let result = tokio::task::spawn_blocking(move || -> anyhow::Result<Status> {
             copy_files(&root, &path, &scripts.copy_globs)?;
             let Some(script) = scripts.setup_script.filter(|s| !s.trim().is_empty()) else { return Ok(Status::Done) };
+            if cancel.load(Ordering::SeqCst) { return Ok(Status::Stopped) }
             let (mut child, _script_file) = spawn_script(&path, &script, None)?;
             let readers = stream(&mut child, &worker_app, "workspace-setup", &worker_id, &worker_output);
-            let result = wait_setup(&mut child, timeout);
+            let result = wait_setup(&mut child, timeout, &cancel);
             finish_readers(readers);
             Ok(result?)
         }).await;
@@ -234,6 +237,19 @@ pub fn begin(app: &AppHandle, state: &AppState, ws: &Workspace, root: PathBuf, s
         event(&app, "workspace-setup", &id, final_status, None);
         let _ = tx.send(true);
     });
+}
+
+/// Tells a running setup script to stop; its process tree is killed.
+pub fn request_cancel(id: &str) {
+    if let Some(preparation) = relock(setups()).get(id) {
+        preparation.cancel.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Stops a workspace's setup script and waits until it has ended.
+pub async fn cancel(id: &str) {
+    request_cancel(id);
+    wait_complete(id).await;
 }
 
 async fn wait_complete(id: &str) {
@@ -405,7 +421,7 @@ mod tests {
         let script = "sleep 60";
         let (mut child, _file) = spawn_script(root.path(), script, None).unwrap();
         let started = Instant::now();
-        assert_eq!(wait_setup(&mut child, Duration::from_millis(200)).unwrap(), Status::TimedOut);
+        assert_eq!(wait_setup(&mut child, Duration::from_millis(200), &AtomicBool::new(false)).unwrap(), Status::TimedOut);
         assert!(started.elapsed() < Duration::from_secs(10));
         assert!(child.try_wait().unwrap().is_some());
     }
@@ -417,7 +433,7 @@ mod tests {
         let output = Arc::new(Mutex::new(Output::default()));
         for i in 0..250 { relock(&output).push(format!("line {i}")); }
         assert_eq!(relock(&output).lines.len(), 200);
-        relock(setups()).insert(id.clone(), Preparation { done, output, status: Arc::new(Mutex::new(Status::Failed)), notified: false, tail: None, sequence: 0 });
+        relock(setups()).insert(id.clone(), Preparation { cancel: Default::default(), done, output, status: Arc::new(Mutex::new(Status::Failed)), notified: false, tail: None, sequence: 0 });
         let task_id = id.clone();
         let task = tokio::spawn(async move { wait_complete(&task_id).await });
         tokio::task::yield_now().await;
@@ -439,7 +455,7 @@ mod tests {
     async fn queued_messages_keep_order_and_the_failure_note_goes_to_the_first() {
         let id = uuid::Uuid::new_v4().to_string();
         let (_tx, done) = watch::channel(true);
-        relock(setups()).insert(id.clone(), Preparation {
+        relock(setups()).insert(id.clone(), Preparation { cancel: Default::default(),
             done, output: Arc::new(Mutex::new(Output::default())), status: Arc::new(Mutex::new(Status::Failed)),
             notified: false, tail: None, sequence: 0,
         });
