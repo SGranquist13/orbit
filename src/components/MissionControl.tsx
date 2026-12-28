@@ -8,7 +8,7 @@ import { stationFor, stations, type Station } from "../lib/missionControl";
 import { diffTotals, useApp } from "../stores/app";
 import { reasonOf } from "../stores/bulk";
 import { sortedRuns, useToolbox } from "../stores/toolbox";
-import { isWorking, stateLabel } from "../lib/toolbox/view";
+import { atWork, stateLabel } from "../lib/toolbox/view";
 import { usePrReview } from "../stores/prReview";
 import { usePreview } from "../stores/preview";
 import { agentLabel, Button, DiffStat, EmptyState, Skeleton } from "./ui";
@@ -90,7 +90,7 @@ function collect({ repoId, repoName, backlog, archived }: ControlProps, now: num
     const summary = s.summaries[id];
     const approval = s.approvals.find(a => a.workspaceId === id && a.status === "pending");
     const run = sortedRuns(useToolbox.getState().runs).find(r => r.workspaceId === id);
-    const toolbox = run && isWorking(run.state) ? "Toolbox: " + stateLabel[run.state] : undefined;
+    const toolbox = run && atWork(run) ? "Toolbox: " + (run.shipping ? "Opening a draft PR" : stateLabel[run.state]) : undefined;
     const station = stationFor({
       // A run plans and reviews outside the chat, so the workspace alone would read as idle.
       status: toolbox ? "running" : ws.status, reason: approval ? "approval" : reason, waiting: !!ws.afterWorkspaceId,

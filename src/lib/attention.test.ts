@@ -107,3 +107,12 @@ test("an interrupted turn is not reported as finished", () => {
   const unseen = { ...summary, lastSeq: 11, lastTurnSeq: 11, lastTurnInterrupted: true };
   expect(attentionReason({ ...ws, status: "idle" }, unseen, null, undefined, null)).toBeNull();
 });
+
+test("a waiting toolbox run does not hide newer trouble or a running chat", () => {
+  const reason = (row: Workspace, sum: Summary, since: number) => attentionReason(row, sum, null, undefined, null, undefined, undefined, undefined, undefined, false, since);
+  const unseen = { ...summary, lastSeq: 11, lastTurnSeq: 11, lastTurnError: "boom", lastActivityTs: 100 };
+  expect(reason(ws, unseen, 200)).toBe("toolbox");
+  expect(reason(ws, unseen, 50)).toBe("error");
+  expect(reason({ ...ws, checksFailed: true }, unseen, 200)).toBe("checksFailed");
+  expect(reason({ ...ws, status: "running" }, unseen, 50)).toBeNull();
+});

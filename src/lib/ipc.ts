@@ -1805,7 +1805,9 @@ export interface ToolboxRun {
   actions: HandoffAction[];
   canResume: boolean;
   /** The plan's markdown (what the implementer reads) says something other than its fields. */
-  markdownDiffers: boolean;
+  markdownDiffers: boolean
+  /** A draft PR is being opened: the state stays as it was, but the run is at work. */
+  shipping: boolean;
 }
 export interface ToolboxResolution {
   toolbox: Toolbox;

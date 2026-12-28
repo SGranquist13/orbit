@@ -94,3 +94,8 @@ describe("bulkPartition and rangeBetween", () => {
     expect(rangeBetween(order, "a", "zz")).toEqual([]);
   });
 });
+
+test("a working toolbox run is running, and its reason counts before any message exists", () => {
+  expect(columnFor(ws({ status: "idle" }), undefined, null, undefined, null, true)).toBe("running");
+  expect(columnFor(ws({ status: "idle" }), undefined, null, undefined, "toolbox")).toBe("needs");
+});

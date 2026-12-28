@@ -13,7 +13,7 @@ const run = (patch: Partial<ToolboxRun> = {}): ToolboxRun => ({
   id: "aaaa1111-x", repoId: "r1", workspaceId: "w1", toolboxId: "builtin:rust", toolboxName: "Rust", task: "Add a thing", state: "planning",
   resumeFrom: null, iteration: 1, maxIterations: 5, plan: null, lanes: [], findings: [], tests: null, tokensUsed: 0, maxTokens: null,
   activeSeconds: 0, maxMinutes: null, additions: 0, deletions: 0, files: 0, reason: null, prUrl: null, createdAt: 1, updatedAt: 1,
-  actions: [], canResume: false, markdownDiffers: false, ...patch,
+  actions: [], canResume: false, markdownDiffers: false, shipping: false, ...patch,
 });
 
 describe("slash commands", () => {

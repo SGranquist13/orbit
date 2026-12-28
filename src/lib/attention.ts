@@ -82,6 +82,9 @@ export function reviewBugCount(review: Pick<Review, "findings"> | null | undefin
   return review?.findings.filter((f) => f.severity === "bug").length ?? 0;
 }
 
+/** Trouble that is worth more than "the run is waiting" once the chat has moved on since the run stopped. */
+const OUTRANKS_TOOLBOX: Reason[] = ["error", "question", "goalBlocked", "checksFailed", "checks"];
+
 export function attentionReason(
   ws: Workspace,
   summary: Summary | undefined,
@@ -95,13 +98,25 @@ export function attentionReason(
   conflictSoon?: boolean,
   /** The agent is paused on an action only you can allow (approvals mode). */
   awaitingApproval?: boolean,
-  /** An Agent Toolbox run in this workspace waits for the user. */
-  toolboxWaiting?: boolean,
+  /** When an Agent Toolbox run in this workspace stopped to wait for the user, if one does. */
+  toolboxSince?: number,
 ): Reason | null {
   // The agent is blocked and the workspace still reads "running", so this comes before everything else.
   if (awaitingApproval) return "approval";
   // It stays until the run is finished or dismissed; a planned run may have no chat events yet.
-  if (toolboxWaiting && !isSnoozed(ws)) return "toolbox";
+  if (toolboxSince !== undefined && !isSnoozed(ws)) {
+    // Someone is working in the chat: nothing waits for the user until that ends.
+    if (ws.status === "running") return null;
+    const newer = !!summary && summary.lastActivityTs > toolboxSince;
+    const other = attentionReason(ws, summary, pr, staleLimits, review, context, goal, orchestration, conflictSoon);
+    if (newer && other && OUTRANKS_TOOLBOX.includes(other)) return other;
+    // Checks say how the branch is now, so they count whenever they fail, old or new.
+    if (!summary || ws.dismissedSeq < summary.lastSeq) {
+      if (ws.checksFailed) return "checksFailed";
+      if (pr?.state === "OPEN" && pr.checks.failed > 0) return "checks";
+    }
+    return "toolbox";
+  }
   if (!summary) return null;
   if (orchestration?.leadWorkspaceId === ws.id && !isSnoozed(ws) && ws.dismissedSeq < summary.lastSeq) {
     if (orchestration.status === "paused") return "orchPaused";

@@ -5,7 +5,7 @@ import { COLUMNS, columnFor, moveAllowed, rangeBetween, recentlyArchived, type C
 import { api, backlogApi, type BacklogItem, type Goal, type PrStatus, type Workspace } from "../lib/ipc";
 import { diffTotals, useApp } from "../stores/app";
 import { reasonOf } from "../stores/bulk";
-import { useToolbox } from "../stores/toolbox";
+import { runAtWork, useToolbox } from "../stores/toolbox";
 import { AgentIcon, DiffStat, StatusDot, Tabs, cn } from "./ui";
 import { MissionControl } from "./MissionControl";
 
@@ -105,7 +105,7 @@ export function Board() {
       if (repoId && ws.repoId !== repoId) continue;
       if (ws.attemptGroup && attemptGroups[ws.attemptGroup]?.status === "running") continue;
       const reason = reasonOf(state, ws);
-      let col = columnFor(ws, summaries[ws.id], prs[ws.id], goals[ws.id], reason);
+      let col = columnFor(ws, summaries[ws.id], prs[ws.id], goals[ws.id], reason, runAtWork(toolboxRuns, ws.id));
       if (settled.has(ws.id) && col !== "running") col = "done";
       if (!col) {
         idle += 1;

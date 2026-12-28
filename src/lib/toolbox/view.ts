@@ -7,6 +7,8 @@ export const severityTone: Record<Severity, string> = { critical: "text-bad", hi
 
 /** Something is meant to be working on the run. */
 export const isWorking = (state: RunState) => ["planning", "preflight", "implementing", "testing", "reviewing"].includes(state);
+/** Working, or opening its draft PR. */
+export const atWork = (run: Pick<ToolboxRun, "state" | "shipping">) => isWorking(run.state) || !!run.shipping;
 /** The run waits for the user. */
 export const needsUser = (state: RunState) => ["awaitingApproval", "handoff", "escaped", "failed", "interrupted"].includes(state);
 

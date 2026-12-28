@@ -5,7 +5,7 @@ import { toolboxApi, type Toolbox, type ToolboxRun } from "../lib/ipc";
 import { actionFailure, errorDetail } from "../lib/actionErrors";
 import { confirmAction } from "../lib/confirm";
 import { isDirty, toDraft, type Draft } from "../lib/toolbox/draft";
-import { isWorking, needsUser } from "../lib/toolbox/view";
+import { atWork, needsUser } from "../lib/toolbox/view";
 import { TAKEOVER_QUESTION } from "../lib/toolbox/takeover";
 import type { PlanDraft } from "../lib/toolbox/plan";
 import { useApp } from "./app";
@@ -227,7 +227,7 @@ export const useToolbox = create<ToolboxState>((set, get) => ({
 
 export const workingIn = (workspaceId: string) => {
   const { runs, busy } = useToolbox.getState();
-  return Object.values(runs).some((r) => r.workspaceId === workspaceId && (isWorking(r.state) || busy[r.id] === "draftPr"));
+  return Object.values(runs).some((r) => r.workspaceId === workspaceId && (atWork(r) || busy[r.id] === "draftPr"));
 };
 
 /** Asks before a message goes into a working run's chat, which takes the run over and stops it. */
@@ -242,6 +242,10 @@ export async function confirmTakeover(workspaceId: string) {
 /** The run in this workspace that waits for the user, if one does. */
 export const waitingRun = (runs: Record<string, ToolboxRun>, workspaceId: string) =>
   Object.values(runs).find((r) => r.workspaceId === workspaceId && needsUser(r.state));
+
+/** A run is at work in this workspace. */
+export const runAtWork = (runs: Record<string, ToolboxRun>, workspaceId: string) =>
+  Object.values(runs).some((r) => r.workspaceId === workspaceId && atWork(r));
 
 /** Newest first. */
 export const sortedRuns = (runs: Record<string, ToolboxRun>) => Object.values(runs).sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id));

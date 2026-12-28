@@ -288,7 +288,7 @@ export function createToolboxMock(host: ToolboxMockHost) {
       id: newId(), repoId, workspaceId: ws.id, toolboxId: toolbox.id, toolboxName: toolbox.name, task, state, resumeFrom: null,
       iteration: 0, maxIterations: toolbox.loop.maxIterations, plan: null, lanes: [], findings: [], tests: null,
       tokensUsed: 0, maxTokens: toolbox.loop.maxTokens, activeSeconds: 0, maxMinutes: toolbox.loop.maxMinutes,
-      additions: 0, deletions: 0, files: 0, reason: null, prUrl: null, createdAt: at, updatedAt: at, actions: [], canResume: false, markdownDiffers: false,
+      additions: 0, deletions: 0, files: 0, reason: null, prUrl: null, createdAt: at, updatedAt: at, actions: [], canResume: false, markdownDiffers: false, shipping: false,
     };
     extras.set(run.id, { toolbox: structuredClone(toolbox), source });
     return run;

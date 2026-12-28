@@ -25,11 +25,14 @@ export function columnFor(
   pr: Pick<PrStatus, "state"> | null | undefined,
   goal: Pick<Goal, "status"> | undefined,
   reason: Reason | null = null,
+  /** A toolbox run is at work here: it plans and reviews outside the chat, so the status may read idle. */
+  toolboxWorking = false,
 ): Column | null {
   if (pr?.state === "MERGED") return "done";
-  if (ws.status === "running" || goal?.status === "running") return "running";
-  if (!summary) return pr?.state === "OPEN" ? "review" : null;
+  if (ws.status === "running" || goal?.status === "running" || toolboxWorking) return "running";
+  // Before the summary: a planned run waits for the user before its chat has anything in it.
   if (reason) return "needs";
+  if (!summary) return pr?.state === "OPEN" ? "review" : null;
   if (pr?.state === "OPEN") return "review";
   return null;
 }

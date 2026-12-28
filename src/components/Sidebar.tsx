@@ -12,7 +12,7 @@ import { waitingLabel } from "../lib/forecast";
 import { diffTotals, useApp } from "../stores/app";
 
 import { usePrReview } from "../stores/prReview";
-import { useToolbox, waitingRun } from "../stores/toolbox";
+import { runAtWork, useToolbox, waitingRun } from "../stores/toolbox";
 import { needsUser } from "../lib/toolbox/view";
 import { actionFailure } from "../lib/actionErrors";
 import { useRelease } from "../stores/release";
@@ -47,8 +47,8 @@ export function Sidebar() {
   const orchestrations = useApp(s => s.orchestrations);
   const approvals = useApp((s) => s.approvals);
   const toolboxRuns = useToolbox(s => s.runs);
-  const needsYou = workspaces.filter((w) => attentionReason(w, summaries[w.id], prs[w.id], undefined, reviews[w.id]?.review, { contextTokens: usage[w.id]?.contextTokens ?? null, contextWindow: usage[w.id]?.contextWindow ?? null, suggestAt: handoffSuggestAt }, goals[w.id], Object.values(orchestrations).find(o => o.leadWorkspaceId === w.id), undefined, hasApproval(approvals, w.id), !!waitingRun(toolboxRuns, w.id))).length;
-  const toolboxWaiting = Object.values(toolboxRuns).filter(r => needsUser(r.state) && repos.some(repo => repo.id === r.repoId)).length;
+  const needsYou = workspaces.filter((w) => attentionReason(w, summaries[w.id], prs[w.id], undefined, reviews[w.id]?.review, { contextTokens: usage[w.id]?.contextTokens ?? null, contextWindow: usage[w.id]?.contextWindow ?? null, suggestAt: handoffSuggestAt }, goals[w.id], Object.values(orchestrations).find(o => o.leadWorkspaceId === w.id), undefined, hasApproval(approvals, w.id), waitingRun(toolboxRuns, w.id)?.updatedAt)).length;
+  const toolboxWaiting = Object.values(toolboxRuns).filter(r => needsUser(r.state) && !r.shipping && repos.some(repo => repo.id === r.repoId)).length;
   const collapsed = useApp(s => s.sidebarCollapsed);
   const pinned = workspaces.filter(w => w.pinned);
   const [byProject, setByProject] = useState(false);
@@ -59,7 +59,7 @@ export function Sidebar() {
     { label: "Search", icon: Search, shortcut: "workbench.commandPalette", run: () => useApp.getState().setPaletteOpen(true) },
     { label: "Inbox", icon: Inbox, shortcut: "views.inbox", count: needsYou, active: view === "inbox", run: () => useApp.getState().setView(view === "inbox" ? "workspace" : "inbox") },
     { label: "Mission control", icon: Radar, shortcut: "views.control",
-      count: workspaces.filter(w => w.status === "running" || goals[w.id]?.status === "running").length,
+      count: workspaces.filter(w => w.status === "running" || goals[w.id]?.status === "running" || runAtWork(toolboxRuns, w.id)).length,
       active: view === "control" || view === "board", run: () => useApp.getState().setView("control") },
     { label: "Agent Toolbox", icon: Wrench, shortcut: "views.toolbox", count: toolboxWaiting, active: view === "toolbox", run: () => useApp.getState().setView("toolbox") },
   ];

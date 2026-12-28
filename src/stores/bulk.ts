@@ -25,7 +25,7 @@ export function reasonOf(s: AppSnapshot, ws: Workspace): Reason | null {
     Object.values(s.orchestrations).find((o) => o.leadWorkspaceId === ws.id),
     conflictsSoon(ws, s.forecast, s.prs),
     hasApproval(s.approvals, ws.id),
-    !!waitingRun(useToolbox.getState().runs, ws.id),
+    waitingRun(useToolbox.getState().runs, ws.id)?.updatedAt,
   );
 }
 
