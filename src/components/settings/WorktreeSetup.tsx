@@ -84,12 +84,15 @@ export function WorktreeSetup() {
     <>
       {repos.length > 0 && (
         <>
-          <SubHeading>Trust</SubHeading>
+          <SubHeading>Projects</SubHeading>
           {repos.map((r) => (
             <Row key={r.id} label={r.name} description={r.trusted ? "Trusted: its agents, checks and scripts can run." : "Not trusted: files can be read and edited, but nothing from it runs."}>
               <Button variant="outline" data-testid={`trust-${r.id}`} title={r.trusted ? "Also stops its agents, run scripts and terminals" : r.path}
                 onClick={() => (r.trusted ? void useApp.getState().setRepoTrusted(r.id, false) : askToTrust(r.id))}>
                 {r.trusted ? "Stop trusting" : "Trust project"}
+              </Button>
+              <Button variant="outline" className="ml-2" aria-label={`Remove ${r.name} from Orbit`} title="The repository itself stays" onClick={() => void useApp.getState().removeRepo(r.id)}>
+                Remove
               </Button>
             </Row>
           ))}

@@ -1,0 +1,69 @@
+# Agent Toolbox
+
+Agent Toolbox turns a task into a plan you approve, then has agents implement it, run your tests and review the result until nothing serious is left open. You decide what happens to the finished work.
+
+It is a preview. Read the diff before you ship it: a run with no findings is not proof that the change is correct or secure.
+
+## Your first run
+
+1. Add your repository and choose **Trust project**. Nothing from a project runs before that.
+2. Open **Agent Toolbox** in the sidebar and choose **New run**.
+3. Pick the project, describe the task and choose **Plan**. Orbit suggests a toolbox from what it finds in the repository: .NET, TypeScript or JavaScript, Rust, Python, or a generic one.
+4. Read the plan. You can edit it. Nothing has been changed yet.
+5. Choose **Implement plan**. The run works in its own copy of the repository (a git worktree), so you can keep working in yours.
+6. When it finishes, the card shows the changes, the test result and what the reviewers left open. Choose **Open draft PR**, **Commit on this computer**, fix what is left, or ask for a follow-up.
+
+**Stop** ends the agents and everything they started. A run that was stopped, or cut off because Orbit closed, can be resumed from the stage it was in.
+
+From a project chat, the same steps are:
+
+```text
+/toolbox plan [--profile=<toolbox name>] <task>
+/toolbox implement [--run=<id>]
+/toolbox stop
+```
+
+## What a run does
+
+| Stage | What happens |
+|---|---|
+| Plan | A read-only agent reads the code and writes the plan. The run then waits for you. |
+| Implement | An agent makes the change in the run's worktree. |
+| Setup and tests | Your commands run in order. If one fails, the reviewers are skipped and the failure goes back to the agent. |
+| Review | One read-only reviewer for each lane, side by side. Each sees the plan and the diff, not the chat. |
+| Fix | Findings above your threshold go back to the agent, then tests and review run again. |
+
+The loop also ends when it reaches your limit for passes, time or tokens, or when it is going round in circles: the same problems twice in a row, or a change that returns to an earlier version. What happens then is your choice: keep the work and wait, put it on a `toolbox/wip-` branch, or roll the run's worktree back.
+
+## Your own toolbox
+
+Open **Toolboxes**, start from a template and save a copy. You can import and export YAML there.
+
+To share one with your team, commit it as `.toolbox/config.yaml`. [toolbox-example.yaml](toolbox-example.yaml) has every section with comments. Because that file decides which commands run on your computer, Orbit shows you its commands and instructions and asks before using it, and asks again whenever it changes.
+
+If several apply, Orbit uses the first of these: the one you picked for the run, the project's `.toolbox/config.yaml`, the one you set for the project, the template for its language.
+
+A misspelled or unknown key is reported, not silently skipped.
+
+## Cost
+
+Every pass is one coding turn plus one review for each lane that runs, on your own Claude or Codex plan. New toolboxes have four of the eight built-in lanes on: correctness, security, test coverage and codebase standards. Turn on the others where they earn their cost. After a fix, only the lanes that reported something run again, and correctness when source files changed, unless you choose a full review.
+
+The token limit is checked between steps, so one agent turn can go past it.
+
+## How it differs from specification 1.1
+
+These are deliberate. A file written for the specification still imports, and Orbit says which keys it did not use.
+
+| Specification | Orbit | Why |
+|---|---|---|
+| `git.use_worktree`, `git.on_dirty_tree` | Always a separate worktree | Your checkout and unsaved work are never touched, so there is nothing to stash. Rollback affects only the run's worktree. |
+| Runs saved in `.toolbox/runs/` | Saved in Orbit's own database. The plan can be copied or saved as Markdown | Files inside the repository would show up in the diff under review. |
+| Seven lanes on by default | Four on, all eight available | Seven lanes over five passes can mean 35 reviews. |
+| 250,000 tokens, 30 minutes | 1,000,000 tokens, 60 minutes by default. Your own values are used when set | The lower limit can end an ordinary run early. |
+| `command_denylist` as a safety check | Kept, but only as a guard against typos. `command_allowlist` is not used | A command can be written in many ways. The protection is trusting the project and approving its exact commands. |
+| `mask_env_secrets: false` | Always masked | There is no good reason to show them. |
+| `wip_branch_prefix` | Always `toolbox/wip-<run>` | |
+| Repeats found by finding id | Compared by lane, file, title and severity | Reviewers start fresh each pass, so their ids change. |
+
+For what is and isn't protected, see the [security guide](security.md#agent-toolbox-preview).

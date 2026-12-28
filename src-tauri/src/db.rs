@@ -1597,7 +1597,7 @@ impl Db {
         Ok(())
     }
 
-    /// E2E cleanup: removes a repo and everything that points at it or at its workspaces (archived
+    /// Removes a repo and everything that points at it or at its workspaces (archived
     /// ones included) in one transaction. Child tables are found by their `workspace_id` / `repo_id`
     /// columns so tables added later are covered. Returns the deleted workspace ids.
     pub fn delete_repo_cascade(&self, repo_id: &str) -> anyhow::Result<Vec<String>> {

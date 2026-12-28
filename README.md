@@ -94,7 +94,7 @@ The preview composer puts attachments, goals, scheduling and skills under **+**.
 ### Agent Toolbox (preview)
 - **Plan, approve, then build.** Describe a task, read and edit the plan, and nothing changes until you press **Implement plan**. The run works in its own worktree, runs your tests and has read-only reviewers check the diff, within the limits you set.
 - **Your way of working, saved.** Toolboxes hold guidance, commands, review lanes and limits. Start from a template, save a copy, or import and export YAML.
-- **You decide the last step:** draft PR, local commit, fix what is left, or a follow-up. `/toolbox plan`, `implement` and `stop` work from any project chat.
+- **You decide the last step:** draft PR, local commit, fix what is left, or a follow-up. `/toolbox plan`, `implement` and `stop` work from any project chat. See [the guide](docs/agent-toolbox.md).
 
 ### Review (preview)
 - **One queue** (`Alt+6`) for what your agents changed and the pull requests waiting on you. Open any PR by link or number.

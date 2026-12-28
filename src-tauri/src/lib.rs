@@ -2441,6 +2441,7 @@ pub fn run() {
             pick_repo,
             pick_attach_folder,
             set_repo_trusted,
+            trust::remove_repo,
             list_workspaces,
             create_workspace,
             send_message,

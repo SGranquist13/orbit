@@ -1,0 +1,56 @@
+# An example toolbox for a .NET service. Copy it to .toolbox/config.yaml in your repository, or import it
+# under Agent Toolbox > Toolboxes. Leave out anything you don't need: it keeps the default.
+name: "Dotnet strict"
+version: 1
+global_guidance: |
+  Follow Clean Architecture. Avoid blocking async calls.
+  Keep changes small and match the style of the files around them.
+
+context:
+  include_files: ["AGENTS.md", "README.md"]
+  exclude_globs: ["**/bin/**", "**/obj/**"]
+
+planner:
+  agent: claude            # claude | codex
+  instructions: "List the affected files, the approach, the risks and how to test it."
+
+implementer:
+  agent: claude
+  instructions: "Implement the approved plan with no unrelated changes."
+
+environment:
+  setup_commands: ["dotnet restore"]
+  test_commands: ["dotnet build --no-restore", "dotnet test --no-build"]
+  teardown_commands: []     # always run at the end, also after Stop
+  timeout_seconds: 300      # for each command
+  retry_failed_tests_once: true
+
+review_lanes:               # a lane without a prompt uses the built-in one
+  - id: correctness
+  - id: security
+  - id: test_coverage
+  - id: codebase_standards
+  - id: architecture
+  - id: maintainability
+  - id: error_handling
+  - id: performance
+    enabled: false
+  - id: api_contract        # your own lane
+    prompt: "Check that public endpoints and their responses stay backwards compatible."
+
+loop:
+  stop_threshold: low       # none | nit | low | medium: findings above this are fixed before the run ends
+  max_iterations: 5
+  re_review_scope: targeted # targeted | full
+  max_tokens_budget: 1000000
+  max_wall_time_minutes: 60
+
+escape_hatch:
+  on_failure: pause         # pause | wip_branch | rollback
+
+handoff:
+  actions: [create_draft_pr, commit_local, fix_remaining_low_nits, follow_up]
+  commit_format: conventional # conventional | plain
+
+security:
+  command_denylist: ["git push --force", "rm -rf /"]

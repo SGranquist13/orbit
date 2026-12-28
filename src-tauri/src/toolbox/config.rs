@@ -974,6 +974,14 @@ extra: 1
     }
 
     #[test]
+    fn the_documented_example_is_valid_and_fully_used() {
+        let (t, warnings) = parse_yaml(include_str!("../../../docs/toolbox-example.yaml")).unwrap();
+        assert_eq!((warnings, validate(&t)), (vec![], vec![]));
+        assert_eq!((t.lanes.len(), t.lanes.iter().filter(|l| l.enabled).count(), t.handoff.actions.len()), (9, 8, 4));
+        assert!(t.lanes.iter().all(|l| !l.prompt.is_empty()));
+    }
+
+    #[test]
     fn bad_config_says_what_and_where() {
         for (yaml, want) in [
             ("name: [", "not valid YAML"),

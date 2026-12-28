@@ -1424,6 +1424,11 @@ export function installMockBackend() {
           if (!repo) repos.push(repo = { id: "r" + (repos.length + 1), name: "relay", path: "C:/code/relay", baseBranch: "main", trusted: false });
           return { ...repo };
         }
+        case "remove_repo": {
+          const at = repos.findIndex((r) => r.id === a.repoId);
+          if (at >= 0) repos.splice(at, 1);
+          return;
+        }
         case "set_repo_trusted": {
           const input = args as unknown as { repoId: string; trusted: boolean };
           const repo = repos.find((r) => r.id === input.repoId);

@@ -200,6 +200,8 @@ interface AppState {
   trustRepoId: string | null;
   /** False when the change failed; the error is already shown. */
   setRepoTrusted: (repoId: string, trusted: boolean) => Promise<boolean>;
+  /** Asks, then takes the project out of Orbit. The repository itself stays. */
+  removeRepo: (repoId: string) => Promise<void>;
   refreshChanges: (id: string) => Promise<void>;
   refreshPr: (id: string, manual?: boolean) => Promise<void>;
   refreshAttachments: (workspaceId: string) => Promise<void>;
@@ -625,6 +627,25 @@ export const useApp = create<AppState>((set, get) => ({
     } catch (e) {
       get().setError(actionFailure("Couldn’t change project trust.", e, "Try again."));
       return false;
+    }
+  },
+
+  removeRepo: async (repoId) => {
+    const repo = get().repos.find((r) => r.id === repoId);
+    if (!repo) return;
+    const open = get().workspaces.filter((w) => w.repoId === repoId).length;
+    if (open) {
+      get().setError(`${repo.name} has ${open === 1 ? "1 open chat" : `${open} open chats`}. Archive ${open === 1 ? "it" : "them"} first, then remove the project.`);
+      return;
+    }
+    if (!await confirmAction(`Remove ${repo.name} from Orbit?\n\nIts archived chats, backlog, routines and project settings in Orbit are deleted. The repository, its branches and any files on disk stay.`, "Remove project")) return;
+    try {
+      await api.removeRepo(repoId);
+      set((s) => ({ repos: s.repos.filter((r) => r.id !== repoId) }));
+      const { useToolbox } = await import("./toolbox");
+      useToolbox.setState((s) => ({ runs: Object.fromEntries(Object.entries(s.runs).filter(([, r]) => r.repoId !== repoId)) }));
+    } catch (e) {
+      get().setError(actionFailure("Couldn’t remove the project.", e, "Try again."));
     }
   },
 

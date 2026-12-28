@@ -1029,6 +1029,7 @@ export const api = {
   listRepos: () => invoke<Repo[]>("list_repos"),
   /** Native folder dialog, opened by the backend; null when cancelled. */
   pickRepo: () => invoke<Repo | null>("pick_repo"),
+  removeRepo: (repoId: string) => invoke<void>("remove_repo", { repoId }),
   setRepoTrusted: (repoId: string, trusted: boolean) => invoke<Repo>("set_repo_trusted", { repoId, trusted }),
   listWorkspaces: () => invoke<Workspace[]>("list_workspaces"),
   createWorkspace: (args: CreateWorkspaceArgs) => invoke<Workspace>("create_workspace", { ...args }),

@@ -208,6 +208,13 @@ pub(crate) fn close_untrusted(state: &crate::AppState) {
         }
     }
 }
+/// Ends the terminals opened in `folder` or below it.
+pub(crate) fn close_under(folder: &std::path::Path) {
+    let ids: Vec<String> = crate::relock(terminals()).iter().filter(|(_, t)| t.cwd.starts_with(folder)).map(|(id, _)| id.clone()).collect();
+    for id in ids {
+        let _ = pty_close(id);
+    }
+}
 pub fn close_all() {
     let all = std::mem::take(&mut *crate::relock(terminals()));
     for (_, mut terminal) in all {
