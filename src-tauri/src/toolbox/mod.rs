@@ -465,6 +465,7 @@ fn launch(_run_id: String, work: impl std::future::Future<Output = ()> + Send + 
 
 /// Tests only: ends the run's task as a crash would, saving nothing and running no teardown.
 #[cfg(test)]
+#[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn test_crash(run_id: &str) {
     let task = relock(&TASKS).remove(run_id);
     if let Some(task) = task {
@@ -488,6 +489,33 @@ pub fn stop_workspace(workspace_id: &str, why: Cancel) {
     if let Some(c) = runs::control_for_workspace(workspace_id) {
         c.cancel(why);
     }
+}
+
+/// Stops the run in a workspace and waits for it to let go: its teardown still needs the folder.
+pub async fn stop_and_wait(workspace_id: &str) {
+    stop_workspace(workspace_id, Cancel::Stopped);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
+    while runs::control_for_workspace(workspace_id).is_some() && std::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
+/// An approval request of a run's workspace also shows in the run's output.
+pub fn on_approval(app: &AppHandle, workspace_id: &str, summary: &str) {
+    let Some(control) = runs::control_for_workspace(workspace_id) else { return };
+    let masker = relock(&control.masker).clone().unwrap_or_default();
+    if let Some(run_id) = runs::run_of(&control) {
+        let line = format!("Waiting for your approval: {}. Answer it in the run's chat or the inbox; the run stays paused and its time budget keeps counting.", summary.lines().next().unwrap_or_default());
+        runs::output(app, &run_id, &masker.mask(&line));
+    }
+}
+
+/// A tool call's input with the run's secrets blanked, before it is stored.
+pub fn mask_input(workspace_id: &str, mut input: serde_json::Value) -> serde_json::Value {
+    if let Some(masker) = runs::control_for_workspace(workspace_id).and_then(|c| relock(&c.masker).clone()) {
+        masker.mask_json(&mut input);
+    }
+    input
 }
 
 /// Sees every agent event of a workspace a run is working in.

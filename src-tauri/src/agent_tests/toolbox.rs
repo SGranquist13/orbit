@@ -220,8 +220,13 @@ async fn a_planner_that_writes_is_undone_and_fails() {
     b.rules(json!([rule]));
     let run = b.plan("x").await;
     assert_eq!(run.state, RunState::Failed);
-    assert!(run.reason.clone().unwrap().contains("read-only stage changed files"), "{:?}", run.reason);
+    assert!(run.reason.clone().unwrap().contains("during a read-only stage"), "{:?}", run.reason);
     assert_eq!(git(&b.path(&run), &["status", "--porcelain"]), "");
+    // Nothing is lost: it may have been the user's own edit.
+    let kept = format!("refs/orbit/toolbox-discarded/{}", &run.id[..8]);
+    assert!(run.reason.clone().unwrap().contains(&kept) && run.reason.clone().unwrap().contains("the agent or you"), "{:?}", run.reason);
+    assert_eq!(git(&b.path(&run), &["show", &format!("{kept}:sneaky.txt")]), "x");
+    assert_eq!(git(&b.repo(), &["show", &format!("{kept}:README.md")]), "changed");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -284,14 +289,17 @@ impl Bench {
     }
 
     /// An absolute path outside every worktree, for commands to leave marks in.
+    #[cfg_attr(windows, allow(dead_code))]
     pub(super) fn mark(&self, name: &str) -> String {
         self.rig.tmp.path().join(name).to_string_lossy().into_owned()
     }
 
+    #[cfg_attr(windows, allow(dead_code))]
     pub(super) fn marks(&self, name: &str) -> usize {
         std::fs::read_to_string(self.mark(name)).unwrap_or_default().lines().count()
     }
 
+    #[cfg_attr(windows, allow(dead_code))]
     fn output(&self) -> std::sync::Arc<std::sync::Mutex<String>> {
         use tauri::Listener;
         let all: std::sync::Arc<std::sync::Mutex<String>> = Default::default();
@@ -443,6 +451,7 @@ async fn a_failed_setup_command_gives_up_after_teardown() {
 }
 
 /// The pid a command wrote, once it has.
+#[cfg_attr(windows, allow(dead_code))]
 async fn pid_in(b: &Bench, name: &str) -> u32 {
     let file = b.mark(name);
     b.rig.until(name, || std::fs::read_to_string(&file).is_ok_and(|s| s.ends_with('\n'))).await;
@@ -505,6 +514,7 @@ fn alive_or_zombie(pid: u32) -> bool {
 }
 
 /// Ends the run the way a crash would, then does what the next start of Orbit does.
+#[cfg_attr(windows, allow(dead_code))]
 pub(super) async fn crash_and_restart(b: &Bench, id: &str) -> ToolboxRun {
     toolbox::test_crash(id);
     b.rig.until("the crashed task to let go", || toolbox::runs::control(id).is_none()).await;
@@ -834,7 +844,7 @@ async fn a_reviewer_that_writes_is_undone_and_the_work_survives() {
     b.rules(reviewed(vec![writes], &[]));
     let run = b.go().await;
     assert_eq!(run.state, RunState::Failed, "{:?}", run.reason);
-    assert!(run.reason.clone().unwrap().contains("read-only stage changed files"));
+    assert!(run.reason.clone().unwrap().contains("during a read-only stage"));
     assert!(run.lanes.iter().all(|l| l.status != LaneStatus::Passed), "nothing from that round counts");
     let path = b.path(&run);
     assert!(!path.join("sneaky.txt").exists() && std::fs::read_to_string(path.join("hello.txt")).unwrap() == "a\n");
@@ -1036,4 +1046,64 @@ fn the_window_gets_the_contracts_names() {
     }))
     .unwrap();
     assert_eq!(serde_json::to_value(&run).unwrap()["state"], "awaitingApproval");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn removing_a_project_stops_its_run_first_and_leaves_no_rows() {
+    let Some(mut b) = loop_bench(&[], |t| t.lanes[0].enabled = true) else { return };
+    b.toolbox.environment.teardown = vec![format!("pwd >> {}", b.mark("down.log"))];
+    b.toolbox = toolbox::toolbox_save(b.rig.state_of(), b.toolbox.clone()).unwrap();
+    let mut rules = builder("a\n", &[]);
+    rules[1] = json!({ "match": "Implement the approved plan", "hang": true });
+    b.rules(rules);
+    toolbox::toolbox_bind(b.rig.state_of(), "r".into(), Some(b.toolbox.id.clone())).unwrap();
+    b.rig.state.db().approve_commands("r", "hash").unwrap();
+    let run = b.plan("x").await;
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    b.rig.until("the implementer", || b.prompts().len() == 2).await;
+    let ws = run.workspace_id.clone().unwrap();
+    let path = b.path(&run);
+    crate::archive_inner(&b.rig.state, &ws, true, true).await.unwrap();
+    // The run had let go, teardown included, before the folder went.
+    assert!(toolbox::runs::control(&run.id).is_none() && !path.exists());
+    assert_eq!(b.marks("down.log"), 1);
+    b.rig.state.db().delete_repo_cascade("r").unwrap();
+    let db = b.rig.state.db();
+    assert!(db.toolbox_runs(None).unwrap().is_empty());
+    assert_eq!((db.bound_toolbox("r").unwrap(), db.commands_approved("r", "hash").unwrap()), (None, false));
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_approval_request_is_visible_and_the_run_carries_on_once_answered() {
+    use tauri::Listener;
+    let Some(b) = loop_bench(&["true"], |_| {}) else { return };
+    b.rig.settings(|s| s.approvals_mode = "rules".into());
+    let lines = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = lines.clone();
+    b.rig.handle().listen_any("toolbox-output", move |e| seen.lock().unwrap().push(e.payload().to_string()));
+    let mut rules = builder("a\n", &[]);
+    rules[1]["approve"] = json!("git push --force origin main");
+    for (decision, answer) in [("allow", "Approved."), ("stop", "")] {
+        b.rules(rules.clone());
+        lines.lock().unwrap().clear();
+        let run = b.plan("x").await;
+        toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+        let ws = run.workspace_id.clone().unwrap();
+        let pending = || b.rig.state.db().pending_approvals().unwrap().into_iter().find(|a| a.workspace_id == ws);
+        b.rig.until("the approval request", || pending().is_some()).await;
+        b.rig.until("the line in the run's output", || lines.lock().unwrap().iter().any(|l| l.contains("Waiting for your approval: git push"))).await;
+        assert!(toolbox::runs::control(&run.id).is_some(), "the run waits");
+        if decision == "stop" {
+            toolbox::toolbox_stop(b.rig.handle(), b.rig.state_of(), run.id.clone()).unwrap();
+            assert_eq!(b.settled(&run.id).await.state, RunState::Stopped);
+        } else {
+            crate::approvals::approval_decide(b.rig.handle(), b.rig.state_of(), pending().unwrap().id, decision.into(), None, None).unwrap();
+            let done = b.settled(&run.id).await;
+            assert_eq!(done.state, RunState::Handoff, "{:?}", done.reason);
+            assert!(lines.lock().unwrap().iter().any(|l| l.contains(answer)));
+        }
+        b.rig.until("nothing left pending", || pending().is_none()).await;
+    }
 }

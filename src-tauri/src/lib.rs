@@ -1832,7 +1832,7 @@ pub(crate) async fn archive_inner(state: &AppState, id: &str, remove_worktree: b
             return Err(dirty_error(&dirty));
         }
     }
-    toolbox::stop_workspace(&id, toolbox::runs::Cancel::Stopped);
+    toolbox::stop_and_wait(&id).await;
     let taken = state.sessions_lock().remove(&id);
     if let Some(h) = taken {
         h.send(Command::Shutdown);

@@ -33,8 +33,29 @@ fn secret_name(name: &str) -> bool {
         .any(|part| n.contains(part))
 }
 
-/// The values of a dotenv file, including quoted values that span lines.
-fn dotenv_values(text: &str) -> Vec<String> {
+/// Ordinary configuration words (`production`, `true`, `8080`, a local address) that would corrupt
+/// diffs and prompts if they were blanked everywhere. Only for names that do not look secret.
+fn plain_value(value: &str) -> bool {
+    let v = value.trim();
+    v.chars().all(|c| c.is_ascii_alphabetic()) || v.parse::<f64>().is_ok() || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("false") || local_url(v)
+}
+
+/// A URL on this computer that carries no user, password or query.
+fn local_url(v: &str) -> bool {
+    let Some((scheme, rest)) = v.split_once("://") else { return false };
+    if scheme.is_empty() || !scheme.chars().all(|c| c.is_ascii_alphanumeric() || c == '+') || rest.contains(['@', '?', '#', ' ']) {
+        return false;
+    }
+    let authority = rest.split('/').next().unwrap_or_default();
+    let (host, port) = match authority.strip_prefix("[::1]") {
+        Some(port) => ("[::1]", port.strip_prefix(':').unwrap_or(port)),
+        None => authority.split_once(':').unwrap_or((authority, "")),
+    };
+    matches!(host.to_ascii_lowercase().as_str(), "localhost" | "127.0.0.1" | "[::1]") && port.chars().all(|c| c.is_ascii_digit())
+}
+
+/// The names and values of a dotenv file, including quoted values that span lines.
+fn dotenv_values(text: &str) -> Vec<(String, String)> {
     let mut out = vec![];
     let mut lines = text.lines();
     while let Some(line) = lines.next() {
@@ -42,7 +63,9 @@ fn dotenv_values(text: &str) -> Vec<String> {
         if line.starts_with('#') {
             continue;
         }
-        let Some((_, value)) = line.split_once('=') else { continue };
+        let Some((name, value)) = line.split_once('=') else { continue };
+        let name = name.trim();
+        let name = name.strip_prefix("export ").unwrap_or(name).trim().to_string();
         let value = value.trim();
         match value.chars().next() {
             Some(quote @ ('"' | '\'')) => {
@@ -52,9 +75,9 @@ fn dotenv_values(text: &str) -> Vec<String> {
                     body.push('\n');
                     body.push_str(next);
                 }
-                out.push(body.split(quote).next().unwrap_or_default().to_string());
+                out.push((name, body.split(quote).next().unwrap_or_default().to_string()));
             }
-            _ => out.push(value.split(" #").next().unwrap_or_default().trim().to_string()),
+            _ => out.push((name, value.split(" #").next().unwrap_or_default().trim().to_string())),
         }
     }
     out
@@ -107,7 +130,7 @@ impl Masker {
                 let mut text = String::new();
                 // A linked .env is still read: its values are what the commands see.
                 if std::fs::metadata(&file).is_ok_and(|m| m.is_file()) && std::fs::File::open(&file).and_then(|f| f.take(64 * 1024).read_to_string(&mut text)).is_ok() {
-                    values.extend(dotenv_values(&text));
+                    values.extend(dotenv_values(&text).into_iter().filter(|(name, value)| secret_name(name) || !plain_value(value)).map(|(_, value)| value));
                 }
             }
         }
@@ -199,10 +222,19 @@ impl Output<'_> {
     }
 }
 
+/// Something a command started, kept until teardown is over so that nothing it left behind survives.
+#[derive(Debug)]
+pub struct Group {
+    pid: u32,
+    /// Windows: a job of the command's own. Closing it (here, on drop) ends every process in it.
+    #[cfg(windows)]
+    _job: Option<crate::agent::job::Job>,
+}
+
 /// Runs one command through the platform shell in `dir`. Its process tree is killed on timeout or
 /// when `cancel` is set. `groups` collects what was started, so [`kill_leftovers`] can end anything a
 /// command left running. Blocking.
-pub fn run_command(dir: &Path, command: &str, timeout: Duration, masker: &Masker, cancel: &AtomicBool, groups: &mut Vec<u32>, on_line: &mut dyn FnMut(&str)) -> Ran {
+pub fn run_command(dir: &Path, command: &str, timeout: Duration, masker: &Masker, cancel: &AtomicBool, groups: &mut Vec<Group>, on_line: &mut dyn FnMut(&str)) -> Ran {
     let mut out = Output { masker, tail: VecDeque::new(), on_line };
     let mut child = match crate::agent::process::spawn_std(&mut crate::checks::shell(dir, command)) {
         Ok(c) => c,
@@ -211,7 +243,11 @@ pub fn run_command(dir: &Path, command: &str, timeout: Duration, masker: &Masker
             return Ran { ended: Ended::Failed, tail: out.tail() };
         }
     };
-    groups.push(child.id());
+    groups.push(Group {
+        pid: child.id(),
+        #[cfg(windows)]
+        _job: crate::agent::job::Job::holding(&child),
+    });
     let (tx, rx) = mpsc::sync_channel::<(usize, Vec<u8>)>(64);
     let pipes: [Option<Box<dyn Read + Send>>; 2] =
         [child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>), child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>)];
@@ -280,12 +316,12 @@ pub fn run_command(dir: &Path, command: &str, timeout: Duration, masker: &Masker
     Ran { ended, tail: out.tail() }
 }
 
-/// Ends whatever earlier commands left running in the background. On Windows the tree of a finished
-/// command cannot be found again (and its id may be reused), so those last until Orbit closes.
-pub fn kill_leftovers(groups: &mut Vec<u32>) {
-    for pid in groups.drain(..) {
+/// Ends whatever earlier commands left running in the background: the process group on Unix, the
+/// command's job on Windows (closed as the entry is dropped).
+pub fn kill_leftovers(groups: &mut Vec<Group>) {
+    for group in groups.drain(..) {
         if cfg!(not(windows)) {
-            crate::checks::kill_tree(pid);
+            crate::checks::kill_tree(group.pid);
         }
     }
 }
@@ -314,9 +350,20 @@ mod tests {
         for name in ["PATH", "PWD", "HOME", "GIT_AUTHOR_NAME"] {
             assert!(!secret_name(name), "{name}");
         }
+        std::fs::write(
+            tmp.path().join(".env"),
+            "NODE_ENV=production\nDEBUG=falsey\nPORT=123456\nAPI=http://localhost:3000/v1\nAPI6=http://[::1]:80\nDB=postgres://u:pw@localhost/db\nREMOTE=https://internal.example.com\nAPI_TOKEN=production\nMY_SECRET=1234567\n",
+        )
+        .unwrap();
+        let m = Masker::load(&[tmp.path()]);
+        assert_eq!(m.mask("falsey 123456 http://localhost:3000/v1 http://[::1]:80"), "falsey 123456 http://localhost:3000/v1 http://[::1]:80");
+        // A secret-looking name is always masked, whatever its value looks like.
+        assert_eq!(m.mask("production 1234567 postgres://u:pw@localhost/db https://internal.example.com"), "[masked] [masked] [masked] [masked]");
+        assert!(plain_value("development") && plain_value("true") && !plain_value("http://localhost.evil.com") && !plain_value("http://localhost/?k=abc"));
         assert_eq!(Masker::new(["abcdef".into(), "abcdefghij".into()]).mask("abcdefghij abcdef"), "[masked] [masked]");
     }
 
+    #[cfg(unix)]
     fn run(command: &str, timeout: u64, cancel: &AtomicBool) -> (Ran, Vec<String>) {
         let tmp = tempfile::tempdir().unwrap();
         let masker = Masker::new(["topsecret-value".into()]);
@@ -338,6 +385,18 @@ mod tests {
         // A long line without a newline is cut into pieces and still masked.
         let (ran, lines) = run("head -c 40000 /dev/zero | tr '\\0' a; printf topsecret-value; head -c 40000 /dev/zero | tr '\\0' b", 30, &never);
         assert!(lines.len() > 1 && !lines.concat().contains("topsecret") && lines.concat().contains(MASK), "{}", ran.tail.len());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn what_a_command_leaves_running_ends_with_the_run() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut groups, never) = (vec![], AtomicBool::new(false));
+        let line = "start /b cmd /c \"ping -n 5 127.0.0.1 >nul & echo x> late.txt\"";
+        run_command(tmp.path(), line, Duration::from_secs(30), &Masker::default(), &never, &mut groups, &mut |_| {});
+        kill_leftovers(&mut groups);
+        std::thread::sleep(Duration::from_secs(8));
+        assert!(!tmp.path().join("late.txt").exists());
     }
 
     #[cfg(unix)]

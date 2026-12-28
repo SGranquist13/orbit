@@ -255,7 +255,7 @@ pub async fn review(cx: &mut Ctx, rec: &mut Record) -> Result<(), End> {
         }
         cx.save(rec);
     }
-    let wrote = engine::unchanged_or_discard(&cx.path, &before);
+    let wrote = engine::unchanged_or_discard(&cx.path, &cx.run_id, &before);
     if let Err(why) = wrote {
         for lane in &mut rec.run.lanes {
             lane.status = LaneStatus::Failed;

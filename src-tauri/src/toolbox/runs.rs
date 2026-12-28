@@ -254,7 +254,9 @@ impl Db {
     pub fn save_toolbox_run(&self, rec: &Record) -> anyhow::Result<()> {
         let r = &rec.run;
         self.conn.execute(
-            "INSERT INTO toolbox_runs (id, repo_id, workspace_id, run, internal, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7)
+            // A run that settles after its project was removed must not come back.
+            "INSERT INTO toolbox_runs (id, repo_id, workspace_id, run, internal, created_at, updated_at)
+             SELECT ?1,?2,?3,?4,?5,?6,?7 WHERE EXISTS (SELECT 1 FROM repos WHERE id = ?2)
              ON CONFLICT(id) DO UPDATE SET workspace_id = ?3, run = ?4, internal = ?5, updated_at = ?7",
             params![r.id, r.repo_id, r.workspace_id, serde_json::to_string(r)?, serde_json::to_string(&rec.internal)?, r.created_at, r.updated_at],
         )?;

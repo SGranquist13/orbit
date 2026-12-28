@@ -47,12 +47,37 @@ pub fn worktree(state: &AppState, rec: &Record) -> Result<(crate::db::Workspace,
     Ok((ws, path))
 }
 
-/// Puts a run's own worktree back to `sha`, after a read-only stage turned out to have written.
-fn discard(path: &Path, sha: &str) -> anyhow::Result<()> {
+/// Commits everything in the worktree without moving its branch and points a ref of its own at it,
+/// so that putting the worktree back loses nothing. Returns the ref.
+fn keep(path: &Path, run_id: &str) -> anyhow::Result<String> {
+    git::run(path, &["add", "-A"])?;
+    let tree = git::run(path, &["write-tree"])?;
+    let commit = git::run(path, &["commit-tree", &tree, "-p", "HEAD", "-m", "wip: files changed during a read-only toolbox stage"])?;
+    let base = format!("refs/orbit/toolbox-discarded/{}", &run_id[..run_id.len().min(8)]);
+    let mut name = base.clone();
+    for n in 2.. {
+        if git::run(path, &["rev-parse", "--verify", "--quiet", &name]).is_err() {
+            break;
+        }
+        name = format!("{base}-{n}");
+    }
+    git::run(path, &["update-ref", &name, &commit])?;
+    Ok(name)
+}
+
+/// Puts a run's own worktree back to `sha` after files changed during a read-only stage. What was
+/// there is kept first; if it cannot be kept, nothing is undone.
+fn discard(path: &Path, run_id: &str, sha: &str) -> String {
     let _git = trunk::lock();
-    git::run(path, &["reset", "--hard", sha])?;
-    git::run(path, &["clean", "-fd"])?;
-    Ok(())
+    let kept = match keep(path, run_id) {
+        Ok(kept) => kept,
+        Err(e) => return format!("They could not be saved aside ({e:#}), so they were left in the run's workspace. Check them before you resume."),
+    };
+    let undone = git::run(path, &["reset", "--hard", sha]).and_then(|_| git::run(path, &["clean", "-fd"]));
+    match undone {
+        Ok(_) => format!("The run's workspace was put back. The changes are kept in {kept} (see them with `git show {kept}`)."),
+        Err(e) => format!("The changes are kept in {kept}, but putting the workspace back failed ({e:#}); check it before you resume."),
+    }
 }
 
 /// HEAD and a fingerprint of the tree, to prove a read-only stage changed nothing.
@@ -60,13 +85,12 @@ pub fn fingerprint(path: &Path) -> (String, u64) {
     (git::run(path, &["rev-parse", "HEAD"]).unwrap_or_default(), goals::snapshot(&path.to_string_lossy()))
 }
 
-pub fn unchanged_or_discard(path: &Path, before: &(String, u64)) -> Result<(), String> {
+pub fn unchanged_or_discard(path: &Path, run_id: &str, before: &(String, u64)) -> Result<(), String> {
     if fingerprint(path) == *before {
         return Ok(());
     }
-    let undone = discard(path, &before.0).map(|_| "Those changes were discarded.".to_string());
-    let undone = undone.unwrap_or_else(|e| format!("Undoing them failed ({e:#}); check the run's workspace."));
-    Err(format!("A read-only stage changed files, which it should not be able to do. {undone}"))
+    let outcome = discard(path, run_id, &before.0);
+    Err(format!("Files changed during a read-only stage. It may have been the agent or you. {outcome}"))
 }
 
 /// The planner's half of a run: one read-only call, plus one repair if the reply cannot be used.
@@ -108,7 +132,7 @@ async fn plan_steps(app: &AppHandle, state: &AppState, rec: &mut Record) -> Resu
         runs::output(app, &rec.run.id, if attempt == 0 { "Planning (read-only)..." } else { "The plan could not be read; asking once more..." });
         let before = fingerprint(&path);
         let reply = agent::ask(state, &path, toolbox.planner.agent, toolbox.planner.model.as_deref(), &ask, &schema).await;
-        unchanged_or_discard(&path, &before).map_err(failed)?;
+        unchanged_or_discard(&path, &rec.run.id, &before).map_err(failed)?;
         let reply = match reply {
             Ok(r) => r,
             Err(e) => {
@@ -203,7 +227,7 @@ pub struct Ctx {
     pub workspace_id: String,
     pub masker: Arc<Masker>,
     /// Process groups started by setup and test commands.
-    groups: Vec<u32>,
+    groups: Vec<exec::Group>,
     since: Instant,
 }
 
@@ -353,6 +377,10 @@ pub async fn turn(cx: &mut Ctx, rec: &mut Record, message: Message) -> Stage<Tur
     };
     let turn = outcome.ok_or_else(|| failed("The agent stopped without finishing its turn."))?;
     rec.run.tokens_used += turn.tokens;
+    // Whatever cancels the run also ends its turn, and both can be ready at once: the cancel says why.
+    if let Some(why) = cx.control.cancelled() {
+        return Err(End::Cancelled(why));
+    }
     if turn.interrupted {
         return Err(End::Cancelled(Cancel::Stopped));
     }
@@ -360,6 +388,28 @@ pub async fn turn(cx: &mut Ctx, rec: &mut Record, message: Message) -> Stage<Tur
         return Err(failed(cx.masker.mask(error)));
     }
     Ok(turn)
+}
+
+/// Paths per git call, and the room they may take: Windows allows 32k characters for a command line.
+const BATCH_PATHS: usize = 100;
+const BATCH_CHARS: usize = 24_000;
+
+/// Splits `paths` in order; a path longer than the room goes alone.
+fn batches(paths: &[String]) -> Vec<&[String]> {
+    let (mut out, mut from, mut used) = (vec![], 0, 0);
+    for (i, path) in paths.iter().enumerate() {
+        // Quotes and a space around each, counted in UTF-16 units as Windows does.
+        let size = path.encode_utf16().count() + 3;
+        if i > from && (i - from == BATCH_PATHS || used + size > BATCH_CHARS) {
+            out.push(&paths[from..i]);
+            (from, used) = (i, 0);
+        }
+        used += size;
+    }
+    if from < paths.len() {
+        out.push(&paths[from..]);
+    }
+    out
 }
 
 /// The change since the run began, without excluded files.
@@ -391,10 +441,13 @@ pub fn diff(path: &Path, since: &str, excludes: &[String]) -> anyhow::Result<Dif
             files.push(file.to_string());
         }
     }
+    // One git process for many files: starting one per file is slow on Windows. Git sorts its output
+    // the same way in both calls, so the text and its hash do not depend on the batching.
     let mut text = String::new();
-    for file in &files {
-        let literal = format!(":(literal){file}");
-        text.push_str(&git::run_raw(path, &[&flags[..], &[since, "--", &literal]].concat())?);
+    let literals: Vec<String> = files.iter().map(|file| format!(":(literal){file}")).collect();
+    for batch in batches(&literals) {
+        let paths: Vec<&str> = batch.iter().map(String::as_str).collect();
+        text.push_str(&git::run_raw(path, &[&flags[..], &[since, "--"], &paths].concat())?);
     }
     let hash = format!("{:x}", Sha256::digest(text.as_bytes()));
     Ok(Diff { text, hash, additions, deletions, files })
@@ -864,4 +917,37 @@ pub fn on_turn_event(control: &Control, event: &AgentEvent) -> Option<String> {
         _ => {}
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_diff_of_many_files_is_batched_without_changing_it() {
+        let paths: Vec<String> = (0..450).map(|i| format!("dir/{i:04}-{}", "n".repeat(if i < 250 { 10 } else { 400 }))).collect();
+        let parts = batches(&paths);
+        assert!(parts.iter().all(|p| p.len() <= BATCH_PATHS && p.iter().map(|s| s.len() + 3).sum::<usize>() <= BATCH_CHARS));
+        assert_eq!(parts.concat(), paths);
+        assert!(batches(&[]).is_empty() && batches(&["x".repeat(40_000)]).len() == 1);
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        // The Wine runner used for Windows builds has no git.
+        if git::run(dir, &["--version"]).is_err() {
+            return;
+        }
+        for args in [&["init", "-q"][..], &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "0", "--allow-empty"]] {
+            git::run(dir, args).unwrap();
+        }
+        let base = git::run(dir, &["rev-parse", "HEAD"]).unwrap();
+        for i in 0..230 {
+            std::fs::write(dir.join(format!("f {i}[x].txt")), format!("{i}\n")).unwrap();
+        }
+        let d = diff(dir, &base, &[]).unwrap();
+        let each: String = d.files.iter().map(|f| git::run_raw(dir, &["diff", "--no-color", &base, "--", &format!(":(literal){f}")]).unwrap()).collect();
+        assert_eq!((d.files.len(), d.additions), (230, 230));
+        assert_eq!(d.text, each);
+        assert_eq!(diff(dir, &base, &[]).unwrap().hash, d.hash);
+    }
 }

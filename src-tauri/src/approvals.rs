@@ -506,14 +506,15 @@ pub async fn request(app: AppHandle, state: AppState, ws_id: String, agent: Agen
     let Some(hit) = classify(&settings.approval_rules, &req.tool, &req.input, Path::new(&ws.path)) else {
         return ApprovalDecision::Allow;
     };
-    let (kind, summary) = describe(&req.tool, &req.input);
+    let shown = crate::toolbox::mask_input(&ws_id, req.input.clone());
+    let (kind, summary) = describe(&req.tool, &shown);
     let mut row = Approval {
         id: uuid::Uuid::new_v4().to_string(),
         workspace_id: ws_id.clone(),
         agent: match agent { AgentKind::Claude => "claude", AgentKind::Codex => "codex" }.into(),
         kind,
         summary,
-        detail: json!({ "tool": req.tool, "why": hit.why, "suggestedPattern": suggest_pattern(&req.tool, &req.input) }),
+        detail: json!({ "tool": req.tool, "why": hit.why, "suggestedPattern": suggest_pattern(&req.tool, &shown) }),
         rule: rule_label(&hit),
         status: "pending".into(),
         note: None,
@@ -538,6 +539,7 @@ pub async fn request(app: AppHandle, state: AppState, ws_id: String, agent: Agen
         return ApprovalDecision::Deny(Some("Orbit could not record the approval request.".into()));
     }
     let _ = app.emit("approval-requested", &row);
+    crate::toolbox::on_approval(&app, &ws_id, &row.summary);
     notify(&app, &state, &ws, &row.summary);
 
     let answer = match timeout_of(settings.approval_timeout_minutes) {

@@ -55,12 +55,35 @@ mod windows {
         }
     }
 
+    pub(super) fn own(process: RawHandle) -> std::io::Result<OwnedHandle> {
+        let job = create()?;
+        // SAFETY: both handles are live for this call; assignment does not take ownership.
+        if unsafe { AssignProcessToJobObject(job.as_raw_handle(), process) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(job)
+    }
+
     #[cfg(test)]
     mod tests {
         #[test]
         fn creates_kill_on_close_job() {
             super::create().expect("Windows child job can be created and configured");
         }
+    }
+}
+
+/// A job of one command's own, nested in Orbit's: dropping it ends the command's whole tree.
+#[cfg(windows)]
+#[derive(Debug)]
+pub struct Job(#[allow(dead_code)] std::os::windows::io::OwnedHandle);
+
+#[cfg(windows)]
+impl Job {
+    /// None (and a log line) if the job cannot be made; Orbit's own job still holds the process.
+    pub fn holding(child: &std::process::Child) -> Option<Job> {
+        use std::os::windows::io::AsRawHandle;
+        windows::own(child.as_raw_handle()).map_err(|e| eprintln!("could not give a command its own job: {e}")).ok().map(Job)
     }
 }
 
