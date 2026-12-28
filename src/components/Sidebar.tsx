@@ -1,3 +1,4 @@
+import { updateWaiting } from "../lib/updates";
 import { recents } from "../lib/recents";
 import { Menu, ListRow } from "./ui";
 import { useKeybindingLabels } from "../lib/useKeybinding";
@@ -123,14 +124,17 @@ export function Sidebar() {
 function SettingsButton() {
   const keyLabel = useKeybindingLabels();
   const active = useApp((s) => s.view === "settings");
+  const update = useApp((s) => updateWaiting(s.updateStatus, s.settings?.updateChecks ?? false));
+  const name = update ? "Settings, update available" : "Settings";
   return (
     <button
       onClick={() => (active ? useApp.getState().closeSettings() : useApp.getState().openSettings())}
-      title={"Settings" + (keyLabel("workbench.settings") ? ` (${keyLabel("workbench.settings")})` : "")}
-      aria-label="Settings"
-      className={cn("grid size-7 shrink-0 place-items-center rounded-[4px] hover:bg-hover hover:text-fg", active ? "bg-raised text-fg" : "text-dim")}
+      title={name + (keyLabel("workbench.settings") ? ` (${keyLabel("workbench.settings")})` : "")}
+      aria-label={name}
+      className={cn("relative grid size-7 shrink-0 place-items-center rounded-[4px] hover:bg-hover hover:text-fg", active ? "bg-raised text-fg" : "text-dim")}
     >
       <Settings className="size-3.5" />
+      {update && <span aria-hidden="true" data-update-dot className="absolute right-1 top-1 size-1.5 rounded-full bg-accent" />}
     </button>
   );
 }

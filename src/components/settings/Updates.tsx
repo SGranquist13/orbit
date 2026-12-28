@@ -5,13 +5,16 @@ import { confirmAction } from "../../lib/confirm";
 import { api, events, type UpdateStatus } from "../../lib/ipc";
 import { openLink } from "../../lib/openExternal";
 import { unsavedFiles, unsavedMessage } from "../../lib/updates";
+import { useApp } from "../../stores/app";
 import { useCode } from "../../stores/code";
 import { Button, ErrorState } from "../ui";
 import { Row, Toggle, save, useSettings } from "./controls";
 
 export function Updates() {
   const enabled = useSettings()?.updateChecks ?? false;
-  const [status, setStatus] = useState<UpdateStatus | null>(null);
+  // Shared with the sidebar's mark, so a check made here shows there too.
+  const status = useApp((s) => s.updateStatus);
+  const setStatus = (updateStatus: UpdateStatus) => useApp.setState({ updateStatus });
   const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState<"check" | "install" | null>(null);
   const [error, setError] = useState("");

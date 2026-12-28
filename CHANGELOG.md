@@ -6,6 +6,7 @@ Track active agents in Mission control, start tasks from New chat and decide wha
 
 - Fixed: failed saves, a disconnected microphone, undelivered messages and refused integration sign-ins now say what happened and what to do next. A full disk no longer truncates notes, attachments or exported runs.
 - Fixed: a phone notification that doesn't arrive now says why in Settings > Mobile, until the next one gets through.
+- When update checks are on and a newer version is found, a dot on the sidebar's Settings button says so.
 - Preview: Agent Toolbox. Orbit plans a task and waits for your approval, then writes the change in its own workspace, runs the tests and has read-only reviewers check the diff, fixing what they find until your limits are reached. You choose a draft PR, a local commit or a follow-up. Open it from Agent Toolbox in the sidebar, or type `/toolbox plan <task>` in a chat.
 - Preview — Mission control (Alt+4) groups requests, failures, running tasks, work ready for review and the queue. Dot patterns show changes in activity and respect reduced motion. Switch to Board with Alt+8.
 - Preview — Choose a project and agent in New chat. Open Options for model, issue and split controls. The sidebar shows Recents or Projects at a time. Pin frequent workspaces, search commands and chats together, find previous work in Inbox → Library and manage tools from Plugins.

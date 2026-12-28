@@ -38,7 +38,7 @@ import {
   type Workspace,
   type WorkspaceUsage,
 } from "../lib/ipc";
-import type { ReviewState } from "../lib/ipc";
+import type { ReviewState, UpdateStatus } from "../lib/ipc";
 import { confirmTakeover } from "./toolbox";
 import { NOT_SENT } from "../lib/toolbox/takeover";
 import { confirmAction } from "../lib/confirm";
@@ -151,6 +151,9 @@ interface AppState {
   shipping: Record<string, boolean>;
   /** Set when the settings could not be loaded; the Settings page shows it instead of defaults. */
   settingsError: string | null;
+  /** The last update status read; null until then. */
+  updateStatus: UpdateStatus | null;
+  loadUpdateStatus: () => Promise<void>;
 
   init: () => Promise<void>;
   select: (id: string | null) => void;
@@ -323,6 +326,9 @@ export const useApp = create<AppState>((set, get) => ({
   previousView: "workspace",
   settingsSection: null,
   settings: null,
+  updateStatus: null,
+  // Quiet: Settings > About reports a status that can't be read.
+  loadUpdateStatus: () => api.updateStatus().then((updateStatus) => set({ updateStatus }), () => {}),
   agentModels: {},
   modelsLoading: false,
   prs: {},
@@ -462,6 +468,8 @@ export const useApp = create<AppState>((set, get) => ({
       for (const ws of workspaces) void get().refreshChanges(ws.id);
       void get().loadSkills().catch(e => get().setError(actionFailure("Couldn’t load plugins.", e, "Reload Orbit to refresh skills and profiles.")));
       void get().loadSettings();
+      await events.onUpdateFound(() => void get().loadUpdateStatus());
+      void get().loadUpdateStatus();
       void get().loadModels();
       const last = localStorage.getItem("selectedWorkspace");
       // Don't override navigation made while the async subscriptions were starting.
