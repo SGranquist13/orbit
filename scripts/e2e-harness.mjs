@@ -64,9 +64,10 @@ const FATAL_PAGE_ERROR = /Warning: |same key|Maximum update depth|Cannot update 
 const HARMLESS_PAGE_ERRORS = [];
 
 export function createHarness({ scratch, port = 9333, only, selected, catalog }) {
-  // ORBIT_E2E_EXE drives a built app, which carries its own screens and needs no dev server.
-  const exe = process.env.ORBIT_E2E_EXE ? path.resolve(process.env.ORBIT_E2E_EXE) : path.join(root, "src-tauri", "target", "debug", "orbit.exe");
-  const address = process.env.ORBIT_E2E_EXE ? "tauri.localhost" : "localhost:1420";
+  const debugExe = path.join(root, "src-tauri", "target", "debug", "orbit.exe");
+  // ORBIT_E2E_EXE drives a built app, which carries its own screens and needs no dev server. It adds only
+  // folders picked in the system dialog, so launch(env, { debug: true }) can add a project on the same home first.
+  const builtExe = process.env.ORBIT_E2E_EXE && path.resolve(process.env.ORBIT_E2E_EXE);
   const home = path.join(scratch, "home");
   const shots = path.join(scratch, "shots");
   const results = [];
@@ -77,8 +78,10 @@ export function createHarness({ scratch, port = 9333, only, selected, catalog })
   let nextId = 0;
 
   // ── App process ─────────────────────────────────────────────
-  async function launch(testEnv = {}) {
-    app = spawn(exe, [], {
+  async function launch(testEnv = {}, { debug = false } = {}) {
+    const built = builtExe && !debug;
+    const address = built ? "tauri.localhost" : "localhost:1420";
+    app = spawn(built ? builtExe : debugExe, [], {
       // Own WebView2 profile: otherwise a running Orbit (the user's own window) owns the shared browser
       // process, the test window joins it, and the debugging port never opens.
       env: {
