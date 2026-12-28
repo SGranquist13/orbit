@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { servedWindow, stationFor } from "./kitchen";
+import { doneWindow, stationFor } from "./missionControl";
 
-const now = 2 * servedWindow;
+const now = 2 * doneWindow;
 
 test("an intervention wins over every other signal", () => {
   for (const reason of ["question", "checks", "approval", "orchConflict", "error"] as const) {
@@ -14,24 +14,24 @@ test("an intervention wins over every other signal", () => {
 test("completion is ready, except while another step is running", () => {
   for (const reason of ["done", "goalDone", "orchDone", "commentsDone"] as const) {
     expect(stationFor({ reason }, now)).toBe("ready");
-    expect(stationFor({ reason, goal: "running" }, now)).toBe("heat");
+    expect(stationFor({ reason, goal: "running" }, now)).toBe("running");
   }
   expect(stationFor({ changed: true }, now)).toBe("ready");
   expect(stationFor({ pr: "OPEN" }, now)).toBe("ready");
-  expect(stationFor({ pr: "OPEN", status: "running" }, now)).toBe("heat");
-  expect(stationFor({ split: "merging" }, now)).toBe("heat");
+  expect(stationFor({ pr: "OPEN", status: "running" }, now)).toBe("running");
+  expect(stationFor({ split: "merging" }, now)).toBe("running");
 });
 
-test("queued work and splits awaiting start are prep", () => {
-  expect(stationFor({}, now)).toBe("prep");
-  expect(stationFor({ waiting: true, changed: true }, now)).toBe("prep");
-  expect(stationFor({ split: "proposed", reason: "done" }, now)).toBe("prep");
+test("queued work and splits awaiting start wait in the backlog", () => {
+  expect(stationFor({}, now)).toBe("backlog");
+  expect(stationFor({ waiting: true, changed: true }, now)).toBe("backlog");
+  expect(stationFor({ split: "proposed", reason: "done" }, now)).toBe("backlog");
 });
 
-test("served is a rolling day using the merge or archive event", () => {
-  expect(stationFor({ archivedAt: now }, now)).toBe("served");
-  expect(stationFor({ pr: "MERGED", mergedAt: now - servedWindow + 1 }, now)).toBe("served");
-  expect(stationFor({ archivedAt: now - servedWindow }, now)).toBeNull();
+test("done is a rolling day using the merge or archive event", () => {
+  expect(stationFor({ archivedAt: now }, now)).toBe("done");
+  expect(stationFor({ pr: "MERGED", mergedAt: now - doneWindow + 1 }, now)).toBe("done");
+  expect(stationFor({ archivedAt: now - doneWindow }, now)).toBeNull();
   expect(stationFor({ pr: "MERGED", mergedAt: null }, now)).toBeNull();
   expect(stationFor({ pr: "MERGED", mergedAt: now + 1 }, now)).toBeNull();
 });

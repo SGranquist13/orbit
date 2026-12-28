@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-Track active agents in What's cooking, start tasks from New chat and decide what agents can do before the first run.
+Track active agents in Mission control, start tasks from New chat and decide what agents can do before the first run.
 
 - Preview: Agent Toolbox. Orbit plans a task and waits for your approval, then writes the change in its own workspace, runs the tests and has read-only reviewers check the diff, fixing what they find until your limits are reached. You choose a draft PR, a local commit or a follow-up.
-- Preview — What's cooking (Alt+4) groups requests, failures, running tasks, work ready for review and the queue. Dot patterns show changes in activity and respect reduced motion. Switch to Board with Alt+8.
+- Preview — Mission control (Alt+4) groups requests, failures, running tasks, work ready for review and the queue. Dot patterns show changes in activity and respect reduced motion. Switch to Board with Alt+8.
 - Preview — Choose a project and agent in New chat. Open Options for model, issue and split controls. The sidebar shows Recents or Projects at a time. Pin frequent workspaces, search commands and chats together, find previous work in Inbox → Library and manage tools from Plugins.
 - Preview — Paper and Void have separate surface and text colours. The composer shows the current access level and lets you change models between turns.
 - Preview — New installations require an access choice. Existing installations keep their settings. Slack and automatic review comment tasks start with limited permissions unless explicitly allowed to use the normal access setting.

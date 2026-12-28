@@ -28,7 +28,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 
 | Feature | Status | Notes |
 |---|---|---|
-| What's cooking | 🧪 | Alt+4 opens the live dashboard. Jump to approvals, watch active agents, review finished work or start queued tasks. Filter by project or switch to Board with Alt+8. |
+| Mission control | 🧪 | Alt+4 opens the live dashboard. Jump to approvals, watch active agents, review finished work or start queued tasks. Filter by project or switch to Board with Alt+8. |
 | One git worktree + branch per task | ✅ | Agents never touch your main checkout |
 | **New chat** | 🧪 | Ctrl+N, then choose a project and agent. Open Options for the model, Split into parts and Start from issue. Ctrl+Enter submits. |
 | First project setup | 🧪 | Choose an access level on first launch. Check for Git and the agent CLIs before starting. Existing users retain their settings. |
@@ -91,7 +91,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Safe launch from inside another Claude Code session (host environment scrubbed) | ✅ | |
 | Test-first goals: the agent writes a failing test, Orbit checks it failed, then the agent implements until it passes | 🧪 | "Test first" on a goal; test file patterns in Settings > Git |
 | **Pair mode**: a cheap model reads the agent's edits and leaves short warnings in the Code view margin and the chat | 🧪 | Open **+** in the composer |
-| **Approvals inbox** | 🧪 | Configure rules under Settings → Agents. When the CLI forwards a matching action, review it from Inbox or What's cooking. |
+| **Approvals inbox** | 🧪 | Configure rules under Settings → Agents. When the CLI forwards a matching action, review it from Inbox or Mission control. |
 | Limited access for Slack and automatic review comment tasks | 🧪 | Settings → Agents → Use normal access for automation can lift this limit. |
 | Remote workspaces on an SSH host or in a Docker container: chat, changes and Ship | 🧪 | Settings > Remote; Code view, terminal and preview stay local |
 

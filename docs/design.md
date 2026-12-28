@@ -24,7 +24,7 @@ Use the tokens in `src/index.css`. Never put raw hex in a component.
 | Icons | Lucide, 16px in navigation and toolbars, 14px inline. Icon-only buttons need a tooltip and an `aria-label` |
 | Buttons | One primary per view (filled `accent`). Secondary is a quiet `hover` fill. Tertiary is text or an icon. Avoid outlined buttons |
 | Shortcuts | In tooltips, menus and the palette, never as permanent badges |
-| Dither | Only for brand art, running progress and What's cooking. Never as decoration in the chrome |
+| Dither | Only for brand art, running progress and Mission control. Never as decoration in the chrome |
 | Motion | 120 to 180 ms, for state changes only. Honour `prefers-reduced-motion` |
 
 Build shared primitives once in `src/components/ui.tsx` (Button, IconButton, Tooltip, Menu, Popover, Dialog, Tabs, ListRow, EmptyState, ErrorState, Skeleton) and move every view onto them. Menus, popovers and dialogs trap and restore focus, close on Esc, and always fit the window.
@@ -33,7 +33,7 @@ Paper and Void use independently tuned neutral surfaces. Keep the dark core and 
 
 ## Sidebar
 
-Show New chat (Ctrl+N), Search, Inbox (Alt+1) and What's cooking (Alt+4). Keep Plugins beside Settings and the theme switch in the footer. Search includes commands, workspaces and transcripts. Preserve shortcuts and palette routes to every view.
+Show New chat (Ctrl+N), Search, Inbox (Alt+1) and Mission control (Alt+4). Keep Plugins beside Settings and the theme switch in the footer. Search includes commands, workspaces and transcripts. Preserve shortcuts and palette routes to every view.
 
 Switch between Recents and Projects. Recents shows pinned chats first, then up to eight recent unpinned chats. Projects shows the expandable tree with attempts and split parts. A workspace occurs only once on screen. Number shortcuts follow visible rows first. Use Ctrl+B for the compact sidebar.
 
@@ -77,21 +77,21 @@ One rounded container on `raised`, anchored to the bottom, centered with the tra
 - An approval, a question or a failed check is a clear block with its actions, never a line of log.
 - Keep review and Ship in the header. Offer Fix checks near the composer for a failure and Reply for a question.
 
-## What's cooking
+## Mission control
 
-Open the dashboard with Alt+4. Keep the title, clickable state counts, project filter and Kitchen / Board switcher together. Put Needs you first in full-width rows with actions in reach. Use a responsive grid for On the heat. Place Ready to serve and Prep side by side when space allows and stack them at narrow widths. Show recent history under Served today.
+Open the dashboard with Alt+4. Keep the title, clickable state counts, project filter and Live / Board switcher together. Put Needs you first in full-width rows with actions in reach. Use a responsive grid for Running. Place Ready for review and Backlog side by side when space allows and stack them at narrow widths. Show recent history under Done today.
 
 Each task appears once. Expand a split to see its parts. A part that needs intervention gets its own actionable row.
 
-| Station | Shows | From |
+| Group | Shows | From |
 |---|---|---|
-| Prep | Backlog items, workspaces waiting on another, a split awaiting Start | backlog, `afterWorkspaceId`, orchestrations |
-| On the heat | Agents working now | status `running`, running goals |
+| Backlog | Backlog items, workspaces waiting on another, a split awaiting Start | backlog, `afterWorkspaceId`, orchestrations |
+| Running | Agents working now | status `running`, running goals |
 | Needs you | Question, approval, failure, failing checks, conflict | `attentionReason` |
-| Ready to serve | Finished with changes, or an open PR with nothing wrong | summaries, changes, PR state |
-| Served | Merged or archived in the last day | PR state, archived |
+| Ready for review | Finished with changes, or an open PR with nothing wrong | summaries, changes, PR state |
+| Done today | Merged or archived in the last day | PR state, archived |
 
-Derive stations in one pure, tested function beside `src/lib/board.ts`. Each workspace is in exactly one, and Needs you wins over the rest. `attentionReason` also reports plain "finished", which belongs in Ready to serve.
+The names match the Board columns, so one word means one thing in both views. Derive stations in one pure, tested function beside `src/lib/board.ts`. Each workspace is in exactly one, and Needs you wins over the rest. `attentionReason` also reports plain "finished", which belongs in Ready for review.
 
 Show the task, project, agent and status in text. Active cards add elapsed time when known, current activity and diff counts. Show progress only from the agent's plan, goal checks or merged parts. Omit it if the total is unknown.
 

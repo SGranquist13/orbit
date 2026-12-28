@@ -6,7 +6,7 @@ import { api, backlogApi, type BacklogItem, type Goal, type PrStatus, type Works
 import { diffTotals, useApp } from "../stores/app";
 import { reasonOf } from "../stores/bulk";
 import { AgentIcon, DiffStat, StatusDot, Tabs, cn } from "./ui";
-import { Kitchen } from "./Kitchen";
+import { MissionControl } from "./MissionControl";
 
 /** Workspaces dragged to Done this session: they have no reason left, so they would otherwise vanish from the board. */
 const settled = new Set<string>();
@@ -21,7 +21,7 @@ const checksTone = (pr: PrStatus) => (pr.checks.failed > 0 ? "bg-bad" : pr.check
 
 /** The fleet as columns: what is queued, running, waiting on you, in review and finished. */
 export function Board() {
-  const kitchen = useApp(s => s.view === "cooking");
+  const liveView = useApp(s => s.view === "control");
   const approvals = useApp(s => s.approvals);
   const workspaces = useApp((s) => s.workspaces);
   const repos = useApp((s) => s.repos);
@@ -163,16 +163,16 @@ export function Board() {
             </option>
           ))}
         </select>
-        <Tabs value={kitchen ? "Kitchen" : "Board"} options={["Kitchen", "Board"] as const}
-          onChange={tab => useApp.getState().setView(tab === "Kitchen" ? "cooking" : "board")} />
+        <Tabs value={liveView ? "Live" : "Board"} options={["Live", "Board"] as const}
+          onChange={tab => useApp.getState().setView(tab === "Live" ? "control" : "board")} />
   </>;
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid={kitchen ? "kitchen" : "board"}>
-      {!kitchen && <div className="flex shrink-0 flex-wrap items-center gap-4 border-b border-line px-6 py-3">
-        <h1 className="mr-auto text-[15px] font-semibold">What's cooking</h1>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid={liveView ? "mission-control" : "board"}>
+      {!liveView && <div className="flex shrink-0 flex-wrap items-center gap-4 border-b border-line px-6 py-3">
+        <h1 className="mr-auto text-[15px] font-semibold">Mission control</h1>
         {controls}
       </div>}
-      {kitchen ? <Kitchen controls={controls} repoId={repoId} repoName={repoName} archived={archived} backlog={backlog}
+      {liveView ? <MissionControl controls={controls} repoId={repoId} repoName={repoName} archived={archived} backlog={backlog}
         loading={!archivesReady || !backlogReady} refresh={refreshBacklog} /> : <>
       <div className="flex flex-wrap items-center gap-3 px-6 pt-3 text-[12px] text-dim">
         <span>Ctrl-click or Shift-click cards to pick several. Drag a queued task to Running to start it, or a Needs you card to Done to dismiss it.</span>

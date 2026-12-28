@@ -4,7 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import { reasonMeta, timeAgo, type Reason } from "../lib/attention";
 import { confirmAction } from "../lib/confirm";
 import { api, backlogApi, orchestratorApi, type Approval, type BacklogItem, type OrchestrationView, type Workspace } from "../lib/ipc";
-import { stationFor, stations, type Station } from "../lib/kitchen";
+import { stationFor, stations, type Station } from "../lib/missionControl";
 import { diffTotals, useApp } from "../stores/app";
 import { reasonOf } from "../stores/bulk";
 import { usePrReview } from "../stores/prReview";
@@ -13,7 +13,7 @@ import { agentLabel, Button, DiffStat, EmptyState, Skeleton } from "./ui";
 import { ArrowUpRight } from "lucide-react";
 import { SignalMatrix } from "./SignalMatrix";
 import { elapsed, progressFor, type Progress, type Signal } from "../lib/matrix";
-import "./kitchen.css";
+import "./missionControl.css";
 
 type Entry = {
   id: string;
@@ -36,7 +36,7 @@ type Entry = {
   progress?: Progress;
 };
 
-type KitchenProps = {
+type ControlProps = {
   controls: ReactNode;
   repoId: string;
   repoName: Record<string, string>;
@@ -54,8 +54,8 @@ function describeStep(station: Station, reason: Reason | null, ws: Workspace, sp
     if (reason) return reasonMeta(reason).label;
     return "Run failed";
   }
-  if (station === "served") return "Merged";
-  if (station === "prep") {
+  if (station === "done") return "Merged";
+  if (station === "backlog") {
     if (split?.status === "proposed") return "Ready to start";
     if (ws.afterWorkspaceId) return "Waiting for " + (state.workspaces.find(w => w.id === ws.afterWorkspaceId)?.name || "another workspace");
     return "Not started";
@@ -71,8 +71,8 @@ function describeStep(station: Station, reason: Reason | null, ws: Workspace, sp
   return summary?.activeTool || current?.text || state.goals[ws.id]?.objective || summary?.lastAssistantText || "Waiting for an update";
 }
 
-function collect({ repoId, repoName, backlog, archived }: KitchenProps, now: number) {
-  const groups: Record<Station, Entry[]> = { needs: [], heat: [], ready: [], prep: [], served: [] };
+function collect({ repoId, repoName, backlog, archived }: ControlProps, now: number) {
+  const groups: Record<Station, Entry[]> = { needs: [], running: [], ready: [], backlog: [], done: [] };
   const s = useApp.getState();
   const live = new Set(s.workspaces.map(w => w.id));
   const leads = new Map(Object.values(s.orchestrations).map(o => [o.leadWorkspaceId, o]));
@@ -95,39 +95,39 @@ function collect({ repoId, repoName, backlog, archived }: KitchenProps, now: num
     // Parts live under their lead. A blocked part must still surface its own action.
     if (!station || (children.has(id) && station !== "needs")) continue;
     const message = summary?.lastAssistantText || summary?.lastUserText || "";
-    const since = approval?.createdAt ?? (station === "served" ? pr?.mergedAt :
-      station === "heat" && goal?.status === "running" ? goal.startedAt :
+    const since = approval?.createdAt ?? (station === "done" ? pr?.mergedAt :
+      station === "running" && goal?.status === "running" ? goal.startedAt :
       split?.updatedAt ?? summary?.lastActivityTs) ?? ws.updatedAt;
     groups[station].push({
       id, ws, station, split, since, approval, message, name: ws.name, repo: repoName[ws.repoId], agent: agentLabel[ws.agent],
       problem: summary?.lastTurnError || split?.error || undefined,
-      started: station === "heat" ? (goal?.status === "running" ? goal.startedAt : summary?.turnStartedAt ?? undefined) : undefined,
+      started: station === "running" ? (goal?.status === "running" ? goal.startedAt : summary?.turnStartedAt ?? undefined) : undefined,
       lastActivity: Math.max(summary?.lastActivityTs ?? 0, split?.updatedAt ?? 0, goal?.updatedAt ?? 0),
-      progress: station === "heat" ? progressFor(split?.parts, goal?.lastCheck ?? undefined, s.plans[id]?.items) : undefined,
+      progress: station === "running" ? progressFor(split?.parts, goal?.lastCheck ?? undefined, s.plans[id]?.items) : undefined,
       step: approval?.summary ?? describeStep(station, reason, ws, split),
       failed: station === "needs" && (ws.status === "error" || !!ws.checksFailed || !!pr?.checks.failed ||
         goal?.status === "failed" || split?.status === "failed" || split?.parts.some(p => p.status === "failed") || (!!reason && reasonMeta(reason).tone === "text-bad")),
     });
   }
   for (const item of backlog.filter(i => belongs(i) && i.status === "queued").sort((a,b) => a.priority - b.priority || a.createdAt - b.createdAt)) {
-    groups.prep.push({ id: "queue-" + item.id, name: item.text, repo: repoName[item.repoId],
-      agent: item.agent ? agentLabel[item.agent] : "Default agent", step: "Queued", station: "prep",
+    groups.backlog.push({ id: "queue-" + item.id, name: item.text, repo: repoName[item.repoId],
+      agent: item.agent ? agentLabel[item.agent] : "Default agent", step: "Queued", station: "backlog",
       since: item.createdAt, queued: item, message: item.text });
   }
   for (const ws of archived.filter(belongs)) {
     if (live.has(ws.id) || !stationFor({ archivedAt: ws.updatedAt }, now)) continue;
-    groups.served.push({ id: ws.id, name: ws.name, repo: repoName[ws.repoId], agent: agentLabel[ws.agent],
-      station: "served", step: "Archived", message: "", since: ws.updatedAt, ws, archived: true });
+    groups.done.push({ id: ws.id, name: ws.name, repo: repoName[ws.repoId], agent: agentLabel[ws.agent],
+      station: "done", step: "Archived", message: "", since: ws.updatedAt, ws, archived: true });
   }
   groups.needs.sort((a, b) => Number(!!b.approval) - Number(!!a.approval));
-  groups.served.sort((a,b) => b.since - a.since);
+  groups.done.sort((a,b) => b.since - a.since);
   return groups;
 }
 
 function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
   if (!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
-  const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-dish]:enabled")];
-  const current = (event.target as HTMLElement).closest("li")?.querySelector<HTMLElement>("[data-dish]");
+  const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-task]:enabled")];
+  const current = (event.target as HTMLElement).closest("li")?.querySelector<HTMLElement>("[data-task]");
   if (!current) return;
   const index = buttons.indexOf(current);
   const forward = event.key === "ArrowRight" || event.key === "ArrowDown";
@@ -136,7 +136,7 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
     const x = current.closest("li")!.getBoundingClientRect().left;
     const candidates = forward ? buttons.slice(index + 1) : buttons.slice(0, index).reverse();
     // Compare row edges, not button padding. Stop at section boundaries so
-    // a differently aligned card cannot skip an entire station.
+    // a differently aligned card cannot skip an entire section.
     const section = current.closest("section");
     next = candidates.find(b => b.closest("section") !== section ||
       Math.abs(b.closest("li")!.getBoundingClientRect().left - x) < 12) ?? next;
@@ -146,7 +146,7 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
   next?.closest("li")?.scrollIntoView({ block: "nearest" });
 }
 
-export function Kitchen(props: KitchenProps) {
+export function MissionControl(props: ControlProps) {
   // Stay responsive to the same inputs as the Inbox, without rerendering for every streamed token.
   useApp(useShallow(s => [s.workspaces, s.summaries, s.approvals, s.prs, s.changes, s.goals, s.reviews,
     s.usage, s.forecast, s.orchestrations, s.attemptGroups, s.settings, s.plans]));
@@ -203,37 +203,37 @@ export function Kitchen(props: KitchenProps) {
       </ul>
     </section>;
   };
-  const counts = [["needs", "Needs you"], ["heat", "Running"], ["ready", "Ready"], ["prep", "Prep"], ["served", "Served"]] as const;
-  return <div ref={root} className="kitchen" onKeyDown={moveFocus}>
-    <header className="kitchen-header">
-      <h1>What's cooking</h1>
+  const counts = [["needs", "Needs you"], ["running", "Running"], ["ready", "Review"], ["backlog", "Backlog"], ["done", "Done"]] as const;
+  return <div ref={root} className="mission-control" onKeyDown={moveFocus}>
+    <header className="mission-control-header">
+      <h1>Mission control</h1>
       <div className="station-counts" aria-label="Workspace counts" role="group">
         {counts.map(([key, text]) => <button key={key} data-count={key} disabled={props.loading || !groups[key].length}
           aria-label={stations[key] + ", " + groups[key].length} onClick={() => {
-            const first = root.current?.querySelector<HTMLButtonElement>(".station-" + key + " [data-dish]");
+            const first = root.current?.querySelector<HTMLButtonElement>(".station-" + key + " [data-task]");
             first?.focus({ preventScroll: true });
             first?.closest("li")?.scrollIntoView({ block: "nearest" });
           }}>
           <strong>{props.loading ? "–" : groups[key].length}</strong>{text}
         </button>)}
       </div>
-      <div className="kitchen-controls">{props.controls}</div>
+      <div className="mission-control-controls">{props.controls}</div>
     </header>
     {props.loading ? <div className="p-6"><Skeleton label="Loading workspaces" /></div> :
       !all ? <div className="m-auto"><EmptyState>
         <SignalMatrix id="empty" signal="queued" />
-        <h2 className="mb-3 mt-4 text-[15px] font-semibold text-fg">Nothing cooking</h2>
+        <h2 className="mb-3 mt-4 text-[15px] font-semibold text-fg">Nothing running or waiting</h2>
         <Button variant="primary" onClick={() => {
           if (props.repoId) useApp.setState({ newWorkspacePrefill: { repoId: props.repoId, prompt: "" } });
           useApp.getState().setNewWorkspaceOpen(true);
         }}>New chat</Button>
       </EmptyState></div> : <>
         {section("needs")}
-        {(groups.heat.length + groups.ready.length + groups.prep.length + groups.served.length) > 0 && <div className="kitchen-rest">
-          {section("heat")}
+        {(groups.running.length + groups.ready.length + groups.backlog.length + groups.done.length) > 0 && <div className="mission-control-rest">
+          {section("running")}
           {section("ready")}
-          {section("prep")}
-          {section("served")}
+          {section("backlog")}
+          {section("done")}
         </div>}
       </>}
   </div>;
@@ -260,7 +260,7 @@ function Elapsed({ from }: { from: number }) {
   </time>;
 }
 
-function Task({ entry, since, refresh }: { entry: Entry; since: number; refresh: KitchenProps["refresh"] }) {
+function Task({ entry, since, refresh }: { entry: Entry; since: number; refresh: ControlProps["refresh"] }) {
   const { id, station, ws, queued, archived, split, approval } = entry;
   const [busy, setBusy] = useState(false);
   const [parts, setParts] = useState(false);
@@ -273,14 +273,14 @@ function Task({ entry, since, refresh }: { entry: Entry; since: number; refresh:
     : ws?.checksFailed ? "Checks failed" : "No check results";
   const diff = files ? "+" + totals.additions + " −" + totals.deletions : "No diff loaded";
   const details = [entry.message, ws?.branch, ws && diff, ws && checks].filter(Boolean).join(" · ");
-  const running = station === "heat";
+  const running = station === "running";
   const live = useApp(s => running && !!s.live[id]);
   const hasPlan = useApp(s => s.plans[id] !== undefined);
   useEffect(() => {
     if (running && !hasPlan) useApp.getState().ensurePlan(id);
   }, [id, running, hasPlan]);
   const signal: Signal = approval ? "waiting" : entry.failed ? "failed" : station === "needs" ? "waiting" :
-    running ? "running" : station === "prep" ? "queued" : "ready";
+    running ? "running" : station === "backlog" ? "queued" : "ready";
   const status = approval ? "Approval required" : running ? "Running" : entry.step;
   const progress = entry.progress;
   const progressText = progress && progress.done + " of " + progress.total + " " + progress.label;
@@ -315,7 +315,7 @@ function Task({ entry, since, refresh }: { entry: Entry; since: number; refresh:
   const ageLabel = <span className="task-age">{age}</span>;
   return <li data-entry={id} data-station={station} data-since={since} data-signal={signal}
     className={running ? "agent-card" : "task-row"}>
-    <button ref={button} type="button" data-dish={id} disabled={busy} onClick={open}
+    <button ref={button} type="button" data-task={id} disabled={busy} onClick={open}
       aria-label={(archived ? "Restore and open " : showParts ? (parts ? "Hide parts for " : "Show parts for ") : "") + label}
       aria-expanded={showParts ? parts : undefined}
       onMouseEnter={() => setPeek(true)} onMouseLeave={() => setPeek(false)}

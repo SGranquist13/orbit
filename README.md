@@ -24,7 +24,7 @@ Every task gets its own git worktree, branch and agent. You get one inbox for al
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/dashboard-light.png" />
-  <img src="docs/screenshot.png" alt="What's cooking dashboard showing two approval requests, two failures, four running agents, four tasks ready for review and six queued tasks" width="1080" />
+  <img src="docs/screenshot.png" alt="Mission control dashboard showing two approval requests, two failures, four running agents, four tasks ready for review and six queued tasks" width="1080" />
 </picture>
 
 *Development preview with example projects. [Dark dashboard](docs/screenshot.png) · [Light dashboard](docs/dashboard-light.png) · [New chat](docs/new-chat-light.png) · [Workspace](docs/chat.png)*
@@ -42,7 +42,7 @@ Coding agents are good enough to work in parallel, but a terminal per agent does
 ## How it works
 
 1. **Start a task** from a prompt, a GitHub issue or a routine. Orbit uses your existing Claude Code or Codex CLI login.
-2. **Check progress** in What's cooking (`Alt+4` in the development preview). The counts jump to the work that needs you, running agents, finished tasks, the queue and recent history.
+2. **Check progress** in Mission control (`Alt+4` in the development preview). The counts jump to the work that needs you, running agents, finished tasks, the queue and recent history.
 3. **Open a workspace** to read the conversation, inspect changes or steer the agent. Review (`Alt+6`) brings local changes and pull requests into one queue.
 4. **Open Ship** to check the branch, create a draft pull request and follow checks, comments and merge status.
 
@@ -65,7 +65,7 @@ On a new desktop installation of this build, choose **Ask before risky actions**
 
 - **New chat** (`Ctrl+N`) starts with a project, agent and prompt. Open **Options** to choose a model, split a task, start from an issue, use a role or template, or set a goal or delayed start. Leave the prompt empty to create an idle workspace.
 - Switch between **Recents** and **Projects** to browse your chats. Right-click a workspace to **pin** it above Recents. Open **Search** for commands and workspaces, or type `?` there to search conversations.
-- **What's cooking** (`Alt+4`) puts approvals and failures first. Active cards show the latest activity and progress when a plan, goal check or split provides a total. Use the arrow keys to move between tasks. Choose a project and switch to **Board** (`Alt+8`) to see the same project as columns.
+- **Mission control** (`Alt+4`) puts approvals and failures first. Active cards show the latest activity and progress when a plan, goal check or split provides a total. Use the arrow keys to move between tasks. Choose a project and switch to **Board** (`Alt+8`) to see the same project as columns.
 - **Inbox → Library** finds finished and archived workspaces. **Plugins** beside Settings brings skills, installed packs and MCP servers together.
 
 ![New chat in Paper with the new Orbit mark, a prompt, project and agent choices, Options and Create](docs/new-chat-light.png)
@@ -126,7 +126,7 @@ VS Code keybindings throughout, including the editor and `Ctrl+K` chords.
 | `Ctrl+N` | New chat | `Ctrl+1…9` | Jump to workspace |
 | `Alt+1` | Inbox | `Alt+2` | Code view |
 | `Alt+3` | Routines | `Alt+5` | Issues |
-| `Alt+4` | What's cooking | `Alt+8` | Board |
+| `Alt+4` | Mission control | `Alt+8` | Board |
 | `Ctrl+P` | Quick open file | `Alt+7` | Memory |
 | `Ctrl+K Ctrl+F` | Search transcripts | `Ctrl+,` | Settings |
 | `Ctrl+B` | Toggle sidebar | `Ctrl+K Z` | Focus mode |

@@ -44,7 +44,7 @@ import { applyUsage } from "../lib/usage";
 
 export type RoutinesTab = "routines" | "backlog";
 export type PluginTab = "Skills" | "MCP servers" | "Installed packs";
-export type View = "plugins" | "memory" | "code" | "workspace" | "inbox" | "issues" | "settings" | "routines" | "attempts" | "review" | "cooking" | "board";
+export type View = "plugins" | "memory" | "code" | "workspace" | "inbox" | "issues" | "settings" | "routines" | "attempts" | "review" | "control" | "board";
 
 interface AppState {
   orchestrations: Record<string, OrchestrationView>;

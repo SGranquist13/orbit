@@ -1097,7 +1097,7 @@ for (const w of workspaces.filter(w => w.id.startsWith("orch-mock-"))) {
   demoTranscripts.set(w.id, [e({ type: "userMessage", text: "Extract session restore and expiry handling; preserve legacy cookies." }), e({ type: "message", text: "Extracted src/auth/session.ts and kept the legacy cookie adapter. All 21 auth tests pass. Waiting for cross-review before integration." }), e({ type: "turnCompleted", durationMs: 94000, costUsd: 0.24, isError: false, error: null })]);
 }
 
-/** Opt-in fixture projects, selectable with the normal project filter at ?kitchen. */
+/** Opt-in fixture projects, selectable with the normal project filter at ?control. */
 /** Reproducible performance case. Open ?performance, then select the first workspace. */
 function seedPerformance() {
   workspaces.length = summaries.length = archived.length = mockGoals.length = 0;
@@ -1194,14 +1194,14 @@ function seedDashboard(state: string | null) {
     i, "queued", { repoId: ["api", "r1", "web"][i % 3], agent: i % 2 ? "claude" : "codex", createdAt: now - (26 + i * 8) * min }));
 }
 
-function seedKitchen() {
+function seedMissionControl() {
   const tasks = ["Check invitation expiry", "Rotate refresh tokens", "Add webhook retries", "Index team members", "Export usage"];
   const steps = ["Invite test failed", "Testing concurrent refreshes", "Ready for review", "Waiting for a start", "Export shipped"];
   const statuses = ["error", "running", "done", "idle", "done"] as const;
   for (const size of [0, 1, 8, 50]) {
-    const repoId = "kitchen-" + size;
+    const repoId = "control-" + size;
     if (repos.some(r => r.id === repoId)) continue;
-    repos.push({ id: repoId, name: "Kitchen · " + size, path: "C:/mock/" + repoId, baseBranch: "main", trusted: true });
+    repos.push({ id: repoId, name: "Control · " + size, path: "C:/mock/" + repoId, baseBranch: "main", trusted: true });
     for (let i = 0; i < size; i++) {
       const index = i % tasks.length;
       const id = repoId + "-" + i;
@@ -1242,7 +1242,7 @@ export function installMockBackend() {
     if (missing.has("codex")) environment.codex = { path: null, version: null, loggedIn: false };
   } else if (params.has("dashboard")) seedDashboard(params.get("dashboard"));
   else if (params.has("performance")) seedPerformance();
-  else if (params.has("kitchen")) seedKitchen();
+  else if (params.has("control")) seedMissionControl();
   mockIPC(
     async (cmd, args) => {
       if (failOnce.delete(cmd)) throw new Error("Mock failure in " + cmd);
@@ -1476,7 +1476,7 @@ export function installMockBackend() {
         }
         case "workspace_changes":
           if (dashboardDiffs.has(id)) return dashboardDiffs.get(id);
-          if (id.startsWith("kitchen-")) return workspaces.find(w => w.id === id)?.status === "done"
+          if (id.startsWith("control-")) return workspaces.find(w => w.id === id)?.status === "done"
             ? [{ path: "src/webhooks.ts", additions: 37, deletions: 12, untracked: false }] : [];
           return id === "w3" ? bigChanges : id.startsWith("orch-mock-") ? [{ path: "src/auth/session.ts", additions: 42, deletions: 28, untracked: false }] : launchChanges(id);
         case "interrupt": {
@@ -2079,7 +2079,7 @@ Thanks to everyone who contributed.`;
           if (LAUNCH) { launchMerge(id); return { archived: false }; }
           return { archived: settings.archiveOnMerge };
         case "pr_status":
-          if (id.startsWith("kitchen-")) return null;
+          if (id.startsWith("control-")) return null;
           if (id === "w7") return mockReadyPr;
           if (id === "w2") return mockCommentsPr;
           if (id === "w3") return { number: 833, title: "refactor(auth): split session and token modules", url: "https://github.com/acme/relay/pull/833", state: "OPEN", isDraft: true, mergeable: "MERGEABLE", reviewDecision: "REVIEW_REQUIRED", checks: { passed: 7, failed: 0, pending: 0, failing: [] } } satisfies PrStatus;

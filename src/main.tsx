@@ -11,7 +11,7 @@ async function boot() {
   // Dev-only: the mock backend is tree-shaken out of production bundles.
   if (import.meta.env.DEV && !isTauri()) {
     (await import("./lib/mock")).installMockBackend();
-    if (new URLSearchParams(location.search).has("dashboard")) useApp.getState().setView("cooking");
+    if (new URLSearchParams(location.search).has("dashboard")) useApp.getState().setView("control");
   }
   installTheme();
   installDitherTiles();
