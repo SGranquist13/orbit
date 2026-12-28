@@ -117,6 +117,9 @@ const next: Partial<Record<ToolboxRun["state"], string>> = {
   interrupted: "Resume to carry on from the same stage.",
 };
 
+// A run that gave up and cannot be resumed was rolled back: there is no diff to read.
+const ROLLED_BACK = "This run cannot be resumed. Read its findings, then plan the task again, or carry on in the run's chat.";
+
 /** `detail` lists the findings too, for places without the monitor's own sections. */
 export function RunCard({ run, detail }: { run: ToolboxRun; detail?: boolean }) {
   const error = useToolbox((s) => s.errors[run.id]);
@@ -152,7 +155,7 @@ export function RunCard({ run, detail }: { run: ToolboxRun; detail?: boolean }) 
           {flat.length > 5 && <li className="text-mute">and {flat.length - 5} more in the run.</li>}
         </ul>
       )}
-      {next[run.state] && <p className="text-[12px] text-mute">{next[run.state]}</p>}
+      {next[run.state] && <p className="text-[12px] text-mute">{run.state === "escaped" && !run.canResume ? ROLLED_BACK : next[run.state]}</p>}
       {!hasWorkspace && run.state !== "complete" && <p className="text-[12px] text-warn">The run's workspace was archived or removed, so it cannot be resumed or finished here.</p>}
       {error && <Problem>{error}</Problem>}
       <Actions run={run} />

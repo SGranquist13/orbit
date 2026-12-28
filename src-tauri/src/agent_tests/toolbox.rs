@@ -450,6 +450,7 @@ async fn giving_up_can_keep_a_wip_branch_or_roll_the_runs_worktree_back() {
         if on_failure == config::OnFailure::Rollback {
             assert!(!path.join("hello.txt").exists() && git(&path, &["rev-parse", "HEAD"]) == main, "{:?}", run.reason);
             refused(toolbox::toolbox_resume(b.rig.handle(), b.rig.state_of(), run.id.clone()).await, "cannot be resumed");
+            assert_eq!((run.files, run.additions, run.deletions), (0, 0, 0), "the card describes what is there now");
             assert!(!run.can_resume && run.actions == [HandoffAction::FollowUp], "{:?}", run.actions);
         } else {
             assert!(run.can_resume && run.actions.contains(&HandoffAction::DraftPr), "{:?}", run.actions);

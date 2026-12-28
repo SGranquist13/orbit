@@ -908,6 +908,10 @@ pub async fn drive(app: AppHandle, state: AppState, claim: Claim, mut rec: Recor
             (RunState::Stopped, why.reason().to_string())
         }
     };
+    // The counts describe what is in the workspace now, which a rollback has just changed.
+    if ends == RunState::Escaped && !rec.internal.polish && rec.internal.toolbox.on_failure == OnFailure::Rollback {
+        let _ = current_diff(&cx, &mut rec).await;
+    }
     for problem in problems {
         reason.push(' ');
         reason.push_str(&problem);
