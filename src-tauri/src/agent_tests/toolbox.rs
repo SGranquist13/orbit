@@ -134,7 +134,7 @@ impl Bench {
     }
 
     pub async fn plan(&self, task: &str) -> ToolboxRun {
-        let run = toolbox::toolbox_plan(self.rig.handle(), self.rig.state_of(), "r".into(), task.into(), Some(self.toolbox.id.clone())).await.unwrap();
+        let run = toolbox::toolbox_plan(self.rig.handle(), self.rig.state_of(), "r".into(), task.into(), Some(self.toolbox.id.clone()), None).await.unwrap();
         self.settled(&run.id).await
     }
 
@@ -255,7 +255,7 @@ async fn a_planner_that_writes_is_undone_and_fails() {
 async fn stopping_the_planner_ends_its_process() {
     let Some(b) = bench(|_| {}) else { return };
     b.rules(json!([{ "match": "Plan this task", "hang": true }]));
-    let run = toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), Some(b.toolbox.id.clone())).await.unwrap();
+    let run = toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), Some(b.toolbox.id.clone()), None).await.unwrap();
     b.rig.until("the planner to start", || !b.prompts().is_empty()).await;
     toolbox::toolbox_stop(b.rig.handle(), b.rig.state_of(), run.id.clone()).unwrap();
     let run = b.settled(&run.id).await;
@@ -292,7 +292,7 @@ async fn a_stopped_review_has_no_process_left_when_the_run_lets_go() {
 async fn planning_refuses_an_untrusted_project_and_a_broken_project_file() {
     let Some(b) = bench(|_| {}) else { return };
     config_in(&b.rig, "loop: { max_iterations: 0 }\n");
-    let plan = |id: Option<String>| toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), id);
+    let plan = |id: Option<String>| toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), id, None);
     refused(plan(None).await, "Maximum iterations");
     b.rig.state.db().set_repo_trusted("r", false).unwrap();
     refused(plan(Some(b.toolbox.id.clone())).await, "not trusted");
@@ -375,7 +375,7 @@ async fn a_passing_run_hands_off_with_teardown_and_no_ordinary_turn_handling() {
     assert_eq!((run.iteration, run.files, run.additions), (1, 1, 1));
     assert!(run.tests.as_ref().unwrap().ok);
     let reason = run.reason.unwrap();
-    assert!(reason.contains("pass 1 of 5") && reason.contains("Review lanes run: none") && reason.contains("not proof") && !reason.contains("secure"), "{reason}");
+    assert!(reason.contains("pass 1 of 3") && reason.contains("Review lanes run: none") && reason.contains("not proof") && !reason.contains("secure"), "{reason}");
     assert_eq!((b.marks("up.log"), b.marks("down.log")), (1, 1));
     assert_eq!((git(&b.repo(), &["rev-parse", "HEAD"]), git(&b.repo(), &["status", "--porcelain"])), before, "the user's checkout is never touched");
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
@@ -615,7 +615,7 @@ async fn a_crash_in_any_stage_is_recovered_and_resumed_from_that_stage() {
         }
         b.rules(rules);
         let run = if stage == "planning" {
-            let run = toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), Some(b.toolbox.id.clone())).await.unwrap();
+            let run = toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), Some(b.toolbox.id.clone()), None).await.unwrap();
             b.rig.until("the planner", || b.prompts().len() == 1).await;
             run
         } else {
@@ -670,7 +670,7 @@ async fn unapproved_or_changed_commands_and_an_untrusted_project_run_nothing() {
     };
     config_in(&b.rig, &project(&format!("echo ran >> {marked}")));
     b.rules(builder("a\n", &[]));
-    let run = toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), None).await.unwrap();
+    let run = toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), None, None).await.unwrap();
     let run = b.settled(&run.id).await;
     assert_eq!(run.state, RunState::AwaitingApproval, "{:?}", run.reason);
     let implement = || toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone());

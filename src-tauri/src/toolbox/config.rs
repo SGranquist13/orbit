@@ -161,6 +161,49 @@ pub struct Toolbox {
     pub command_denylist: Vec<String>,
 }
 
+/// What the user changed for one run only, over the toolbox it starts from.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunOptions {
+    pub stop_threshold: StopThreshold,
+    pub max_iterations: u32,
+    pub max_tokens: Option<u64>,
+    pub max_minutes: Option<u32>,
+    /// The lanes to run, by id. The rest stay in the run, switched off.
+    pub lanes: Vec<String>,
+    /// One more reviewer, in the user's own words. Empty for none.
+    pub extra_check: String,
+    pub planner: StageAgent,
+    pub implementer: StageAgent,
+    pub test: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct StageAgent {
+    pub agent: AgentKind,
+    pub model: Option<String>,
+}
+
+impl RunOptions {
+    /// The result still goes through `validate`.
+    pub fn apply(self, t: &mut Toolbox) {
+        t.limits.stop_threshold = self.stop_threshold;
+        t.limits.max_iterations = self.max_iterations;
+        t.limits.max_tokens = self.max_tokens;
+        t.limits.max_minutes = self.max_minutes;
+        for lane in &mut t.lanes {
+            lane.enabled = self.lanes.contains(&lane.id);
+        }
+        if !self.extra_check.trim().is_empty() {
+            t.lanes.retain(|l| l.id != "your_check");
+            t.lanes.push(Lane { id: "your_check".into(), enabled: true, prompt: self.extra_check.trim().into(), agent: None, model: None });
+        }
+        (t.planner.agent, t.planner.model) = (self.planner.agent, self.planner.model);
+        (t.implementer.agent, t.implementer.model) = (self.implementer.agent, self.implementer.model);
+        t.environment.test = self.test;
+    }
+}
+
 /// The spec's eight lanes. The first four here are on by default: more lanes by more passes costs a lot.
 const LANES: [(&str, bool, &str); 8] = [
     ("correctness", true, "Check logic, null and bounds safety, concurrency, state invariants and edge cases."),
@@ -195,7 +238,7 @@ fn base(id: &str, name: &str) -> Toolbox {
         implementer: stage("Implement the approved plan cleanly, with no unrelated changes."),
         environment: Environment { setup: vec![], test: vec![], teardown: vec![], timeout_seconds: 300, retry_failed_once: true },
         lanes: LANES.iter().map(|(id, on, prompt)| Lane { id: id.to_string(), enabled: *on, prompt: prompt.to_string(), agent: None, model: None }).collect(),
-        limits: Limits { stop_threshold: StopThreshold::Low, max_iterations: 5, re_review: ReReview::Targeted, max_tokens: Some(1_000_000), max_minutes: Some(60) },
+        limits: Limits { stop_threshold: StopThreshold::Low, max_iterations: 3, re_review: ReReview::Targeted, max_tokens: Some(750_000), max_minutes: Some(30) },
         on_failure: OnFailure::Pause,
         handoff: Handoff {
             actions: vec![HandoffAction::DraftPr, HandoffAction::CommitLocal, HandoffAction::FixRemaining, HandoffAction::FollowUp],
@@ -971,6 +1014,25 @@ extra: 1
             assert!(warnings.iter().any(|w| w.contains(part)), "{part}: {warnings:?}");
         }
         assert_eq!(warnings.len(), 5, "{warnings:?}");
+    }
+
+    #[test]
+    fn options_for_one_run_change_only_what_they_name() {
+        let base = templates().remove(0);
+        let mut t = base.clone();
+        let options: RunOptions = serde_json::from_value(serde_json::json!({
+            "stopThreshold": "medium", "maxIterations": 1, "maxTokens": null, "maxMinutes": 10, "lanes": ["performance"],
+            "extraCheck": " Check the wording. ", "planner": { "agent": "codex", "model": null }, "implementer": { "agent": "claude", "model": "haiku" },
+            "test": ["make test"],
+        }))
+        .unwrap();
+        options.apply(&mut t);
+        assert_eq!((t.limits.max_iterations, t.limits.max_tokens, t.limits.max_minutes), (1, None, Some(10)));
+        let on: Vec<_> = t.lanes.iter().filter(|l| l.enabled).map(|l| (l.id.as_str(), l.prompt.starts_with("Check the wording."))).collect();
+        assert_eq!(on, [("performance", false), ("your_check", true)]);
+        assert_eq!((t.planner.agent, t.implementer.model.as_deref(), &t.environment.test[..]), (AgentKind::Codex, Some("haiku"), &["make test".to_string()][..]));
+        assert_eq!((&t.guidance, &t.implementer.instructions, &t.environment.setup, t.on_failure), (&base.guidance, &base.implementer.instructions, &base.environment.setup, base.on_failure));
+        assert_eq!(validate(&t), Vec::<String>::new());
     }
 
     #[test]

@@ -1761,6 +1761,19 @@ export interface Toolbox {
   commandDenylist: string[];
 }
 
+/** Choices for one run, over the toolbox it starts from. */
+export interface RunOptions {
+  stopThreshold: Toolbox["loop"]["stopThreshold"];
+  maxIterations: number;
+  maxTokens: number | null;
+  maxMinutes: number | null;
+  lanes: string[];
+  extraCheck: string;
+  planner: { agent: AgentKind; model: string | null };
+  implementer: { agent: AgentKind; model: string | null };
+  test: string[];
+}
+
 export type RunState = "planning" | "awaitingApproval" | "preflight" | "implementing" | "testing" | "reviewing" | "handoff" | "escaped" | "stopped" | "complete" | "failed" | "interrupted";
 export interface ToolboxPlan { summary: string; filesToModify: string[]; steps: string[]; risks: string[]; markdown: string }
 export interface ToolboxFinding {
@@ -1837,7 +1850,8 @@ export const toolboxApi = {
   bind: (repoId: string, toolboxId: string | null) => invoke<void>("toolbox_bind", { repoId, toolboxId }),
   resolve: (repoId: string, toolboxId?: string | null) => invoke<ToolboxResolution>("toolbox_resolve", { repoId, toolboxId: toolboxId ?? null }),
   approve: (repoId: string, hash: string) => invoke<ToolboxResolution>("toolbox_approve_commands", { repoId, hash }),
-  plan: (repoId: string, task: string, toolboxId?: string | null) => invoke<ToolboxRun>("toolbox_plan", { repoId, task, toolboxId: toolboxId ?? null }),
+  plan: (repoId: string, task: string, toolboxId?: string | null, options?: RunOptions | null) =>
+    invoke<ToolboxRun>("toolbox_plan", { repoId, task, toolboxId: toolboxId ?? null, options: options ?? null }),
   planSave: (runId: string, plan: ToolboxPlan) => invoke<ToolboxRun>("toolbox_plan_save", { runId, plan }),
   implement: (runId: string) => invoke<void>("toolbox_implement", { runId }),
   takeOver: (workspaceId: string, endTurn = false) => invoke<void>("toolbox_take_over", { workspaceId, endTurn }),

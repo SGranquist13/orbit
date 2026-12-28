@@ -1,17 +1,16 @@
 // The stage editor, in the order a run goes through them.
 import { useEffect, useState, type ReactNode } from "react";
 import { Trash2 } from "lucide-react";
-import { toolboxApi, type AgentKind, type HandoffAction, type Toolbox } from "../../lib/ipc";
+import { toolboxApi, type HandoffAction, type Toolbox } from "../../lib/ipc";
 import { confirmAction } from "../../lib/confirm";
-import { modelLabelFor, modelsFor } from "../../lib/settings";
 import { afterSave, copyOf, fromDraft, isDirty, sectionOf, toDraft, type Draft, type EditorSection } from "../../lib/toolbox/draft";
 import { laneName, sourceLabel } from "../../lib/toolbox/view";
 import { useApp } from "../../stores/app";
 import { useToolbox } from "../../stores/toolbox";
 import { askToTrust } from "../ProjectTrust";
 import { Segmented } from "../settings/controls";
-import { agentLabel, Button, IconButton, cn } from "../ui";
-import { ActionButton, CopyButton, Field, Problem, input, quiet, saveText, useAction } from "./shared";
+import { Button, IconButton, cn } from "../ui";
+import { ActionButton, AgentModel, CopyButton, Field, Problem, input, quiet, saveText, useAction } from "./shared";
 
 const update = (patch: Partial<Draft>) => useToolbox.setState((s) => ({ editor: s.editor ? { ...s.editor, ...patch } : null }));
 
@@ -39,33 +38,6 @@ function Section({ step, title, problems, hint, children }: { step: number; titl
       {problems.length > 0 && <Problem>{problems.join("\n")}</Problem>}
       {children}
     </section>
-  );
-}
-
-function AgentModel({ label, agent, model, onChange, inherit }: { label: string; agent: AgentKind | null; model: string | null; onChange: (agent: AgentKind | null, model: string | null) => void; inherit?: string }) {
-  const settings = useApp((s) => s.settings);
-  const lists = useApp((s) => s.agentModels);
-  const models = agent ? [...new Set(["", ...modelsFor(agent, settings, lists), model ?? ""])] : [];
-  return (
-    <div className="flex flex-wrap gap-2">
-      <label className="min-w-[150px] flex-1 space-y-1">
-        <span className="block text-[12px] font-medium text-dim">{label} agent</span>
-        <select className={input} value={agent ?? ""} onChange={(e) => onChange((e.target.value || null) as AgentKind | null, null)}>
-          {inherit && <option value="">{inherit}</option>}
-          {(["claude", "codex"] as const).map((a) => <option key={a} value={a}>{agentLabel[a]}</option>)}
-        </select>
-      </label>
-      <label className="min-w-[150px] flex-1 space-y-1">
-        <span className="block text-[12px] font-medium text-dim">{label} model</span>
-        {agent ? (
-          <select className={input} value={model ?? ""} onChange={(e) => onChange(agent, e.target.value || null)}>
-            {models.map((m) => <option key={m} value={m}>{m ? modelLabelFor(agent, m, lists) : "The agent's default"}</option>)}
-          </select>
-        ) : (
-          <input className={input} value={model ?? ""} placeholder="Default" onChange={(e) => onChange(agent, e.target.value || null)} />
-        )}
-      </label>
-    </div>
   );
 }
 

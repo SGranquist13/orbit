@@ -1,12 +1,13 @@
 // Pieces the Agent Toolbox views share.
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from "react";
-import { toolboxApi, type RunState } from "../../lib/ipc";
+import { toolboxApi, type AgentKind, type RunState } from "../../lib/ipc";
 import { isTauri } from "../../lib/env";
 import { errorDetail } from "../../lib/actionErrors";
+import { modelLabelFor, modelsFor } from "../../lib/settings";
 import { stateLabel, stateTone } from "../../lib/toolbox/view";
 import { useApp } from "../../stores/app";
 import { usePrReview } from "../../stores/prReview";
-import { Button, Dialog, cn } from "../ui";
+import { Button, Dialog, agentLabel, cn } from "../ui";
 
 const MarkdownText = lazy(() => import("../MarkdownText"));
 
@@ -51,6 +52,33 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
       {children}
       {hint && <span className="block text-[12px] text-mute">{hint}</span>}
     </label>
+  );
+}
+
+export function AgentModel({ label, agent, model, onChange, inherit }: { label: string; agent: AgentKind | null; model: string | null; onChange: (agent: AgentKind | null, model: string | null) => void; inherit?: string }) {
+  const settings = useApp((s) => s.settings);
+  const lists = useApp((s) => s.agentModels);
+  const models = agent ? [...new Set(["", ...modelsFor(agent, settings, lists), model ?? ""])] : [];
+  return (
+    <div className="flex flex-wrap gap-2">
+      <label className="min-w-[150px] flex-1 space-y-1">
+        <span className="block text-[12px] font-medium text-dim">{label} agent</span>
+        <select className={input} value={agent ?? ""} onChange={(e) => onChange((e.target.value || null) as AgentKind | null, null)}>
+          {inherit && <option value="">{inherit}</option>}
+          {(["claude", "codex"] as const).map((a) => <option key={a} value={a}>{agentLabel[a]}</option>)}
+        </select>
+      </label>
+      <label className="min-w-[150px] flex-1 space-y-1">
+        <span className="block text-[12px] font-medium text-dim">{label} model</span>
+        {agent ? (
+          <select className={input} value={model ?? ""} onChange={(e) => onChange(agent, e.target.value || null)}>
+            {models.map((m) => <option key={m} value={m}>{m ? modelLabelFor(agent, m, lists) : "The agent's default"}</option>)}
+          </select>
+        ) : (
+          <input className={input} value={model ?? ""} placeholder="Default" onChange={(e) => onChange(agent, e.target.value || null)} />
+        )}
+      </label>
+    </div>
   );
 }
 

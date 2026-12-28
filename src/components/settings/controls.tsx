@@ -146,6 +146,7 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
       {options.map((o) => (
         <button
           key={o.value}
+          type="button"
           role="radio"
           tabIndex={value === o.value || (o === options[0] && !options.some((option) => value === option.value)) ? 0 : -1}
           aria-checked={value === o.value}
@@ -273,6 +274,7 @@ export function Cards<T extends string>({ value, options, onChange, label }: { v
       {options.map((o) => (
         <button
           key={o.value}
+          type="button"
           role="radio"
           tabIndex={value === o.value || (o === options[0] && !options.some((option) => value === option.value)) ? 0 : -1}
           aria-checked={value === o.value}

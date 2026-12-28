@@ -178,8 +178,10 @@ export function Button({
   className,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "ghost" | "outline" }) {
+  // Inside a form a plain button would submit it.
   return (
     <button
+      type="button"
       className={cn(
         "inline-flex h-7 items-center gap-1.5 rounded-[4px] px-2.5 text-[13px] font-medium transition-colors duration-150 disabled:pointer-events-none disabled:opacity-40",
         // Retain legacy variant names while sharing the new button styles.

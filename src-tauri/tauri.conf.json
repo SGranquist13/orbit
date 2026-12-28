@@ -37,6 +37,13 @@
     "targets": [
       "nsis"
     ],
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "installer/header.bmp",
+        "sidebarImage": "installer/sidebar.bmp"
+      }
+    },
     "publisher": "SGranquist13",
     "copyright": "Copyright (c) 2026 SGranquist13",
     "category": "DeveloperTool",

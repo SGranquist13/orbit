@@ -1,12 +1,13 @@
 // Agent Toolbox state: runs and their output from the backend, the library, and what is half typed.
 // Drafts (task, plan edits, the editor) live here so leaving the view loses nothing; none is stored.
 import { create } from "zustand";
-import { toolboxApi, type Toolbox, type ToolboxRun } from "../lib/ipc";
+import { toolboxApi, type RunOptions, type Toolbox, type ToolboxRun } from "../lib/ipc";
 import { actionFailure, errorDetail } from "../lib/actionErrors";
 import { confirmAction } from "../lib/confirm";
 import { isDirty, toDraft, type Draft } from "../lib/toolbox/draft";
 import { atWork, needsUser } from "../lib/toolbox/view";
 import { TAKEOVER_QUESTION } from "../lib/toolbox/takeover";
+import type { OptionsDraft } from "../lib/toolbox/options";
 import type { PlanDraft } from "../lib/toolbox/plan";
 import { useApp } from "./app";
 
@@ -14,7 +15,8 @@ import { useApp } from "./app";
 export const OUTPUT_LINES = 2000;
 
 export interface Finishing { open: "commitLocal" | "followUp" | null; commit: string; followUp: string }
-export interface StartForm { repoId: string; task: string; toolboxId: string }
+/** `options` is null while the toolbox is used as it is. */
+export interface StartForm { repoId: string; task: string; toolboxId: string; options: OptionsDraft | null }
 
 interface ToolboxState {
   runs: Record<string, ToolboxRun>;
@@ -46,7 +48,7 @@ interface ToolboxState {
   openRun: (id: string | null) => void;
   /** Shows the form. False when the user kept a task they had started writing. */
   openStart: (form?: Partial<StartForm>) => Promise<boolean>;
-  startPlan: (repoId: string, task: string, toolboxId: string | null) => Promise<void>;
+  startPlan: (repoId: string, task: string, toolboxId: string | null, options?: RunOptions | null) => Promise<void>;
   openLibrary: (ask?: "new" | "import") => void;
   act: (runId: string, label: string, work: () => Promise<unknown>) => Promise<boolean>;
   dismiss: (run: ToolboxRun) => Promise<void>;
@@ -101,7 +103,7 @@ export const useToolbox = create<ToolboxState>((set, get) => ({
   toolboxesError: "",
   tab: "Runs",
   selectedRun: null,
-  form: { repoId: "", task: "", toolboxId: "" },
+  form: { repoId: "", task: "", toolboxId: "", options: null },
   ask: null,
   editor: null,
   planEdits: {},
@@ -152,17 +154,17 @@ export const useToolbox = create<ToolboxState>((set, get) => ({
     const half = get().form.task.trim();
     const replaces = !!form?.task && !!half && half !== form.task.trim();
     const keep = replaces && !(await confirmAction("New run already has a task you started writing. Replace it?", "Replace"));
-    set((s) => ({ tab: "Runs", selectedRun: null, form: keep ? s.form : { ...s.form, ...form } }));
+    set((s) => ({ tab: "Runs", selectedRun: null, form: keep ? s.form : { ...s.form, ...(form ? { options: null } : {}), ...form } }));
     useApp.getState().setView("toolbox");
     return !keep;
   },
 
-  startPlan: async (repoId, task, toolboxId) => {
+  startPlan: async (repoId, task, toolboxId, options) => {
     if (get().planning) return;
     const typed = get().form.task;
     set({ planning: true, planError: "" });
     try {
-      const run = await toolboxApi.plan(repoId, task, toolboxId);
+      const run = await toolboxApi.plan(repoId, task, toolboxId, options);
       // Shown only if the user is still waiting on the form; wherever else they went, they stay.
       const app = useApp.getState();
       const waiting = app.view === "toolbox" && !app.newWorkspaceOpen && get().tab === "Runs" && get().selectedRun === null;

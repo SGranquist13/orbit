@@ -97,7 +97,7 @@ describe("run view", () => {
     expect(commitMessage("Add x.", false)).toBe("Add x");
   });
   test("the worst case is one plan plus every pass", () => {
-    expect(worstCase(mockTemplates()[2]).calls).toBe(1 + 5 * (1 + 4));
+    expect(worstCase(mockTemplates()[2]).calls).toBe(1 + 3 * (1 + 4));
   });
 });
 

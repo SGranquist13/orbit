@@ -36,6 +36,19 @@ From a project chat, the same steps are:
 
 The loop also ends when it reaches your limit for passes, time or tokens, or when it is going round in circles: the same problems twice in a row, or a change that returns to an earlier version. What happens then is your choice: keep the work and wait, put it on a `toolbox/wip-` branch, or roll the run's worktree back.
 
+## Options for one run
+
+The New run screen shows what the run will use, and you can change it for that run only:
+
+- **Quick** is one pass with the correctness reviewer. **Standard** is the toolbox as it is. **Thorough** turns on every reviewer.
+- Which reviewers run, plus one more in your own words under **Also check**.
+- The most passes, tokens and minutes. Leave tokens or minutes empty for no limit.
+- Which findings are worth another pass.
+- The agent and model for planning and for the change.
+- The test commands.
+
+**Save as a toolbox** keeps your choices for later runs. The worst case above the Plan button follows every change.
+
 ## Your own toolbox
 
 Open **Toolboxes**, start from a template and save a copy. You can import and export YAML there.
@@ -61,7 +74,7 @@ These are deliberate. A file written for the specification still imports, and Or
 | `git.use_worktree`, `git.on_dirty_tree` | Always a separate worktree | Your checkout and unsaved work are never touched, so there is nothing to stash. Rollback affects only the run's worktree. |
 | Runs saved in `.toolbox/runs/` | Saved in Orbit's own database. The plan can be copied or saved as Markdown | Files inside the repository would show up in the diff under review. |
 | Seven lanes on by default | Four on, all eight available | Seven lanes over five passes can mean 35 reviews. |
-| 250,000 tokens, 30 minutes | 1,000,000 tokens, 60 minutes by default. Your own values are used when set | The lower limit can end an ordinary run early. |
+| 5 passes, 250,000 tokens | 3 passes, 750,000 tokens by default. Your own values are used when set | A one-line change with four reviewers used about 360,000 tokens in a real run, so the lower limit can end an ordinary run early. |
 | `command_denylist` as a safety check | Kept, but only as a guard against typos. `command_allowlist` is not used | A command can be written in many ways. The protection is trusting the project and approving its exact commands. |
 | `mask_env_secrets: false` | Always masked | There is no good reason to show them. |
 | `wip_branch_prefix` | Always `toolbox/wip-<run>` | |

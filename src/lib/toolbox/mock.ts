@@ -1,6 +1,7 @@
 // Browser-only stand-in for src-tauri/src/toolbox: a library, project resolution and approval, and runs
 // that move through their states on timers. `?toolbox` also seeds a run in every state.
-import type { AgentEvent, HandoffAction, LaneRun, Repo, RunState, Severity, Toolbox, ToolboxFinding, ToolboxPlan, ToolboxResolution, ToolboxRun, Workspace } from "../ipc";
+import type { AgentEvent, HandoffAction, LaneRun, Repo, RunOptions, RunState, Severity, Toolbox, ToolboxFinding, ToolboxPlan, ToolboxResolution, ToolboxRun, Workspace } from "../ipc";
+import { withOptions } from "./options";
 
 export interface ToolboxMockHost {
   repos: Repo[];
@@ -31,7 +32,7 @@ function template(id: string, name: string, setup: string[], test: string[], exc
     implementer: stage("Implement the approved plan cleanly, with no unrelated changes."),
     environment: { setup, test, teardown: [], timeoutSeconds: 300, retryFailedOnce: true },
     lanes: LANES.map(([laneId, enabled, prompt]) => ({ id: laneId, enabled, prompt, agent: null, model: null })),
-    loop: { stopThreshold: "low", maxIterations: 5, reReview: "targeted", maxTokens: 1_000_000, maxMinutes: 60 },
+    loop: { stopThreshold: "low", maxIterations: 3, reReview: "targeted", maxTokens: 750_000, maxMinutes: 30 },
     onFailure: "pause",
     handoff: { actions: ["draftPr", "commitLocal", "fixRemaining", "followUp"], conventionalCommits: true },
     commandDenylist: ["git push --force", "rm -rf /"],
@@ -350,7 +351,7 @@ export function createToolboxMock(host: ToolboxMockHost) {
   }
 
   function command(cmd: string, args: Record<string, unknown>): unknown {
-    const a = args as { id: string; workspaceId: string; repoId: string; runId: string; toolboxId?: string | null; toolbox: Toolbox; yaml: string; task: string; hash: string; plan: ToolboxPlan; action: HandoffAction; text: string | null };
+    const a = args as { id: string; workspaceId: string; repoId: string; runId: string; toolboxId?: string | null; options?: RunOptions | null; toolbox: Toolbox; yaml: string; task: string; hash: string; plan: ToolboxPlan; action: HandoffAction; text: string | null };
     switch (cmd) {
       case "toolbox_take_over": return void takeover(a.workspaceId);
       case "toolbox_list": return structuredClone(all());
@@ -397,6 +398,7 @@ export function createToolboxMock(host: ToolboxMockHost) {
         const found = resolve(a.repoId, a.toolboxId);
         if (found.problem) throw found.problem;
         if (!found.commandsApproved) throw "Approve the project's toolbox and its commands first.";
+        if (a.options) found.toolbox = withOptions(found.toolbox, a.options);
         const problems = validate(found.toolbox);
         if (problems.length) throw problems.join("\n");
         const run = create(a.repoId, task, found.toolbox, found.source, "planning");

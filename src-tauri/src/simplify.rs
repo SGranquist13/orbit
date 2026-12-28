@@ -554,6 +554,9 @@ pub(crate) async fn readonly_analysis(wt: &Path, model: &str, prompt: &str, sche
         "--setting-sources", "local", "--permission-mode", "default",
         "--tools", "Read,Grep,Glob", "--allowedTools", "Read,Grep,Glob",
         "--disallowedTools", "Edit,Write,MultiEdit,NotebookEdit,Bash",
+        // None of the user's MCP servers or skills: a reviewer needs neither, and listing them in every call
+        // costs tens of thousands of tokens.
+        "--strict-mcp-config", "--disable-slash-commands",
         "--json-schema", schema,
     ]
     .iter()

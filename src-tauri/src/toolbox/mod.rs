@@ -231,7 +231,7 @@ pub async fn toolbox_save_text(app: AppHandle, name: String, text: String) -> Cm
 
 /// Creates the run's workspace and starts the read-only planner. Returns at once.
 #[tauri::command]
-pub async fn toolbox_plan(app: AppHandle, state: State<'_, AppState>, repo_id: String, task: String, toolbox_id: Option<String>) -> CmdResult<ToolboxRun> {
+pub async fn toolbox_plan(app: AppHandle, state: State<'_, AppState>, repo_id: String, task: String, toolbox_id: Option<String>, options: Option<config::RunOptions>) -> CmdResult<ToolboxRun> {
     let state: AppState = state.inner().clone();
     let repo = gate(&state, &repo_id, "planning with an agent").map_err(err)?;
     let task = task.trim().to_string();
@@ -241,9 +241,12 @@ pub async fn toolbox_plan(app: AppHandle, state: State<'_, AppState>, repo_id: S
     if task.len() > TASK_BYTES {
         return Err(format!("Keep the task under {TASK_BYTES} characters, or point to a file in the project."));
     }
-    let found = resolve(&state, &repo_id, toolbox_id.as_deref()).map_err(err)?;
-    if let Some(problem) = found.problem {
+    let mut found = resolve(&state, &repo_id, toolbox_id.as_deref()).map_err(err)?;
+    if let Some(problem) = found.problem.take() {
         return Err(problem);
+    }
+    if let Some(options) = options {
+        options.apply(&mut found.toolbox);
     }
     let problems = config::validate(&found.toolbox);
     if !problems.is_empty() {
