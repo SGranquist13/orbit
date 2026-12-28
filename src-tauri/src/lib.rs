@@ -201,11 +201,11 @@ fn emit_workspace(app: &AppHandle, ws: &Workspace) {
 /// The newest session spawned for each workspace.
 static LATEST_SESSIONS: Mutex<std::collections::BTreeMap<String, u64>> = Mutex::new(std::collections::BTreeMap::new());
 
-/// An event from one agent session. A replaced session can report its exit late, and that must not
-/// end the turn its successor is running.
+/// A replaced session can report completion or exit after its successor begins.
+/// Neither may finish the new turn, record a checkpoint, or trigger its checks.
 fn on_session_event(app: &AppHandle, state: &AppState, ws_id: &str, generation: u64, ev: AgentEvent) {
     let replaced = relock(&LATEST_SESSIONS).get(ws_id).is_some_and(|latest| *latest != generation);
-    if replaced && matches!(ev, AgentEvent::Exited { .. }) {
+    if replaced && matches!(ev, AgentEvent::TurnCompleted { .. } | AgentEvent::Exited { .. }) {
         return;
     }
     on_agent_event(app, state, ws_id, ev);

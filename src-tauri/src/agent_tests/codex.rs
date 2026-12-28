@@ -276,6 +276,36 @@ async fn a_replaced_sessions_late_exit_does_not_fail_the_new_turn() {
     rig.close().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replaced_sessions_late_completion_cannot_end_the_new_turn() {
+    let rig = rig!();
+    rig.send("first");
+    assert!(!rig.turn_end(1).await.0);
+    let old = rig.state.sessions_lock()[&rig.ws].generation;
+    crate::change_workspace_model(rig.handle(), rig.state_of(), rig.ws.clone(), Some("gpt-other".into())).unwrap();
+    rig.send("fake:hang");
+    rig.message("Working.").await;
+    assert_ne!(rig.state.sessions_lock()[&rig.ws].generation, old);
+
+    let count = rig.state.db().events(&rig.ws).unwrap().len();
+    for (is_error, interrupted) in [(false, false), (true, false), (false, true)] {
+        crate::on_session_event(&rig.handle(), &rig.state, &rig.ws, old, AgentEvent::TurnCompleted {
+            duration_ms: None, cost_usd: None, is_error, error: None, interrupted,
+        });
+    }
+    let status = rig.workspace().status;
+    let after = rig.state.db().events(&rig.ws).unwrap().len();
+    let ends = rig.turn_ends().len();
+    // Only the current session's real response to Stop should end the second turn.
+    crate::interrupt(rig.handle(), rig.state_of(), rig.ws.clone());
+    rig.until("the current session to stop", || rig.turn_ends().len() > ends).await;
+    rig.close().await;
+    assert_eq!(status, "running");
+    assert_eq!(after, count, "retired completions must not reach the transcript");
+    assert_eq!(rig.turn_ends(), vec![(false, String::new(), false), (false, String::new(), true)]);
+    assert_eq!(rig.workspace().status, "idle");
+}
+
 /// Other output must not keep putting the kill off.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_process_that_closed_its_output_is_killed_though_it_keeps_logging() {
