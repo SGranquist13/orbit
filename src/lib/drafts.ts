@@ -87,4 +87,46 @@ export function pruneDrafts(liveIds: Iterable<string>) {
 /** For tests: forget the memory copy, as a restart would. */
 export function forgetSession() {
   session.clear();
+  newChat = undefined;
+}
+
+// New chat has no workspace yet. Keep one pending task separately, with its
+// project, so a workspace refresh cannot prune it or move it to another repo.
+const NEW_CHAT = "orbit.newChatDraft";
+type NewChatDraft = { repoId: string; prompt: string };
+let newChat: NewChatDraft | null | undefined;
+
+export function readNewChatDraft(): NewChatDraft | null {
+  if (newChat !== undefined) return newChat;
+  const saved = quietly(() => JSON.parse(localStorage.getItem(NEW_CHAT) ?? "null"));
+  if (!saved || typeof saved.repoId !== "string" || !saved.repoId ||
+      typeof saved.prompt !== "string" || !saved.prompt) return null;
+  return { repoId: saved.repoId, prompt: saved.prompt.slice(0, MAX_DRAFT_CHARS) };
+}
+
+/** Explicit project and clipboard/selection requests take precedence over an old task. */
+export function newChatStart(prefill?: { repoId?: string; prompt: string } | null): NewChatDraft {
+  const saved = readNewChatDraft();
+  const repoId = prefill?.repoId || (!prefill?.prompt && saved?.repoId) || quietly(() => localStorage.getItem("lastRepo")) || "";
+  return { repoId, prompt: prefill?.prompt || (saved?.repoId === repoId ? saved.prompt : "") };
+}
+
+export function writeNewChatDraft(repoId: string, prompt: string): boolean {
+  if (!repoId) return false;
+  if (!prompt && readNewChatDraft()?.repoId !== repoId) return true;
+  newChat = prompt ? { repoId, prompt } : null;
+  return quietly(() => {
+    if (prompt) localStorage.setItem(NEW_CHAT, JSON.stringify({ repoId, prompt: prompt.slice(0, MAX_DRAFT_CHARS) }));
+    else localStorage.removeItem(NEW_CHAT);
+    return true;
+  }) ?? false;
+}
+
+export function clearCreatedTask(repoId: string, sent: string): boolean {
+  const saved = readNewChatDraft();
+  return !saved || saved.repoId !== repoId || saved.prompt !== sent || writeNewChatDraft(repoId, "");
+}
+
+export function rememberProject(id: string) {
+  quietly(() => localStorage.setItem("lastRepo", id));
 }

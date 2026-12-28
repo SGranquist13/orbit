@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { MAX_DRAFT_CHARS, MAX_DRAFTS, appendDraft, clearSentDraft, forgetSession, pruneDrafts, readDraft, removeDraft, writeDraft } from "./drafts";
+import { clearCreatedTask, newChatStart, readNewChatDraft, writeNewChatDraft, MAX_DRAFT_CHARS, MAX_DRAFTS, appendDraft, clearSentDraft, forgetSession, pruneDrafts, readDraft, removeDraft, writeDraft } from "./drafts";
 
 class MemoryStorage {
   items = new Map<string, string>();
@@ -96,4 +96,54 @@ test("failing storage never throws and keeps the text for the session", () => {
   expect(readDraft("a")).toBe("one two");
   expect(() => { pruneDrafts([]); removeDraft("a"); }).not.toThrow();
   expect(readDraft("a")).toBe("");
+});
+
+test("New chat survives a restart independently of workspace cleanup and remembers its project", () => {
+  fresh();
+  local.setItem("lastRepo", "old");
+  expect(newChatStart()).toEqual({ repoId: "old", prompt: "" });
+  expect(writeNewChatDraft("r", "fix this\n  exactly ")).toBe(true);
+  pruneDrafts(["w"]);
+  forgetSession();
+  expect(newChatStart()).toEqual({ repoId: "r", prompt: "fix this\n  exactly " });
+  expect(newChatStart({ repoId: "other", prompt: "" })).toEqual({ repoId: "other", prompt: "" });
+  expect(newChatStart({ repoId: "r", prompt: "debug this" }).prompt).toBe("debug this");
+  expect(newChatStart({ prompt: "another request" }).repoId).toBe("old");
+  expect(clearCreatedTask("r", "debug this")).toBe(true);
+  expect(newChatStart().prompt).toBe("fix this\n  exactly ");
+});
+
+test("New chat keeps edits made during creation and removes only the matching successful task", () => {
+  fresh();
+  writeNewChatDraft("r", "first");
+  writeNewChatDraft("r", "changed");
+  clearCreatedTask("r", "first");
+  clearCreatedTask("other", "changed");
+  writeNewChatDraft("other", "");
+  forgetSession();
+  expect(readNewChatDraft()?.prompt).toBe("changed");
+  expect(clearCreatedTask("r", "changed")).toBe(true);
+  forgetSession();
+  expect(readNewChatDraft()).toBeNull();
+  writeNewChatDraft("r", "clear me");
+  writeNewChatDraft("r", "");
+  expect(local.items.size).toBe(0);
+});
+
+test("a broken WebView store preserves New chat in memory and does not block creation", () => {
+  fresh();
+  local.setItem("orbit.newChatDraft", "{");
+  expect(readNewChatDraft()).toBeNull();
+  local.setItem("orbit.newChatDraft", '{"repoId":42,"prompt":"bad"}');
+  expect(readNewChatDraft()).toBeNull();
+  const long = "x".repeat(MAX_DRAFT_CHARS + 10);
+  writeNewChatDraft("r", long);
+  expect(newChatStart().prompt).toBe(long);
+  forgetSession();
+  expect(newChatStart().prompt.length).toBe(MAX_DRAFT_CHARS);
+  local.broken = true;
+  expect(writeNewChatDraft("r", "copied")).toBe(false);
+  expect(newChatStart()).toEqual({ repoId: "r", prompt: "copied" });
+  expect(clearCreatedTask("r", "copied")).toBe(false);
+  expect(newChatStart()).toEqual({ repoId: "", prompt: "" });
 });

@@ -6,6 +6,7 @@ import { goalApi, orchestratorApi } from "../lib/ipc";
 import { FolderPlus, Lock, LoaderCircle, ShieldAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type AgentKind, type Profile, type Template } from "../lib/ipc";
+import { clearCreatedTask, MAX_DRAFT_CHARS, newChatStart, rememberProject, writeNewChatDraft } from "../lib/drafts";
 import { IMAGE_INTRO } from "../lib/debugPrompt";
 import { appendPrompt, fill, placeholders, unfilled } from "../lib/templates";
 import { defaultModelFor, modelLabelFor, modelsFor } from "../lib/settings";
@@ -28,7 +29,8 @@ export function NewWorkspace() {
   const [options, setOptions] = useState(() => !!useApp.getState().newWorkspacePrefill || useApp.getState().newWorkspaceAttempts > 1);
   const repos = useApp((s) => s.repos);
   const selectedRepo = useApp((s) => s.workspaces.find((w) => w.id === s.selectedId)?.repoId);
-  const [repoId, setRepoId] = useState(() => useApp.getState().newWorkspacePrefill?.repoId ?? localStorage.getItem("lastRepo") ?? "");
+  const [initial] = useState(() => newChatStart(useApp.getState().newWorkspacePrefill));
+  const [repoId, setRepoId] = useState(initial.repoId);
   const settings = useApp((s) => s.settings);
   // Agent and model start from Settings; only the last repo is remembered between uses.
   const [agent, setAgent] = useState<AgentKind>(() => settings?.defaultAgent ?? "claude");
@@ -57,7 +59,28 @@ export function NewWorkspace() {
   const [pickerOpen, setPickerOpen] = useState(() => !!(useApp.getState().newWorkspacePrefill?.profile ?? settings?.defaultProfile));
   // A pasted screenshot ("Debug from clipboard") travels with the first message.
   const [image, setImage] = useState(() => useApp.getState().newWorkspacePrefill?.image ?? null);
-  const [prompt, setPrompt] = useState(() => useApp.getState().newWorkspacePrefill?.prompt ?? "");
+  const [prompt, setVisiblePrompt] = useState(initial.prompt);
+  // Keep the last typed portion distinct from a trace appended by the palette.
+  // Submitting both clears that draft without saving raw clipboard contents.
+  const [typedPrompt, setTypedPrompt] = useState(initial.prompt);
+  const replacePrompt = (text: string) => {
+    setTypedPrompt(text);
+    setVisiblePrompt(text);
+  };
+  const [draftWarning, setDraftWarning] = useState("");
+  // Only persist deliberate edits. Opening a clipboard or selection request
+  // must not overwrite a task already in progress.
+  const setPrompt = (text: string, project = repoId) => {
+    replacePrompt(text);
+    setDraftWarning(!writeNewChatDraft(project, text)
+      ? "Couldn’t update the saved draft. Copy your task before closing Orbit."
+      : text.length > MAX_DRAFT_CHARS ? "Only the first 100,000 characters will survive a restart." : "");
+  };
+  const chooseProject = (id: string) => {
+    setRepoId(id);
+    if (prompt) setPrompt(prompt, id);
+    else replacePrompt(newChatStart({ repoId: id, prompt: "" }).prompt);
+  };
   const [orchestrate, setOrchestrate] = useState(() => useApp.getState().newOrchestration);
   const [goalMode, setGoalMode] = useState(false);
   const [testFirst, setTestFirst] = useState(false);
@@ -104,7 +127,10 @@ export function NewWorkspace() {
   const untrusted = repos.find((r) => r.id === repoId)?.trusted === false;
 
   useEffect(() => {
-    if (!repos.some((r) => r.id === repoId)) setRepoId(selectedRepo ?? repos[0]?.id ?? "");
+    if (!repos.length || repos.some((r) => r.id === repoId)) return;
+    // Never restore a missing project's text under the fallback project.
+    if (repoId) replacePrompt("");
+    setRepoId(selectedRepo ?? repos[0].id);
   }, [repos, repoId, selectedRepo]);
   useEffect(() => {
     if (useApp.getState().newWorkspacePrefill?.pickTemplate && templateRef.current) templateRef.current.focus();
@@ -151,8 +177,12 @@ export function NewWorkspace() {
     const asked = next.newWorkspacePrefill;
     if (asked && asked !== previous.newWorkspacePrefill) {
       setOptions(true);
-      if (asked.repoId) setRepoId(asked.repoId);
-      if (asked.prompt) setPrompt(typed => appendPrompt(typed, asked.prompt));
+      if (asked.repoId && asked.repoId !== repoId) {
+        setRepoId(asked.repoId);
+        replacePrompt(newChatStart(asked).prompt);
+        setImage(null);
+        setDraftWarning("");
+      } else if (asked.prompt) setVisiblePrompt(typed => appendPrompt(typed, asked.prompt));
       if (asked.image) setImage(asked.image);
       if (asked.profile) { setProfileId(asked.profile); setPickerOpen(true); }
       if (asked.afterWorkspaceId) setAfterId(asked.afterWorkspaceId);
@@ -166,9 +196,13 @@ export function NewWorkspace() {
       setOrchestrate(true);
       setGoalMode(false);
     }
-  }), []);
+  }), [repoId]);
 
   const close = () => useApp.getState().setNewWorkspaceOpen(false);
+  const created = () => {
+    if (!clearCreatedTask(repoId, typedPrompt)) useApp.getState().setError(
+      "Task created. Orbit couldn’t clear the saved draft. Check New chat before submitting it again.");
+  };
 
   const create = async () => {
     if (!repoId || untrusted || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || (!!after && !goalMode && !orchestrate && !prompt.trim())) return;
@@ -177,10 +211,11 @@ export function NewWorkspace() {
       return;
     }
     setBusy(true);
-    localStorage.setItem("lastRepo", repoId);
+    rememberProject(repoId);
     try {
       if (orchestrate) {
         const o = await orchestratorApi.plan(repoId, prompt.trim());
+        created();
         useApp.getState().upsertOrchestration(o);
         for (const w of await api.listWorkspaces()) useApp.getState().upsertWorkspace(w);
         useApp.getState().select(o.leadWorkspaceId);
@@ -194,6 +229,7 @@ export function NewWorkspace() {
           attempts: [{ agent, model: model || null }, ...extras.slice(0, count - 1).map((x) => ({ agent: x.agent, model: x.model || null }))],
           profile: profile?.id ?? null,
         });
+        created();
         useApp.getState().upsertAttemptGroup(group);
         close();
         useApp.getState().openAttempts(group.id);
@@ -218,6 +254,7 @@ export function NewWorkspace() {
       useApp.getState().select(ws.id);
       close();
       if (goalMode) await goalApi.start(ws.id, prompt.trim(), goalChecks(checks), turns, undefined, minutes, testFirst);
+      created();
     } catch (e) {
       useApp.getState().setError(String(e));
       setBusy(false);
@@ -256,6 +293,7 @@ export function NewWorkspace() {
           className="block w-full resize-none bg-transparent px-4 py-3 text-[13px] leading-relaxed placeholder:text-mute focus:outline-none"
         />
 
+        {draftWarning && <p role="status" className="px-4 pb-2 text-[12px] text-warn">{draftWarning}</p>}
         {image && (
           <div data-testid="pasted-image" className="flex items-center gap-2 border-t border-line px-4 py-2 text-[12px] text-dim">
             <img src={`data:${image.mediaType};base64,${image.data}`} alt="Pasted screenshot" className="h-10 max-w-[96px] rounded-[3px] border border-line object-cover" />
@@ -269,7 +307,7 @@ export function NewWorkspace() {
           {repos.length > 0 ? (
             <select
               aria-label="Project" value={repoId} title={repos.find((r) => r.id === repoId)?.name}
-              onChange={(e) => setRepoId(e.target.value)}
+              onChange={(e) => chooseProject(e.target.value)}
               className="h-7 max-w-40 rounded bg-transparent hover:bg-hover px-2 text-[12px] font-medium text-fg focus:outline-none"
             >
               {repos.map((r) => (
@@ -279,7 +317,7 @@ export function NewWorkspace() {
               ))}
             </select>
           ) : (
-            <Button variant="outline" onClick={() => void pickRepo().then((r) => r && setRepoId(r.id))}>
+            <Button variant="outline" onClick={() => void pickRepo().then((r) => r && chooseProject(r.id))}>
               <FolderPlus className="size-3.5" /> Add repository
             </Button>
           )}
@@ -353,7 +391,7 @@ export function NewWorkspace() {
             useApp.setState({ newOrchestration: false });
           }}><GitFork className="size-3.5" />Split into parts</Button>
           <Button onClick={() => {
-            if (repoId) localStorage.setItem("lastRepo",repoId);
+            if (repoId) rememberProject(repoId);
             close(); useApp.getState().setView("issues");
           }}><CircleDot className="size-3.5" />Start from issue</Button>
           </div>
