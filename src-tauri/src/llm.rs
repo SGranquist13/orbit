@@ -201,6 +201,9 @@ async fn claude_call(home: &std::path::Path, model: &str, system: &str, prompt: 
 
 fn parse_claude(stdout: &[u8]) -> anyhow::Result<Value> {
     let v: Value = serde_json::from_slice(stdout).map_err(|_| anyhow!("claude: unreadable response"))?;
+    if v["is_error"] == true {
+        bail!("claude: {}", crate::simplify::claude_failure(&String::from_utf8_lossy(stdout), ""));
+    }
     let out = v["structured_output"].clone();
     if out.is_object() { Ok(out) } else { bail!("claude: no structured output") }
 }

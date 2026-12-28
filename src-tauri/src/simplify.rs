@@ -529,6 +529,20 @@ fn commit_step(wt: &Path, pre: &str, title: &str) -> anyhow::Result<(String, i64
 
 // ---- find ----
 
+/// Why a `claude -p --output-format json` call failed. The CLI puts most reasons, an expired sign-in for
+/// one, in the JSON on stdout and leaves stderr empty.
+pub(crate) fn claude_failure(stdout: &str, stderr: &str) -> String {
+    let said = serde_json::from_str::<Value>(stdout.trim()).ok().and_then(|v| v["result"].as_str().map(String::from));
+    let raw = if stdout.trim_start().starts_with('{') { "" } else { stdout };
+    let reason = [said.as_deref().unwrap_or(""), stderr, raw].into_iter().map(str::trim).find(|s| !s.is_empty());
+    let Some(reason) = reason else { return "Claude stopped without giving a reason.".into() };
+    let reason: String = reason.chars().take(400).collect();
+    let lower = reason.to_lowercase();
+    let signed_out = ["authenticate", "oauth", "not logged in", "/login", "invalid api key"].iter().any(|k| lower.contains(k));
+    let end = if reason.ends_with(['.', '!', '?']) { "" } else { "." };
+    format!("{reason}{end}{}", if signed_out { " Sign in again: run claude in a terminal." } else { "" })
+}
+
 /// Shared one-shot analysis runner. Tool availability and permissions enforce read-only access.
 /// `hold` is dropped once the process and what it started have gone (`process::output_in_tree`).
 pub(crate) async fn readonly_analysis(wt: &Path, model: &str, prompt: &str, schema: &str, hold: impl Send + 'static) -> Result<String, String> {
@@ -553,7 +567,7 @@ pub(crate) async fn readonly_analysis(wt: &Path, model: &str, prompt: &str, sche
     })?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     if !out.status.success() {
-        return Err(format!("Claude analysis failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(claude_failure(&stdout, &String::from_utf8_lossy(&out.stderr)));
     }
     Ok(stdout.into_owned())
 }
@@ -1000,6 +1014,17 @@ mod tests {
     use super::*;
     use tokio::io::AsyncWriteExt;
     use serde_json::json;
+
+    #[test]
+    fn a_failed_claude_call_says_why() {
+        let expired = r#"{"type":"result","is_error":true,"result":"Failed to authenticate: OAuth session expired and could not be refreshed"}"#;
+        assert_eq!(claude_failure(expired, ""), "Failed to authenticate: OAuth session expired and could not be refreshed. Sign in again: run claude in a terminal.");
+        assert_eq!(claude_failure("", "unknown option --x\n"), "unknown option --x.");
+        assert_eq!(claude_failure("Overloaded", ""), "Overloaded.");
+        for nothing in ["", "{}", r#"{"result":""}"#] {
+            assert_eq!(claude_failure(nothing, ""), "Claude stopped without giving a reason.");
+        }
+    }
 
     #[test]
     fn recognises_test_paths() {
