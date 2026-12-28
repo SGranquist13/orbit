@@ -6,6 +6,7 @@ import { actionFailure, errorDetail } from "../lib/actionErrors";
 import { confirmAction } from "../lib/confirm";
 import { isDirty, toDraft, type Draft } from "../lib/toolbox/draft";
 import { isWorking, needsUser } from "../lib/toolbox/view";
+import { TAKEOVER_QUESTION } from "../lib/toolbox/takeover";
 import { useApp } from "./app";
 
 /** Output lines kept per run. */
@@ -194,7 +195,11 @@ export const workingIn = (workspaceId: string) => {
 
 /** Asks before a message goes into a working run's chat, which takes the run over and stops it. */
 export async function confirmTakeover(workspaceId: string) {
-  return !workingIn(workspaceId) || confirmAction("An Agent Toolbox run is working in this chat. Sending this takes the run over and stops it.", "Take over");
+  if (!workingIn(workspaceId)) return true;
+  if (!(await confirmAction(TAKEOVER_QUESTION, "Take over"))) return false;
+  // Taken over now, so what follows is not asked about a second time.
+  await toolboxApi.takeOver(workspaceId);
+  return true;
 }
 
 /** The run in this workspace that waits for the user, if one does. */

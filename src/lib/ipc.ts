@@ -1,3 +1,5 @@
+import { asUser } from "./toolbox/takeover";
+import { confirmAction } from "./confirm";
 // Typed wrappers over the Rust commands and events in src-tauri/src/lib.rs.
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -981,6 +983,10 @@ export interface UpdateStatus {
 // Commands without a wrapper here (get_setting, set_setting, stop_session, workspace_summary,
 // workspace_usage) are still registered in Rust: the e2e scripts call workspace_summary via raw invoke and the
 // mobile bridge calls the others directly.
+/** See `lib/toolbox/takeover.ts`. */
+const orTakeOver = <T,>(workspaceId: string, send: () => Promise<T>) =>
+  asUser(send, (message) => confirmAction(message, "Take over"), () => invoke("toolbox_take_over", { workspaceId }));
+
 export const api = {
   startAttempts: (args: StartAttemptsArgs) => invoke<AttemptGroup>("start_attempts", { ...args }),
   attemptGroup: (id: string) => invoke<AttemptGroup>("attempt_group", { id }),
@@ -1026,12 +1032,12 @@ export const api = {
   createWorkspace: (args: CreateWorkspaceArgs) => invoke<Workspace>("create_workspace", { ...args }),
   sendMessage: (id: string, text: string, images?: ImageRef[], files?: FileRef[]) =>
     // Toolbox commands belong to the app, whichever box they were typed in.
-    isToolboxCommand(text) ? Promise.reject(new Error("Type /toolbox commands in a workspace's chat box.")) : invoke<void>("send_message", {
+    isToolboxCommand(text) ? Promise.reject(new Error("Type /toolbox commands in a workspace's chat box.")) : orTakeOver(id, () => invoke<void>("send_message", {
       id,
       text,
       ...(images && images.length > 0 ? { images } : {}),
       ...(files && files.length > 0 ? { files } : {}),
-    }),
+    })),
   /** Stores an attached non-image file (base64) and returns the reference to send. */
   saveFile: (workspaceId: string, name: string, data: string, mediaType: string) => invoke<FileRef>("save_file", { workspaceId, name, data, mediaType }),
   /** Stores a pasted/dropped image (base64, no data: prefix) and returns the reference to send. */
@@ -1043,7 +1049,7 @@ export const api = {
   pinWorkspace: (id: string, pinned: boolean) => invoke<Workspace>("pin_workspace", { id, pinned }),
   renameWorkspace: (id: string, name: string) => invoke<void>("rename_workspace", { id, name }),
   /** Summarise the conversation to free context (`/compact`). */
-  compactSession: (id: string) => invoke<void>("compact_session", { id }),
+  compactSession: (id: string) => orTakeOver(id, () => invoke<void>("compact_session", { id })),
   /** Fresh agent session in the same worktree; the old context is dropped. */
   newSessionWithBrief: (id: string) => invoke<void>("new_session_with_brief", { id }),
   newSession: (id: string) => invoke<void>("new_session", { id }),
@@ -1059,7 +1065,7 @@ export const api = {
   workspaceChanges: (id: string) => invoke<FileChange[]>("workspace_changes", { id }),
   archiveWorkspace: (id: string, removeWorktree: boolean, force = false) =>
     invoke<void>("archive_workspace", { id, removeWorktree, force }),
-  runSkill: (id: string, skillId: string, args: string) => invoke<void>("run_skill", { id, skillId, args }),
+  runSkill: (id: string, skillId: string, args: string) => orTakeOver(id, () => invoke<void>("run_skill", { id, skillId, args })),
   getPins: () => invoke<string[]>("get_pins"),
   setPins: (pins: string[]) => invoke<void>("set_pins", { pins }),
   listMcpServers: () => invoke<McpServer[]>("list_mcp_servers"),
@@ -1088,7 +1094,7 @@ export const api = {
   stopRun: (workspaceId: string) => invoke<void>("stop_run", { workspaceId }),
   runStatus: (workspaceId: string) => invoke<WorkspaceRunStatus>("run_status", { workspaceId }),
   waitForRun: (workspaceId: string) => invoke<boolean>("wait_for_run", { workspaceId }),
-  addressComments: (id: string) => invoke<void>("address_comments", { id }),
+  addressComments: (id: string) => orTakeOver(id, () => invoke<void>("address_comments", { id })),
   stackPlan: (workspaceId: string) => invoke<StackPlan>("stack_plan", { workspaceId }),
   /** Rejects with a message starting `dirty:` when the tree has uncommitted changes and `commitFirst` is false. */
   stackCreate: (workspaceId: string, layers: StackPlanLayer[], commitFirst = false) => invoke<Stack>("stack_create", { workspaceId, layers, commitFirst }),
@@ -1098,7 +1104,7 @@ export const api = {
   /** Bumps, writes the changelog, commits and tags locally; pushes and creates the GitHub release only when `options` says so. */
   releaseApply: (repoId: string, version: string, notes: string, options: ReleaseOptions) => invoke<ReleaseResult>("release_apply", { repoId, version, notes, options }),
   releasePolish: (version: string, notes: string) => invoke<string>("release_polish", { version, notes }),
-  stackResolve: (workspaceId: string) => invoke<void>("stack_resolve", { workspaceId }),
+  stackResolve: (workspaceId: string) => orTakeOver(workspaceId, () => invoke<void>("stack_resolve", { workspaceId })),
   getRepoAutoAddress: (repoId: string) => invoke<AutoAddressMode | null>("get_repo_auto_address", { repoId }),
   setRepoAutoAddress: (repoId: string, mode: AutoAddressMode | null) => invoke<void>("set_repo_auto_address", { repoId, mode }),
   getCheckCommand: (repoId: string) => invoke<CheckCommandInfo>("get_check_command", { repoId }),
@@ -1109,7 +1115,7 @@ export const api = {
   runReview: (workspaceId: string) => invoke<Review>("run_review", { workspaceId }),
   latestReview: (workspaceId: string) => invoke<Review | null>("latest_review", { workspaceId }),
   postReview: (workspaceId: string) => invoke<void>("post_review", { workspaceId }),
-  sendFindingsToAgent: (workspaceId: string, indices: number[]) => invoke<void>("send_findings_to_agent", { workspaceId, indices }),
+  sendFindingsToAgent: (workspaceId: string, indices: number[]) => orTakeOver(workspaceId, () => invoke<void>("send_findings_to_agent", { workspaceId, indices })),
   simplifyState: (workspaceId: string) => invoke<SimplifyState>("simplify_state", { workspaceId }),
   /** Starts the read-only analysis; progress and the result arrive as `simplify` events. */
   simplifyFind: (workspaceId: string) => invoke<SimplifyState>("simplify_find", { workspaceId }),
@@ -1583,7 +1589,7 @@ export interface Goal {
   startedAt: number; updatedAt: number; lastCheck: GoalCheck[] | null; history: TurnSig[];
 }
 export const goalApi = {
-  start: (workspaceId: string, objective: string, checks: string[] = [], maxTurns?: number, maxTokens?: number, maxMinutes?: number, testFirst = false) => invoke<Goal>("goal_start", { workspaceId, objective, checks, maxTurns, maxTokens, maxMinutes, testFirst }),
+  start: (workspaceId: string, objective: string, checks: string[] = [], maxTurns?: number, maxTokens?: number, maxMinutes?: number, testFirst = false) => orTakeOver(workspaceId, () => invoke<Goal>("goal_start", { workspaceId, objective, checks, maxTurns, maxTokens, maxMinutes, testFirst })),
   pause: (id: string) => invoke<Goal>("goal_pause", { id }),
   resume: (id: string, extraTurns?: number) => invoke<Goal>("goal_resume", { id, extraTurns }),
   stop: (id: string) => invoke<Goal>("goal_stop", { id }),
@@ -1825,6 +1831,7 @@ export const toolboxApi = {
   plan: (repoId: string, task: string, toolboxId?: string | null) => invoke<ToolboxRun>("toolbox_plan", { repoId, task, toolboxId: toolboxId ?? null }),
   planSave: (runId: string, plan: ToolboxPlan) => invoke<ToolboxRun>("toolbox_plan_save", { runId, plan }),
   implement: (runId: string) => invoke<void>("toolbox_implement", { runId }),
+  takeOver: (workspaceId: string) => invoke<void>("toolbox_take_over", { workspaceId }),
   stop: (runId: string) => invoke<void>("toolbox_stop", { runId }),
   resume: (runId: string) => invoke<void>("toolbox_resume", { runId }),
   runs: (repoId?: string) => invoke<ToolboxRun[]>("toolbox_runs", { repoId: repoId ?? null }),

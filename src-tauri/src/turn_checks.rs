@@ -226,7 +226,8 @@ pub fn run_check(state: &AppState, path: &Path, command: &str) -> checks::CheckR
 }
 
 fn run_job(app: &AppHandle, state: &AppState, id: &str, job: Job) {
-    if crate::goals::active(state, id) || crate::orchestrator::active_workspace(state, id) { return; }
+    // A toolbox run checks its own work, and takes no fix request while it does.
+    if crate::goals::active(state, id) || crate::orchestrator::active_workspace(state, id) || crate::toolbox::busy(id) { return; }
     let Ok(ws) = state.db().workspace(id) else {
         return;
     };

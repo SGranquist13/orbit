@@ -833,6 +833,8 @@ pub(crate) fn start_inner(app: &AppHandle, state: &AppState, workspace_id: Strin
     {
         return Err("Pause the current work before starting a goal".into());
     }
+    // Before the goal exists, so a refusal leaves nothing behind.
+    crate::toolbox::admit(&workspace_id).map_err(crate::err)?;
     let settings = state.settings();
     let turns = max_turns.unwrap_or(settings.goal_default_turns);
     let minutes = max_minutes.unwrap_or(settings.goal_default_minutes);
@@ -957,6 +959,7 @@ pub(crate) fn resume_inner(
     if matches!(g.status.as_str(), "done" | "stopped" | "failed") {
         return Err("This goal has ended; start a new goal".into());
     }
+    crate::toolbox::admit(&g.workspace_id).map_err(crate::err)?;
     g.max_turns = g.max_turns.saturating_add(extra_turns.unwrap_or(0));
     let already_running = g.status == "running";
     if already_running {

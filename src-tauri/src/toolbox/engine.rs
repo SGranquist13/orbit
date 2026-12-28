@@ -338,14 +338,14 @@ pub async fn turn(cx: &mut Ctx, rec: &mut Record, message: Message) -> Stage<Tur
     let limit = rec.run.max_tokens.filter(|_| matches!(message, Message::Prompt { .. })).map(|max| max.saturating_sub(rec.run.tokens_used));
     *relock(&cx.control.turn) = Some(TurnWaiter { done, turn: Turn::default(), ended: false, limit });
     cx.control.sending.store(true, Ordering::SeqCst);
-    let sent = match message {
+    let sent = super::as_run(|| match message {
         // A send that fails also ends the turn as an error, which the waiter receives.
         Message::Prompt { display, payload } => {
             let _ = crate::send_with_images(&cx.app, &cx.state, &id, display, Some(ORBIT_SKILL.into()), cx.masker.mask(&payload), vec![], vec![]);
             Ok(())
         }
         Message::Skill { id: skill, display, args } => crate::run_skill_with(&cx.app, &cx.state, &id, skill, &display, &cx.masker.mask(&args)),
-    };
+    });
     cx.control.sending.store(false, Ordering::SeqCst);
     // A skill that could not be found never reaches the chat, so nothing would end the wait.
     if let Err(e) = sent {

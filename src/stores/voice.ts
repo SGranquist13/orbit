@@ -5,6 +5,7 @@ import { create } from "zustand";
 import { api, events, voiceApi, type VoiceDownload, type VoiceModel, type VoiceModelId, type VoiceResult } from "../lib/ipc";
 import * as tts from "../lib/tts";
 import { appendDraft } from "../lib/drafts";
+import { NOT_SENT } from "../lib/toolbox/takeover";
 import {
   classifyUtterance,
   needsSetup,
@@ -384,6 +385,8 @@ function runEffect(effect: HfEffect, workspaceId: string, token: number) {
       void api.sendMessage(workspaceId, effect.text).catch((e) => {
         useApp.getState().setError(errorText(e));
         setHeard("error", errorText(e), HEARD_MS);
+        // Held back on purpose: the words go to the composer instead of being lost.
+        if (String(e).includes(NOT_SENT)) deliver({ workspaceId, text: effect.text, dropped: false } as VoiceResult);
         hfDispatch({ type: "sendFailed" }, token);
       });
       break;

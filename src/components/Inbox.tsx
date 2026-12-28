@@ -1,3 +1,5 @@
+import { appendDraft } from "../lib/drafts";
+import { NOT_SENT } from "../lib/toolbox/takeover";
 import { Library } from "./Library";
 import { DigestInboxItem } from "./WeeklyDigest";
 import { Clock } from "lucide-react";
@@ -168,6 +170,8 @@ export function Inbox() {
         }
         else await api.sendMessage(id, chip.text);
       } catch (e) {
+        // The reply box is already empty: keep what was typed in the workspace's composer.
+        if (typeof chip === "string" && String(e).includes(NOT_SENT)) appendDraft(id, chip);
         useApp.getState().setError(String(e));
       }
     },

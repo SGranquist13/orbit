@@ -343,8 +343,9 @@ export function createToolboxMock(host: ToolboxMockHost) {
   }
 
   function command(cmd: string, args: Record<string, unknown>): unknown {
-    const a = args as { id: string; repoId: string; runId: string; toolboxId?: string | null; toolbox: Toolbox; yaml: string; task: string; hash: string; plan: ToolboxPlan; action: HandoffAction; text: string | null };
+    const a = args as { id: string; workspaceId: string; repoId: string; runId: string; toolboxId?: string | null; toolbox: Toolbox; yaml: string; task: string; hash: string; plan: ToolboxPlan; action: HandoffAction; text: string | null };
     switch (cmd) {
+      case "toolbox_take_over": return void takeover(a.workspaceId);
       case "toolbox_list": return structuredClone(all());
       case "toolbox_validate": return validate(a.toolbox);
       case "toolbox_save": return save(a.toolbox);
@@ -471,16 +472,21 @@ export function createToolboxMock(host: ToolboxMockHost) {
     }
   }
 
+  /** A run is at work in this chat, so others' messages are refused. */
+  const working = (workspaceId: string) => [...runs.values()].some((run) => run.workspaceId === workspaceId && ["planning", "preflight", "implementing", "testing", "reviewing"].includes(run.state));
+
+  function takeover(workspaceId: string) {
+    for (const run of runs.values()) {
+      if (run.workspaceId === workspaceId && ["planning", "preflight", "implementing", "testing", "reviewing"].includes(run.state)) {
+        stop(run, "You sent a message to the run's workspace or started a new session in it, so the run stopped and left it to you. Resume to continue the run.");
+      }
+    }
+  }
+
   return {
     command,
     seed,
-    /** A message typed into a working run's chat takes the run over. */
-    takeover(workspaceId: string) {
-      for (const run of runs.values()) {
-        if (run.workspaceId === workspaceId && ["planning", "preflight", "implementing", "testing", "reviewing"].includes(run.state)) {
-          stop(run, "You sent a message to the run's workspace or started a new session in it, so the run stopped and left it to you. Resume to continue the run.");
-        }
-      }
-    },
+    working,
+    takeover,
   };
 }

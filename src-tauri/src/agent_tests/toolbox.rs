@@ -670,7 +670,18 @@ async fn a_message_from_the_user_takes_the_run_over_and_the_time_budget_ends_it(
     let run = b.plan("x").await;
     toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
     b.rig.until("the implementer", || b.prompts().len() == 2).await;
-    crate::send(&b.rig.handle(), &b.rig.state, run.workspace_id.as_deref().unwrap(), "stop, do it my way".into(), None, "stop".into()).unwrap();
+    // Anyone else's message is refused while the run works: nothing is recorded and the run goes on.
+    let ws = run.workspace_id.clone().unwrap();
+    let chat = || b.rig.state.db().events(&ws).unwrap().len();
+    let say = || crate::send(&b.rig.handle(), &b.rig.state, &ws, "stop, do it my way".into(), None, "stop".into());
+    let before = chat();
+    refused(say(), toolbox::BUSY);
+    assert!(crate::goals::start_inner(&b.rig.handle(), &b.rig.state, ws.clone(), "goal".into(), vec!["true".into()], None, None, None, false).is_err());
+    assert_eq!(chat(), before);
+    assert_eq!(b.run(&run.id).state, RunState::Implementing);
+    assert!(b.rig.state.db().goals().unwrap().is_empty(), "no goal is left behind");
+    toolbox::toolbox_take_over(ws.clone());
+    say().unwrap();
     let run = b.settled(&run.id).await;
     assert_eq!(run.state, RunState::Stopped);
     assert!(run.reason.unwrap().contains("You sent a message"));

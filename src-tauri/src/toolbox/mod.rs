@@ -485,6 +485,35 @@ pub(crate) fn test_crash(run_id: &str) {
     }
 }
 
+/// What a refused message says. The window looks for it to offer taking the run over
+/// (`lib/toolbox/takeover.ts`).
+pub const BUSY: &str = "An Agent Toolbox run is working in this chat. Stop it first, or take it over.";
+
+thread_local! {
+    /// Set on the thread while the run hands its own message to the send path.
+    static RUN_SENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn as_run<T>(send: impl FnOnce() -> T) -> T {
+    RUN_SENDING.set(true);
+    let out = send();
+    RUN_SENDING.set(false);
+    out
+}
+
+/// Refuses anyone else's message into a chat a run is working in. Every send path asks this.
+pub fn admit(workspace_id: &str) -> anyhow::Result<()> {
+    let working = runs::control_for_workspace(workspace_id).is_some_and(|c| c.cancelled().is_none());
+    anyhow::ensure!(RUN_SENDING.get() || !working, BUSY);
+    Ok(())
+}
+
+/// The user chose to take the run over: it stops, and the chat is theirs.
+#[tauri::command]
+pub fn toolbox_take_over(workspace_id: String) {
+    stop_workspace(&workspace_id, Cancel::TookOver);
+}
+
 /// True while a run is working in this workspace: nothing else may rebase, rewind or check it.
 pub fn busy(workspace_id: &str) -> bool {
     runs::control_for_workspace(workspace_id).is_some_and(|c| c.cancelled() != Some(Cancel::TookOver))

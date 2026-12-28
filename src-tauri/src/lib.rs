@@ -1216,6 +1216,7 @@ fn send_with_images(app: &AppHandle, state: &AppState, id: &str, display: String
 #[allow(clippy::too_many_arguments)]
 fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: String, skill: Option<String>, payload: String, images: Vec<ImageRef>, files: Vec<FileRef>, origin: Option<String>) -> anyhow::Result<()> {
     state.db().require_access()?;
+    toolbox::admit(id)?;
     if handoff_busy(id) { anyhow::bail!("Writing hand-off brief..."); }
     // Until the status says "running", this is what tells an update install a turn is starting.
     let _sending = updates::sending()?;
@@ -1284,6 +1285,8 @@ fn send_slack(app: &AppHandle, state: &AppState, id: &str, text: String) -> anyh
 /// Ends the turn visibly when a message could not be delivered: it is already in the transcript, and
 /// callers waiting for TurnCompleted (Simplify, routines) would hang. Report each failure once.
 fn report_send_failure(app: &AppHandle, state: &AppState, id: &str, e: &anyhow::Error) {
+    // Nothing was recorded or sent, and ending a turn here would end the toolbox run's own.
+    if e.to_string() == toolbox::BUSY { return; }
     on_agent_event(app, state, id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: true, error: Some(e.to_string()), interrupted: false });
 }
 
@@ -1590,6 +1593,7 @@ async fn compact_session(app: AppHandle, state: State<'_, AppState>, id: String)
         return Err("Nothing to compact yet".into());
     }
     state.db().require_trusted_repo(&ws.repo_id, "compacting the session").map_err(err)?;
+    toolbox::admit(&id).map_err(err)?;
     on_agent_event(&app, &state, &id, AgentEvent::UserMessage { text: "/compact".into(), skill: None, images: vec![], files: vec![], origin: None });
     let handle = ensure_session(&app, &state, &ws, false).map_err(err)?;
     if !handle.send(Command::Compact) {
@@ -2310,7 +2314,7 @@ pub fn run() {
             toolbox::toolbox_list, toolbox::toolbox_save, toolbox::toolbox_delete, toolbox::toolbox_validate, toolbox::toolbox_import, toolbox::toolbox_export, toolbox::toolbox_save_text,
             toolbox::toolbox_bind, toolbox::toolbox_resolve, toolbox::toolbox_approve_commands,
             toolbox::toolbox_plan, toolbox::toolbox_plan_save, toolbox::toolbox_runs, toolbox::toolbox_stop, toolbox::toolbox_dismiss,
-            toolbox::toolbox_implement, toolbox::toolbox_resume, toolbox::toolbox_finish,
+            toolbox::toolbox_implement, toolbox::toolbox_resume, toolbox::toolbox_finish, toolbox::toolbox_take_over,
             updates::update_status, updates::update_check, updates::update_install,
             insights::insights_report, insights::run_postmortem, insights::postmortem_save, insights::weekly_digest_get, insights::weekly_digest_dismiss,
             mcp_server::mcp_server_status, mcp_server::mcp_server_regenerate,

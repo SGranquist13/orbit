@@ -1,3 +1,4 @@
+import { asUser, NOT_SENT, TOOLBOX_BUSY } from "./takeover";
 import { hasHidden, visible } from "./visible";
 import { describe, expect, test } from "bun:test";
 import type { ToolboxRun } from "../ipc";
@@ -173,5 +174,31 @@ describe("hidden characters", () => {
     expect(visible("a\nb\tc é 漢")).toBe("a\nb\tc é 漢");
     expect(hasHidden({ a: ["x\u2066"] })).toBe(true);
     expect(hasHidden({ a: ["x"] })).toBe(false);
+  });
+});
+
+describe("taking a run over", () => {
+  const busy = () => {
+    let taken = false;
+    const sent: string[] = [];
+    const send = async () => {
+      if (!taken) throw `${TOOLBOX_BUSY} Stop it first, or take it over.`;
+      sent.push("hi");
+    };
+    return { sent, send, take: async () => void (taken = true) };
+  };
+  test("asks, takes over and sends again", async () => {
+    const b = busy();
+    await asUser(b.send, async () => true, b.take);
+    expect(b.sent).toEqual(["hi"]);
+  });
+  test("declining sends nothing and takes nothing over", async () => {
+    const b = busy();
+    let took = false;
+    expect(await asUser(b.send, async () => false, async () => void (took = true)).catch((e) => e)).toBe(NOT_SENT);
+    expect([b.sent, took]).toEqual([[], false]);
+  });
+  test("other failures pass through without asking", async () => {
+    expect(await asUser(async () => { throw "no agent"; }, async () => { throw "asked"; }, async () => {}).catch((e) => e)).toBe("no agent");
   });
 });
