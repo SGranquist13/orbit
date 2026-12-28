@@ -38,6 +38,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Per-repo setup and run scripts; `.env` and other ignored files are copied into new worktrees | 🧪 | Settings > Git > Worktree setup. The first message waits for setup; Run / Stop dev server in the chat header |
 | Many workspaces running in parallel, Claude and Codex side by side | ✅ | |
 | Best of N: run one prompt as 2-4 attempts (different agents or models) and keep the best | 🧪 | Compare view with checks, diff size, cost and time per attempt; keep one, the rest are archived |
+| **Agent Toolbox**: plan a task, approve the plan, then implement, test and review it in its own worktree within the limits you set | 🧪 | Sidebar, palette or `/toolbox` in a chat. Built-in templates, a stage editor and YAML import and export. Nothing changes before you approve. |
 | Sidebar with Pinned, Recents and Projects | 🧪 | Switch between Recents and Projects. Right-click a workspace to pin it. Ctrl+B collapses the sidebar. |
 | Inbox → Library | 🧪 | Search finished and archived work by project, name, branch or agent and restore archived workspaces. |
 | Rename a workspace; right-click menu (rename, reveal in Explorer, archive) | 🧪 | |
