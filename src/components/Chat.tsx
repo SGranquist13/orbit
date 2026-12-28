@@ -1,4 +1,4 @@
-import { actionFailure, afterSuccess } from "../lib/actionErrors";
+import { actionFailure, afterSuccess, errorDetail, recoveryHint } from "../lib/actionErrors";
 import { usePrReview } from "../stores/prReview";
 import { usePreview } from "../stores/preview";
 import { useStacks } from "../stores/stacks";
@@ -1135,7 +1135,7 @@ function PendingStrip({ items, onRemove }: { items: Pending[]; onRemove: (id: nu
             <RemoveX label={p.name} onClick={() => onRemove(p.id)} />
           </span>
         ) : (
-          <FileChip key={p.id} file={p} uploading={!p.file && !p.error} error={p.error} onRemove={() => onRemove(p.id)} />
+          <FileChip key={p.id} file={p} uploading={!p.file && !p.error} error={p.error?.slice(0, 60)} onRemove={() => onRemove(p.id)} />
         ),
       )}
     </div>
@@ -1217,7 +1217,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
             setPending((p) => p.map((x) => (x.id === id ? { ...x, file } : x)));
           }
         } catch (e) {
-          setPending((p) => p.map((x) => (x.id === id ? { ...x, error: String(e).replace(/^Error:\s*/, "").slice(0, 60) } : x)));
+          setPending((p) => p.map((x) => (x.id === id ? { ...x, error: errorDetail(e) } : x)));
         }
       })();
     }
@@ -1321,8 +1321,9 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
     return () => window.removeEventListener("orbit-set-draft", onDraft);
   }, [ws.id]);
 
+  const [draftUnsaved, setDraftUnsaved] = useState(false);
   useEffect(() => {
-    writeDraft(ws.id, text);
+    setDraftUnsaved(!writeDraft(ws.id, text));
     const el = ref.current;
     if (el) {
       el.style.height = "auto";
@@ -1484,8 +1485,9 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
         )}
         {pending.length > 0 && <PendingStrip items={pending} onRemove={removePending} />}
         {failedUpload && <p role="alert" className="break-words px-3 pt-1 text-xs text-bad">
-          Couldn’t attach {failedUpload.name}. {failedUpload.error}. Remove it or choose another file to send.
+          Couldn’t attach {failedUpload.name}. {failedUpload.error!.replace(/\.$/, "")}. {recoveryHint(failedUpload.error!)} Remove it to send.
         </p>}
+        {draftUnsaved && <p role="alert" className="px-4 pt-2 text-[11.5px] font-medium text-warn">This draft couldn’t be saved to disk. Send or copy it before closing Orbit.</p>}
         {isSkill && ready.length > 0 && <p className="px-4 pt-2 text-[11.5px] font-medium text-mute">Skills can't take attachments. Remove them or send as a plain message.</p>}
         <input
           ref={fileInput}

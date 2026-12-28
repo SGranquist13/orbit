@@ -5,7 +5,7 @@ import { createEditTracker, normalizePath, samePath } from "../lib/code/agentEdi
 import { agentChanges, type LineRange } from "../lib/code/agentMarks";
 import { draftProjection, draftLineCount, makeReplay, type TypingProjection } from "../lib/code/liveTyping";
 import { confirmAction } from "../lib/confirm";
-import { errorDetail } from "../lib/actionErrors";
+import { actionFailure, afterSuccess, errorDetail } from "../lib/actionErrors";
 import { useApp } from "./app";
 
 export interface Tab {
@@ -1008,8 +1008,10 @@ export const useCode = create<CodeState>((set, get) => {
         const key = bufferKey(path, rel),
           b = get().buffers[key];
         if (get().previews[key] || !b || !b.dirty || b.loading || b.binary || b.tooLarge) return;
+        const shown = useApp.getState().error;
         try {
           const mtime = await codeApi.writeFile(path, rel, b.text, b.overwrite ? null : b.mtime);
+          useApp.setState((s) => ({ error: afterSuccess(s.error, shown, `Couldn’t save ${rel}.`) }));
           set((s) => {
             const current = s.buffers[key];
             return current
@@ -1031,7 +1033,7 @@ export const useCode = create<CodeState>((set, get) => {
         } catch (e) {
           if (String(e).startsWith(CONFLICT_PREFIX))
             set((s) => (s.buffers[key] ? { buffers: { ...s.buffers, [key]: { ...s.buffers[key], diskChanged: true } } } : {}));
-          else error(e);
+          else error(actionFailure(`Couldn’t save ${rel}.`, e, "Your changes are still in the editor. Fix the problem, then save again."));
         }
       })();
       saving.set(key, task);
