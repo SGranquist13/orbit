@@ -783,12 +783,14 @@ export const useCode = create<CodeState>((set, get) => {
               for (const t of r.tabs) await get().reloadFromDisk(t.rel, r.path);
             } catch (e) {
               // A folder saved earlier that Orbit no longer knows is closed rather than left broken.
-              if (errorDetail(e).includes("is not a folder Orbit knows"))
+              // One that went with an archived or merged workspace is expected, so nothing is said.
+              const gone = !!r.workspaceId && !useApp.getState().workspaces.some((w) => w.id === r.workspaceId);
+              if (gone || errorDetail(e).includes("is not a folder Orbit knows"))
                 set((s) => {
                   const roots = s.roots.filter((x) => x.path !== r.path);
                   return { roots, activeRoot: s.activeRoot === r.path ? (roots[0]?.path ?? null) : s.activeRoot };
                 });
-              error(e);
+              if (!gone) error(e);
             }
           }),
         );
