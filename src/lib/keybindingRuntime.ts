@@ -47,6 +47,7 @@ export function installKeybindings(hint: (message: string) => void) {
   for (const v of ["inbox", "code", "routines", "control", "issues", "review", "memory", "board"] as const) {
     add(`views.${v}`, () => (v === "code" ? void showCode() : useApp.getState().setView(v)));
   }
+  add("views.toolbox", () => useApp.getState().setView("toolbox"));
   add("workbench.newWorkspace", () => useApp.getState().setNewWorkspaceOpen(true));
   for (let i = 1; i <= 9; i++) {
     add(`workbench.workspace${i}`, () => {

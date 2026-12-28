@@ -27,6 +27,7 @@ export const commands: Command[] = [
   command("workbench.togglePreview", "Toggle preview", "General", "global", "ctrl+k p"),
   command("workbench.toggleShip", "Toggle Ship panel", "General", "global", "ctrl+shift+g"),
   command("views.control", "Open Mission control", "Views", "global", "alt+4"),
+  command("views.toolbox", "Open Agent Toolbox", "Views", "global", "alt+9"),
   ...([["inbox", 1], ["code", 2], ["routines", 3], ["issues", 5], ["review", 6], ["memory", 7], ["board", 8]] as const).map(([v, n]) =>
     command(`views.${v}`, `Open ${v}`, "Views", "global", `alt+${n}`),
   ),

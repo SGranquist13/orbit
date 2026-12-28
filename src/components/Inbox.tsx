@@ -8,6 +8,7 @@ import { attentionReason, formatSnooze, hasApproval, isSnoozed, reasonMeta, revi
 import { api, goalApi, orchestratorApi, type Summary, type Workspace } from "../lib/ipc";
 import { diffTotals, useApp } from "../stores/app";
 import { ApprovalCard } from "./ApprovalCard";
+import { useToolbox, waitingRun } from "../stores/toolbox";
 import { Conflicts } from "./Conflicts";
 import { conflictsSoon } from "../lib/forecast";
 import { AgentIcon, Button, Popover, StatusDot, Tabs, agentLabel, cn } from "./ui";
@@ -82,13 +83,14 @@ export function Inbox() {
     };
   }, []);
 
+  const toolboxRuns = useToolbox((s) => s.runs);
   const all: Row[] = useMemo(
     () =>
       workspaces
         .filter((ws) => !(ws.attemptGroup && attemptGroups[ws.attemptGroup]?.status === "running"))
-        .map((ws) => ({ ws, summary: summaries[ws.id], reason: attentionReason(ws, summaries[ws.id], prs[ws.id], staleLimits, reviews[ws.id]?.review, { contextTokens: usage[ws.id]?.contextTokens ?? null, contextWindow: usage[ws.id]?.contextWindow ?? null, suggestAt: settings?.handoffSuggestAt ?? 80 }, goals[ws.id], Object.values(orchestrations).find(o => o.leadWorkspaceId === ws.id), conflictsSoon(ws, forecast, prs), hasApproval(approvals, ws.id)) }))
+        .map((ws) => ({ ws, summary: summaries[ws.id], reason: attentionReason(ws, summaries[ws.id], prs[ws.id], staleLimits, reviews[ws.id]?.review, { contextTokens: usage[ws.id]?.contextTokens ?? null, contextWindow: usage[ws.id]?.contextWindow ?? null, suggestAt: settings?.handoffSuggestAt ?? 80 }, goals[ws.id], Object.values(orchestrations).find(o => o.leadWorkspaceId === ws.id), conflictsSoon(ws, forecast, prs), hasApproval(approvals, ws.id), !!waitingRun(toolboxRuns, ws.id)) }))
         .sort((a, b) => (b.summary?.lastActivityTs ?? 0) - (a.summary?.lastActivityTs ?? 0)),
-    [workspaces, summaries, prs, staleLimits, reviews, attemptGroups, usage, goals, orchestrations, settings?.handoffSuggestAt, forecast, approvals],
+    [workspaces, summaries, prs, staleLimits, reviews, attemptGroups, usage, goals, orchestrations, settings?.handoffSuggestAt, forecast, approvals, toolboxRuns],
   );
   // Best of N groups whose attempts all finished and have their check results: ready to compare.
   const readyGroups = useMemo(
@@ -188,7 +190,8 @@ export function Inbox() {
         if (!chip) return;
         void send(focused, chip);
       } else if (e.key === "Enter" && focused) s.select(focused.ws.id);
-      else if (e.key.toLowerCase() === "e" && focused) dismiss(focused);
+      // A run leaves the list when it is finished or dismissed in Agent Toolbox, not from here.
+      else if (e.key.toLowerCase() === "e" && focused && focused.reason !== "toolbox") dismiss(focused);
       else if (e.key.toLowerCase() === "s" && focused) snooze(focused, snoozeOptions()[0].until);
       else return;
       e.preventDefault();
@@ -394,7 +397,11 @@ function InboxRow({
         </p>
       )}
       {approval && <ApprovalCard approval={approval} className="mt-3 ml-[18px]" />}
-      {!approval && focused && chips && <Expanded row={row} chips={chips} onSend={onSend} onDismiss={onDismiss} onSnooze={onSnooze} />}
+      {reason === "toolbox" && <Button variant="outline" className="ml-[18px] mt-2" onClick={() => {
+        const run = waitingRun(useToolbox.getState().runs, ws.id);
+        if (run) useToolbox.getState().openRun(run.id);
+      }}>Open run</Button>}
+      {!approval && reason !== "toolbox" && focused && chips && <Expanded row={row} chips={chips} onSend={onSend} onDismiss={onDismiss} onSnooze={onSnooze} />}
     </li>
   );
 }

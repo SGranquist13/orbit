@@ -39,12 +39,13 @@ import {
   type WorkspaceUsage,
 } from "../lib/ipc";
 import type { ReviewState } from "../lib/ipc";
+import { confirmTakeover } from "./toolbox";
 import { confirmAction } from "../lib/confirm";
 import { applyUsage } from "../lib/usage";
 
 export type RoutinesTab = "routines" | "backlog";
 export type PluginTab = "Skills" | "MCP servers" | "Installed packs";
-export type View = "plugins" | "memory" | "code" | "workspace" | "inbox" | "issues" | "settings" | "routines" | "attempts" | "review" | "control" | "board";
+export type View = "plugins" | "memory" | "code" | "workspace" | "inbox" | "issues" | "settings" | "routines" | "attempts" | "review" | "control" | "board" | "toolbox";
 
 interface AppState {
   orchestrations: Record<string, OrchestrationView>;
@@ -592,6 +593,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   newSession: async (id, withBrief) => {
+    if (!await confirmTakeover(id)) return;
     try {
       if (withBrief ?? get().settings?.handoffBrief ?? true) await api.newSessionWithBrief(id);
       else await api.newSession(id);
@@ -772,6 +774,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   runSkill: async (workspaceId, skillId, args = "") => {
+    if (!await confirmTakeover(workspaceId)) return false;
     try {
       await api.runSkill(workspaceId, skillId, args);
       return true;
@@ -782,7 +785,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   ship: async (workspaceId, anyway = false) => {
-    if (get().shipping[workspaceId]) return;
+    if (get().shipping[workspaceId] || !await confirmTakeover(workspaceId)) return;
     set((s) => ({ shipping: { ...s.shipping, [workspaceId]: true } }));
     try {
       const res = await api.prepareShip(workspaceId, anyway);

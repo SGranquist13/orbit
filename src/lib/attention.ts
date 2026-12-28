@@ -1,7 +1,7 @@
 // Pure rules for the attention inbox: which workspaces need the user, and why.
 import type { Approval, OrchestrationView, Goal, PrStatus, Review, Summary, Workspace } from "./ipc";
 
-export type Reason = "approval" | "orchPaused" | "orchDone" | "orchPartFailed" | "orchConflict" | "goalDone" | "goalStuck" | "goalBudget" | "goalBlocked" | "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "stackRebase" | "conflictSoon" | "checks" | "changes" | "comments" | "commentsDone" | "review" | "done" | "stale";
+export type Reason = "approval" | "orchPaused" | "orchDone" | "orchPartFailed" | "orchConflict" | "goalDone" | "goalStuck" | "goalBudget" | "goalBlocked" | "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "stackRebase" | "conflictSoon" | "checks" | "changes" | "comments" | "commentsDone" | "review" | "done" | "stale" | "toolbox";
 
 export type Suggestion =
   | { label: string; kind: "orchRetry" }
@@ -95,9 +95,13 @@ export function attentionReason(
   conflictSoon?: boolean,
   /** The agent is paused on an action only you can allow (approvals mode). */
   awaitingApproval?: boolean,
+  /** An Agent Toolbox run in this workspace waits for the user. */
+  toolboxWaiting?: boolean,
 ): Reason | null {
   // The agent is blocked and the workspace still reads "running", so this comes before everything else.
   if (awaitingApproval) return "approval";
+  // It stays until the run is finished or dismissed; a planned run may have no chat events yet.
+  if (toolboxWaiting && !isSnoozed(ws)) return "toolbox";
   if (!summary) return null;
   if (orchestration?.leadWorkspaceId === ws.id && !isSnoozed(ws) && ws.dismissedSeq < summary.lastSeq) {
     if (orchestration.status === "paused") return "orchPaused";
@@ -167,6 +171,7 @@ const meta: Record<Reason, { label: string; tone: string }> = {
   review: { label: "Review found issues", tone: "text-bad" },
   done: { label: "Finished", tone: "text-ok" },
   stale: { label: "Stale branch", tone: "text-warn" },
+  toolbox: { label: "Toolbox run needs you", tone: "text-warn" },
 };
 
 /** The prompt behind "Fix checks": the command and the tail of its output. */
@@ -208,7 +213,8 @@ export function ruleSuggestions(
     case "orchDone":
     case "orchConflict":
     // The inbox shows the approval card instead of reply chips.
-    case "approval": return [];
+    case "approval":
+    case "toolbox": return [];
     case "orchPartFailed": return [{ label: "Retry part", kind: "orchRetry" }, { label: "Open part", kind: "orchOpen" }];
     case "goalDone": return [ship("Ship it")];
     case "goalStuck": return [text("Try another approach"), { label: "Compact and continue", kind: "compactContinue" }, { label: "Stop", kind: "goalStop" }];

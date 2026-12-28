@@ -2,7 +2,7 @@ import { recents } from "../lib/recents";
 import { Menu, ListRow } from "./ui";
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { Target, Radar, Blocks, ChevronDown, ChevronRight,  Clock, FolderPlus,  Inbox,  PanelLeft, Plus, Search, Settings } from "lucide-react";
+import { Target, Radar, Blocks, ChevronDown, ChevronRight,  Clock, FolderPlus,  Inbox,  PanelLeft, Plus, Search, Settings, Wrench } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { attentionReason, hasApproval, isUnread } from "../lib/attention";
 import { archiveWithWorktree } from "../lib/archive";
@@ -12,6 +12,8 @@ import { waitingLabel } from "../lib/forecast";
 import { diffTotals, useApp } from "../stores/app";
 
 import { usePrReview } from "../stores/prReview";
+import { useToolbox, waitingRun } from "../stores/toolbox";
+import { needsUser } from "../lib/toolbox/view";
 import { actionFailure } from "../lib/actionErrors";
 import { useRelease } from "../stores/release";
 import { TargetBadge } from "./TargetBadge";
@@ -44,7 +46,9 @@ export function Sidebar() {
   const goals = useApp((s) => s.goals);
   const orchestrations = useApp(s => s.orchestrations);
   const approvals = useApp((s) => s.approvals);
-  const needsYou = workspaces.filter((w) => attentionReason(w, summaries[w.id], prs[w.id], undefined, reviews[w.id]?.review, { contextTokens: usage[w.id]?.contextTokens ?? null, contextWindow: usage[w.id]?.contextWindow ?? null, suggestAt: handoffSuggestAt }, goals[w.id], Object.values(orchestrations).find(o => o.leadWorkspaceId === w.id), undefined, hasApproval(approvals, w.id))).length;
+  const toolboxRuns = useToolbox(s => s.runs);
+  const needsYou = workspaces.filter((w) => attentionReason(w, summaries[w.id], prs[w.id], undefined, reviews[w.id]?.review, { contextTokens: usage[w.id]?.contextTokens ?? null, contextWindow: usage[w.id]?.contextWindow ?? null, suggestAt: handoffSuggestAt }, goals[w.id], Object.values(orchestrations).find(o => o.leadWorkspaceId === w.id), undefined, hasApproval(approvals, w.id), !!waitingRun(toolboxRuns, w.id))).length;
+  const toolboxWaiting = Object.values(toolboxRuns).filter(r => needsUser(r.state) && repos.some(repo => repo.id === r.repoId)).length;
   const collapsed = useApp(s => s.sidebarCollapsed);
   const pinned = workspaces.filter(w => w.pinned);
   const [byProject, setByProject] = useState(false);
@@ -57,6 +61,7 @@ export function Sidebar() {
     { label: "Mission control", icon: Radar, shortcut: "views.control",
       count: workspaces.filter(w => w.status === "running" || goals[w.id]?.status === "running").length,
       active: view === "control" || view === "board", run: () => useApp.getState().setView("control") },
+    { label: "Agent Toolbox", icon: Wrench, shortcut: "views.toolbox", count: toolboxWaiting, active: view === "toolbox", run: () => useApp.getState().setView("toolbox") },
   ];
   return (
     <aside className={cn("flex h-full shrink-0 flex-col border-r border-line bg-panel", collapsed ? "w-[52px]" : "w-[232px]")}>

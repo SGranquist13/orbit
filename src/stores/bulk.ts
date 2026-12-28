@@ -5,6 +5,7 @@ import { confirmAction } from "../lib/confirm";
 import { conflictsSoon } from "../lib/forecast";
 import { api, type Workspace } from "../lib/ipc";
 import { useApp } from "./app";
+import { useToolbox, waitingRun } from "./toolbox";
 
 type AppSnapshot = ReturnType<typeof useApp.getState>;
 
@@ -24,6 +25,7 @@ export function reasonOf(s: AppSnapshot, ws: Workspace): Reason | null {
     Object.values(s.orchestrations).find((o) => o.leadWorkspaceId === ws.id),
     conflictsSoon(ws, s.forecast, s.prs),
     hasApproval(s.approvals, ws.id),
+    !!waitingRun(useToolbox.getState().runs, ws.id),
   );
 }
 

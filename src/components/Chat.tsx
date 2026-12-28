@@ -11,6 +11,10 @@ import { shareRun } from "./ShareRun";
 import { historyWindow, PAGE, type TranscriptRange } from "../lib/transcriptWindow";
 import { useTranscriptNavigation } from "../stores/transcriptNavigation";
 import { OrchestrationCard } from "./OrchestrationCard";
+import { ChatResult, RunBar, useWorkspaceRun } from "./toolbox/ChatCard";
+import { isToolboxCommand } from "../lib/toolbox/slash";
+import { runToolboxCommand, type Handled } from "../lib/toolbox/actions";
+import { confirmTakeover } from "../stores/toolbox";
 import { PendingApprovals } from "./ApprovalCard";
 import { GoalCard, GoalFields, goalChecks } from "./Goal";
 import { goalApi } from "../lib/ipc";
@@ -194,6 +198,7 @@ export function Chat({ ws }: { ws: Workspace }) {
 
       <OrchestrationCard wsId={ws.id} />
       <GoalCard wsId={ws.id} />
+      <RunBar wsId={ws.id} />
       <PlanCard wsId={ws.id} running={running} />
       <Transcript blocks={blocks} live={live} running={running} loading={!events} wsId={ws.id} />
       {showMemory && <div className="flex items-center gap-2 border-t-[1.5px] border-line px-6 py-2 text-[12px] text-mute">
@@ -460,6 +465,7 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
   // A held "start after" task says what it is waiting for above; "nothing runs until you send" would contradict it.
   const waiting = useApp((s) => !!s.workspaces.find((w) => w.id === wsId)?.queuedPrompt);
   const rewound = useApp((s) => s.rewound[wsId]);
+  const toolboxRun = useWorkspaceRun(wsId);
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const target = useTranscriptNavigation(s => s.target);
@@ -495,7 +501,7 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
   useLayoutEffect(() => {
     const el = ref.current;
     if (el && atLatest && stick.current && target?.workspaceId !== wsId) el.scrollTop = el.scrollHeight;
-  }, [blocks, live, running, atLatest, reading]);
+  }, [blocks, live, running, atLatest, reading, toolboxRun?.state]);
 
   const onScroll = () => {
     const el = ref.current;
@@ -519,7 +525,7 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
             <Button onClick={() => void useApp.getState().loadTranscript(wsId)}>Retry</Button>
           </div>
         )}
-        {!loading && !waiting && blocks.length === 0 && (
+        {!loading && !waiting && !toolboxRun && blocks.length === 0 && (
           <div className="space-y-1 pt-24 text-center">
             <p className="label text-mute">Give the agent a task to get started</p>
             <p className="text-[12px] text-mute">Attach folders or switch profile first if you need to; nothing runs until you send.</p>
@@ -545,6 +551,7 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
         {atLatest && live && (
           <div className="prose-chat streaming-caret selectable whitespace-pre-wrap text-fg">{live}</div>
         )}
+        {atLatest && !running && <ChatResult wsId={wsId} />}
         {atLatest && running && <Activity started={started} step={live ? "Writing a reply" : latest?.kind === "tools" ? latest.calls.at(-1)?.name ?? "Working" : "Thinking"} />}
       </div>
     </div>
@@ -1285,11 +1292,19 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
   const templates = useApp((s) => s.templates);
   const hashQuery = /^#([^\n]*)$/.exec(text)?.[1];
   const templateMatches = hashQuery === undefined ? [] : rankTemplates(templates, hashQuery).slice(0, 8);
+  const toolboxMatches = slashQuery === undefined || !"toolbox".startsWith(slashQuery.toLowerCase()) ? [] : [
+    ["plan", "<task>", "Plan a task and wait for your approval"],
+    ["implement", "[--run=<id>]", "Implement the approved plan"],
+    ["stop", undefined, "Stop the working run"],
+  ].map(([sub, hint, desc]) => ({ key: `toolbox:${sub}`, label: `/toolbox ${sub}`, hint, desc: desc!, tag: "toolbox", insert: `/toolbox ${sub} ` }));
   const matches = [
+    ...toolboxMatches,
     ...skillMatches.map((s) => ({ key: s.id, label: `/${s.id}`, hint: s.argumentHint, desc: s.description, tag: s.kind, insert: `/${s.id} ` })),
     ...templateMatches.map((t) => ({ key: t.id, label: t.name, hint: undefined, desc: t.body.replace(/\s+/g, " "), tag: "template", insert: fillTemplate(t.body, {}, true) })),
   ];
   useEffect(() => setHighlight(0), [slashQuery, hashQuery]);
+  const [toolboxNote, setToolboxNote] = useState<Handled | null>(null);
+  useEffect(() => setToolboxNote(null), [ws.id]);
 
   // Draft is per workspace and survives switching away.
   useEffect(() => {
@@ -1329,8 +1344,22 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
     const sent = pending;
     setSending(true);
     const shown = useApp.getState().error;
+    // Toolbox commands are the app's: they never reach the agent.
+    if (isToolboxCommand(t)) {
+      const result = sent.length ? { ok: false, message: "A /toolbox command can't take attachments. Remove them first." } : await runToolboxCommand(t, ws);
+      setToolboxNote(result);
+      if (result?.ok) {
+        clearSentDraft(ws.id, text);
+        setText(current => current === text ? "" : current);
+      }
+      setSending(false);
+      return;
+    }
+    setToolboxNote(null);
     const slash = /^\/(\S+)\s*([\s\S]*)$/.exec(t);
     const skill = slash && resolveSkill(skills, slash[1]);
+    // Skills and goals ask on their own way out.
+    if (!await confirmTakeover(ws.id)) { setSending(false); return; }
     try {
       // Unknown slash commands pass through untouched (e.g. Claude's own /compact).
       if (goalMode) { await goalApi.start(ws.id, t, goalChecks(checks), turns, undefined, minutes, testFirst); setGoalMode(false); }
@@ -1408,6 +1437,12 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
 
       <HandsFreeBar wsId={ws.id} />
       <VoiceNotice wsId={ws.id} />
+      {toolboxNote && (
+        <div role={toolboxNote.ok ? "status" : "alert"} data-toolbox-note className="mx-auto mb-2 flex max-w-[760px] items-start gap-2 text-[12px] font-medium">
+          <p className={cn("selectable min-w-0 flex-1 [overflow-wrap:anywhere]", toolboxNote.ok ? "text-mute" : "text-warn")}>{toolboxNote.message}</p>
+          <button aria-label="Dismiss message" className="shrink-0 rounded text-mute hover:text-fg" onClick={() => setToolboxNote(null)}><X className="size-3.5" /></button>
+        </div>
+      )}
       {notice && (
         <p role="status" className="mx-auto mb-2 flex max-w-[760px] items-center gap-1.5 text-[12px] font-medium text-mute">
           <Check className="size-3" strokeWidth={3} /> {notice}
@@ -1492,7 +1527,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
                   if (!goalMode) {setTurns(settings?.goalDefaultTurns ?? 20);setMinutes(settings?.goalDefaultMinutes ?? 120);}
                   setGoalMode(!goalMode);setMore(false);ref.current?.focus();
                 }}>{goalMode ? "Turn off goal" : "Goal"}</Button>
-                <Button onClick={() => {setMore(false);useApp.getState().setScheduleOpen(true);}}><CalendarClock className="size-4"/>Schedule this message</Button>
+                <Button disabled={isToolboxCommand(text)} onClick={() => {setMore(false);useApp.getState().setScheduleOpen(true);}}><CalendarClock className="size-4"/>Schedule this message</Button>
                 <PairChip ws={ws} />
                 <Button onClick={() => {setMore(false);useApp.getState().openPlugins("Installed packs");}}>Session settings</Button>
                 <div className="mt-1 border-t border-line pt-2">

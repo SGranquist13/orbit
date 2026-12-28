@@ -18,6 +18,7 @@ import { initVoice } from "./stores/voice";
 import { useApp } from "./stores/app";
 import { initMemory } from "./stores/memory";
 import { useCode } from "./stores/code";
+import { useToolbox } from "./stores/toolbox";
 import { installDebugPaste } from "./lib/debugPaste";
 
 const CodeView = lazy(() => import("./components/code/CodeView").then((m) => ({ default: m.CodeView })));
@@ -32,6 +33,7 @@ const Memory = lazy(() => import("./components/Memory").then((m) => ({ default: 
 const Routines = lazy(() => import("./components/Routines").then((m) => ({ default: m.Routines })));
 const ReviewView = lazy(() => import("./components/review/ReviewView").then((m) => ({ default: m.ReviewView })));
 const Board = lazy(() => import("./components/Board").then((m) => ({ default: m.Board })));
+const ToolboxView = lazy(() => import("./components/toolbox/ToolboxView").then((m) => ({ default: m.ToolboxView })));
 const Attempts = lazy(() => import("./components/Attempts").then((m) => ({ default: m.Attempts })));
 const SimplifyPanel = lazy(() => import("./components/SimplifyPanel").then((m) => ({ default: m.SimplifyPanel })));
 
@@ -85,6 +87,8 @@ export default function App() {
     window.addEventListener("error", failed);
     void initMemory();
     void useCode.getState().init();
+    // The sidebar count and a run's chat need the runs from the start.
+    void useToolbox.getState().init();
     useApp.getState().init().catch(e => setStartupError(errorDetail(e)));
     return () => {
       window.removeEventListener("unhandledrejection", rejected);
@@ -135,6 +139,8 @@ export default function App() {
         <Lazy><ReviewView /></Lazy>
       ) : view === "board" || view === "control" ? (
         <Lazy><Board /></Lazy>
+      ) : view === "toolbox" ? (
+        <Lazy><ToolboxView /></Lazy>
       ) : view === "attempts" ? (
         <Lazy><Attempts /></Lazy>
       ) : ws ? (

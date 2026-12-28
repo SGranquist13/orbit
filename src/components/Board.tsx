@@ -5,6 +5,7 @@ import { COLUMNS, columnFor, moveAllowed, rangeBetween, recentlyArchived, type C
 import { api, backlogApi, type BacklogItem, type Goal, type PrStatus, type Workspace } from "../lib/ipc";
 import { diffTotals, useApp } from "../stores/app";
 import { reasonOf } from "../stores/bulk";
+import { useToolbox } from "../stores/toolbox";
 import { AgentIcon, DiffStat, StatusDot, Tabs, cn } from "./ui";
 import { MissionControl } from "./MissionControl";
 
@@ -34,6 +35,8 @@ export function Board() {
   const orchestrations = useApp((s) => s.orchestrations);
   const attemptGroups = useApp((s) => s.attemptGroups);
   const settings = useApp((s) => s.settings);
+  // Toolbox runs feed reasonOf.
+  const toolboxRuns = useToolbox((s) => s.runs);
   const bulk = useApp((s) => s.bulk);
   const [repoId, setRepoId] = useState<string>("");
   const [backlog, setBacklog] = useState<BacklogItem[]>([]);
@@ -122,7 +125,7 @@ export function Board() {
     return { columns: cols, hidden: idle };
     // reasonOf reads the whole store, so these are its inputs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaces, approvals, summaries, prs, goals, reviews, usage, forecast, orchestrations, attemptGroups, settings, backlog, archived, repoId, tick]);
+  }, [workspaces, approvals, summaries, prs, goals, reviews, usage, forecast, orchestrations, attemptGroups, settings, backlog, archived, repoId, tick, toolboxRuns]);
 
   const drop = (to: Column) => {
     const card = drag;

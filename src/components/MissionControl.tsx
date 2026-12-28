@@ -7,6 +7,8 @@ import { api, backlogApi, orchestratorApi, type Approval, type BacklogItem, type
 import { stationFor, stations, type Station } from "../lib/missionControl";
 import { diffTotals, useApp } from "../stores/app";
 import { reasonOf } from "../stores/bulk";
+import { sortedRuns, useToolbox } from "../stores/toolbox";
+import { isWorking, stateLabel } from "../lib/toolbox/view";
 import { usePrReview } from "../stores/prReview";
 import { usePreview } from "../stores/preview";
 import { agentLabel, Button, DiffStat, EmptyState, Skeleton } from "./ui";
@@ -87,8 +89,11 @@ function collect({ repoId, repoName, backlog, archived }: ControlProps, now: num
     const pr = s.prs[id];
     const summary = s.summaries[id];
     const approval = s.approvals.find(a => a.workspaceId === id && a.status === "pending");
+    const run = sortedRuns(useToolbox.getState().runs).find(r => r.workspaceId === id);
+    const toolbox = run && isWorking(run.state) ? "Toolbox: " + stateLabel[run.state] : undefined;
     const station = stationFor({
-      status: ws.status, reason: approval ? "approval" : reason, waiting: !!ws.afterWorkspaceId,
+      // A run plans and reviews outside the chat, so the workspace alone would read as idle.
+      status: toolbox ? "running" : ws.status, reason: approval ? "approval" : reason, waiting: !!ws.afterWorkspaceId,
       split: split?.status, goal: goal?.status, changed: !!s.changes[id]?.length || ws.ahead > 0,
       pr: pr?.state, mergedAt: pr?.mergedAt,
     }, now);
@@ -104,7 +109,7 @@ function collect({ repoId, repoName, backlog, archived }: ControlProps, now: num
       started: station === "running" ? (goal?.status === "running" ? goal.startedAt : summary?.turnStartedAt ?? undefined) : undefined,
       lastActivity: Math.max(summary?.lastActivityTs ?? 0, split?.updatedAt ?? 0, goal?.updatedAt ?? 0),
       progress: station === "running" ? progressFor(split?.parts, goal?.lastCheck ?? undefined, s.plans[id]?.items) : undefined,
-      step: approval?.summary ?? describeStep(station, reason, ws, split),
+      step: approval?.summary ?? toolbox ?? describeStep(station, reason, ws, split),
       failed: station === "needs" && (ws.status === "error" || !!ws.checksFailed || !!pr?.checks.failed ||
         goal?.status === "failed" || split?.status === "failed" || split?.parts.some(p => p.status === "failed") || (!!reason && reasonMeta(reason).tone === "text-bad")),
     });
@@ -150,6 +155,7 @@ export function MissionControl(props: ControlProps) {
   // Stay responsive to the same inputs as the Inbox, without rerendering for every streamed token.
   useApp(useShallow(s => [s.workspaces, s.summaries, s.approvals, s.prs, s.changes, s.goals, s.reviews,
     s.usage, s.forecast, s.orchestrations, s.attemptGroups, s.settings, s.plans]));
+  useToolbox(s => s.runs);
   const [, tick] = useState(0);
   useEffect(() => {
     const timer = window.setInterval(() => tick(n => n+1), 15_000);
