@@ -159,7 +159,8 @@ mod tree_tests {
     async fn dropping_a_session_tree_ends_what_the_session_started() {
         let tmp = tempfile::tempdir().unwrap();
         let mut cmd = tokio::process::Command::new("cmd");
-        cmd.args(["/D", "/C", "start /b cmd /c \"ping -n 5 127.0.0.1 >nul & echo x> late.txt\" & ping -n 30 127.0.0.1 >nul"]).current_dir(tmp.path());
+        // Raw: cmd.exe does not understand the escaping Rust would add around the quotes.
+        cmd.raw_arg("/D /C start /b cmd /c \"ping -n 5 127.0.0.1 >nul & echo x> late.txt\" & ping -n 30 127.0.0.1 >nul").current_dir(tmp.path());
         super::Tree::prepare(&mut cmd);
         let mut child = cmd.spawn().unwrap();
         let tree = super::Tree::of(&child);
