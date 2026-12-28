@@ -118,17 +118,22 @@ pub(crate) fn write_file(root: String, rel: String, text: String, expected_mtime
             Err(e) => return Err(error(e)),
         }
     }
-    let parent = path.parent().ok_or("missing parent")?;
-    fs::create_dir_all(parent).map_err(error)?;
+    fs::create_dir_all(path.parent().ok_or("missing parent")?).map_err(error)?;
+    replace_file(&path, text.as_bytes()).map_err(error)?;
+    mtime(&fs::metadata(&path).map_err(error)?)
+}
+/// Writes a whole file or leaves what was there: a full disk must not truncate it, or leave half a
+/// new one behind for a later "already saved" check to pick up.
+pub(crate) fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let parent = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
     let temp = parent.join(format!(".orbit-write-{}", uuid::Uuid::new_v4()));
     let result = (|| {
-        use std::io::Write;
-        let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&temp).map_err(error)?;
-        f.write_all(text.as_bytes()).map_err(error)?;
-        f.sync_all().map_err(error)?;
+        let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
         drop(f);
-        fs::rename(&temp, &path).map_err(error)?;
-        mtime(&fs::metadata(&path).map_err(error)?)
+        fs::rename(&temp, path)
     })();
     if result.is_err() {
         let _ = fs::remove_file(temp);
@@ -280,6 +285,18 @@ pub async fn code_pick_folder(app: AppHandle) -> Result<Option<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Run by hand against a small full tmpfs: `ORBIT_FULL_DIR=/mnt/full cargo test disk_full -- --ignored`.
+    #[test]
+    #[ignore]
+    fn disk_full_keeps_the_old_file() {
+        let dir = std::path::PathBuf::from(std::env::var("ORBIT_FULL_DIR").unwrap());
+        let target = dir.join("notes.md");
+        fs::write(&target, "old").unwrap();
+        let error = replace_file(&target, &vec![b'x'; 1 << 20]).unwrap_err();
+        println!("{error}");
+        assert_eq!(fs::read_to_string(&target).unwrap(), "old");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    }
     fn root(t: &tempfile::TempDir) -> String {
         t.path().to_string_lossy().into_owned()
     }
@@ -289,6 +306,14 @@ mod tests {
         let r = root(&t);
         assert!(read_file(r.clone(), "gone.txt".into()).unwrap_err().starts_with("missing:"));
         assert!(!read_file(r, "../outside".into()).unwrap_err().starts_with("missing:"));
+    }
+    #[test]
+    fn a_failed_replace_leaves_no_partial_file() {
+        let t = tempfile::tempdir().unwrap();
+        let target = t.path().join("taken");
+        fs::create_dir(&target).unwrap();
+        assert!(replace_file(&target, b"new").is_err());
+        assert_eq!(fs::read_dir(t.path()).unwrap().count(), 1);
     }
     #[test]
     fn write_read_conflict() {

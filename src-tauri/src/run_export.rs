@@ -315,7 +315,7 @@ pub async fn export_run(
         {
             return Err("Export destination must end in .html".into());
         }
-        std::fs::write(Path::new(&destination), html).map_err(crate::err)?;
+        crate::code::fs::replace_file(&destination, html.as_bytes()).map_err(crate::err)?;
         Ok(destination.to_string_lossy().into_owned())
     })
     .await

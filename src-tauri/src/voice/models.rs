@@ -250,9 +250,15 @@ impl Drop for DownloadGuard {
 fn install(partial: &Path, target: &Path, actual: &str, expected: &str) -> Result<(), String> {
     if actual != expected {
         fs::remove_file(partial).map_err(crate::err)?;
-        return Err("model sha256 mismatch".into());
+        return Err("The download didn't match the expected file (checksum mismatch), so it wasn't installed. Retry. If it repeats, something on your network is changing downloads.".into());
     }
     fs::rename(partial, target).map_err(crate::err)
+}
+fn network(e: reqwest::Error) -> String {
+    format!("Couldn't download the model: {e}. Check your connection, then retry.")
+}
+fn disk(e: std::io::Error) -> String {
+    format!("Couldn't write the model file: {e}. Free disk space or check the folder's permissions, then retry.")
 }
 pub async fn download(home: &Path, app: &AppHandle, id: &str) -> Result<(), String> {
     let files = download_files(home, id)?;
@@ -278,29 +284,29 @@ pub async fn download(home: &Path, app: &AppHandle, id: &str) -> Result<(), Stri
                 .get(&file_spec.url)
                 .send()
                 .await
-                .map_err(crate::err)?
+                .map_err(network)?
                 .error_for_status()
-                .map_err(crate::err)?;
-            let mut file = fs::File::create(partial).map_err(crate::err)?;
+                .map_err(network)?;
+            let mut file = fs::File::create(partial).map_err(disk)?;
             let mut hash = Sha256::new();
             let mut received = 0;
-            while let Some(chunk) = response.chunk().await.map_err(crate::err)? {
+            while let Some(chunk) = response.chunk().await.map_err(network)? {
                 received += chunk.len() as u64;
                 if received > file_spec.size {
-                    return Err("model exceeds catalog size".into());
+                    return Err("The download was larger than expected, so it wasn't installed. Retry.".into());
                 }
                 progress.received += chunk.len() as u64;
-                file.write_all(&chunk).map_err(crate::err)?;
+                file.write_all(&chunk).map_err(disk)?;
                 hash.update(&chunk);
                 if last.elapsed() >= Duration::from_millis(100) {
                     let _ = app.emit("voice-download", &progress);
                     last = Instant::now();
                 }
             }
-            file.sync_all().map_err(crate::err)?;
+            file.sync_all().map_err(disk)?;
             drop(file);
             if received != file_spec.size {
-                return Err("model does not match catalog size".into());
+                return Err("The download was incomplete. Check your connection, then retry.".into());
             }
             install(partial, &file_spec.target, &format!("{:x}", hash.finalize()), file_spec.sha256)?;
         }

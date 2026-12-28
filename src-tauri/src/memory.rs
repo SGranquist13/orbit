@@ -57,7 +57,7 @@ pub fn read(home: &Path, scope: &Scope) -> std::io::Result<String> {
 pub fn write(home: &Path, scope: &Scope, text: &str) -> std::io::Result<()> {
     let file = path(home, scope);
     std::fs::create_dir_all(file.parent().unwrap())?;
-    std::fs::write(file, text)
+    crate::code::fs::replace_file(&file, text.as_bytes())
 }
 
 pub fn append_entry(home: &Path, scope: &Scope, text: &str) -> std::io::Result<()> {

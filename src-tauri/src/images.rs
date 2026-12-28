@@ -57,7 +57,7 @@ pub fn store(home: &Path, workspace_id: &str, bytes: &[u8], media_type: &str) ->
     let path = dir.join(format!("{name}.{ext}"));
     if !path.exists() {
         std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create the images folder: {e}"))?;
-        std::fs::write(&path, bytes).map_err(|e| format!("Could not save the image: {e}"))?;
+        crate::code::fs::replace_file(&path, bytes).map_err(|e| format!("Could not save the image: {e}"))?;
     }
     Ok(ImageRef { path: path.to_string_lossy().to_string(), media_type: media_type.to_string(), data: None })
 }
@@ -192,7 +192,7 @@ pub fn save_file(home: &Path, workspace_id: &str, name: &str, data: &str, media_
     let path = dir.join(&name);
     if !path.exists() {
         std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create the files folder: {e}"))?;
-        std::fs::write(&path, &bytes).map_err(|e| format!("Could not save the file: {e}"))?;
+        crate::code::fs::replace_file(&path, &bytes).map_err(|e| format!("Could not save the file: {e}"))?;
     }
     let media_type = if media_type.trim().is_empty() { "application/octet-stream" } else { media_type };
     Ok(FileRef { path: path.to_string_lossy().to_string(), name, media_type: media_type.to_string(), size: bytes.len() as u64 })
