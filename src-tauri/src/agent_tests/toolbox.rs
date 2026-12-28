@@ -58,6 +58,24 @@ async fn toolboxes_are_saved_imported_bound_and_exported() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_toolbox_command_never_becomes_a_message_or_waits_to_be_one() {
+    let rig = Rig::new(true);
+    let text = " /Toolbox plan --profile=x do it";
+    refused(toolbox::refuse_command(text), toolbox::COMMAND_REFUSED);
+    assert!(toolbox::refuse_command("/toolboxes are nice").is_ok() && toolbox::refuse_command("run /toolbox stop").is_ok());
+    let input = serde_json::from_value(json!({ "repoId": "r", "schedule": { "kind": "daily", "time": "09:00" }, "action": { "kind": "prompt", "text": text }, "agent": "claude", "mode": "fresh", "enabled": true })).unwrap();
+    refused(crate::routines::save_routine(rig.handle(), rig.state_of(), input), toolbox::COMMAND_REFUSED);
+    let input = serde_json::from_value(json!({ "repoId": "r", "text": text })).unwrap();
+    refused(crate::backlog::backlog_add(rig.handle(), rig.state_of(), input), toolbox::COMMAND_REFUSED);
+    // The send path itself: what the phone, Slack and the window's own message all go through.
+    let Some(b) = bench(|_| {}) else { return };
+    let run = b.plan("x").await;
+    let ws = run.workspace_id.unwrap();
+    refused(crate::send(&b.rig.handle(), &b.rig.state, &ws, text.into(), None, text.into()), toolbox::COMMAND_REFUSED);
+    assert!(b.rig.state.db().events(&ws).unwrap().is_empty(), "nothing is recorded, not even an error turn");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn untrusted_projects_and_missing_access_choice_are_refused() {
     let rig = Rig::new(false);
     config_in(&rig, "name: Theirs\n");

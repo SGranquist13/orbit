@@ -1041,7 +1041,7 @@ function ScheduleButton({ ws, text, onScheduled }: { ws: Workspace; text: string
   const close = () => useApp.getState().setScheduleOpen(false);
 
   const confirm = async () => {
-    if (!text.trim() || busy) return;
+    if (!text.trim() || busy || isToolboxCommand(text)) return;
     setBusy(true);
     try {
       await api.saveRoutine({
@@ -1090,10 +1090,10 @@ function ScheduleButton({ ws, text, onScheduled }: { ws: Workspace; text: string
             <WhenControl schedule={schedule} onChange={setSchedule} />
             <SchedulePreview schedule={schedule} />
             <p className="text-[11.5px] leading-relaxed text-mute">
-              {text.trim() ? "It will run in this workspace." : "Write the message in the box first."}
+              {isToolboxCommand(text) ? "Toolbox commands can’t be scheduled. Send it now instead." : text.trim() ? "It will run in this workspace." : "Write the message in the box first."}
             </p>
             <div className="flex items-center gap-2">
-              <Button variant="primary" disabled={!text.trim() || busy} onClick={() => void confirm()}>
+              <Button variant="primary" disabled={!text.trim() || busy || isToolboxCommand(text)} onClick={() => void confirm()}>
                 {busy ? <LoaderCircle className="size-3.5 animate-spin" /> : <CalendarClock className="size-3.5" />} Schedule
               </Button>
               <Button variant="ghost" onClick={close}>

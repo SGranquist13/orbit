@@ -867,6 +867,8 @@ async fn create_workspace(
     after_mode: Option<String>,
     target_id: Option<String>,
 ) -> CmdResult<Workspace> {
+    // Before a workspace is made for it.
+    toolbox::refuse_command(prompt.as_deref().unwrap_or_default()).map_err(err)?;
     // "Start after": validate first, branch from A's tip for "finishes", and hold the prompt back.
     let after = match (after_workspace_id.filter(|a| !a.is_empty()), prompt.as_deref().filter(|p| !p.trim().is_empty())) {
         (Some(target), Some(_)) => {
@@ -1217,6 +1219,7 @@ fn send_with_images(app: &AppHandle, state: &AppState, id: &str, display: String
 fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: String, skill: Option<String>, payload: String, images: Vec<ImageRef>, files: Vec<FileRef>, origin: Option<String>) -> anyhow::Result<()> {
     state.db().require_access()?;
     toolbox::admit(id)?;
+    if skill.is_none() { toolbox::refuse_command(&display)?; }
     if handoff_busy(id) { anyhow::bail!("Writing hand-off brief..."); }
     // Until the status says "running", this is what tells an update install a turn is starting.
     let _sending = updates::sending()?;
@@ -1286,7 +1289,7 @@ fn send_slack(app: &AppHandle, state: &AppState, id: &str, text: String) -> anyh
 /// callers waiting for TurnCompleted (Simplify, routines) would hang. Report each failure once.
 fn report_send_failure(app: &AppHandle, state: &AppState, id: &str, e: &anyhow::Error) {
     // Nothing was recorded or sent, and ending a turn here would end the toolbox run's own.
-    if e.to_string() == toolbox::BUSY { return; }
+    if [toolbox::BUSY, toolbox::COMMAND_REFUSED].contains(&e.to_string().as_str()) { return; }
     on_agent_event(app, state, id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: true, error: Some(e.to_string()), interrupted: false });
 }
 

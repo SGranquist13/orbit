@@ -540,6 +540,7 @@ pub fn backlog_add(app: AppHandle, state: State<AppState>, input: BacklogInput) 
     if text.is_empty() || text.len() > 12_000 {
         return Err("A backlog item needs some text (up to 12000 characters)".into());
     }
+    crate::toolbox::refuse_command(&text).map_err(err)?;
     let existing = state.db().backlog(Some(&input.repo_id)).map_err(err)?;
     let item = BacklogItem {
         id: uuid::Uuid::new_v4().to_string(),
@@ -568,6 +569,7 @@ pub fn backlog_edit(app: AppHandle, state: State<AppState>, id: String, text: St
     if text.is_empty() || text.len() > 12_000 {
         return Err("A backlog item needs some text (up to 12000 characters)".into());
     }
+    crate::toolbox::refuse_command(&text).map_err(err)?;
     let item = state.db().backlog_item(&id).map_err(err)?;
     if item.status != "queued" {
         return Err("Only a queued item can be edited".into());

@@ -485,6 +485,16 @@ pub(crate) fn test_crash(run_id: &str) {
     }
 }
 
+/// Said when `/toolbox ...` turns up where only a message to an agent can go.
+pub const COMMAND_REFUSED: &str = "Orbit runs /toolbox commands itself, so they are not sent to an agent. Type them in a workspace's chat box on this computer.";
+
+/// Keeps a command meant for Orbit from reaching an agent, now or later. As `isToolboxCommand` in the window.
+pub fn refuse_command(text: &str) -> anyhow::Result<()> {
+    let head = text.trim_start().split(char::is_whitespace).next().unwrap_or_default();
+    anyhow::ensure!(!head.eq_ignore_ascii_case("/toolbox"), COMMAND_REFUSED);
+    Ok(())
+}
+
 /// What a refused message says. The window looks for it to offer taking the run over
 /// (`lib/toolbox/takeover.ts`).
 pub const BUSY: &str = "An Agent Toolbox run is working in this chat. Stop it first, or take it over.";

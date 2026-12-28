@@ -879,6 +879,9 @@ pub fn save_routine(app: AppHandle, state: State<AppState>, input: RoutineInput)
         Action::Skill { skill_id, .. } if skill_id.trim().is_empty() => return Err("pick a skill".into()),
         _ => {}
     }
+    if let Action::Prompt { text } = &input.action {
+        crate::toolbox::refuse_command(text).map_err(err)?;
+    }
     state.db().repo(&input.repo_id).map_err(|_| "pick a repository".to_string())?;
     let now = db::now();
     let next = if input.enabled { next_after_ms(&input.schedule, now) } else { None };

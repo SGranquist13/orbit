@@ -835,6 +835,7 @@ pub(crate) fn start_inner(app: &AppHandle, state: &AppState, workspace_id: Strin
     }
     // Before the goal exists, so a refusal leaves nothing behind.
     crate::toolbox::admit(&workspace_id).map_err(crate::err)?;
+    crate::toolbox::refuse_command(&objective).map_err(crate::err)?;
     let settings = state.settings();
     let turns = max_turns.unwrap_or(settings.goal_default_turns);
     let minutes = max_minutes.unwrap_or(settings.goal_default_minutes);
