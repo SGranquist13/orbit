@@ -387,7 +387,7 @@ fn sync_one(state: &AppState, id: &str, base: &str, mode: &str) -> Option<Worksp
             let _g = lock();
             // The agent may have started since we looked; re-check right before touching the tree.
             let fresh = state.db().workspace(id).ok()?;
-            if fresh.status == "running" || !git::is_clean(&path) {
+            if fresh.status == "running" || crate::toolbox::busy(id) || !git::is_clean(&path) {
                 return None;
             }
             match try_rebase(&path, base) {
@@ -435,7 +435,9 @@ pub async fn sync_repo(app: &AppHandle, state: &AppState, repo_id: &str, priorit
                 let _ = writeln!(out, "{}", w.id);
             }
         }
-        let (st, id, base, mode) = (state.clone(), w.id.clone(), repo.base_branch.clone(), mode.clone());
+        // An unfinished toolbox run is measured from where it started, so only the user moves its base.
+        let mode = if only.is_none() && mode == "auto" && crate::toolbox::unfinished(state, &w.id) { "suggest".to_string() } else { mode.clone() };
+        let (st, id, base) = (state.clone(), w.id.clone(), repo.base_branch.clone());
         if let Ok(Some(updated)) = tauri::async_runtime::spawn_blocking(move || sync_one(&st, &id, &base, &mode)).await {
             emit_workspace(app, &updated);
         }
@@ -715,9 +717,14 @@ pub async fn undo_last_turn(app: AppHandle, state: State<'_, AppState>, workspac
     if ws.status == "running" {
         return Err("Stop the agent before undoing its last turn".into());
     }
+    if crate::toolbox::busy(&ws.id) {
+        return Err("Stop the toolbox run before undoing its last turn".into());
+    }
     let wt = PathBuf::from(&ws.path);
+    let id = ws.id.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _g = lock();
+        anyhow::ensure!(!crate::toolbox::busy(&id), "Stop the toolbox run before undoing its last turn");
         undo_save_point(&wt)
     })
     .await

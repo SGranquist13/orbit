@@ -518,6 +518,19 @@ pub fn mask_input(workspace_id: &str, mut input: serde_json::Value) -> serde_jso
     input
 }
 
+/// Called once the hub has finished with a workspace's event: a run waiting for that turn goes on.
+pub fn turn_over(workspace_id: &str) {
+    if let Some(control) = runs::control_for_workspace(workspace_id) {
+        engine::turn_over(&control);
+    }
+}
+
+/// True while a run in this workspace still has something to decide: its base must not move on its own.
+pub fn unfinished(state: &AppState, workspace_id: &str) -> bool {
+    let runs = state.db().toolbox_runs(None).unwrap_or_default();
+    runs.iter().any(|r| r.run.workspace_id.as_deref() == Some(workspace_id) && r.run.state != RunState::Complete)
+}
+
 /// Sees every agent event of a workspace a run is working in.
 pub fn on_event(app: &AppHandle, workspace_id: &str, event: &AgentEvent) {
     let Some(control) = runs::control_for_workspace(workspace_id) else { return };

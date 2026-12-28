@@ -198,6 +198,9 @@ pub struct Internal {
     pub teardown_owed: bool,
     #[serde(default)]
     pub repo_setup_started: bool,
+    /// Hash of the change the test commands last passed on.
+    #[serde(default)]
+    pub tested: Option<String>,
     #[serde(default)]
     pub signatures: Vec<String>,
     #[serde(default)]
@@ -231,6 +234,7 @@ impl Internal {
             start_sha: None,
             teardown_owed: false,
             repo_setup_started: false,
+            tested: None,
             signatures: vec![],
             diff_hashes: vec![],
             lanes: HashMap::new(),
@@ -311,14 +315,17 @@ pub enum Cancel {
     TookOver,
     Untrusted,
     OutOfTime,
+    /// An agent's turn crossed the token budget while it ran.
+    OverBudget,
 }
 
 impl Cancel {
     pub fn reason(self) -> &'static str {
         match self {
             Cancel::Stopped => "You stopped the run. Its changes are in the run's workspace. Resume to continue.",
-            Cancel::TookOver => "You sent a message to the run's workspace, so the run stopped and left it to you. Resume to continue the run.",
+            Cancel::TookOver => "You sent a message to the run's workspace or started a new session in it, so the run stopped and left it to you. Resume to continue the run.",
             Cancel::Untrusted => "Stopped: the project is no longer trusted. Trust it again, then resume.",
+            Cancel::OverBudget => "The token budget ran out during a turn.",
             Cancel::OutOfTime => "The time budget ran out. Raise it in the toolbox and start a new run, or resume for one more allowance.",
         }
     }
@@ -336,6 +343,10 @@ pub struct Turn {
 pub struct TurnWaiter {
     pub done: oneshot::Sender<Turn>,
     pub turn: Turn,
+    /// The turn is over; the waiter wakes once Orbit has finished handling the event that ended it.
+    pub ended: bool,
+    /// Tokens the turn may use before it is stopped.
+    pub limit: Option<u64>,
 }
 
 pub struct Control {

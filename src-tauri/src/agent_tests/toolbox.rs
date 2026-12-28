@@ -152,6 +152,8 @@ pub(super) fn bench(change: impl FnOnce(&mut config::Toolbox)) -> Option<Bench> 
         lane.agent = Some(crate::agent::AgentKind::Codex);
     }
     change(&mut t);
+    // Save points are on by default in the product, and the run has to live with them.
+    rig.settings(|s| s.save_commits = true);
     let toolbox = toolbox::toolbox_save(rig.state_of(), t).unwrap();
     let bench = Bench { rig, toolbox };
     bench.rules(json!([plan_reply()]));
@@ -445,9 +447,12 @@ async fn a_failed_setup_command_gives_up_after_teardown() {
     b.toolbox = toolbox::toolbox_save(b.rig.state_of(), b.toolbox.clone()).unwrap();
     let run = b.plan("x").await;
     let run = b.implement(&run).await;
-    assert_eq!(run.state, RunState::Escaped);
+    // Resumable and nothing undone, whatever on_failure says.
+    assert_eq!((run.state, run.resume_from), (RunState::Failed, Some(RunState::Preflight)), "{:?}", run.reason);
     assert!(run.reason.unwrap().contains("setup command \"exit 7\" failed"));
     assert_eq!((b.marks("down.log"), b.prompts().len()), (1, 1), "the agent never started");
+    assert_eq!(b.resume(&run.id).await.state, RunState::Failed);
+    assert_eq!(b.marks("down.log"), 2);
 }
 
 /// The pid a command wrote, once it has.
@@ -802,7 +807,7 @@ async fn unusable_lane_output_is_repaired_once_and_otherwise_never_passes() {
     ] {
         b.rules(reviewed(rules, &[]));
         let run = b.go().await;
-        assert_eq!(run.state, RunState::Escaped, "{:?}", run.reason);
+        assert_eq!(run.state, RunState::Failed, "{:?}", run.reason);
         assert_eq!(statuses(&run)[1], ("security", LaneStatus::Failed));
         assert!(run.reason.clone().unwrap().contains("not fully reviewed: security"), "{:?}", run.reason);
         // Resuming runs the lane again, and a good answer then finishes the run.
@@ -1079,7 +1084,7 @@ async fn removing_a_project_stops_its_run_first_and_leaves_no_rows() {
 async fn an_approval_request_is_visible_and_the_run_carries_on_once_answered() {
     use tauri::Listener;
     let Some(b) = loop_bench(&["true"], |_| {}) else { return };
-    b.rig.settings(|s| s.approvals_mode = "rules".into());
+    b.rig.settings(|s| (s.approvals_mode, s.save_commits) = ("rules".into(), true));
     let lines = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let seen = lines.clone();
     b.rig.handle().listen_any("toolbox-output", move |e| seen.lock().unwrap().push(e.payload().to_string()));
@@ -1106,4 +1111,143 @@ async fn an_approval_request_is_visible_and_the_run_carries_on_once_answered() {
         }
         b.rig.until("nothing left pending", || pending().is_none()).await;
     }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lane_outage_never_rolls_finished_work_back() {
+    let Some(b) = bench(|t| t.on_failure = config::OnFailure::Rollback) else { return };
+    let down = json!({ "match": "You are the \"security\" reviewer", "fail": "model overloaded" });
+    b.rules(reviewed(vec![down], &[]));
+    let run = b.go().await;
+    assert_eq!(run.state, RunState::Failed, "{:?}", run.reason);
+    assert_eq!(std::fs::read_to_string(b.path(&run).join("hello.txt")).unwrap(), "a\n");
+    b.rules(reviewed(vec![], &[]));
+    assert_eq!(b.resume(&run.id).await.state, RunState::Handoff);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_tests_again_when_the_change_was_edited_after_the_tests() {
+    let Some(mut b) = loop_bench(&[], |t| t.lanes[0].enabled = true) else { return };
+    b.toolbox.environment.test = vec![format!("echo t >> {}; grep -q a hello.txt", b.mark("tests.log"))];
+    b.toolbox = toolbox::toolbox_save(b.rig.state_of(), b.toolbox.clone()).unwrap();
+    let hang = json!({ "match": "reviewer of one change", "times": 1, "hang": true });
+    b.rules(reviewed(vec![hang.clone()], &["a\n"]));
+    for (edit, tests) in [(None, 1), (Some("zzz\n"), 3)] {
+        b.rules(reviewed(vec![hang.clone()], &["a\n"]));
+        let _ = std::fs::remove_file(b.mark("tests.log"));
+        let seen = b.prompts().len();
+        let run = b.plan("x").await;
+        toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+        b.rig.until("the reviewer", || b.prompts().len() == seen + 3).await;
+        toolbox::toolbox_stop(b.rig.handle(), b.rig.state_of(), run.id.clone()).unwrap();
+        assert_eq!(b.settled(&run.id).await.state, RunState::Stopped);
+        if let Some(text) = edit {
+            std::fs::write(b.path(&run).join("hello.txt"), text).unwrap();
+        }
+        let run = b.resume(&run.id).await;
+        // Untouched: no second test run. Edited: the tests fail on the edit, run again after the fix pass.
+        assert_eq!((run.state, b.marks("tests.log")), (RunState::Handoff, tests), "{:?}", run.reason);
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_commit_hook_does_not_race_the_next_stage() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(b) = loop_bench(&["true"], |t| t.lanes[0].enabled = true) else { return };
+    let hook = b.repo().join(".git/hooks/pre-commit");
+    std::fs::write(&hook, "#!/bin/sh\nsleep 1\n").unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    b.rules(reviewed(vec![], &[]));
+    let run = b.go().await;
+    assert_eq!(run.state, RunState::Handoff, "{:?}", run.reason);
+    let events = b.rig.state.db().events(run.workspace_id.as_deref().unwrap()).unwrap();
+    assert!(!events.iter().any(|e| serde_json::to_string(&e.event).unwrap().contains("couldn't save a commit")), "{events:?}");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_session_or_a_quitting_agent_ends_the_turn_instead_of_hanging() {
+    for (quit, want, reason) in [(false, RunState::Stopped, "new session"), (true, RunState::Failed, "before finishing")] {
+        let Some(b) = loop_bench(&["true"], |_| {}) else { return };
+        let mut rules = builder("a\n", &[]);
+        rules[1] = json!({ "match": "Implement the approved plan", "quit": quit, "hang": !quit });
+        b.rules(rules);
+        let run = b.plan("x").await;
+        toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+        b.rig.until("the implementer", || b.prompts().len() == 2).await;
+        if !quit {
+            crate::reset_session(&b.rig.handle(), &b.rig.state, run.workspace_id.as_deref().unwrap()).unwrap();
+        }
+        let run = b.settled(&run.id).await;
+        assert_eq!(run.state, want, "{:?}", run.reason);
+        assert!(run.reason.clone().unwrap().contains(reason), "{:?}", run.reason);
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn crossing_the_token_budget_stops_the_turn_itself() {
+    let Some(b) = loop_bench(&["true"], |t| t.limits.max_tokens = Some(1000)) else { return };
+    let mut rules = builder("a\n", &[]);
+    rules[1] = json!({ "match": "Implement the approved plan", "hang": true });
+    b.rules(rules);
+    let run = b.plan("x").await;
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    b.rig.until("the implementer", || b.prompts().len() == 2).await;
+    // Today's adapters report usage with the end of a turn; this is one that reports during it.
+    let ws = run.workspace_id.clone().unwrap();
+    let used = crate::AgentEvent::Usage { input_tokens: 5000, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, context_tokens: None, context_window: None, cost_usd: None, model: None };
+    crate::on_agent_event(&b.rig.handle(), &b.rig.state, &ws, used);
+    let run = b.settled(&run.id).await;
+    assert_eq!(run.state, RunState::Escaped, "{:?}", run.reason);
+    assert!(run.reason.clone().unwrap().contains("token budget ran out") && run.tokens_used >= 5000, "{:?}", run.reason);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unfinished_run_keeps_its_base_until_the_user_syncs() {
+    let Some(b) = loop_bench(&["true"], |_| {}) else { return };
+    b.rules(builder("a\n", &[]));
+    let run = b.plan("x").await;
+    let run = b.implement(&run).await;
+    assert_eq!(run.state, RunState::Handoff, "{:?}", run.reason);
+    let (path, ws) = (b.path(&run), run.workspace_id.clone().unwrap());
+    std::fs::write(b.repo().join("theirs.txt"), "theirs\n").unwrap();
+    git(&b.repo(), &["add", "theirs.txt"]);
+    git(&b.repo(), &["commit", "-qm", "theirs"]);
+    b.rig.settings(|s| (s.sync_mode, s.save_commits) = ("auto".into(), true));
+    // Whatever the run left uncommitted would stop a rebase by itself.
+    git(&path, &["add", "-A"]);
+    git(&path, &["commit", "-qm", "wip: rest", "--allow-empty"]);
+    crate::trunk::sync_repo(&b.rig.handle(), &b.rig.state, "r", &[], None).await;
+    assert!(!path.join("theirs.txt").exists(), "auto-sync leaves an unfinished run alone");
+    crate::trunk::sync_repo(&b.rig.handle(), &b.rig.state, "r", &[], Some(&ws)).await;
+    assert!(path.join("theirs.txt").exists(), "the user can still sync it");
+    // Asking for a polish pass or resume measures from the new base, without their file.
+    let mut rec = b.rig.state.db().toolbox_run(&run.id).unwrap();
+    rec.run.state = RunState::Stopped;
+    b.rig.state.db().save_toolbox_run(&rec).unwrap();
+    let done = b.resume(&run.id).await;
+    assert_eq!((done.state, done.files), (RunState::Handoff, 1), "{:?}", done.reason);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn undo_last_turn_waits_for_the_run_to_stop() {
+    let Some(b) = loop_bench(&["true"], |_| {}) else { return };
+    let mut rules = builder("a\n", &[]);
+    rules[1] = json!({ "match": "Implement the approved plan", "hang": true });
+    b.rules(rules);
+    let run = b.plan("x").await;
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    b.rig.until("the implementer", || b.prompts().len() == 2).await;
+    let ws = run.workspace_id.clone().unwrap();
+    // The status can read idle between a run's turns.
+    b.rig.state.db().set_status(&ws, "idle").unwrap();
+    refused(crate::trunk::undo_last_turn(b.rig.handle(), b.rig.state_of(), ws).await, "Stop the toolbox run");
+    toolbox::toolbox_stop(b.rig.handle(), b.rig.state_of(), run.id.clone()).unwrap();
+    b.settled(&run.id).await;
 }

@@ -247,6 +247,8 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
             on_agent_event(app, state, ws_id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: true, error: Some(error), interrupted: false });
         }
     }
+    // What can end a toolbox run's turn. The run is woken last, when the save point and status are done.
+    let ends_turn = matches!(ev, AgentEvent::TurnCompleted { .. } | AgentEvent::Exited { .. } | AgentEvent::SessionReset);
     let completion_guard = matches!(ev, AgentEvent::TurnCompleted { .. }).then(|| rewind::operation_lock(ws_id));
     pair::on_event(app, state, ws_id, &ev);
     preview::on_event(state, ws_id, &ev);
@@ -348,6 +350,7 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
     }
     drop(completion_guard);
     if let Some(changed) = preview_changed { preview::after_turn(app, state, ws_id, changed, seq); }
+    if ends_turn { toolbox::turn_over(ws_id); }
 }
 
 pub(crate) fn notify_turn_done(app: &AppHandle, settings: &settings::Settings, ws: Option<&Workspace>, is_error: bool, error: Option<&str>) {

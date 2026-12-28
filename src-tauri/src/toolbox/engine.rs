@@ -328,7 +328,9 @@ pub async fn turn(cx: &mut Ctx, rec: &mut Record, message: Message) -> Stage<Tur
         crate::reset_session(&cx.app, &cx.state, &id).map_err(failed)?;
     }
     let (done, mut ended) = tokio::sync::oneshot::channel();
-    *relock(&cx.control.turn) = Some(TurnWaiter { done, turn: Turn::default() });
+    // Shipping is not part of the budgeted loop.
+    let limit = rec.run.max_tokens.filter(|_| matches!(message, Message::Prompt { .. })).map(|max| max.saturating_sub(rec.run.tokens_used));
+    *relock(&cx.control.turn) = Some(TurnWaiter { done, turn: Turn::default(), ended: false, limit });
     cx.control.sending.store(true, Ordering::SeqCst);
     let sent = match message {
         // A send that fails also ends the turn as an error, which the waiter receives.
@@ -480,6 +482,15 @@ async fn preflight(cx: &mut Ctx, rec: &mut Record) -> Stage<()> {
         let sha = git::run(&cx.path, &["rev-parse", "HEAD"]).map_err(|e| failed(format!("{e:#}.")))?;
         rec.internal.start_sha = Some(sha);
         cx.save(rec);
+    } else if let Some(start) = rec.internal.start_sha.clone() {
+        // Synced since the run began: what came from the base branch is not the run's change.
+        let base = cx.state.db().repo(&cx.repo_id).map(|r| r.base_branch).map_err(|e| failed(format!("{e:#}.")))?;
+        if let Ok(merge_base) = git::run(&cx.path, &["merge-base", "HEAD", &trunk::base_ref(&cx.path, &base)]) {
+            if merge_base != start && git::run(&cx.path, &["merge-base", "--is-ancestor", &start, &merge_base]).is_ok() {
+                rec.internal.start_sha = Some(merge_base);
+                cx.save(rec);
+            }
+        }
     }
     // The repository's own setup script and copied files, left out while planning.
     if !rec.internal.repo_setup_started {
@@ -518,7 +529,8 @@ async fn preflight(cx: &mut Ctx, rec: &mut Record) -> Stage<()> {
             Ended::Cancelled => cx.check()?,
             _ => {
                 rec.run.tests = Some(TestResult { ok: false, command: cx.masker.mask(line), tail: ran.tail });
-                return Err(End::Escape(format!("The setup command \"{}\" failed. Fix the environment, then resume.", cx.masker.mask(line))));
+                // Not the change's fault: nothing is rolled back, and resume runs setup again.
+                return Err(End::Failed(format!("The setup command \"{}\" failed. Fix the environment, then resume.", cx.masker.mask(line))));
             }
         }
     }
@@ -609,6 +621,7 @@ async fn implement(cx: &mut Ctx, rec: &mut Record) -> Stage<()> {
 async fn test(cx: &mut Ctx, rec: &mut Record) -> Stage<()> {
     rec.run.state = RunState::Testing;
     rec.run.tests = None;
+    rec.internal.tested = None;
     cx.save(rec);
     cx.check()?;
     let environment = rec.internal.toolbox.environment.clone();
@@ -626,6 +639,7 @@ async fn test(cx: &mut Ctx, rec: &mut Record) -> Stage<()> {
             return Ok(());
         }
     }
+    rec.internal.tested = Some(current_diff(cx, rec).await?.hash);
     Ok(())
 }
 
@@ -659,7 +673,12 @@ async fn evaluate(cx: &mut Ctx, rec: &mut Record) -> Stage<()> {
     };
     let not_reviewed = || format!("These review lanes gave no usable result, so the change is not fully reviewed: {}. Resume to run them again.", unreviewed.join(", "));
     if broken.is_none() && blocking.is_empty() {
-        return Err(if unreviewed.is_empty() { End::Handoff } else { End::Escape(not_reviewed()) });
+        if unreviewed.is_empty() {
+            return Err(End::Handoff);
+        }
+        // An outage, not a verdict on the change: nothing is rolled back and resume reviews again.
+        rec.internal.next = Step::Review;
+        return Err(End::Failed(not_reviewed()));
     }
     if rec.internal.polish {
         return Err(End::Escape("The polish pass left a failing test or a blocking finding.".into()));
@@ -688,6 +707,13 @@ async fn evaluate(cx: &mut Ctx, rec: &mut Record) -> Stage<()> {
 
 async fn stages(cx: &mut Ctx, rec: &mut Record) -> Stage<()> {
     preflight(cx, rec).await?;
+    // Resuming past the tests is only safe if the change is still the one they passed on.
+    if matches!(rec.internal.next, Step::Review | Step::Evaluate) {
+        let now = current_diff(cx, rec).await?.hash;
+        if rec.internal.tested.as_ref() != Some(&now) {
+            rec.internal.next = Step::Test;
+        }
+    }
     loop {
         cx.check()?;
         match rec.internal.next {
@@ -719,11 +745,14 @@ async fn stages(cx: &mut Ctx, rec: &mut Record) -> Stage<()> {
 }
 
 /// What the completion card says on success. Never that the code is safe.
-fn summary(rec: &Record) -> String {
+fn summary(rec: &Record, now: Option<&str>) -> String {
     let t = &rec.internal.toolbox;
-    let tests = match t.environment.test.is_empty() {
-        true => "No test commands are configured, so nothing was built or tested.".to_string(),
-        false => format!("Tests passed on pass {} of {}.", rec.run.iteration, rec.run.max_iterations),
+    let tests = if t.environment.test.is_empty() {
+        "No test commands are configured, so nothing was built or tested.".to_string()
+    } else if now.is_some() && rec.internal.tested.as_deref() == now {
+        format!("Tests passed on pass {} of {}.", rec.run.iteration, rec.run.max_iterations)
+    } else {
+        "The tests passed on an earlier version of the change, not on what is in the workspace now.".to_string()
     };
     let ran: Vec<&str> = rec.run.lanes.iter().filter(|l| l.status != LaneStatus::Skipped).map(|l| l.id.as_str()).collect();
     let skipped: Vec<&str> = t.lanes.iter().map(|l| l.id.as_str()).filter(|id| !ran.contains(id)).collect();
@@ -735,6 +764,9 @@ fn summary(rec: &Record) -> String {
     let left = rec.run.findings.iter().filter(|f| f.status == FindingStatus::Open).count();
     if left > 0 {
         out.push_str(&format!(" {left} minor findings remain."));
+    }
+    if let Some(max) = rec.run.max_tokens.filter(|max| rec.run.tokens_used > *max) {
+        out.push_str(&format!(" The token budget was exceeded ({} of {max} tokens used).", rec.run.tokens_used));
     }
     for note in &rec.internal.notes {
         out.push(' ');
@@ -837,6 +869,7 @@ pub async fn drive(app: AppHandle, state: AppState, claim: Claim, mut rec: Recor
     let problems = teardown(&mut cx, &mut rec).await;
     let end = match end {
         End::Cancelled(Cancel::OutOfTime) => End::Escape(Cancel::OutOfTime.reason().into()),
+        End::Cancelled(Cancel::OverBudget) => End::Escape(budget_spent(&rec).unwrap_or_else(|| Cancel::OverBudget.reason().into())),
         other => other,
     };
     for lane in &mut rec.run.lanes {
@@ -849,7 +882,8 @@ pub async fn drive(app: AppHandle, state: AppState, claim: Claim, mut rec: Recor
     let (ends, mut reason) = match end {
         End::Handoff => {
             rec.internal.polish = false;
-            (RunState::Handoff, summary(&rec))
+            let now = current_diff(&cx, &mut rec).await.ok().map(|d| d.hash);
+            (RunState::Handoff, summary(&rec, now.as_deref()))
         }
         // A polish pass that fails must not roll back the work that had already passed.
         End::Escape(why) if rec.internal.polish => (RunState::Escaped, format!("{why} The changes, including the polish pass, are kept in the run's workspace.")),
@@ -889,8 +923,9 @@ pub async fn teardown_after_restart(app: AppHandle, state: AppState, claim: Clai
     settle(&app, &state, claim, rec);
 }
 
-/// What the agent reports while the run owns the chat.
-pub fn on_turn_event(control: &Control, event: &AgentEvent) -> Option<String> {
+/// Collects what the awaited turn says and costs, and notes that it is over. Returns a line for the
+/// run's output. The waiter is only woken by [`turn_over`], after the hub has finished with the event.
+pub fn on_turn_event(control: &Arc<Control>, event: &AgentEvent) -> Option<String> {
     let mut waiter = relock(&control.turn);
     let w = waiter.as_mut()?;
     match event {
@@ -904,19 +939,50 @@ pub fn on_turn_event(control: &Control, event: &AgentEvent) -> Option<String> {
         }
         AgentEvent::Usage { input_tokens, output_tokens, cache_write_tokens, .. } => {
             w.turn.tokens = w.turn.tokens.saturating_add(*input_tokens).saturating_add(*output_tokens).saturating_add(*cache_write_tokens);
+            if over_budget(w) {
+                // Usage that arrives with the end of the turn leaves nothing to stop, so only a turn
+                // that is still going a moment later is cut off.
+                let control = control.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    let running = relock(&control.turn).as_ref().is_some_and(|w| !w.ended && over_budget(w));
+                    if running {
+                        control.cancel(Cancel::OverBudget);
+                    }
+                });
+            }
         }
         AgentEvent::TurnCompleted { is_error, error, interrupted, .. } => {
             if *is_error {
                 w.turn.error = Some(error.clone().unwrap_or_else(|| "The agent's turn failed.".into()));
             }
             w.turn.interrupted = *interrupted;
-            if let Some(w) = waiter.take() {
-                let _ = w.done.send(w.turn);
-            }
+            w.ended = true;
         }
+        // While the run is still sending, this is the previous session going away.
+        AgentEvent::Exited { .. } if !w.ended && !control.sending.load(Ordering::SeqCst) => {
+            w.turn.error = Some("The agent exited before finishing its turn.".into());
+            w.ended = true;
+        }
+        // Not the run's own reset, which happens before it waits: the user started a new session.
+        AgentEvent::SessionReset => control.cancel(Cancel::TookOver),
         _ => {}
     }
     None
+}
+
+fn over_budget(w: &TurnWaiter) -> bool {
+    w.limit.is_some_and(|limit| w.turn.tokens >= limit)
+}
+
+/// Wakes the run if its turn is over.
+pub fn turn_over(control: &Control) {
+    let mut waiter = relock(&control.turn);
+    if waiter.as_ref().is_some_and(|w| w.ended) {
+        if let Some(w) = waiter.take() {
+            let _ = w.done.send(w.turn);
+        }
+    }
 }
 
 #[cfg(test)]

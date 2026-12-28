@@ -3,7 +3,7 @@
 // an optional `fake-codex.json` in the working folder changes the rest: {"fail": "initialize" | "thread" | "turn"}
 // refuses that step, {"stubborn": true} keeps running after its input closes.
 // `{"script": "<folder>"}` answers from `<folder>/rules.json` instead: the first rule whose `match` is in the
-// prompt (and has `times` left) may `write` files, `approve` (ask to run that command), `hang`, `crash`, `fail`, `delay`,
+// prompt (and has `times` left) may `write` files, `approve` (ask to run that command), `quit` cleanly, `hang`, `crash`, `fail`, `delay`,
 // report `tokens` or `reply`. Prompts go to `<folder>/prompts.jsonl`.
 // Everything received is appended to `codex-received.jsonl` there, and the process id to `codex-pid`.
 import { appendFileSync, closeSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -70,6 +70,7 @@ function scripted(prompt) {
     };
     return void out({ id: "srv-3", method: "item/commandExecution/requestApproval", params: { threadId, turnId, itemId: "cmd-3", command: rule.approve, cwd: process.cwd() } });
   }
+  if (rule.quit) return void setTimeout(() => process.exit(0), 100);
   if (rule.hang) return say("Working.");
   if (rule.delay) return void setTimeout(finish, rule.delay);
   finish();
