@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import type { ToolboxRun } from "../ipc";
 import { fromDraft, isDirty, sectionOf, toDraft, copyOf } from "./draft";
 import { createToolboxMock, mockPlan, mockTemplates } from "./mock";
-import { findProfile, findRun, isToolboxCommand, parseToolbox } from "./slash";
+import { droppedByToolbox, findProfile, findRun, isToolboxCommand, parseToolbox } from "./slash";
 import { activeSecondsNow, atWork, commitMessage, countsLabel, needsUser, openFindings, severityCounts, stages, worstCase } from "./view";
 
 const run = (patch: Partial<ToolboxRun> = {}): ToolboxRun => ({
@@ -238,4 +238,11 @@ describe("saving while typing", () => {
 test("a run opening its draft PR is at work whatever its state says", () => {
   expect(atWork({ state: "handoff", shipping: true })).toBe(true);
   expect(atWork({ state: "handoff", shipping: false })).toBe(false);
+});
+
+test("New chat refuses a /toolbox command that would drop something chosen", () => {
+  const none = { image: false, remote: false, attempts: 1, after: false, goal: false, orchestrate: false };
+  expect(droppedByToolbox(none)).toBeNull();
+  expect(droppedByToolbox({ ...none, image: true })).toContain("the pasted image");
+  expect(droppedByToolbox({ ...none, remote: true, attempts: 3, after: true })).toContain("the remote target, several attempts, \"start after\"");
 });

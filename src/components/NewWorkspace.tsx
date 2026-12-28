@@ -15,7 +15,7 @@ import { useTargets } from "../stores/targets";
 import { REMOTE_NOTE } from "./TargetBadge";
 import { pickRepo } from "./Sidebar";
 import { runToolboxCommand } from "../lib/toolbox/actions";
-import { isToolboxCommand } from "../lib/toolbox/slash";
+import { droppedByToolbox, isToolboxCommand } from "../lib/toolbox/slash";
 import { askToTrust } from "./ProjectTrust";
 import { UNTRUSTED_NOTE } from "../lib/trust";
 import { AgentIcon, Button, IconButton, agentLabel, cn } from "./ui";
@@ -209,6 +209,12 @@ export function NewWorkspace() {
   // A /toolbox command is the app's: no workspace is made and nothing goes to an agent.
   const toolboxCommand = async () => {
     if (!repoId || busy) return;
+    // The command starts from the text alone, so say what would be left behind instead of dropping it.
+    const dropped = droppedByToolbox({ image: !!image, remote: !!remote, attempts: count, after: !!after, goal: goalMode, orchestrate });
+    if (dropped) {
+      useApp.getState().setError(dropped);
+      return;
+    }
     setBusy(true);
     rememberProject(repoId);
     const done = await runToolboxCommand(prompt, { id: "", repoId });

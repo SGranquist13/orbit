@@ -83,3 +83,16 @@ export function findRun(
   }
   return { error: `Several runs ${kind === "implement" ? "are waiting" : "are working"}: ${list(found)}. Add --run=<id>.` };
 }
+
+/** A /toolbox command in New chat takes only its text: what else was chosen there, and why it was refused. */
+export function droppedByToolbox(chosen: { image: boolean; remote: boolean; attempts: number; after: boolean; goal: boolean; orchestrate: boolean }) {
+  const names = [
+    chosen.image && "the pasted image",
+    chosen.remote && "the remote target",
+    chosen.attempts > 1 && "several attempts",
+    chosen.after && "\"start after\"",
+    chosen.goal && "goal mode",
+    chosen.orchestrate && "orchestration",
+  ].filter(Boolean);
+  return names.length ? `A /toolbox command cannot use ${names.join(", ")}. Remove ${names.length > 1 ? "them" : "it"} first, or send an ordinary message.` : null;
+}
