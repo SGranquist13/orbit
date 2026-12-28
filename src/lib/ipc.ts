@@ -1,6 +1,7 @@
 // Typed wrappers over the Rust commands and events in src-tauri/src/lib.rs.
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { isToolboxCommand } from "./toolbox/slash";
 
 export type AgentKind = "claude" | "codex";
 
@@ -1024,7 +1025,8 @@ export const api = {
   listWorkspaces: () => invoke<Workspace[]>("list_workspaces"),
   createWorkspace: (args: CreateWorkspaceArgs) => invoke<Workspace>("create_workspace", { ...args }),
   sendMessage: (id: string, text: string, images?: ImageRef[], files?: FileRef[]) =>
-    invoke<void>("send_message", {
+    // Toolbox commands belong to the app, whichever box they were typed in.
+    isToolboxCommand(text) ? Promise.reject(new Error("Type /toolbox commands in a workspace's chat box.")) : invoke<void>("send_message", {
       id,
       text,
       ...(images && images.length > 0 ? { images } : {}),
@@ -1723,4 +1725,109 @@ export const historyApi = {
   fileAtCommit: (root: string, rel: string, sha: string) => invoke<string | null>("code_file_at_commit", { root, rel, sha }),
   changes: (root: string, sha: string, previous?: string, rel?: string) => invoke<{ files: string[]; diff: string }>("code_turn_changes", { root, sha, previous: previous ?? null, rel: rel ?? null }),
   exportRun: (workspaceId: string, options: ExportRunOptions) => invoke<string>("export_run", { workspaceId, options }),
+};
+
+// ---- Agent Toolbox (src-tauri/src/toolbox) ----
+
+export type Severity = "critical" | "high" | "medium" | "low" | "nit";
+export type HandoffAction = "draftPr" | "commitLocal" | "fixRemaining" | "followUp";
+export interface ToolboxStage { agent: AgentKind; model: string | null; instructions: string }
+export interface ToolboxLane { id: string; enabled: boolean; prompt: string; agent: AgentKind | null; model: string | null }
+export interface Toolbox {
+  id: string;
+  name: string;
+  version: number;
+  builtin: boolean;
+  guidance: string;
+  context: { includeFiles: string[]; excludeGlobs: string[] };
+  planner: ToolboxStage;
+  implementer: ToolboxStage;
+  environment: { setup: string[]; test: string[]; teardown: string[]; timeoutSeconds: number; retryFailedOnce: boolean };
+  lanes: ToolboxLane[];
+  loop: { stopThreshold: "none" | "nit" | "low" | "medium"; maxIterations: number; reReview: "targeted" | "full"; maxTokens: number | null; maxMinutes: number | null };
+  onFailure: "pause" | "wipBranch" | "rollback";
+  handoff: { actions: HandoffAction[]; conventionalCommits: boolean };
+  commandDenylist: string[];
+}
+
+export type RunState = "planning" | "awaitingApproval" | "preflight" | "implementing" | "testing" | "reviewing" | "handoff" | "escaped" | "stopped" | "complete" | "failed" | "interrupted";
+export interface ToolboxPlan { summary: string; filesToModify: string[]; steps: string[]; risks: string[]; markdown: string }
+export interface ToolboxFinding {
+  signature: string;
+  lane: string;
+  severity: Severity;
+  file: string;
+  line: number | null;
+  title: string;
+  description: string;
+  suggestedFix: string | null;
+  status: "open" | "fixed";
+}
+export interface LaneRun {
+  id: string;
+  status: "queued" | "running" | "passed" | "findings" | "skipped" | "failed";
+  summary: string | null;
+  counts: Record<Severity, number>;
+}
+export interface ToolboxRun {
+  id: string;
+  repoId: string;
+  workspaceId: string | null;
+  toolboxId: string;
+  toolboxName: string;
+  task: string;
+  state: RunState;
+  resumeFrom: RunState | null;
+  iteration: number;
+  maxIterations: number;
+  plan: ToolboxPlan | null;
+  lanes: LaneRun[];
+  findings: ToolboxFinding[];
+  tests: { ok: boolean; command: string; tail: string } | null;
+  tokensUsed: number;
+  maxTokens: number | null;
+  activeSeconds: number;
+  maxMinutes: number | null;
+  additions: number;
+  deletions: number;
+  files: number;
+  reason: string | null;
+  prUrl: string | null;
+  createdAt: number;
+  updatedAt: number;
+  /** The finish actions allowed right now; the engine decides, the UI only draws them. */
+  actions: HandoffAction[];
+  canResume: boolean;
+}
+export interface ToolboxResolution {
+  toolbox: Toolbox;
+  source: "override" | "project" | "binding" | "template";
+  commands: string[];
+  commandsApproved: boolean;
+  commandsHash: string;
+  problem: string | null;
+  warnings: string[];
+}
+
+export const toolboxApi = {
+  list: () => invoke<Toolbox[]>("toolbox_list"),
+  save: (toolbox: Toolbox) => invoke<Toolbox>("toolbox_save", { toolbox }),
+  delete: (id: string) => invoke<void>("toolbox_delete", { id }),
+  validate: (toolbox: Toolbox) => invoke<string[]>("toolbox_validate", { toolbox }),
+  import: (yaml: string) => invoke<Toolbox & { warnings: string[] }>("toolbox_import", { yaml }),
+  export: (id: string) => invoke<string>("toolbox_export", { id }),
+  bind: (repoId: string, toolboxId: string | null) => invoke<void>("toolbox_bind", { repoId, toolboxId }),
+  resolve: (repoId: string, toolboxId?: string | null) => invoke<ToolboxResolution>("toolbox_resolve", { repoId, toolboxId: toolboxId ?? null }),
+  approve: (repoId: string, hash: string) => invoke<ToolboxResolution>("toolbox_approve_commands", { repoId, hash }),
+  plan: (repoId: string, task: string, toolboxId?: string | null) => invoke<ToolboxRun>("toolbox_plan", { repoId, task, toolboxId: toolboxId ?? null }),
+  planSave: (runId: string, plan: ToolboxPlan) => invoke<ToolboxRun>("toolbox_plan_save", { runId, plan }),
+  implement: (runId: string) => invoke<void>("toolbox_implement", { runId }),
+  stop: (runId: string) => invoke<void>("toolbox_stop", { runId }),
+  resume: (runId: string) => invoke<void>("toolbox_resume", { runId }),
+  runs: (repoId?: string) => invoke<ToolboxRun[]>("toolbox_runs", { repoId: repoId ?? null }),
+  finish: (runId: string, action: HandoffAction, text?: string) => invoke<ToolboxRun>("toolbox_finish", { runId, action, text: text ?? null }),
+  dismiss: (runId: string) => invoke<void>("toolbox_dismiss", { runId }),
+  onRun: (cb: (run: ToolboxRun) => void): Promise<UnlistenFn> => listen<ToolboxRun>("toolbox-run", (e) => cb(e.payload)),
+  onOutput: (cb: (p: { runId: string; line: string }) => void): Promise<UnlistenFn> =>
+    listen<{ runId: string; line: string }>("toolbox-output", (e) => cb(e.payload)),
 };

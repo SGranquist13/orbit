@@ -1,4 +1,5 @@
 import { createOrchestratorMock, ORCHESTRATOR_COMMANDS } from "./orchestrator/mock";
+import { createToolboxMock } from "./toolbox/mock";
 import { patchSettings, publicSettings, redactMcp, resolveMcp } from "./secrets";
 import { mockCodeCommand, mockHistoricalFile, simulateCodeTurn } from "./code/mock";
 import { mockReviewCommand } from "./review/mock";
@@ -1227,6 +1228,20 @@ function seedMissionControl() {
   }
 }
 
+const mockToolbox = createToolboxMock({
+  repos,
+  workspaces,
+  addWorkspace: (repoId, name) => {
+    const w = ws(`tb${workspaces.length + 1}`, repoId, name, "claude", "idle");
+    workspaces.push(w);
+    void emit("workspace", { ...w });
+    return w;
+  },
+  emit: (name, payload) => void emit(name, payload),
+  chat: (workspaceId, event) => emitAgentEvent(workspaceId, event),
+  setStatus: setLaunchStatus,
+});
+
 export function installMockBackend() {
   const params = new URLSearchParams(location.search);
   // Development only. Fail a named command once so retry and rollback can be exercised locally.
@@ -1286,6 +1301,8 @@ export function installMockBackend() {
           });
         }).slice(0,200);
       }
+      if (cmd.startsWith("toolbox_")) return mockToolbox.command(cmd, (args ?? {}) as Record<string, unknown>);
+      if (cmd === "send_message" || cmd === "new_session" || cmd === "new_session_with_brief" || cmd === "run_skill") mockToolbox.takeover(id);
       if (ORCHESTRATOR_COMMANDS.has(cmd)) return mockOrchestrator.command(cmd, args);
       if (cmd === "goals_list") return structuredClone(mockGoals);
       if (cmd === "goal_get") return structuredClone(mockGoals.find(g => g.workspaceId === a.workspaceId) ?? null);
@@ -2267,6 +2284,7 @@ Thanks to everyone who contributed.`;
     },
     { shouldMockEvents: true },
   );
+  if (params.has("toolbox")) mockToolbox.seed();
   let liveTurn = false;
   const simulate = async (force = false) => {
     if (liveTurn || LAUNCH) return;
