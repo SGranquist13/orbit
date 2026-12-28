@@ -986,8 +986,8 @@ export interface UpdateStatus {
 // workspace_usage) are still registered in Rust: the e2e scripts call workspace_summary via raw invoke and the
 // mobile bridge calls the others directly.
 /** See `lib/toolbox/takeover.ts`. */
-const orTakeOver = <T,>(workspaceId: string, send: () => Promise<T>) =>
-  asUser(send, (message) => confirmAction(message, "Take over"), () => invoke("toolbox_take_over", { workspaceId }));
+const orTakeOver = <T,>(workspaceId: string, send: () => Promise<T>, endTurn = false) =>
+  asUser(send, (message) => confirmAction(message, "Take over"), () => invoke("toolbox_take_over", { workspaceId, endTurn }));
 
 export const api = {
   startAttempts: (args: StartAttemptsArgs) => invoke<AttemptGroup>("start_attempts", { ...args }),
@@ -1051,10 +1051,10 @@ export const api = {
   pinWorkspace: (id: string, pinned: boolean) => invoke<Workspace>("pin_workspace", { id, pinned }),
   renameWorkspace: (id: string, name: string) => invoke<void>("rename_workspace", { id, name }),
   /** Summarise the conversation to free context (`/compact`). */
-  compactSession: (id: string) => orTakeOver(id, () => invoke<void>("compact_session", { id })),
+  compactSession: (id: string) => orTakeOver(id, () => invoke<void>("compact_session", { id }), true),
   /** Fresh agent session in the same worktree; the old context is dropped. */
-  newSessionWithBrief: (id: string) => orTakeOver(id, () => invoke<void>("new_session_with_brief", { id })),
-  newSession: (id: string) => orTakeOver(id, () => invoke<void>("new_session", { id })),
+  newSessionWithBrief: (id: string) => orTakeOver(id, () => invoke<void>("new_session_with_brief", { id }), true),
+  newSession: (id: string) => orTakeOver(id, () => invoke<void>("new_session", { id }), true),
   allWorkspaceUsage: () => invoke<WorkspaceUsage[]>("all_workspace_usage"),
   getRateLimits: () => invoke<RateLimits[]>("get_rate_limits"),
   usageReport: (sinceMs: number | null) => invoke<UsageReport>("usage_report", { sinceMs }),
@@ -1113,7 +1113,7 @@ export const api = {
   setCheckCommand: (repoId: string, cmd: string | null) => invoke<void>("set_check_command", { repoId, cmd }),
   runChecks: (workspaceId: string) => invoke<CheckResult>("run_checks", { workspaceId }),
   /** The Ship gate: checks per `checksMode`, then squash save points. Run `shipkit:ship` only when `ok`. */
-  prepareShip: (workspaceId: string, skipChecks = false) => invoke<PrepareShip>("prepare_ship", { workspaceId, skipChecks }),
+  prepareShip: (workspaceId: string, skipChecks = false) => orTakeOver(workspaceId, () => invoke<PrepareShip>("prepare_ship", { workspaceId, skipChecks }), true),
   runReview: (workspaceId: string) => invoke<Review>("run_review", { workspaceId }),
   latestReview: (workspaceId: string) => invoke<Review | null>("latest_review", { workspaceId }),
   postReview: (workspaceId: string) => invoke<void>("post_review", { workspaceId }),
@@ -1593,7 +1593,7 @@ export interface Goal {
   startedAt: number; updatedAt: number; lastCheck: GoalCheck[] | null; history: TurnSig[];
 }
 export const goalApi = {
-  start: (workspaceId: string, objective: string, checks: string[] = [], maxTurns?: number, maxTokens?: number, maxMinutes?: number, testFirst = false) => orTakeOver(workspaceId, () => invoke<Goal>("goal_start", { workspaceId, objective, checks, maxTurns, maxTokens, maxMinutes, testFirst })),
+  start: (workspaceId: string, objective: string, checks: string[] = [], maxTurns?: number, maxTokens?: number, maxMinutes?: number, testFirst = false) => orTakeOver(workspaceId, () => invoke<Goal>("goal_start", { workspaceId, objective, checks, maxTurns, maxTokens, maxMinutes, testFirst }), true),
   pause: (id: string) => invoke<Goal>("goal_pause", { id }),
   resume: (id: string, extraTurns?: number) => invoke<Goal>("goal_resume", { id, extraTurns }),
   stop: (id: string) => invoke<Goal>("goal_stop", { id }),
@@ -1839,7 +1839,7 @@ export const toolboxApi = {
   plan: (repoId: string, task: string, toolboxId?: string | null) => invoke<ToolboxRun>("toolbox_plan", { repoId, task, toolboxId: toolboxId ?? null }),
   planSave: (runId: string, plan: ToolboxPlan) => invoke<ToolboxRun>("toolbox_plan_save", { runId, plan }),
   implement: (runId: string) => invoke<void>("toolbox_implement", { runId }),
-  takeOver: (workspaceId: string) => invoke<void>("toolbox_take_over", { workspaceId }),
+  takeOver: (workspaceId: string, endTurn = false) => invoke<void>("toolbox_take_over", { workspaceId, endTurn }),
   stop: (runId: string) => invoke<void>("toolbox_stop", { runId }),
   resume: (runId: string) => invoke<void>("toolbox_resume", { runId }),
   runs: (repoId?: string) => invoke<ToolboxRun[]>("toolbox_runs", { repoId: repoId ?? null }),

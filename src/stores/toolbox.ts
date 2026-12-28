@@ -230,12 +230,20 @@ export const workingIn = (workspaceId: string) => {
   return Object.values(runs).some((r) => r.workspaceId === workspaceId && (atWork(r) || busy[r.id] === "draftPr"));
 };
 
-/** Asks before a message goes into a working run's chat, which takes the run over and stops it. */
-export async function confirmTakeover(workspaceId: string) {
+/**
+ * Asks before a message goes into a working run's chat, which takes the run over and stops it.
+ * `endTurn` is for what needs an idle chat: the run's turn is over before this returns true.
+ */
+export async function confirmTakeover(workspaceId: string, endTurn = false) {
   if (!workingIn(workspaceId)) return true;
   if (!(await confirmAction(TAKEOVER_QUESTION, "Take over"))) return false;
   // Taken over now, so what follows is not asked about a second time.
-  await toolboxApi.takeOver(workspaceId);
+  try {
+    await toolboxApi.takeOver(workspaceId, endTurn);
+  } catch (e) {
+    reportFailure("Couldn’t take the run over.", e, "Nothing else was changed. Try again in a moment.");
+    return false;
+  }
   return true;
 }
 

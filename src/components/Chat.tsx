@@ -1360,7 +1360,7 @@ function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
     const slash = /^\/(\S+)\s*([\s\S]*)$/.exec(t);
     const skill = slash && resolveSkill(skills, slash[1]);
     // Skills and goals ask on their own way out.
-    if (!await confirmTakeover(ws.id)) { setSending(false); return; }
+    if (!await confirmTakeover(ws.id, goalMode)) { setSending(false); return; }
     try {
       // Unknown slash commands pass through untouched (e.g. Claude's own /compact).
       if (goalMode) { await goalApi.start(ws.id, t, goalChecks(checks), turns, undefined, minutes, testFirst); setGoalMode(false); }

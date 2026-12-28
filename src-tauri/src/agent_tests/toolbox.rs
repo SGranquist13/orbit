@@ -724,7 +724,7 @@ async fn a_message_from_the_user_takes_the_run_over_and_the_time_budget_ends_it(
     assert_eq!(chat(), before);
     assert_eq!(b.run(&run.id).state, RunState::Implementing);
     assert!(b.rig.state.db().goals().unwrap().is_empty(), "no goal is left behind");
-    toolbox::toolbox_take_over(ws.clone());
+    toolbox::toolbox_take_over(b.rig.handle(), b.rig.state_of(), ws.clone(), None).await.unwrap();
     crate::new_session(b.rig.handle(), b.rig.state_of(), ws.clone()).unwrap();
     say().unwrap();
     let run = b.settled(&run.id).await;
@@ -739,6 +739,41 @@ async fn a_message_from_the_user_takes_the_run_over_and_the_time_budget_ends_it(
     let run = b.implement(&run).await;
     assert_eq!(run.state, RunState::Escaped, "{:?}", run.reason);
     assert!(run.reason.unwrap().contains("time budget"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_that_is_stopping_takes_no_message_yet() {
+    let rig = Rig::new(true);
+    let claim = toolbox::runs::claim("stopping", Some(&rig.ws)).unwrap();
+    claim.control.cancel(toolbox::runs::Cancel::Stopped);
+    let say = || crate::send(&rig.handle(), &rig.state, &rig.ws, "mine".into(), None, "mine".into());
+    refused(say(), toolbox::STOPPING);
+    assert!(!toolbox::STOPPING.contains(toolbox::BUSY), "a stopping run offers no takeover");
+    let taken = toolbox::toolbox_take_over(rig.handle(), rig.state_of(), rig.ws.clone(), Some(true)).await;
+    refused(taken, toolbox::STOPPING);
+    assert!(rig.state.db().events(&rig.ws).unwrap().is_empty(), "nothing was recorded or lost");
+    drop(claim);
+    assert!(toolbox::admit(&rig.ws).is_ok());
+}
+
+/// Ship, a goal and a fresh session cannot happen beside a running turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn taking_over_for_something_that_needs_an_idle_chat_ends_the_turn_first() {
+    let Some(b) = loop_bench(&[], |t| t.lanes[0].enabled = true) else { return };
+    let mut rules = builder("a\n", &[]);
+    rules[1] = json!({ "match": "Implement the approved plan", "hang": true });
+    b.rules(rules);
+    let run = b.plan("x").await;
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    b.rig.until("the implementer", || b.prompts().len() == 2).await;
+    let ws = run.workspace_id.clone().unwrap();
+    let ship = || crate::trunk::prepare_ship(b.rig.handle(), b.rig.state_of(), ws.clone(), None);
+    refused(ship().await, toolbox::BUSY);
+    toolbox::toolbox_take_over(b.rig.handle(), b.rig.state_of(), ws.clone(), Some(true)).await.unwrap();
+    assert_ne!(b.rig.state.db().workspace(&ws).unwrap().status, "running");
+    assert!(ship().await.unwrap().ok);
+    crate::new_session_with_brief(b.rig.handle(), b.rig.state_of(), ws.clone()).await.unwrap();
+    assert_eq!(b.settled(&run.id).await.state, RunState::Stopped);
 }
 
 // ---- review lanes ----
@@ -1065,11 +1100,16 @@ async fn opening_a_draft_pr_counts_as_work_that_can_be_stopped_and_survives_a_cr
     toolbox::toolbox_stop(b.rig.handle(), b.rig.state_of(), run.id.clone()).unwrap();
     let stopped = b.settled(&run.id).await;
     assert_eq!((stopped.state, stopped.shipping), (RunState::Handoff, false), "{:?}", stopped.reason);
+    let summary = run.reason.clone().unwrap();
+    let said = stopped.reason.unwrap();
+    assert!(said.contains("check GitHub") && !said.contains("Resume") && said.ends_with(&summary), "{said}");
 
     finish(&b, &run.id, HandoffAction::DraftPr, None).await.unwrap();
     let after = crash_and_restart(&b, &run.id).await;
     assert_eq!((after.state, after.shipping), (RunState::Handoff, false));
-    assert!(after.reason.as_ref().unwrap().contains("opening the draft PR"), "{:?}", after.reason);
+    let said = after.reason.unwrap();
+    assert!(said.contains("opening the draft PR") && said.ends_with(&summary), "{said}");
+    assert_eq!(said.matches("Before that").count(), 1, "{said}");
     assert!(after.actions.contains(&HandoffAction::DraftPr), "{:?}", after.actions);
 }
 

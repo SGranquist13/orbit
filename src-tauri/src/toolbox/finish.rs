@@ -1,7 +1,7 @@
 //! What the user chooses on the completion card: commit, or open a draft PR through Ship.
 use super::engine::{self, Message};
 use super::prompts;
-use super::runs::{Claim, FindingStatus, Record, RunState};
+use super::runs::{Cancel, Claim, FindingStatus, Record, RunState};
 use crate::{git, trunk, AppHandle, AppState};
 use std::path::Path;
 
@@ -94,6 +94,31 @@ pub fn pr_url(text: &str) -> Option<String> {
 }
 
 /// Orbit's Ship path: the check gate and save-point squash, then the `shipkit:ship` skill.
+/// Ahead of the run's own summary when opening its PR did not work, so the summary stays.
+const BEFORE: &str = "\n\nBefore that: ";
+
+pub const OPENING: &str = "Opening a draft PR...";
+
+/// What happened to the PR, followed by what the run said before the first attempt at one, which
+/// `reason` either is or carries.
+pub fn shipping_reason(what: &str, reason: Option<&str>) -> String {
+    let summary = reason.map(|r| r.split_once(BEFORE).map_or(r, |(_, summary)| summary)).filter(|s| *s != OPENING);
+    match summary {
+        Some(summary) => format!("{what}{BEFORE}{summary}"),
+        None => what.to_string(),
+    }
+}
+
+/// Unlike a stopped pass there is nothing to resume, and the push may already have happened.
+fn shipping_cancelled(why: Cancel) -> String {
+    let what = match why {
+        Cancel::TookOver => "You took the chat over while the draft PR was being opened.",
+        Cancel::Untrusted => "The project is no longer trusted, so opening the draft PR was stopped.",
+        Cancel::Stopped | Cancel::OutOfTime | Cancel::OverBudget => "You stopped opening the draft PR.",
+    };
+    format!("{what} The branch or the PR may already exist: check GitHub before trying again.")
+}
+
 pub async fn draft_pr(app: AppHandle, state: AppState, claim: Claim, mut rec: Record, before: RunState) {
     let outcome = ship(&app, &state, &claim, &mut rec).await;
     rec.run.shipping = false;
@@ -105,7 +130,7 @@ pub async fn draft_pr(app: AppHandle, state: AppState, claim: Claim, mut rec: Re
         }
         Err(why) => {
             rec.run.state = before;
-            rec.run.reason = Some(why);
+            rec.run.reason = Some(shipping_reason(&why, rec.run.reason.as_deref()));
         }
     }
     engine::settle(&app, &state, claim, rec);
@@ -115,8 +140,8 @@ async fn ship(app: &AppHandle, state: &AppState, claim: &Claim, rec: &mut Record
     let mut cx = engine::context(app, state, claim.control.clone(), rec)?;
     let control = claim.control.clone();
     let prepared = tokio::select! {
-        done = crate::trunk::prepare_ship_inner(app, state, &cx.workspace_id, false) => done?,
-        why = control.stop_requested() => return Err(why.reason().to_string()),
+        done = crate::trunk::prepare_ship_inner(app, state, &cx.workspace_id, false, true) => done?,
+        why = control.stop_requested() => return Err(shipping_cancelled(why)),
     };
     if !prepared.ok {
         let command = prepared.checks.map(|c| c.command).unwrap_or_default();
@@ -126,7 +151,7 @@ async fn ship(app: &AppHandle, state: &AppState, claim: &Claim, rec: &mut Record
     let args = [prepared.notes.unwrap_or_default(), notes(rec, now.as_deref())].join("\n");
     let message = Message::Skill { id: "shipkit:ship", display: "Open a draft PR".into(), args };
     let turn = engine::turn(&mut cx, rec, message).await.map_err(|end| match end {
-        engine::End::Cancelled(why) => why.reason().to_string(),
+        engine::End::Cancelled(why) => shipping_cancelled(why),
         engine::End::Failed(why) | engine::End::Escape(why) => format!("No PR link: {why}"),
         engine::End::Handoff => String::new(),
     })?;

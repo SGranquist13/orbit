@@ -423,7 +423,7 @@ export function createToolboxMock(host: ToolboxMockHost) {
       }
       case "toolbox_stop": {
         const run = get(a.runId);
-        if (run.shipping) endShipping(run, "You stopped the run while it was opening the draft PR. Check the chat and GitHub before trying again.");
+        if (run.shipping) endShipping(run, "You stopped opening the draft PR. The branch or the PR may already exist: check GitHub before trying again.");
         else if (["planning", "preflight", "implementing", "testing", "reviewing", "awaitingApproval", "interrupted"].includes(run.state)) {
           stop(run, "You stopped the run. Its changes are in the run's workspace. Resume to continue.");
         }
@@ -490,7 +490,7 @@ export function createToolboxMock(host: ToolboxMockHost) {
   function takeover(workspaceId: string) {
     for (const run of runs.values()) {
       if (run.workspaceId === workspaceId && atWork(run)) {
-        if (run.shipping) endShipping(run, "You took over the chat while the draft PR was being opened. Check the chat and GitHub before trying again.");
+        if (run.shipping) endShipping(run, "You took the chat over while the draft PR was being opened. The branch or the PR may already exist: check GitHub before trying again.");
         else stop(run, "You sent a message to the run's workspace or started a new session in it, so the run stopped and left it to you. Resume to continue the run.");
       }
     }

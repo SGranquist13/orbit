@@ -603,7 +603,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   newSession: async (id, withBrief) => {
-    if (!await confirmTakeover(id)) return;
+    if (!await confirmTakeover(id, true)) return;
     try {
       if (withBrief ?? get().settings?.handoffBrief ?? true) await api.newSessionWithBrief(id);
       else await api.newSession(id);
@@ -796,7 +796,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   ship: async (workspaceId, anyway = false) => {
-    if (get().shipping[workspaceId] || !await confirmTakeover(workspaceId)) return;
+    if (get().shipping[workspaceId] || !await confirmTakeover(workspaceId, true)) return;
     set((s) => ({ shipping: { ...s.shipping, [workspaceId]: true } }));
     try {
       const res = await api.prepareShip(workspaceId, anyway);

@@ -13,7 +13,7 @@ pub mod runs;
 mod store;
 
 use crate::agent::AgentEvent;
-use crate::{err, relock, AppHandle, AppState, CmdResult};
+use crate::{err, relock, AppHandle, AppState, CmdResult, Command};
 use config::{HandoffAction, Source, Toolbox};
 use runs::{Cancel, Internal, Plan, Record, RunState, ToolboxRun};
 use serde::Serialize;
@@ -363,7 +363,8 @@ pub fn toolbox_stop(app: AppHandle, state: State<AppState>, run_id: String) -> C
 /// A draft PR that nothing is opening any more. The run keeps the state it had.
 fn lost_shipping(rec: &mut Record) {
     rec.run.shipping = false;
-    rec.run.reason = Some("Orbit stopped while it was opening the draft PR. Check the run's chat and GitHub before trying again.".into());
+    let what = "Orbit stopped while it was opening the draft PR. Check the run's chat and GitHub before trying again.";
+    rec.run.reason = Some(finish::shipping_reason(what, rec.run.reason.as_deref()));
 }
 
 /// Forgets a run. Its workspace and changes are kept.
@@ -480,8 +481,8 @@ pub async fn toolbox_finish(app: AppHandle, state: State<'_, AppState>, run_id: 
             Ok(run)
         }
         HandoffAction::DraftPr => {
+            rec.run.reason = Some(finish::shipping_reason(finish::OPENING, rec.run.reason.as_deref()));
             rec.run.shipping = true;
-            rec.run.reason = Some("Opening a draft PR...".into());
             runs::publish(&app, &state, &mut rec);
             let run = rec.run.clone();
             launch(claim.run_id.clone(), finish::draft_pr(app, state, claim, rec, state_now));
@@ -560,17 +561,67 @@ fn as_run<T>(send: impl FnOnce() -> T) -> T {
     out
 }
 
+/// Said from the moment a run is told to stop until it has let go: ending it still shuts the agent
+/// down and may roll the worktree back, so anything let in now could be lost. Must not contain
+/// [`BUSY`], which offers a takeover.
+pub const STOPPING: &str = "The run is stopping, try again in a moment.";
+
 /// Refuses anyone else's message into a chat a run is working in. Every send path asks this.
 pub fn admit(workspace_id: &str) -> anyhow::Result<()> {
-    let working = runs::control_for_workspace(workspace_id).is_some_and(|c| c.cancelled().is_none());
-    anyhow::ensure!(RUN_SENDING.get() || !working, BUSY);
-    Ok(())
+    if RUN_SENDING.get() {
+        return Ok(());
+    }
+    match runs::control_for_workspace(workspace_id).map(|c| c.cancelled()) {
+        None | Some(Some(Cancel::TookOver)) => Ok(()),
+        Some(None) => anyhow::bail!(BUSY),
+        Some(Some(_)) => anyhow::bail!(STOPPING),
+    }
 }
 
-/// The user chose to take the run over: it stops, and the chat is theirs.
+/// How long a takeover waits for the run's turn, and then for the run itself, to end.
+const TAKEOVER_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The user chose to take the run over: it stops, and the chat is theirs. `end_turn` is for what
+/// cannot happen beside a running turn (Ship, a goal, a new session): the turn is interrupted and
+/// over by the time this returns.
 #[tauri::command]
-pub fn toolbox_take_over(workspace_id: String) {
-    stop_workspace(&workspace_id, Cancel::TookOver);
+pub async fn toolbox_take_over(app: AppHandle, state: State<'_, AppState>, workspace_id: String, end_turn: Option<bool>) -> CmdResult<()> {
+    let state: AppState = state.inner().clone();
+    let Some(control) = runs::control_for_workspace(&workspace_id) else { return Ok(()) };
+    control.cancel(Cancel::TookOver);
+    if control.cancelled() != Some(Cancel::TookOver) {
+        return Err(STOPPING.into());
+    }
+    if end_turn != Some(true) {
+        return Ok(());
+    }
+    let running = || state.db().workspace(&workspace_id).is_ok_and(|w| w.status == "running");
+    if running() {
+        let session = state.sessions_lock().get(&workspace_id).cloned();
+        if let Some(s) = session {
+            s.send(Command::Interrupt);
+        }
+        let deadline = std::time::Instant::now() + TAKEOVER_WAIT;
+        while running() && std::time::Instant::now() < deadline {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        // An agent that will not stop is ended, so that what was asked for can still happen.
+        if running() {
+            let taken = state.sessions_lock().remove(&workspace_id);
+            if let Some(s) = taken {
+                s.shutdown().await;
+            }
+            if running() {
+                crate::on_agent_event(&app, &state, &workspace_id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: false, error: None, interrupted: true });
+            }
+        }
+    }
+    // The run's teardown may take longer; it no longer holds anything up once this wait is over.
+    let deadline = std::time::Instant::now() + TAKEOVER_WAIT;
+    while runs::control_for_workspace(&workspace_id).is_some() && std::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    Ok(())
 }
 
 /// True while a run is working in this workspace: nothing else may rebase, rewind or check it.

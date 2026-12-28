@@ -1330,7 +1330,7 @@ fn send_slack(app: &AppHandle, state: &AppState, id: &str, text: String) -> anyh
 /// callers waiting for TurnCompleted (Simplify, routines) would hang. Report each failure once.
 fn report_send_failure(app: &AppHandle, state: &AppState, id: &str, e: &anyhow::Error) {
     // Nothing was recorded or sent, and ending a turn here would end the toolbox run's own.
-    if [toolbox::BUSY, toolbox::COMMAND_REFUSED].contains(&e.to_string().as_str()) { return; }
+    if [toolbox::BUSY, toolbox::STOPPING, toolbox::COMMAND_REFUSED].contains(&e.to_string().as_str()) { return; }
     on_agent_event(app, state, id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: true, error: Some(e.to_string()), interrupted: false });
 }
 

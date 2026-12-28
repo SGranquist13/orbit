@@ -642,10 +642,14 @@ pub async fn prepare_ship(
     workspace_id: String,
     skip_checks: Option<bool>,
 ) -> CmdResult<PrepareShip> {
-    prepare_ship_inner(&app, state.inner(), &workspace_id, skip_checks == Some(true)).await
+    // Asked before anything changes, so a refusal or a declined takeover leaves all as it was.
+    crate::toolbox::admit(&workspace_id).map_err(err)?;
+    prepare_ship_inner(&app, state.inner(), &workspace_id, skip_checks == Some(true), false).await
 }
 
-pub(crate) async fn prepare_ship_inner(app: &AppHandle, state: &AppState, workspace_id: &str, skip_checks: bool) -> CmdResult<PrepareShip> {
+/// `own_run`: a toolbox run opening its own draft PR, which is the one caller that may rewrite the
+/// worktree while that run holds it.
+pub(crate) async fn prepare_ship_inner(app: &AppHandle, state: &AppState, workspace_id: &str, skip_checks: bool, own_run: bool) -> CmdResult<PrepareShip> {
     let ws = state.db().workspace(workspace_id).map_err(err)?;
     if ws.status == "running" {
         return Err("Wait for the current turn to finish before shipping".into());
@@ -676,9 +680,13 @@ pub(crate) async fn prepare_ship_inner(app: &AppHandle, state: &AppState, worksp
     let wt = PathBuf::from(&ws.path);
     let mut squashed = 0;
     if settings.squash_wip {
-        let (wt, base) = (wt.clone(), base.clone());
+        let (wt, base, id) = (wt.clone(), base.clone(), ws.id.clone());
         squashed = tauri::async_runtime::spawn_blocking(move || {
             let _g = lock();
+            // A run may have started while the checks ran.
+            if !own_run {
+                crate::toolbox::admit(&id)?;
+            }
             squash_wip(&wt, &base)
         })
         .await

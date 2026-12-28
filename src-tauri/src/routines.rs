@@ -672,7 +672,7 @@ async fn ship_refactors(app: &AppHandle, state: &AppState, ws_id: &str, name: &s
         }
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     }
-    let prep = crate::trunk::prepare_ship_inner(app, state, ws_id, false).await?;
+    let prep = crate::trunk::prepare_ship_inner(app, state, ws_id, false, false).await?;
     if !prep.ok {
         return Ok(Some("The checks failed on the combined result, so nothing was shipped; the commits stay on the branch.".into()));
     }
