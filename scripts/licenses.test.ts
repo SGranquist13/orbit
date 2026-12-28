@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { render, shippedCrates, shippedPackages, upstreamNotices } from "./licenses";
+import { render, shippedCrates, shippedPackages, textsFor, upstreamNotices } from "./licenses";
 
 test("only linked crates are listed", () => {
   const pkg = (id: string, kind = "lib") => ({ id, name: id, version: "1.0.0", license: "MIT", manifest_path: `/c/${id}/Cargo.toml`, targets: [{ kind: [kind] }] });
@@ -45,6 +45,10 @@ test("output is ordered, includes vendored texts and says when there is none", (
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("every npm package in the build has its licence text", () => {
+  expect(shippedPackages(join(import.meta.dir, "..")).filter((c) => !textsFor(c).length).map((c) => c.name)).toEqual([]);
 });
 
 test("ONNX Runtime's own notices are included for the version shipped", () => {

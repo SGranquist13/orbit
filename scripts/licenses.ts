@@ -105,11 +105,27 @@ export function upstreamNotices(root: string): string {
   return `\n${"=".repeat(78)}\n${text}\n`;
 }
 
+/** Licence texts copied by hand into licenses/upstream for packages that ship none, by package name. */
+const UPSTREAM: Record<string, string> = {
+  "@ricky0123/vad-web": "vad-web", "guid-typescript": "guid-typescript", "react-remove-scroll-bar": "react-remove-scroll-bar",
+  "alloc-stdlib": "alloc-stdlib", "selectors": "selectors", "webview2-com": "webview2-com", "webview2-com-sys": "webview2-com",
+  "onnxruntime-common": "../onnxruntime", "onnxruntime-web": "../onnxruntime",
+};
+
+/** What the package ships, or the text kept for it here. Empty when there is neither. */
+export function textsFor(c: Component): { file: string; text: string }[] {
+  const texts = licenceTexts(c.dir, c.licenseFile);
+  const kept = UPSTREAM[c.name];
+  if (texts.length || !kept) return texts;
+  if (kept.startsWith("..")) return [{ file: "LICENSE", text: "See \"ONNX Runtime\" at the end of this file." }];
+  return [{ file: "LICENSE", text: readFileSync(join(import.meta.dir, "../licenses/upstream", `${kept}.txt`), "utf8").replace(/\r\n?/g, "\n").trim() }];
+}
+
 export function render(components: Component[]): string {
   const sorted = [...components].sort((a, b) =>
     compare(a.ecosystem, b.ecosystem) || compare(a.name, b.name) || compare(a.version, b.version));
   const blocks = sorted.map((c) => {
-    const texts = licenceTexts(c.dir, c.licenseFile);
+    const texts = textsFor(c);
     const body = texts.length
       ? texts.map((t) => `--- ${t.file} ---\n${t.text}`).join("\n\n")
       : `Licence text not included in package. Licence: ${c.license}`;
@@ -126,7 +142,7 @@ if (import.meta.main) {
   const components = [...shippedCrates(JSON.parse(cargo.stdout.toString())), ...shippedPackages(root)];
   const out = Bun.argv[2] ?? join(root, "THIRD_PARTY_LICENSES.txt");
   await Bun.write(out, render(components) + upstreamNotices(root));
-  const missing = components.filter((c) => !licenceTexts(c.dir, c.licenseFile).length).map((c) => `${c.name} ${c.version}`);
+  const missing = components.filter((c) => !textsFor(c).length).map((c) => `${c.name} ${c.version}`);
   console.log(`${components.length} components written to ${out}`);
   if (missing.length) console.log(`No licence text in: ${missing.sort().join(", ")}`);
 }
