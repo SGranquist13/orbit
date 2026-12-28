@@ -2314,7 +2314,7 @@ pub fn run() {
         .invoke_handler({
             let normal: fn(tauri::ipc::Invoke<Runtime>) -> bool = tauri::generate_handler![
               diagnostics::copy_diagnostics,
-            toolbox::toolbox_list, toolbox::toolbox_save, toolbox::toolbox_delete, toolbox::toolbox_validate, toolbox::toolbox_import, toolbox::toolbox_export, toolbox::toolbox_save_text,
+            toolbox::toolbox_list, toolbox::toolbox_save, toolbox::toolbox_delete, toolbox::toolbox_validate, toolbox::toolbox_import, toolbox::toolbox_export, toolbox::toolbox_save_text, toolbox::toolbox_open_text,
             toolbox::toolbox_bind, toolbox::toolbox_resolve, toolbox::toolbox_approve_commands,
             toolbox::toolbox_plan, toolbox::toolbox_plan_save, toolbox::toolbox_runs, toolbox::toolbox_stop, toolbox::toolbox_dismiss,
             toolbox::toolbox_implement, toolbox::toolbox_resume, toolbox::toolbox_finish, toolbox::toolbox_take_over,

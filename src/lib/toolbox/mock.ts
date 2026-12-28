@@ -371,6 +371,7 @@ export function createToolboxMock(host: ToolboxMockHost) {
         const warnings = /^git:/m.test(a.yaml) ? ['"git" is not used: every run works in its own worktree.'] : [];
         return { ...save({ ...t, id: "" }), warnings };
       }
+      case "toolbox_open_text": return 'name: "From a file"\nversion: 1\nenvironment:\n  test_commands: ["cargo test"]\n';
       case "toolbox_export": {
         const t = find(a.id);
         const q = (list: string[]) => JSON.stringify(list);

@@ -1827,6 +1827,8 @@ export const toolboxApi = {
   import: (yaml: string) => invoke<Toolbox & { warnings: string[] }>("toolbox_import", { yaml }),
   export: (id: string) => invoke<string>("toolbox_export", { id }),
   saveText: (name: string, text: string) => invoke<boolean>("toolbox_save_text", { name, text }),
+  /** The text of a .yaml file the user picks in a native dialog; null when they pick none. */
+  openText: () => invoke<string | null>("toolbox_open_text"),
   bind: (repoId: string, toolboxId: string | null) => invoke<void>("toolbox_bind", { repoId, toolboxId }),
   resolve: (repoId: string, toolboxId?: string | null) => invoke<ToolboxResolution>("toolbox_resolve", { repoId, toolboxId: toolboxId ?? null }),
   approve: (repoId: string, hash: string) => invoke<ToolboxResolution>("toolbox_approve_commands", { repoId, hash }),

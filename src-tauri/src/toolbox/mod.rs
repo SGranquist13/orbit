@@ -167,6 +167,44 @@ pub fn toolbox_approve_commands(state: State<AppState>, repo_id: String, hash: S
     resolve(&state, &repo_id, None).map_err(err)
 }
 
+/// The largest toolbox file read in.
+const YAML_BYTES: u64 = 64 * 1024;
+
+/// A toolbox file's text, for the user to read before importing it. None when they picked nothing:
+/// only the user chooses the path.
+#[tauri::command]
+pub async fn toolbox_open_text(app: AppHandle) -> CmdResult<Option<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog().file().set_title("Import toolbox").add_filter("Toolbox YAML", &["yaml", "yml"]).blocking_pick_file()
+    })
+    .await
+    .map_err(err)?;
+    let Some(picked) = picked else { return Ok(None) };
+    let path = picked.into_path().map_err(err)?;
+    tauri::async_runtime::spawn_blocking(move || read_yaml(&path)).await.map_err(err)?.map(Some)
+}
+
+fn read_yaml(path: &std::path::Path) -> Result<String, String> {
+    use std::io::Read;
+    let yaml = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("yaml") || e.eq_ignore_ascii_case("yml"));
+    if !yaml {
+        return Err("Choose a .yaml or .yml file.".into());
+    }
+    let unreadable = |e: std::io::Error| format!("Could not read {}: {e}", path.display());
+    // Checked before opening: opening a pipe would wait for ever.
+    if !std::fs::metadata(path).map_err(unreadable)?.is_file() {
+        return Err("Choose a file, not a folder or a device.".into());
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).map_err(unreadable)?.take(YAML_BYTES + 1).read_to_end(&mut bytes).map_err(unreadable)?;
+    if bytes.len() as u64 > YAML_BYTES {
+        return Err("That file is larger than 64 KB, too large for a toolbox.".into());
+    }
+    let text = String::from_utf8(bytes).map_err(|_| "That file is not UTF-8 text.".to_string())?;
+    Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_string())
+}
+
 /// Asks where to save a plan or a toolbox, and writes it there. Only the user picks the path. Returns
 /// whether it was saved.
 #[tauri::command]
@@ -647,5 +685,27 @@ pub fn recover(app: &AppHandle, state: &AppState) {
         } else {
             engine::settle(app, state, claim, rec);
         }
+    }
+}
+
+#[cfg(test)]
+mod open_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_small_utf8_yaml_file_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let read = |name: &str, bytes: &[u8]| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            read_yaml(&path)
+        };
+        assert_eq!(read("a.YML", b"\xef\xbb\xbfname: x\n").unwrap(), "name: x\n");
+        assert_eq!(read("full.yaml", &vec![b'a'; YAML_BYTES as usize]).unwrap().len() as u64, YAML_BYTES);
+        assert!(read("big.yaml", &vec![b'a'; YAML_BYTES as usize + 1]).unwrap_err().contains("64 KB"));
+        assert!(read("b.yaml", b"\xff\xfe").unwrap_err().contains("UTF-8"));
+        assert!(read("secrets.env", b"KEY=1").unwrap_err().contains(".yaml"));
+        std::fs::create_dir(dir.path().join("d.yaml")).unwrap();
+        assert!(read_yaml(&dir.path().join("d.yaml")).unwrap_err().contains("not a folder"));
     }
 }
