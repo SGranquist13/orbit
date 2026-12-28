@@ -77,6 +77,15 @@ To remove local data, first preserve uncommitted work, revoke devices and tokens
 
 The [release workflow](../.github/workflows/release.yml) generates [a lockfile inventory and SHA-256 checksums](../scripts/sbom.ts). The inventory includes optional and build packages. Checksums alone cannot authenticate the publisher. It also generates [the third-party licence texts](../scripts/licenses.ts), attaches them to the release and puts them in the installation folder.
 
+## Windows code signing
+
+For maintainers. The [release workflow](../.github/workflows/release.yml) signs `orbit.exe` and the installer with Azure Artifact Signing when all six of these are set in the repository's GitHub Actions settings, checks both signatures and stops if either is not valid. With none it builds unsigned; with only some it fails.
+
+- Variables: `AZURE_SIGNING_ENDPOINT` (for example `https://eus.codesigning.azure.net`), `AZURE_SIGNING_ACCOUNT` and `AZURE_SIGNING_PROFILE` (the certificate profile's name).
+- Secrets: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET` of an app registration that has only the certificate profile signer role on that profile.
+
+The private key stays with Microsoft and never reaches the repository or a runner. The client secret can sign as you until it is revoked, so give it an expiry date. A signature says who published the installer, not that it is free of faults.
+
 ## Update signing key
 
 For maintainers. Releases carry in-app updates only when both halves of a signing key are configured in the repository's GitHub Actions settings.
