@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { clearCreatedTask, newChatStart, readNewChatDraft, writeNewChatDraft, MAX_DRAFT_CHARS, MAX_DRAFTS, appendDraft, clearSentDraft, forgetSession, pruneDrafts, readDraft, removeDraft, writeDraft } from "./drafts";
+import { clearCreatedTask, newChatStart, readNewChatDraft, writeNewChatDraft, MAX_DRAFT_CHARS, MAX_DRAFTS, appendDraft, clearSentDraft, forgetSession, pruneDrafts, readDraft, removeDraft, writeDraft, startOrKeep } from "./drafts";
 
 class MemoryStorage {
   items = new Map<string, string>();
@@ -146,4 +146,13 @@ test("a broken WebView store preserves New chat in memory and does not block cre
   expect(newChatStart()).toEqual({ repoId: "r", prompt: "copied" });
   expect(clearCreatedTask("r", "copied")).toBe(false);
   expect(newChatStart()).toEqual({ repoId: "", prompt: "" });
+});
+
+test("a first task that fails to start waits in the new workspace's chat box", async () => {
+  forgetSession();
+  expect(await startOrKeep("new-ok", "task", async () => {})).toBeNull();
+  expect(readDraft("new-ok")).toBe("");
+  const unsent = await startOrKeep("new-bad", "task", async () => { throw "no"; });
+  expect(unsent).toEqual({ failed: "no" });
+  expect(readDraft("new-bad")).toBe("task");
 });

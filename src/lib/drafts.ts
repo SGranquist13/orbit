@@ -62,6 +62,18 @@ export function removeDraft(id: string) {
   if (ids.includes(id)) saveOrder(ids.filter((x) => x !== id));
 }
 
+/** Starts a new workspace's first task. If that fails, the task waits in its chat box instead of
+ *  being lost, and the failure is returned. */
+export async function startOrKeep(id: string, task: string, start: () => Promise<unknown>): Promise<{ failed: unknown } | null> {
+  try {
+    await start();
+    return null;
+  } catch (failed) {
+    writeDraft(id, task);
+    return { failed };
+  }
+}
+
 /** After a send: removes the draft unless it was edited in the meantime. */
 export function clearSentDraft(id: string, sent: string) {
   if (readDraft(id) === sent) removeDraft(id);

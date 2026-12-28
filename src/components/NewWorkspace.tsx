@@ -6,7 +6,8 @@ import { goalApi, orchestratorApi } from "../lib/ipc";
 import { FolderPlus, Lock, LoaderCircle, ShieldAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type AgentKind, type Profile, type Template } from "../lib/ipc";
-import { clearCreatedTask, MAX_DRAFT_CHARS, newChatStart, rememberProject, writeNewChatDraft } from "../lib/drafts";
+import { clearCreatedTask, MAX_DRAFT_CHARS, newChatStart, rememberProject, startOrKeep, writeNewChatDraft } from "../lib/drafts";
+import { actionFailure } from "../lib/actionErrors";
 import { IMAGE_INTRO } from "../lib/debugPrompt";
 import { appendPrompt, fill, placeholders, unfilled } from "../lib/templates";
 import { defaultModelFor, modelLabelFor, modelsFor } from "../lib/settings";
@@ -270,15 +271,20 @@ export function NewWorkspace() {
         ...(waiting ? { afterWorkspaceId: after, afterMode } : {}),
         ...(remote ? { targetId: remote } : {}),
       });
-      if (withImage && image) {
-        const ref = await api.saveImage(ws.id, image.data, image.mediaType);
-        await api.sendMessage(ws.id, prompt.trim() || IMAGE_INTRO, [ref]);
-      }
+      // The workspace exists from here on: a failure must open it, not leave the dialog to make a second.
+      const unsent = await startOrKeep(ws.id, prompt.trim(), async () => {
+        if (withImage && image) {
+          const ref = await api.saveImage(ws.id, image.data, image.mediaType);
+          await api.sendMessage(ws.id, prompt.trim() || IMAGE_INTRO, [ref]);
+        }
+        if (goalMode) await goalApi.start(ws.id, prompt.trim(), goalChecks(checks), turns, undefined, minutes, testFirst);
+      });
       useApp.getState().upsertWorkspace(ws);
       useApp.getState().select(ws.id);
       close();
-      if (goalMode) await goalApi.start(ws.id, prompt.trim(), goalChecks(checks), turns, undefined, minutes, testFirst);
       created();
+      if (unsent) useApp.getState().setError(actionFailure("Workspace created, but the task didn’t start.", unsent.failed,
+        "Your task is in the chat box." + (withImage ? " Attach the screenshot again before sending." : " Check the conversation before sending it.")));
     } catch (e) {
       useApp.getState().setError(String(e));
       setBusy(false);

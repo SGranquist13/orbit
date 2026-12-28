@@ -825,7 +825,7 @@ export const useCode = create<CodeState>((set, get) => {
             ],
           }));
         } catch (e) {
-          error(e);
+          error(actionFailure(`Couldn’t open ${path} in Code.`, e, "Check that the folder exists and you can read it, or choose another."));
           return;
         }
       }
