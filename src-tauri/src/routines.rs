@@ -329,8 +329,8 @@ pub struct RoutineInput {
 
 // ---------------------------------------------------------------- pure decisions
 
-/// Which due routines to start this tick, oldest due first. Busy ones are skipped (and rescheduled);
-/// at the concurrency cap the rest stay due for the next tick.
+/// Which due routines to start this tick, oldest due first. Busy ones are skipped (and rescheduled),
+/// except a one-off, which has no next time and so waits; at the concurrency cap the rest stay due too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Due {
     Start,
@@ -344,7 +344,10 @@ pub fn plan_tick(routines: &[Routine], now: i64, running: usize, cap: usize, bus
     let mut plan = vec![];
     for r in due {
         if busy(r) {
-            plan.push((r.id.clone(), Due::Skip));
+            // Skipping a one-off would switch it off and lose its message.
+            if r.schedule.kind != ScheduleKind::Once {
+                plan.push((r.id.clone(), Due::Skip));
+            }
         } else if slots > 0 {
             slots -= 1;
             plan.push((r.id.clone(), Due::Start));
@@ -454,7 +457,7 @@ fn changed(app: &AppHandle) {
 fn is_busy(state: &AppState, r: &Routine) -> bool {
     let running_run = state.db().routine_has_running_run(&r.id).unwrap_or(false);
     let standing_running = r.mode == Mode::Standing
-        && r.standing_workspace_id.as_deref().is_some_and(|id| state.db().workspace(id).map(|w| w.status == "running").unwrap_or(false));
+        && r.standing_workspace_id.as_deref().is_some_and(|id| crate::toolbox::busy(id) || state.db().workspace(id).map(|w| w.status == "running").unwrap_or(false));
     running_run || standing_running
 }
 
@@ -496,7 +499,7 @@ async fn tick(app: &AppHandle, state: &AppState) {
                     started_at: now,
                     finished_at: Some(now),
                     status: "skipped".into(),
-                    summary: Some("The previous run was still going".into()),
+                    summary: Some("Skipped: the previous run or its chat was still working".into()),
                 };
                 let _ = state.db().insert_run(&run);
                 changed(app);
@@ -1149,6 +1152,10 @@ mod tests {
         // Busy routines are skipped without using a slot.
         let busy = |r: &Routine| r.id == "older";
         assert_eq!(plan_tick(&list, 1_000, 1, 2, &busy), vec![("older".into(), Due::Skip), ("late".into(), Due::Start)]);
+        // A busy one-off waits instead: skipping it would switch it off without ever sending.
+        let mut once = routine("older", true, Some(100));
+        once.schedule.kind = ScheduleKind::Once;
+        assert!(plan_tick(&[once], 1_000, 0, 2, &busy).is_empty());
     }
 
     #[test]
