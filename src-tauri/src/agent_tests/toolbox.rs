@@ -1156,12 +1156,25 @@ async fn a_resume_tests_again_when_the_change_was_edited_after_the_tests() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_slow_commit_hook_does_not_race_the_next_stage() {
     use std::os::unix::fs::PermissionsExt;
-    let Some(b) = loop_bench(&["true"], |t| t.lanes[0].enabled = true) else { return };
-    let hook = b.repo().join(".git/hooks/pre-commit");
+    // A fix pass sends its turn right after the tests, while a slow save point could still be going.
+    let Some(b) = loop_bench(&["grep -q good hello.txt"], |_| {}) else { return };
+    // Save points skip pre-commit hooks, but not this one.
+    let hook = b.repo().join(".git/hooks/prepare-commit-msg");
     std::fs::write(&hook, "#!/bin/sh\nsleep 1\n").unwrap();
     std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
-    b.rules(reviewed(vec![], &[]));
-    let run = b.go().await;
+    let mut rules = builder("bad\n", &["good\n"]);
+    rules[2]["hang"] = json!(true);
+    b.rules(rules);
+    let run = b.plan("x").await;
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    let path = b.path(&run);
+    b.rig.until("the implementer", || path.join("hello.txt").exists() && b.prompts().len() == 2).await;
+    // End the turn from a thread of its own: a waiter woken too early then runs at once, instead of
+    // queueing behind the save point on the same runtime worker.
+    let (app, state, ws) = (b.rig.handle(), b.rig.state.clone(), run.workspace_id.clone().unwrap());
+    let done = crate::AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: false, error: None, interrupted: false };
+    std::thread::spawn(move || crate::on_agent_event(&app, &state, &ws, done));
+    let run = b.settled(&run.id).await;
     assert_eq!(run.state, RunState::Handoff, "{:?}", run.reason);
     let events = b.rig.state.db().events(run.workspace_id.as_deref().unwrap()).unwrap();
     assert!(!events.iter().any(|e| serde_json::to_string(&e.event).unwrap().contains("couldn't save a commit")), "{events:?}");
