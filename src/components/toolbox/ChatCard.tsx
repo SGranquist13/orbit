@@ -1,0 +1,43 @@
+// What a run's workspace chat shows about its run: a line above the transcript, and the result below it.
+import { Square } from "lucide-react";
+import { toolboxApi, type ToolboxRun } from "../../lib/ipc";
+import { isWorking, needsUser } from "../../lib/toolbox/view";
+import { sortedRuns, useToolbox } from "../../stores/toolbox";
+import { Button, cn } from "../ui";
+import { RunCard, hasCard } from "./RunActions";
+import { ActionButton, StateText, quiet } from "./shared";
+
+/** The newest run that used this workspace. */
+export const useWorkspaceRun = (workspaceId: string): ToolboxRun | undefined =>
+  useToolbox((s) => sortedRuns(s.runs).find((r) => r.workspaceId === workspaceId));
+
+export function RunBar({ wsId }: { wsId: string }) {
+  const run = useWorkspaceRun(wsId);
+  const busy = useToolbox((s) => (run ? s.busy[run.id] : undefined));
+  const error = useToolbox((s) => (run ? s.errors[run.id] : undefined));
+  if (!run || run.state === "complete") return null;
+  const working = isWorking(run.state);
+  return (
+    <div aria-label="Toolbox run" data-run-bar={run.state} className="border-b border-line bg-panel px-4 py-1.5 text-[12px]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="font-medium">Agent Toolbox</span>
+        <StateText state={run.state} />
+        <span className={cn("min-w-0 flex-1 truncate", needsUser(run.state) ? "text-dim" : "text-mute")}>
+          {working ? `Pass ${run.iteration || 1} of ${run.maxIterations}. A message here takes the run over and stops it.` : run.state === "awaitingApproval" ? "Nothing changes until you approve the plan." : ""}
+        </span>
+        {error && <span role="alert" className="w-full text-bad [overflow-wrap:anywhere]">{error}</span>}
+        {working && (
+          <ActionButton className="text-bad" busy={busy === "stop"} busyLabel="Stopping…" onClick={() => void useToolbox.getState().act(run.id, "stop", () => toolboxApi.stop(run.id))}>
+            <Square className="size-3 fill-current" />Stop run
+          </ActionButton>
+        )}
+        <Button className={quiet} onClick={() => useToolbox.getState().openRun(run.id)}>{run.state === "awaitingApproval" ? "Review plan" : "Open run"}</Button>
+      </div>
+    </div>
+  );
+}
+
+export function ChatResult({ wsId }: { wsId: string }) {
+  const run = useWorkspaceRun(wsId);
+  return run && hasCard(run) ? <RunCard run={run} detail /> : null;
+}

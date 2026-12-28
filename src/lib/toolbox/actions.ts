@@ -1,0 +1,62 @@
+// What the composer and the palette do with the toolbox. Nothing here reaches the agent as a message.
+import { toolboxApi, type Workspace } from "../ipc";
+import { useApp } from "../../stores/app";
+import { sortedRuns, useToolbox } from "../../stores/toolbox";
+import { askToTrust } from "../../components/ProjectTrust";
+import { errorDetail } from "../actionErrors";
+import { findProfile, findRun, parseToolbox, shortId } from "./slash";
+
+/** `ok` means the text was dealt with and can leave the box; the message says what happened. */
+export interface Handled { ok: boolean; message: string }
+
+/** Plans a task, or shows the start form when something there needs the user first. */
+async function plan(repoId: string, task: string, profile: string | null): Promise<Handled> {
+  let toolboxId = "";
+  if (profile) {
+    const list = await toolboxApi.list();
+    const project = await toolboxApi.resolve(repoId).catch(() => null);
+    const found = findProfile(profile, project?.source === "project" ? [...list, { id: "project", name: project.toolbox.name }] : list);
+    if ("error" in found) return { ok: false, message: found.error };
+    toolboxId = found.id;
+  }
+  const form = () => useToolbox.getState().openStart({ repoId, task, toolboxId });
+  const repo = useApp.getState().repos.find((r) => r.id === repoId);
+  if (!repo) return { ok: false, message: "This workspace's project is no longer in Orbit." };
+  if (!repo.trusted) {
+    form();
+    askToTrust(repoId);
+    return { ok: true, message: "Trust the project to plan this task." };
+  }
+  const found = await toolboxApi.resolve(repoId, toolboxId || null);
+  if (found.problem || !found.commandsApproved) {
+    form();
+    return { ok: true, message: found.problem ?? "Review the project's toolbox to plan this task." };
+  }
+  const run = await toolboxApi.plan(repoId, task, toolboxId || null);
+  useToolbox.setState((s) => ({ runs: s.runs[run.id] ? s.runs : { ...s.runs, [run.id]: run } }));
+  useToolbox.getState().openRun(run.id);
+  return { ok: true, message: `Planning run ${shortId(run.id)}.` };
+}
+
+/** Handles a `/toolbox` message typed in `ws`; null for any other text. */
+export async function runToolboxCommand(text: string, ws: Pick<Workspace, "id" | "repoId">): Promise<Handled | null> {
+  const command = parseToolbox(text);
+  if (!command) return null;
+  if (command.kind === "error") return { ok: false, message: command.message };
+  try {
+    await useToolbox.getState().init();
+    if (command.kind === "plan") return await plan(ws.repoId, command.task, command.profile);
+    await useToolbox.getState().refresh();
+    const failed = useToolbox.getState().loadError;
+    if (failed) return { ok: false, message: `Couldn’t load toolbox runs. ${failed}` };
+    const found = findRun(command.kind, sortedRuns(useToolbox.getState().runs), { repoId: ws.repoId, workspaceId: ws.id, run: command.run });
+    if ("error" in found) return { ok: false, message: found.error };
+    const { id } = found.run;
+    const ok = await useToolbox.getState().act(id, command.kind, () => (command.kind === "stop" ? toolboxApi.stop(id) : toolboxApi.implement(id)));
+    if (!ok) return { ok: false, message: useToolbox.getState().errors[id] ?? "That run is busy." };
+    if (command.kind === "implement") useToolbox.getState().openRun(id);
+    return { ok: true, message: command.kind === "stop" ? `Stopped run ${shortId(id)}.` : `Implementing run ${shortId(id)}.` };
+  } catch (e) {
+    return { ok: false, message: errorDetail(e) };
+  }
+}

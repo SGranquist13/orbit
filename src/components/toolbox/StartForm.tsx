@@ -1,0 +1,154 @@
+// Start a run: the project, the task and the toolbox, with what it could cost before anything starts.
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toolboxApi, type ToolboxResolution } from "../../lib/ipc";
+import { errorDetail } from "../../lib/actionErrors";
+import { sourceLabel, worstCase } from "../../lib/toolbox/view";
+import { UNTRUSTED_NOTE } from "../../lib/trust";
+import { useApp } from "../../stores/app";
+import { useToolbox } from "../../stores/toolbox";
+import { askToTrust } from "../ProjectTrust";
+import { pickRepo } from "../Sidebar";
+import { Button, Skeleton, cn } from "../ui";
+import { ApproveDialog } from "./ApproveDialog";
+import { ActionButton, Field, Problem, input, quiet, useAction } from "./shared";
+
+/** The engine's limit on the task text, in bytes. */
+const TASK_BYTES = 20_000;
+
+export function StartForm() {
+  const repos = useApp((s) => s.repos);
+  const current = useApp((s) => s.workspaces.find((w) => w.id === s.selectedId)?.repoId);
+  const toolboxes = useToolbox((s) => s.toolboxes);
+  const form = useToolbox((s) => s.form);
+  const repo = repos.find((r) => r.id === form.repoId) ?? repos.find((r) => r.id === current) ?? repos[0];
+  const toolboxId = form.toolboxId;
+  const [found, setFound] = useState<ToolboxResolution | null>(null);
+  const [resolveError, setResolveError] = useState("");
+  const [hasProjectFile, setHasProjectFile] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const plan = useAction();
+  const approve = useAction();
+  const request = useRef(0);
+  const set = (patch: Partial<typeof form>) => useToolbox.setState((s) => ({ form: { ...s.form, ...patch } }));
+
+  const resolve = useCallback(async () => {
+    const mine = ++request.current;
+    setFound(null);
+    setResolveError("");
+    if (!repo?.trusted) return;
+    try {
+      const next = await toolboxApi.resolve(repo.id, toolboxId || null);
+      if (mine !== request.current) return;
+      setFound(next);
+      if (!toolboxId) setHasProjectFile(next.source === "project");
+    } catch (e) {
+      if (mine === request.current) setResolveError(errorDetail(e));
+    }
+  }, [repo?.id, repo?.trusted, toolboxId]);
+  useEffect(() => void resolve(), [resolve]);
+  useEffect(() => { plan.setError(""); setApproving(false); }, [repo?.id, toolboxId]);
+  useEffect(() => void useToolbox.getState().loadToolboxes(), []);
+
+  if (!repos.length) {
+    return (
+      <div className="m-auto max-w-sm space-y-3 p-6 text-center">
+        <p className="text-[13px] font-medium">No projects yet</p>
+        <p className="text-[13px] text-mute">A run works on one of your repositories.</p>
+        <Button variant="primary" onClick={() => void pickRepo()}>Add repository</Button>
+      </div>
+    );
+  }
+
+  const task = form.task.trim();
+  const tooLong = new TextEncoder().encode(task).length > TASK_BYTES;
+  const approval = !!found && !found.commandsApproved && !found.problem;
+  const estimate = found && !found.problem ? worstCase(found.toolbox) : null;
+  const canPlan = !!repo?.trusted && !!found && !found.problem && found.commandsApproved && !!task && !tooLong;
+
+  const start = () => {
+    if (!canPlan) return;
+    void plan.run("plan", async () => {
+      try {
+        const run = await toolboxApi.plan(repo!.id, task, toolboxId || null);
+        useToolbox.setState((s) => ({ runs: s.runs[run.id] ? s.runs : { ...s.runs, [run.id]: run }, selectedRun: run.id, form: { ...s.form, task: "" } }));
+      } catch (e) {
+        // The project's file may have changed since it was read.
+        void resolve();
+        throw e;
+      }
+    });
+  };
+
+  return (
+    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+      <form aria-label="Start a run" className="mx-auto max-w-[640px] space-y-3 px-4 py-4" onSubmit={(e) => { e.preventDefault(); start(); }}>
+        <div>
+          <h2 className="text-[15px] font-semibold">New run</h2>
+          <p className="text-[13px] text-mute">Orbit plans first and waits for your approval. Then it writes, tests and reviews in a workspace of its own.</p>
+        </div>
+        <Field label="Project">
+          <select className={input} value={repo?.id ?? ""} onChange={(e) => set({ repoId: e.target.value, toolboxId: "" })}>
+            {repos.map((r) => <option key={r.id} value={r.id}>{r.name}{r.trusted ? "" : " (not trusted)"}</option>)}
+          </select>
+        </Field>
+        <Field label="Task">
+          <textarea className={input} rows={5} autoFocus value={form.task} onChange={(e) => set({ task: e.target.value })} placeholder="Describe the change, or paste the ticket"
+            onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); start(); } }} />
+        </Field>
+        {tooLong && <p role="alert" className="text-[12px] text-bad">The task is too long. Keep it under 20,000 characters, or point to a file in the project.</p>}
+        {!repo?.trusted ? (
+          <div className="space-y-2 rounded-md bg-panel p-3 text-[13px]">
+            <p className="text-warn">{UNTRUSTED_NOTE}</p>
+            <Button className={quiet} onClick={() => askToTrust(repo!.id)}>Trust project…</Button>
+          </div>
+        ) : (
+          <>
+            <Field label="Toolbox" hint={found ? sourceLabel(found.source) : undefined}>
+              <select className={input} value={toolboxId} onChange={(e) => set({ toolboxId: e.target.value })}>
+                <option value="">{!toolboxId && found ? `Automatic: ${found.toolbox.name}` : "Automatic"}</option>
+                {hasProjectFile && <option value="project">The project's own file</option>}
+                {toolboxes?.map((t) => <option key={t.id} value={t.id}>{t.name}{t.builtin ? " (template)" : ""}</option>)}
+              </select>
+            </Field>
+            {!found && !resolveError && <Skeleton label="Reading the project's toolbox" />}
+            {resolveError && <Problem>{resolveError}{"\n"}<Button className={cn(quiet, "mt-2")} onClick={() => void resolve()}>Retry</Button></Problem>}
+            {found?.problem && <Problem>{found.problem}</Problem>}
+            {!!found?.warnings.length && <Problem tone="warn">{found.warnings.join("\n")}</Problem>}
+            {approval && (
+              <div className="space-y-2 rounded-md bg-panel p-3 text-[13px]">
+                <p className="text-warn">This project brings its own toolbox. Read and approve it before planning.</p>
+                <Button variant="primary" onClick={() => setApproving(true)}>Review project toolbox…</Button>
+              </div>
+            )}
+            {estimate && (
+              <div className="rounded-md bg-panel px-3 py-2 text-[12px] text-dim" data-testid="estimate">
+                <p className="font-medium text-fg">Worst case</p>
+                <p className="tabular-nums">{estimate.text}</p>
+                <p className="tabular-nums text-mute">{estimate.limits}</p>
+              </div>
+            )}
+          </>
+        )}
+        {plan.error && <Problem>{plan.error}</Problem>}
+        <div className="flex items-center gap-3">
+          <ActionButton type="submit" variant={approval ? "outline" : "primary"} busy={!!plan.busy} busyLabel="Creating the workspace…" disabled={!canPlan}>Plan</ActionButton>
+          <span className="text-[12px] text-mute">Ctrl+Enter</span>
+        </div>
+      </form>
+      {approving && found && (
+        <ApproveDialog project={repo!.name} found={found} busy={!!approve.busy} error={approve.error} onClose={() => setApproving(false)}
+          onApprove={() => void approve.run("approve", async () => {
+            try {
+              const next = await toolboxApi.approve(repo!.id, found.commandsHash);
+              setFound(next);
+              setApproving(false);
+            } catch (e) {
+              // Show what the file says now, so it is that which gets approved.
+              void toolboxApi.resolve(repo!.id).then(setFound, () => {});
+              throw e;
+            }
+          })} />
+      )}
+    </div>
+  );
+}
