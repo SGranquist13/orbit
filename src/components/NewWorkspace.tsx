@@ -14,6 +14,8 @@ import { useApp } from "../stores/app";
 import { useTargets } from "../stores/targets";
 import { REMOTE_NOTE } from "./TargetBadge";
 import { pickRepo } from "./Sidebar";
+import { runToolboxCommand } from "../lib/toolbox/actions";
+import { isToolboxCommand } from "../lib/toolbox/slash";
 import { askToTrust } from "./ProjectTrust";
 import { UNTRUSTED_NOTE } from "../lib/trust";
 import { AgentIcon, Button, IconButton, agentLabel, cn } from "./ui";
@@ -204,7 +206,23 @@ export function NewWorkspace() {
       "Task created. Orbit couldn’t clear the saved draft. Check New chat before submitting it again.");
   };
 
+  // A /toolbox command is the app's: no workspace is made and nothing goes to an agent.
+  const toolboxCommand = async () => {
+    if (!repoId || busy) return;
+    setBusy(true);
+    rememberProject(repoId);
+    const done = await runToolboxCommand(prompt, { id: "", repoId });
+    if (done && !done.ok) {
+      useApp.getState().setError(done.message);
+      setBusy(false);
+      return;
+    }
+    created();
+    close();
+  };
+
   const create = async () => {
+    if (isToolboxCommand(prompt)) return toolboxCommand();
     if (!repoId || untrusted || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || (!!after && !goalMode && !orchestrate && !prompt.trim())) return;
     if (remote && (orchestrate || goalMode || count > 1 || !!image || !!after)) {
       useApp.getState().setError(`${REMOTE_NOTE}: goals, orchestration, several attempts, screenshots and "start after" run on this PC only`);

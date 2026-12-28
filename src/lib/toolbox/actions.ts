@@ -52,6 +52,10 @@ export async function runToolboxCommand(text: string, ws: Pick<Workspace, "id" |
     const found = findRun(command.kind, sortedRuns(useToolbox.getState().runs), { repoId: ws.repoId, workspaceId: ws.id, run: command.run });
     if ("error" in found) return { ok: false, message: found.error };
     const { id } = found.run;
+    if (command.kind === "implement" && useToolbox.getState().planEdits[id]) {
+      useToolbox.getState().openRun(id);
+      return { ok: false, message: "The plan has unsaved edits. Save or discard them, then implement." };
+    }
     const ok = await useToolbox.getState().act(id, command.kind, () => (command.kind === "stop" ? toolboxApi.stop(id) : toolboxApi.implement(id)));
     if (!ok) return { ok: false, message: useToolbox.getState().errors[id] ?? "That run is busy." };
     if (command.kind === "implement") useToolbox.getState().openRun(id);

@@ -15,6 +15,7 @@ export function LibraryTab() {
   const editor = useToolbox((s) => s.editor);
   const [query, setQuery] = useState("");
   const [importing, setImporting] = useState(false);
+  const ask = useToolbox((s) => s.ask);
   useEffect(() => void useToolbox.getState().loadToolboxes(), []);
 
   const found = toolboxes?.filter((t) => t.name.toLowerCase().includes(query.trim().toLowerCase())) ?? [];
@@ -22,6 +23,12 @@ export function LibraryTab() {
     const generic = toolboxes?.find((t) => t.id === "builtin:generic") ?? toolboxes?.[0];
     if (generic) void useToolbox.getState().edit(copyOf(generic, "New toolbox"));
   };
+  useEffect(() => {
+    if (!ask || (ask === "new" && !toolboxes)) return;
+    useToolbox.setState({ ask: null });
+    if (ask === "new") create();
+    else setImporting(true);
+  }, [ask, toolboxes]);
   const group = (label: string, list: Toolbox[]) => list.length > 0 && (
     <section aria-label={label}>
       <h3 className="px-2 pb-1 pt-2 text-[12px] text-mute">{label}</h3>

@@ -25,6 +25,8 @@ interface ToolboxState {
   /** The run in the monitor; null shows the start form. */
   selectedRun: string | null;
   form: StartForm;
+  /** Something the palette asked the library to do once it is showing. */
+  ask: "new" | "import" | null;
   editor: Draft | null;
   planEdits: Record<string, PlanDraft | undefined>;
   /** The action in flight per run, so two places showing a run cannot both send it. */
@@ -36,7 +38,7 @@ interface ToolboxState {
   loadToolboxes: () => Promise<void>;
   openRun: (id: string | null) => void;
   openStart: (form?: Partial<StartForm>) => void;
-  openLibrary: () => void;
+  openLibrary: (ask?: "new" | "import") => void;
   act: (runId: string, label: string, work: () => Promise<unknown>) => Promise<boolean>;
   dismiss: (run: ToolboxRun) => Promise<void>;
   /** Opens a toolbox in the editor, asking first when that would lose edits. */
@@ -91,6 +93,7 @@ export const useToolbox = create<ToolboxState>((set, get) => ({
   tab: "Runs",
   selectedRun: null,
   form: { repoId: "", task: "", toolboxId: "" },
+  ask: null,
   editor: null,
   planEdits: {},
   busy: {},
@@ -137,8 +140,8 @@ export const useToolbox = create<ToolboxState>((set, get) => ({
     set((s) => ({ tab: "Runs", selectedRun: null, form: { ...s.form, ...form } }));
     useApp.getState().setView("toolbox");
   },
-  openLibrary: () => {
-    set({ tab: "Toolboxes" });
+  openLibrary: (ask) => {
+    set({ tab: "Toolboxes", ask: ask ?? null });
     useApp.getState().setView("toolbox");
   },
 

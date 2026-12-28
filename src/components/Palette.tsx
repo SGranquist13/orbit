@@ -1,4 +1,5 @@
 import { togglePin } from "./Sidebar";
+import { ToolboxCommands } from "./toolbox/PaletteItems";
 import { openPostmortem } from "./Postmortem";
 import { TranscriptSearch } from "./TranscriptSearch";
 import { shareRun } from "./ShareRun";
@@ -154,6 +155,7 @@ export function Palette() {
               <Command.Item className={item} value="Clear selection (bulk)" onSelect={run(() => useApp.getState().clearBulk())}>Clear selection</Command.Item>
             </Command.Group>
           )}
+          <ToolboxCommands className={heading} item={item} run={run} />
           <Command.Group heading="Orchestration" className={heading}>
             <Command.Item className={item} onSelect={run(() => useApp.getState().openNewOrchestration())}>Orchestrate a task...</Command.Item>
             {orchestration?.status === "proposed" && <Command.Item className={item} onSelect={run(() => prAct(() => orchestratorApi.start(orchestration.id)))}>Start orchestration</Command.Item>}
