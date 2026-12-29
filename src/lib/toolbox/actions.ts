@@ -4,6 +4,7 @@ import { useApp } from "../../stores/app";
 import { sortedRuns, useToolbox } from "../../stores/toolbox";
 import { askToTrust } from "../../components/ProjectTrust";
 import { errorDetail } from "../actionErrors";
+import { signedOutAgent } from "../signin";
 import { findProfile, findRun, parseToolbox, shortId } from "./slash";
 
 /** `ok` means the text was dealt with and can leave the box; the message says what happened. */
@@ -34,7 +35,17 @@ async function plan(repoId: string, task: string, profile: string | null): Promi
     if (!(await form())) return kept;
     return { ok: true, message: found.problem ?? "Review the project's toolbox to plan this task." };
   }
-  const run = await toolboxApi.plan(repoId, task, toolboxId || null);
+  let run;
+  try {
+    run = await toolboxApi.plan(repoId, task, toolboxId || null);
+  } catch (e) {
+    const refusal = errorDetail(e);
+    if (!signedOutAgent(refusal)) throw e;
+    // New run has the way back in: sign in, try again or run anyway.
+    if (!(await form())) return { ok: false, message: `${refusal} New run keeps the task you were writing. Sign in under Settings > Agents, then send this again.` };
+    useToolbox.setState({ planError: refusal });
+    return { ok: true, message: `${refusal} Your task is in New run.` };
+  }
   useToolbox.setState((s) => ({ runs: s.runs[run.id] ? s.runs : { ...s.runs, [run.id]: run } }));
   useToolbox.getState().openRun(run.id);
   return { ok: true, message: `Planning run ${shortId(run.id)}.` };
@@ -59,7 +70,12 @@ export async function runToolboxCommand(text: string, ws: Pick<Workspace, "id" |
       return { ok: false, message: "The plan has unsaved edits. Save or discard them, then implement." };
     }
     const ok = await useToolbox.getState().act(id, command.kind, () => (command.kind === "stop" ? toolboxApi.stop(id) : toolboxApi.implement(id)));
-    if (!ok) return { ok: false, message: useToolbox.getState().errors[id] ?? "That run is busy." };
+    if (!ok) {
+      const why = useToolbox.getState().errors[id];
+      // The plan has the way back in.
+      if (signedOutAgent(why)) useToolbox.getState().openRun(id);
+      return { ok: false, message: why ?? "That run is busy." };
+    }
     if (command.kind === "implement") useToolbox.getState().openRun(id);
     return { ok: true, message: command.kind === "stop" ? `Stopped run ${shortId(id)}.` : `Implementing run ${shortId(id)}.` };
   } catch (e) {

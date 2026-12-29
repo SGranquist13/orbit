@@ -97,7 +97,7 @@ export function PlanPanel({ run }: { run: ToolboxRun }) {
     // Anything typed while it saved is still unsaved, so the editor stays open with it.
     if (useToolbox.getState().planEdits[run.id] === draft) setDraft(undefined);
   };
-  const implement = () => void useToolbox.getState().act(run.id, "implement", () => toolboxApi.implement(run.id));
+  const implement = (anyway?: boolean) => void useToolbox.getState().act(run.id, "implement", () => toolboxApi.implement(run.id, anyway));
   const signIn = signedOutAgent(error);
   const editing = waiting && !!draft;
 
@@ -136,7 +136,7 @@ export function PlanPanel({ run }: { run: ToolboxRun }) {
       {body}
       {error && <Problem>{error}</Problem>}
       <StillToCome run={run} />
-      {signIn && <SignInNotice agent={signIn} onRetry={implement} />}
+      {signIn && <SignInNotice agent={signIn} onRetry={() => implement()} onAnyway={() => implement(true)} />}
       <div className="sticky bottom-0 -mx-3 -mb-3 flex flex-wrap items-center gap-2 rounded-b-md border-t border-line bg-panel px-3 py-2">
         {editing ? (
           <>
@@ -145,7 +145,7 @@ export function PlanPanel({ run }: { run: ToolboxRun }) {
             {changed && <span className="text-[12px] text-mute">Save before you implement.</span>}
           </>
         ) : (
-          <ActionButton variant="primary" busy={busy === "implement"} busyLabel="Starting…" disabled={!!busy} onClick={implement}>Implement plan</ActionButton>
+          <ActionButton variant="primary" busy={busy === "implement"} busyLabel="Starting…" disabled={!!busy} onClick={() => implement()}>Implement plan</ActionButton>
         )}
       </div>
     </section>

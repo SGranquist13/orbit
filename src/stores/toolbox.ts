@@ -48,7 +48,7 @@ interface ToolboxState {
   openRun: (id: string | null) => void;
   /** Shows the form. False when the user kept a task they had started writing. */
   openStart: (form?: Partial<StartForm>) => Promise<boolean>;
-  startPlan: (repoId: string, task: string, toolboxId: string | null, options?: RunOptions | null) => Promise<void>;
+  startPlan: (repoId: string, task: string, toolboxId: string | null, options?: RunOptions | null, anyway?: boolean) => Promise<void>;
   openLibrary: (ask?: "new" | "import") => void;
   act: (runId: string, label: string, work: () => Promise<unknown>) => Promise<boolean>;
   dismiss: (run: ToolboxRun) => Promise<void>;
@@ -159,12 +159,12 @@ export const useToolbox = create<ToolboxState>((set, get) => ({
     return !keep;
   },
 
-  startPlan: async (repoId, task, toolboxId, options) => {
+  startPlan: async (repoId, task, toolboxId, options, anyway) => {
     if (get().planning) return;
     const typed = get().form.task;
     set({ planning: true, planError: "" });
     try {
-      const run = await toolboxApi.plan(repoId, task, toolboxId, options);
+      const run = await toolboxApi.plan(repoId, task, toolboxId, options, anyway);
       // Shown only if the user is still waiting on the form; wherever else they went, they stay.
       const app = useApp.getState();
       const waiting = app.view === "toolbox" && !app.newWorkspaceOpen && get().tab === "Runs" && get().selectedRun === null;

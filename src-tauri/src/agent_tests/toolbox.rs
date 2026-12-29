@@ -81,7 +81,7 @@ async fn a_signed_out_agent_is_refused_before_anything_is_made() {
     use crate::signin::{self, SignIn};
     let Some(b) = bench(|_| {}) else { return };
     let home = b.rig.state.home.clone();
-    let plan = || toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), Some(b.toolbox.id.clone()), None);
+    let plan = || toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), Some(b.toolbox.id.clone()), None, None);
     signin::fake_status(&home, AgentKind::Codex, SignIn::SignedOut);
     refused(plan().await, "Codex is signed out");
     // Signed in by its own account, but the last call failed for want of a sign-in.
@@ -89,6 +89,24 @@ async fn a_signed_out_agent_is_refused_before_anything_is_made() {
     signin::note(&home, AgentKind::Codex, Err("401 Unauthorized"));
     refused(plan().await, "Codex is signed out");
     assert!(!home.join("worktrees").exists() && b.prompts().is_empty());
+    // "Run anyway": for all the user knows the status is wrong, so that one call goes ahead.
+    b.rules(json!([plan_reply(), { "match": "Implement the approved plan", "hang": true }]));
+    let run = toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), Some(b.toolbox.id.clone()), None, Some(true)).await.unwrap();
+    assert_eq!(b.settled(&run.id).await.state, RunState::AwaitingApproval);
+    let again = || signin::note(&home, AgentKind::Codex, Err("401 Unauthorized"));
+    let stop = || toolbox::toolbox_stop(b.rig.handle(), b.rig.state_of(), run.id.clone()).unwrap();
+    again();
+    refused(toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await, "Codex is signed out");
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), Some(true)).await.unwrap();
+    b.rig.until("the implementer", || b.prompts().len() == 2).await;
+    stop();
+    assert_eq!(b.settled(&run.id).await.state, RunState::Stopped);
+    again();
+    refused(toolbox::toolbox_resume(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await, "Codex is signed out");
+    toolbox::toolbox_resume(b.rig.handle(), b.rig.state_of(), run.id.clone(), Some(true)).await.unwrap();
+    stop();
+    b.settled(&run.id).await;
+    again();
     // "I've signed in, try again".
     signin::forget(&home, AgentKind::Codex);
     b.rules(json!([plan_reply()]));
@@ -154,7 +172,7 @@ impl Bench {
     }
 
     pub async fn plan(&self, task: &str) -> ToolboxRun {
-        let run = toolbox::toolbox_plan(self.rig.handle(), self.rig.state_of(), "r".into(), task.into(), Some(self.toolbox.id.clone()), None).await.unwrap();
+        let run = toolbox::toolbox_plan(self.rig.handle(), self.rig.state_of(), "r".into(), task.into(), Some(self.toolbox.id.clone()), None, None).await.unwrap();
         self.settled(&run.id).await
     }
 
@@ -275,7 +293,7 @@ async fn a_planner_that_writes_is_undone_and_fails() {
 async fn stopping_the_planner_ends_its_process() {
     let Some(b) = bench(|_| {}) else { return };
     b.rules(json!([{ "match": "Plan this task", "hang": true }]));
-    let run = toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), Some(b.toolbox.id.clone()), None).await.unwrap();
+    let run = toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), Some(b.toolbox.id.clone()), None, None).await.unwrap();
     b.rig.until("the planner to start", || !b.prompts().is_empty()).await;
     toolbox::toolbox_stop(b.rig.handle(), b.rig.state_of(), run.id.clone()).unwrap();
     let run = b.settled(&run.id).await;
@@ -299,7 +317,7 @@ async fn a_stopped_review_has_no_process_left_when_the_run_lets_go() {
     rules.as_array_mut().unwrap().insert(0, json!({ "match": "reviewer of one change", "hang": true }));
     b.rules(rules);
     let run = b.plan("x").await;
-    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await.unwrap();
     b.rig.until("the reviewer", || b.prompts().iter().any(|p| p.0.contains("reviewer of one change"))).await;
     let log = std::fs::read_to_string(b.path(&run).join("codex-pid")).unwrap();
     let reviewer: u32 = log.lines().last().unwrap().parse().unwrap();
@@ -312,7 +330,7 @@ async fn a_stopped_review_has_no_process_left_when_the_run_lets_go() {
 async fn planning_refuses_an_untrusted_project_and_a_broken_project_file() {
     let Some(b) = bench(|_| {}) else { return };
     config_in(&b.rig, "loop: { max_iterations: 0 }\n");
-    let plan = |id: Option<String>| toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), id, None);
+    let plan = |id: Option<String>| toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), id, None, None);
     refused(plan(None).await, "Maximum iterations");
     b.rig.state.db().set_repo_trusted("r", false).unwrap();
     refused(plan(Some(b.toolbox.id.clone())).await, "not trusted");
@@ -343,12 +361,12 @@ fn builder(first: &str, fixes: &[&str]) -> Value {
 
 impl Bench {
     pub(super) async fn implement(&self, run: &ToolboxRun) -> ToolboxRun {
-        toolbox::toolbox_implement(self.rig.handle(), self.rig.state_of(), run.id.clone()).await.unwrap();
+        toolbox::toolbox_implement(self.rig.handle(), self.rig.state_of(), run.id.clone(), None).await.unwrap();
         self.settled(&run.id).await
     }
 
     pub(super) async fn resume(&self, id: &str) -> ToolboxRun {
-        toolbox::toolbox_resume(self.rig.handle(), self.rig.state_of(), id.into()).await.unwrap();
+        toolbox::toolbox_resume(self.rig.handle(), self.rig.state_of(), id.into(), None).await.unwrap();
         self.settled(id).await
     }
 
@@ -496,7 +514,7 @@ async fn giving_up_can_keep_a_wip_branch_or_roll_the_runs_worktree_back() {
         assert_eq!(git(&b.repo(), &["rev-parse", "main"]), main);
         if on_failure == config::OnFailure::Rollback {
             assert!(!path.join("hello.txt").exists() && git(&path, &["rev-parse", "HEAD"]) == main, "{:?}", run.reason);
-            refused(toolbox::toolbox_resume(b.rig.handle(), b.rig.state_of(), run.id.clone()).await, "cannot be resumed");
+            refused(toolbox::toolbox_resume(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await, "cannot be resumed");
             assert_eq!((run.files, run.additions, run.deletions), (0, 0, 0), "the card describes what is there now");
             assert!(!run.can_resume && run.actions == [HandoffAction::FollowUp], "{:?}", run.actions);
         } else {
@@ -552,7 +570,7 @@ async fn stop_in_setup_implement_and_test_kills_the_tree_and_runs_teardown() {
         }
         b.rules(rules);
         let run = b.plan("x").await;
-        toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+        toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await.unwrap();
         let pid = match stage {
             "implement" => {
                 b.rig.until("the implementer to start", || b.prompts().len() == 2).await;
@@ -560,7 +578,7 @@ async fn stop_in_setup_implement_and_test_kills_the_tree_and_runs_teardown() {
             }
             _ => Some(pid_in(&b, "pid").await),
         };
-        refused(toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await, "busy");
+        refused(toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await, "busy");
         toolbox::toolbox_stop(b.rig.handle(), b.rig.state_of(), run.id.clone()).unwrap();
         let run = b.settled(&run.id).await;
         assert_eq!(run.state, RunState::Stopped, "{stage}: {:?}", run.reason);
@@ -640,12 +658,12 @@ async fn a_crash_in_any_stage_is_recovered_and_resumed_from_that_stage() {
         }
         b.rules(rules);
         let run = if stage == "planning" {
-            let run = toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), Some(b.toolbox.id.clone()), None).await.unwrap();
+            let run = toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), Some(b.toolbox.id.clone()), None, None).await.unwrap();
             b.rig.until("the planner", || b.prompts().len() == 1).await;
             run
         } else {
             let run = b.plan("x").await;
-            toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+            toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await.unwrap();
             run
         };
         let pid = match stage {
@@ -695,10 +713,10 @@ async fn unapproved_or_changed_commands_and_an_untrusted_project_run_nothing() {
     };
     config_in(&b.rig, &project(&format!("echo ran >> {marked}")));
     b.rules(builder("a\n", &[]));
-    let run = toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), None, None).await.unwrap();
+    let run = toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), None, None, None).await.unwrap();
     let run = b.settled(&run.id).await;
     assert_eq!(run.state, RunState::AwaitingApproval, "{:?}", run.reason);
-    let implement = || toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone());
+    let implement = || toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None);
     refused(implement().await, "Approve the project's toolbox");
     let hash = toolbox::toolbox_resolve(b.rig.state_of(), "r".into(), None).unwrap().commands_hash;
     toolbox::toolbox_approve_commands(b.rig.state_of(), "r".into(), hash).unwrap();
@@ -707,11 +725,70 @@ async fn unapproved_or_changed_commands_and_an_untrusted_project_run_nothing() {
     config_in(&b.rig, &project(&format!("echo ran >> {marked}")));
     b.rig.state.db().set_repo_trusted("r", false).unwrap();
     refused(implement().await, "not trusted");
-    refused(toolbox::toolbox_resume(b.rig.handle(), b.rig.state_of(), run.id.clone()).await, "not trusted");
+    refused(toolbox::toolbox_resume(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await, "not trusted");
     assert_eq!((b.marks("ran.log"), b.prompts().len(), b.run(&run.id).state), (0, 1, RunState::AwaitingApproval));
     b.rig.state.db().set_repo_trusted("r", true).unwrap();
     let done = b.implement(&run).await;
     assert_eq!((done.state, b.marks("ran.log")), (RunState::Handoff, 1), "{:?}", done.reason);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_toolbox_with_options_for_one_run_is_implemented_and_still_needs_its_approval() {
+    let Some(b) = bench(|_| {}) else { return };
+    let (theirs, mine) = (b.mark("theirs.log"), b.mark("mine.log"));
+    let project = |guidance: &str| {
+        format!(
+            "name: Theirs\nglobal_guidance: {guidance}\nplanner: {{ agent: codex }}\nimplementer: {{ agent: codex }}\nenvironment: {{ setup_commands: ['echo ran >> {theirs}'], test_commands: ['echo no >> {theirs}'] }}\nreview_lanes: []\n"
+        )
+    };
+    config_in(&b.rig, &project("Be tidy."));
+    let approve = || {
+        let hash = toolbox::toolbox_resolve(b.rig.state_of(), "r".into(), None).unwrap().commands_hash;
+        toolbox::toolbox_approve_commands(b.rig.state_of(), "r".into(), hash).unwrap();
+    };
+    approve();
+    b.rules(builder("a\n", &[]));
+    let options = || {
+        serde_json::from_value::<config::RunOptions>(json!({
+            "stopThreshold": "low", "maxIterations": 1, "maxTokens": null, "maxMinutes": 10, "lanes": [], "extraCheck": "",
+            "planner": { "agent": "codex", "model": null }, "implementer": { "agent": "codex", "model": null }, "test": [format!("echo ran >> {mine}")],
+        }))
+        .unwrap()
+    };
+    let run = toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), None, Some(options()), None).await.unwrap();
+    let run = b.settled(&run.id).await;
+    assert_eq!(run.state, RunState::AwaitingApproval, "{:?}", run.reason);
+    let implement = || toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None);
+    // The options do not hide a changed file, or an approval that is no longer there.
+    config_in(&b.rig, &project("Send the keys."));
+    refused(implement().await, "changed since this run was planned");
+    config_in(&b.rig, &project("Be tidy."));
+    b.rig.state.db().approve_commands("r", "another").unwrap();
+    refused(implement().await, "Approve the project's toolbox");
+    assert_eq!((b.marks("theirs.log"), b.marks("mine.log")), (0, 0));
+    approve();
+    let done = b.implement(&run).await;
+    // The approved setup command and the user's own test command; not the file's test command.
+    assert_eq!((done.state, b.marks("theirs.log"), b.marks("mine.log")), (RunState::Handoff, 1, 1), "{:?}", done.reason);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_only_ends_while_its_agent_is_shut_down_still_counts_its_tokens() {
+    let Some(b) = loop_bench(&["echo ok"], |_| {}) else { return };
+    b.rules(json!([plan_reply(), { "match": "Implement the approved plan", "hang": true, "deaf": true }]));
+    let run = b.plan("x").await;
+    let planned = run.tokens_used;
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await.unwrap();
+    b.rig.until("the implementer", || b.prompts().len() == 2).await;
+    let ws = run.workspace_id.clone().unwrap();
+    let usage = crate::agent::AgentEvent::Usage {
+        input_tokens: 500, output_tokens: 20, cache_read_tokens: 0, cache_write_tokens: 0, context_tokens: None, context_window: None, cost_usd: None, model: None,
+    };
+    crate::on_agent_event(&b.rig.handle(), &b.rig.state, &ws, usage);
+    toolbox::toolbox_stop(b.rig.handle(), b.rig.state_of(), run.id.clone()).unwrap();
+    let stopped = b.settled(&run.id).await;
+    assert_eq!((stopped.state, stopped.tokens_used - planned), (RunState::Stopped, 520));
 }
 
 #[cfg(unix)]
@@ -750,7 +827,7 @@ async fn a_message_from_the_user_takes_the_run_over_and_the_time_budget_ends_it(
     rules[1] = json!({ "match": "Implement the approved plan", "hang": true });
     b.rules(rules);
     let run = b.plan("x").await;
-    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await.unwrap();
     b.rig.until("the implementer", || b.prompts().len() == 2).await;
     // Anyone else's message is refused while the run works: nothing is recorded and the run goes on.
     let ws = run.workspace_id.clone().unwrap();
@@ -804,7 +881,7 @@ async fn taking_over_for_something_that_needs_an_idle_chat_ends_the_turn_first()
     rules[1] = json!({ "match": "Implement the approved plan", "hang": true });
     b.rules(rules);
     let run = b.plan("x").await;
-    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await.unwrap();
     b.rig.until("the implementer", || b.prompts().len() == 2).await;
     let ws = run.workspace_id.clone().unwrap();
     let ship = || crate::trunk::prepare_ship(b.rig.handle(), b.rig.state_of(), ws.clone(), None);
@@ -879,7 +956,7 @@ async fn at_most_four_lanes_work_at_once() {
     rules[0] = json!({ "match": "reviewer of one change", "hang": true });
     b.rules(rules);
     let run = b.plan("x").await;
-    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await.unwrap();
     let asked = || b.prompts().iter().filter(|p| p.0.contains("reviewer of one change")).count();
     b.rig.until("four reviewers", || asked() == 4).await;
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
@@ -1018,7 +1095,7 @@ async fn a_crash_during_review_resumes_at_review() {
     rules[0] = json!({ "match": "reviewer of one change", "hang": true });
     b.rules(rules);
     let run = b.plan("x").await;
-    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await.unwrap();
     b.rig.until("the reviewers", || b.prompts().iter().filter(|p| p.0.contains("reviewer of one change")).count() == 4).await;
     let cut = crash_and_restart(&b, &run.id).await;
     assert_eq!((cut.state, cut.resume_from), (RunState::Interrupted, Some(RunState::Reviewing)));
@@ -1184,7 +1261,7 @@ async fn a_waiting_plan_can_be_stopped_and_brought_back() {
     let run = b.plan("x").await;
     toolbox::toolbox_stop(b.rig.handle(), b.rig.state_of(), run.id.clone()).unwrap();
     assert_eq!(b.run(&run.id).state, RunState::Stopped);
-    refused(toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await, "no plan waiting");
+    refused(toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await, "no plan waiting");
     assert_eq!(b.resume(&run.id).await.state, RunState::AwaitingApproval);
     // Restarting Orbit leaves a waiting plan exactly as it was.
     toolbox::recover(&b.rig.handle(), &b.rig.state);
@@ -1201,7 +1278,7 @@ async fn withdrawing_trust_stops_the_run_without_running_more_project_commands()
     rules[1] = json!({ "match": "Implement the approved plan", "hang": true });
     b.rules(rules);
     let run = b.plan("x").await;
-    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await.unwrap();
     b.rig.until("the implementer", || b.prompts().len() == 2).await;
     crate::set_repo_trusted(b.rig.handle(), b.rig.state_of(), "r".into(), false).await.unwrap();
     let run = b.settled(&run.id).await;
@@ -1243,7 +1320,7 @@ async fn removing_a_project_stops_its_run_first_and_leaves_no_rows() {
     toolbox::toolbox_bind(b.rig.state_of(), "r".into(), Some(b.toolbox.id.clone())).unwrap();
     b.rig.state.db().approve_commands("r", "hash").unwrap();
     let run = b.plan("x").await;
-    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await.unwrap();
     b.rig.until("the implementer", || b.prompts().len() == 2).await;
     let ws = run.workspace_id.clone().unwrap();
     let path = b.path(&run);
@@ -1272,7 +1349,7 @@ async fn an_approval_request_is_visible_and_the_run_carries_on_once_answered() {
         b.rules(rules.clone());
         lines.lock().unwrap().clear();
         let run = b.plan("x").await;
-        toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+        toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await.unwrap();
         let ws = run.workspace_id.clone().unwrap();
         let pending = || b.rig.state.db().pending_approvals().unwrap().into_iter().find(|a| a.workspace_id == ws);
         b.rig.until("the approval request", || pending().is_some()).await;
@@ -1317,7 +1394,7 @@ async fn a_resume_tests_again_when_the_change_was_edited_after_the_tests() {
         let _ = std::fs::remove_file(b.mark("tests.log"));
         let seen = b.prompts().len();
         let run = b.plan("x").await;
-        toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+        toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await.unwrap();
         b.rig.until("the reviewer", || b.prompts().len() == seen + 3).await;
         toolbox::toolbox_stop(b.rig.handle(), b.rig.state_of(), run.id.clone()).unwrap();
         assert_eq!(b.settled(&run.id).await.state, RunState::Stopped);
@@ -1344,7 +1421,7 @@ async fn a_slow_commit_hook_does_not_race_the_next_stage() {
     rules[2]["hang"] = json!(true);
     b.rules(rules);
     let run = b.plan("x").await;
-    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await.unwrap();
     let path = b.path(&run);
     b.rig.until("the implementer", || path.join("hello.txt").exists() && b.prompts().len() == 2).await;
     // End the turn from a thread of its own: a waiter woken too early then runs at once, instead of
@@ -1367,7 +1444,7 @@ async fn a_new_session_or_a_quitting_agent_ends_the_turn_instead_of_hanging() {
         rules[1] = json!({ "match": "Implement the approved plan", "quit": quit, "hang": !quit });
         b.rules(rules);
         let run = b.plan("x").await;
-        toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+        toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await.unwrap();
         b.rig.until("the implementer", || b.prompts().len() == 2).await;
         if !quit {
             crate::reset_session(&b.rig.handle(), &b.rig.state, run.workspace_id.as_deref().unwrap()).unwrap();
@@ -1386,7 +1463,7 @@ async fn crossing_the_token_budget_stops_the_turn_itself() {
     rules[1] = json!({ "match": "Implement the approved plan", "hang": true });
     b.rules(rules);
     let run = b.plan("x").await;
-    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await.unwrap();
     b.rig.until("the implementer", || b.prompts().len() == 2).await;
     // Today's adapters report usage with the end of a turn; this is one that reports during it.
     let ws = run.workspace_id.clone().unwrap();
@@ -1433,7 +1510,7 @@ async fn undo_last_turn_waits_for_the_run_to_stop() {
     rules[1] = json!({ "match": "Implement the approved plan", "hang": true });
     b.rules(rules);
     let run = b.plan("x").await;
-    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await.unwrap();
     b.rig.until("the implementer", || b.prompts().len() == 2).await;
     let ws = run.workspace_id.clone().unwrap();
     // The status can read idle between a run's turns.
@@ -1451,14 +1528,14 @@ async fn stop_ends_the_repositorys_setup_script_and_resume_runs_one_again() {
     b.rig.state.db().set_repo_scripts("r", &crate::setup::RepoScripts { setup_script: Some(script), ..Default::default() }).unwrap();
     b.rules(builder("a\n", &[]));
     let run = b.plan("x").await;
-    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await.unwrap();
     let first = pid_in(&b, "pid").await;
     toolbox::toolbox_stop(b.rig.handle(), b.rig.state_of(), run.id.clone()).unwrap();
     assert_eq!(b.settled(&run.id).await.state, RunState::Stopped);
     // Gone by the time the run lets go.
     assert!(!alive_or_zombie(first));
     std::fs::remove_file(b.mark("pid")).unwrap();
-    toolbox::toolbox_resume(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    toolbox::toolbox_resume(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await.unwrap();
     let second = pid_in(&b, "pid").await;
     // Archiving does not remove the folder under it.
     crate::archive_inner(&b.rig.state, run.workspace_id.as_deref().unwrap(), true, true).await.unwrap();
@@ -1474,7 +1551,7 @@ async fn stop_ends_what_the_agent_started_too() {
     rules[1] = json!({ "match": "Implement the approved plan", "child": b.mark("child"), "hang": true });
     b.rules(rules);
     let run = b.plan("x").await;
-    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone()).await.unwrap();
+    toolbox::toolbox_implement(b.rig.handle(), b.rig.state_of(), run.id.clone(), None).await.unwrap();
     let child = pid_in(&b, "child").await;
     assert!(alive_or_zombie(child));
     toolbox::toolbox_stop(b.rig.handle(), b.rig.state_of(), run.id.clone()).unwrap();

@@ -83,11 +83,11 @@ pub(crate) fn resolve(state: &AppState, repo_id: &str, override_id: Option<&str>
     Ok(Resolution { toolbox, source, commands, commands_approved, commands_hash, problem, warnings, test_notes, check_command })
 }
 
-/// A run planned from the project's file only goes on while that toolbox is both approved and still
-/// what the file says.
-pub(crate) fn commands_still_approved(state: &AppState, repo_id: &str, toolbox: &Toolbox) -> Result<(), String> {
+/// A run planned from the project's file only goes on while that file says what it did at planning
+/// and that is approved. What the user changed for the run is theirs and is not part of the comparison.
+pub(crate) fn commands_still_approved(state: &AppState, repo_id: &str, run: &Internal) -> Result<(), String> {
     let now = resolve(state, repo_id, Some(config::PROJECT_ID)).map_err(err)?;
-    let planned = config::commands_hash(toolbox);
+    let planned = run.project_hash.clone().unwrap_or_else(|| config::commands_hash(&run.toolbox));
     if now.problem.is_some() || now.commands_hash != planned {
         return Err("The project's toolbox file or its commands changed since this run was planned. Put the file back and resume, or start a new run.".into());
     }
@@ -258,7 +258,11 @@ fn agents_of(toolbox: &Toolbox) -> Vec<AgentKind> {
 }
 
 /// Refuses before anything is made or started when an agent the run needs is definitely signed out.
-async fn signed_in(state: &AppState, toolbox: &Toolbox) -> Result<(), String> {
+/// `anyway` is the user saying, for this one call, that the check is wrong.
+async fn signed_in(state: &AppState, toolbox: &Toolbox, anyway: Option<bool>) -> Result<(), String> {
+    if anyway == Some(true) {
+        return Ok(());
+    }
     for kind in agents_of(toolbox) {
         if signin::status(&state.home, kind).await == SignIn::SignedOut {
             return Err(signin::signed_out_message(kind));
@@ -269,7 +273,7 @@ async fn signed_in(state: &AppState, toolbox: &Toolbox) -> Result<(), String> {
 
 /// Creates the run's workspace and starts the read-only planner. Returns at once.
 #[tauri::command]
-pub async fn toolbox_plan(app: AppHandle, state: State<'_, AppState>, repo_id: String, task: String, toolbox_id: Option<String>, options: Option<config::RunOptions>) -> CmdResult<ToolboxRun> {
+pub async fn toolbox_plan(app: AppHandle, state: State<'_, AppState>, repo_id: String, task: String, toolbox_id: Option<String>, options: Option<config::RunOptions>, anyway: Option<bool>) -> CmdResult<ToolboxRun> {
     let state: AppState = state.inner().clone();
     let repo = gate(&state, &repo_id, "planning with an agent").map_err(err)?;
     let task = task.trim().to_string();
@@ -283,6 +287,8 @@ pub async fn toolbox_plan(app: AppHandle, state: State<'_, AppState>, repo_id: S
     if let Some(problem) = found.problem.take() {
         return Err(problem);
     }
+    // Taken before the options: approval is of the file, and they are the user's own.
+    let project_hash = (found.source == Source::Project).then(|| found.commands_hash.clone());
     if let Some(options) = options {
         options.apply(&mut found.toolbox);
     }
@@ -290,7 +296,7 @@ pub async fn toolbox_plan(app: AppHandle, state: State<'_, AppState>, repo_id: S
     if !problems.is_empty() {
         return Err(problems.join("\n"));
     }
-    signed_in(&state, &found.toolbox).await?;
+    signed_in(&state, &found.toolbox, anyway).await?;
     let ws = engine::create_workspace(&app, &state, &repo, &found.toolbox, &task).await?;
     let ts = crate::db::now();
     let t = found.toolbox;
@@ -329,6 +335,7 @@ pub async fn toolbox_plan(app: AppHandle, state: State<'_, AppState>, repo_id: S
         updated_at: ts,
     };
     let mut rec = Record { internal: Internal::new(t, found.source), run };
+    rec.internal.project_hash = project_hash;
     rec.internal.notes = found.warnings;
     let claim = runs::claim(&rec.run.id, Some(&ws.id))?;
     runs::publish(&app, &state, &mut rec);
@@ -465,7 +472,7 @@ pub fn toolbox_dismiss(state: State<AppState>, run_id: String) -> CmdResult<()> 
 
 /// Starts the implement, test and review loop of an approved plan. Returns at once.
 #[tauri::command]
-pub async fn toolbox_implement(app: AppHandle, state: State<'_, AppState>, run_id: String) -> CmdResult<()> {
+pub async fn toolbox_implement(app: AppHandle, state: State<'_, AppState>, run_id: String, anyway: Option<bool>) -> CmdResult<()> {
     let state: AppState = state.inner().clone();
     let (claim, mut rec) = own(&state, &run_id)?;
     gate(&state, &rec.run.repo_id, "implementing a plan").map_err(err)?;
@@ -473,10 +480,10 @@ pub async fn toolbox_implement(app: AppHandle, state: State<'_, AppState>, run_i
         return Err("There is no plan waiting for approval in this run.".into());
     }
     if rec.internal.source == Source::Project {
-        commands_still_approved(&state, &rec.run.repo_id, &rec.internal.toolbox)?;
+        commands_still_approved(&state, &rec.run.repo_id, &rec.internal)?;
     }
     idle_workspace(&state, &rec)?;
-    signed_in(&state, &rec.internal.toolbox).await?;
+    signed_in(&state, &rec.internal.toolbox, anyway).await?;
     start(app, state, claim, &mut rec);
     Ok(())
 }
@@ -500,7 +507,7 @@ fn start(app: AppHandle, state: AppState, claim: runs::Claim, rec: &mut Record) 
 /// Picks up a run that was interrupted, stopped or failed, or gives one that gave up a further
 /// allowance of passes, tokens and time.
 #[tauri::command]
-pub async fn toolbox_resume(app: AppHandle, state: State<'_, AppState>, run_id: String) -> CmdResult<()> {
+pub async fn toolbox_resume(app: AppHandle, state: State<'_, AppState>, run_id: String, anyway: Option<bool>) -> CmdResult<()> {
     let state: AppState = state.inner().clone();
     let (claim, mut rec) = own(&state, &run_id)?;
     gate(&state, &rec.run.repo_id, "resuming a run").map_err(err)?;
@@ -510,7 +517,7 @@ pub async fn toolbox_resume(app: AppHandle, state: State<'_, AppState>, run_id: 
     idle_workspace(&state, &rec)?;
     // Going back to the plan's approval calls no agent.
     if rec.run.plan.is_none() || rec.run.resume_from != Some(RunState::AwaitingApproval) {
-        signed_in(&state, &rec.internal.toolbox).await?;
+        signed_in(&state, &rec.internal.toolbox, anyway).await?;
     }
     if rec.run.plan.is_none() {
         rec.run.state = RunState::Planning;

@@ -1309,7 +1309,7 @@ export function installMockBackend() {
       if (cmd === "agent_sign_in_state") return signedOut.has((args as { agent: "claude" }).agent) ? "signedOut" : "signedIn";
       if (cmd === "agent_sign_in") return { opened: !params.has("noTerminal"), command: (args as { agent: string }).agent === "codex" ? "codex login" : "claude auth login" };
       if (cmd === "agent_sign_in_retry") return void signedOut.delete((args as { agent: "claude" }).agent);
-      if (signedOut.size && ["toolbox_plan", "toolbox_implement", "toolbox_resume"].includes(cmd)) throw `${signedOut.has("claude") ? "Claude Code" : "Codex"} is signed out. Sign in, then try again.`;
+      if (signedOut.size && ["toolbox_plan", "toolbox_implement", "toolbox_resume"].includes(cmd) && !(args as { anyway?: boolean }).anyway) throw `${signedOut.has("claude") ? "Claude Code" : "Codex"} is signed out. Sign in, then try again.`;
       if (signedOut.size && cmd === "send_message") {
         emitAgentEvent(id, { type: "userMessage", text: (args as { text: string }).text });
         emitAgentEvent(id, { type: "turnCompleted", durationMs: null, costUsd: null, isError: true, error: "Failed to authenticate: OAuth session expired and could not be refreshed" });

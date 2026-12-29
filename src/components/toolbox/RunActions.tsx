@@ -130,7 +130,9 @@ export function RunCard({ run, detail }: { run: ToolboxRun; detail?: boolean }) 
   const count = findings.reduce((n, g) => n + g.items.length, 0);
   const flat = findings.flatMap((g) => g.items);
   const reviewed = run.lanes.length > 0;
-  const signIn = signedOutAgent(error) ?? run.signIn;
+  const refused = signedOutAgent(error);
+  const signIn = refused ?? run.signIn;
+  const resume = (anyway?: boolean) => useToolbox.getState().act(run.id, "resume", () => toolboxApi.resume(run.id, anyway));
   return (
     <section aria-label="Run result" data-run-card={run.state} className="space-y-2.5 rounded-md border border-line-strong bg-panel p-3 text-[13px]">
       <div className="flex flex-wrap items-baseline gap-x-3">
@@ -161,7 +163,7 @@ export function RunCard({ run, detail }: { run: ToolboxRun; detail?: boolean }) 
       {next[run.state] && <p className="text-[12px] text-mute">{run.state === "escaped" && !run.canResume ? ROLLED_BACK : next[run.state]}</p>}
       {!hasWorkspace && run.state !== "complete" && <p className="text-[12px] text-warn">The run's workspace was archived or removed, so it cannot be resumed or finished here.</p>}
       {error && <Problem>{error}</Problem>}
-      {signIn && run.canResume && <SignInNotice agent={signIn} onRetry={() => useToolbox.getState().act(run.id, "resume", () => toolboxApi.resume(run.id))} />}
+      {signIn && run.canResume && <SignInNotice agent={signIn} onRetry={() => resume()} onAnyway={refused ? () => resume(true) : undefined} />}
       <Actions run={run} />
       {/* An unfinished run already has this in the bar above the chat. */}
       {detail && run.state === "complete" && <Button className={quiet} onClick={() => useToolbox.getState().openRun(run.id)}>Open run</Button>}

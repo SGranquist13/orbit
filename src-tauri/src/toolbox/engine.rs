@@ -371,6 +371,7 @@ pub async fn turn(cx: &mut Ctx, rec: &mut Record, message: Message) -> Stage<Tur
     let outcome = tokio::select! {
         done = &mut ended => done.ok(),
         why = control.stop_requested() => {
+            let mut counted = false;
             // After the user takes over, the session is theirs: leave it alone.
             if why != Cancel::TookOver {
                 let session = cx.state.sessions_lock().get(&id).cloned();
@@ -380,6 +381,7 @@ pub async fn turn(cx: &mut Ctx, rec: &mut Record, message: Message) -> Stage<Tur
                 let waited = tokio::time::timeout(Duration::from_secs(5), &mut ended).await;
                 if let Ok(Ok(t)) = waited {
                     rec.run.spend(step, t.tokens);
+                    counted = true;
                 }
                 // Ends the agent's process tree, and the turn if it would not stop.
                 let taken = cx.state.sessions_lock().remove(&id);
@@ -389,6 +391,13 @@ pub async fn turn(cx: &mut Ctx, rec: &mut Record, message: Message) -> Stage<Tur
                 let stuck = cx.state.db().workspace(&id).is_ok_and(|w| w.status == "running");
                 if stuck {
                     crate::on_agent_event(&cx.app, &cx.state, &id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: false, error: None, interrupted: true });
+                }
+            }
+            // A turn that ended only while its agent was being shut down. It took the waiter with it,
+            // so the line below cannot count it again.
+            if !counted {
+                if let Ok(t) = ended.try_recv() {
+                    rec.run.spend(step, t.tokens);
                 }
             }
             // What a turn that never ended has reported so far.
@@ -501,7 +510,7 @@ async fn preflight(cx: &mut Ctx, rec: &mut Record) -> Stage<()> {
         return Err(failed(problems.join(" ")));
     }
     if rec.internal.source == Source::Project {
-        super::commands_still_approved(&cx.state, &cx.repo_id, &toolbox).map_err(End::Failed)?;
+        super::commands_still_approved(&cx.state, &cx.repo_id, &rec.internal).map_err(End::Failed)?;
     }
     if rec.internal.start_sha.is_none() {
         let sha = git::run(&cx.path, &["rev-parse", "HEAD"]).map_err(|e| failed(format!("{e:#}.")))?;

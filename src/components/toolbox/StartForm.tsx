@@ -96,10 +96,10 @@ export function StartForm() {
   const changed = !!usable && !!effective && JSON.stringify(effective) !== JSON.stringify(withOptions(usable, toOptions(optionsOf(usable)).options));
   const canPlan = !!repo?.trusted && !!effective && !!found?.commandsApproved && !!task && !tooLong;
 
-  const start = () => {
+  const start = (anyway?: boolean) => {
     if (!canPlan) return;
     // The project's file may have changed since it was read.
-    void useToolbox.getState().startPlan(repo!.id, task, toolboxId || null, changed ? chosen!.options : null).catch(() => void resolve());
+    void useToolbox.getState().startPlan(repo!.id, task, toolboxId || null, changed ? chosen!.options : null, anyway).catch(() => void resolve());
   };
 
   const signedIn = () => {
@@ -126,7 +126,8 @@ export function StartForm() {
         </div>
         {signIn && (
           <div ref={notice}>
-            <SignInNotice key={signIn} agent={signIn} message={signedOutAgent(planError) ? planError : `${agentTitle[signIn]} is signed out.`} onRetry={signedIn} />
+            <SignInNotice key={signIn} agent={signIn} message={signedOutAgent(planError) ? planError : `${agentTitle[signIn]} is signed out.`} onRetry={signedIn}
+              onAnyway={signedOutAgent(planError) ? () => { useToolbox.setState({ planError: "" }); start(true); } : undefined} />
           </div>
         )}
         <Field label="Project">

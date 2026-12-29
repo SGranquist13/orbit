@@ -239,6 +239,10 @@ pub struct Internal {
     /// Taken when the run was planned: later edits to the toolbox or the project do not change it.
     pub toolbox: Toolbox,
     pub source: Source,
+    /// Hash of the project's toolbox as its file had it, before this run's options. None for other
+    /// sources and for runs planned before this was kept.
+    #[serde(default)]
+    pub project_hash: Option<String>,
     #[serde(default)]
     pub next: Step,
     #[serde(default)]
@@ -280,6 +284,7 @@ impl Internal {
         Internal {
             toolbox,
             source,
+            project_hash: None,
             next: Step::Implement,
             start_sha: None,
             teardown_owed: false,

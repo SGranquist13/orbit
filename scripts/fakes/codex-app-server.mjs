@@ -3,7 +3,7 @@
 // an optional `fake-codex.json` in the working folder changes the rest: {"fail": "initialize" | "thread" | "turn"}
 // refuses that step, {"stubborn": true} keeps running after its input closes.
 // `{"script": "<folder>"}` answers from `<folder>/rules.json` instead: the first rule whose `match` is in the
-// prompt (and has `times` left) may `write` files, `approve` (ask to run that command), `quit` cleanly, start a `child` (pid written to that file), `hang`, `crash`, `fail`, `delay`,
+// prompt (and has `times` left) may `write` files, `approve` (ask to run that command), `quit` cleanly, start a `child` (pid written to that file), `hang`, `deaf` (ignore an interrupt), `crash`, `fail`, `delay`,
 // report `tokens` or `reply`. Prompts go to `<folder>/prompts.jsonl`.
 // Everything received is appended to `codex-received.jsonl` there, and the process id to `codex-pid`.
 import { appendFileSync, closeSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -23,6 +23,7 @@ let turnId;
 let turns = 0;
 let onReply; // the client's answer to our approval request
 let tokens = 100;
+let deaf; // a scripted turn that ignores being interrupted
 
 const say = (text) => {
   notify("item/agentMessage/delta", { threadId, turnId, itemId: "msg", delta: text });
@@ -63,6 +64,7 @@ function scripted(prompt) {
     complete();
   };
   tokens = rule.tokens ?? 100;
+  deaf = rule.deaf;
   // Asks to run a command first, and carries on once the client has answered.
   if (rule.approve) {
     onReply = (result) => {
@@ -179,7 +181,7 @@ createInterface({ input: process.stdin })
         return complete();
       case "turn/interrupt":
         reply({});
-        return complete("interrupted");
+        return deaf ? undefined : complete("interrupted");
       case "thread/compact/start":
         return reply({});
       default:

@@ -1873,13 +1873,14 @@ export const toolboxApi = {
   bind: (repoId: string, toolboxId: string | null) => invoke<void>("toolbox_bind", { repoId, toolboxId }),
   resolve: (repoId: string, toolboxId?: string | null) => invoke<ToolboxResolution>("toolbox_resolve", { repoId, toolboxId: toolboxId ?? null }),
   approve: (repoId: string, hash: string) => invoke<ToolboxResolution>("toolbox_approve_commands", { repoId, hash }),
-  plan: (repoId: string, task: string, toolboxId?: string | null, options?: RunOptions | null) =>
-    invoke<ToolboxRun>("toolbox_plan", { repoId, task, toolboxId: toolboxId ?? null, options: options ?? null }),
+  /** `anyway` (here, implement and resume) skips the signed-out check for this one call. */
+  plan: (repoId: string, task: string, toolboxId?: string | null, options?: RunOptions | null, anyway = false) =>
+    invoke<ToolboxRun>("toolbox_plan", { repoId, task, toolboxId: toolboxId ?? null, options: options ?? null, anyway }),
   planSave: (runId: string, plan: ToolboxPlan) => invoke<ToolboxRun>("toolbox_plan_save", { runId, plan }),
-  implement: (runId: string) => invoke<void>("toolbox_implement", { runId }),
+  implement: (runId: string, anyway = false) => invoke<void>("toolbox_implement", { runId, anyway }),
   takeOver: (workspaceId: string, endTurn = false) => invoke<void>("toolbox_take_over", { workspaceId, endTurn }),
   stop: (runId: string) => invoke<void>("toolbox_stop", { runId }),
-  resume: (runId: string) => invoke<void>("toolbox_resume", { runId }),
+  resume: (runId: string, anyway = false) => invoke<void>("toolbox_resume", { runId, anyway }),
   runs: (repoId?: string) => invoke<ToolboxRun[]>("toolbox_runs", { repoId: repoId ?? null }),
   finish: (runId: string, action: HandoffAction, text?: string) => invoke<ToolboxRun>("toolbox_finish", { runId, action, text: text ?? null }),
   dismiss: (runId: string) => invoke<void>("toolbox_dismiss", { runId }),
