@@ -615,6 +615,7 @@ pub fn approval_default_rules() -> Vec<Rule> {
 
 /// Answers a pending approval. `decision`: `allow`, `deny`, or `always` (adds an allow rule from
 /// `pattern`, else the suggested one, then allows). `note` goes to the agent when denying.
+/// If the rule can't be saved the call is still allowed, and the error says the rule was not.
 #[tauri::command]
 pub fn approval_decide(app: AppHandle, state: State<AppState>, id: String, decision: String, note: Option<String>, pattern: Option<String>) -> CmdResult<()> {
     let row = state.db().approval(&id).map_err(err)?;
@@ -637,6 +638,7 @@ pub fn approval_decide(app: AppHandle, state: State<AppState>, id: String, decis
         finish(&app, &state, &id, "expired", Some("The agent was no longer waiting".into()));
         return Err("The agent is no longer waiting for this (its turn ended)".into());
     };
+    let mut not_saved = None;
     if let Some(added) = added {
         let before = state.settings();
         let mut rules = before.approval_rules.clone();
@@ -648,13 +650,15 @@ pub fn approval_decide(app: AppHandle, state: State<AppState>, id: String, decis
             let blob = serde_json::to_string(&after).map_err(err)?;
             state.db().set_setting(settings::KEY, &blob).map_err(err)
         });
-        if let Err(e) = saved {
-            eprintln!("could not save the always-allow rule: {e}");
-        }
+        not_saved = saved.err();
     }
     finish(&app, &state, &id, status, note);
     let _ = waiter.tx.send(answer);
-    Ok(())
+    // The call is still allowed this once; the user must know it will be asked about again.
+    match not_saved {
+        Some(e) => Err(format!("Allowed once, but the \"always allow\" rule was not saved: {e}. You can remove old rules in Settings > Agents, under Approvals.")),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]

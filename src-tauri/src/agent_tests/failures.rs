@@ -112,3 +112,25 @@ async fn a_delivered_message_is_not_reported_as_unsent_when_its_status_cannot_be
     assert!(toasts.lock().unwrap().iter().any(|t| t.contains("don’t send it again")), "{:?}", toasts.lock().unwrap());
     rig.close().await;
 }
+
+#[tokio::test]
+async fn always_allow_says_when_the_rule_could_not_be_saved() {
+    let rig = Rig::new(true);
+    rig.settings(|s| {
+        s.approvals_mode = "rules".into();
+        // The most rules Orbit keeps, the first of which asks about the call below.
+        let ask = |p: String| crate::approvals::Rule { kind: "command".into(), pattern: p, action: "ask".into() };
+        s.approval_rules = std::iter::once(ask("publish".into())).chain((1..100).map(|i| ask(format!("unused{i}")))).collect();
+    });
+    let asked = rig.watch_approvals();
+    use crate::agent::{AgentKind, ApprovalDecision, ApprovalRequest};
+    let req = ApprovalRequest { tool: "Bash".into(), input: json!({ "command": "npm publish" }) };
+    let held = tokio::spawn(crate::approvals::request(rig.handle(), rig.state.clone(), rig.ws.clone(), AgentKind::Codex, req));
+    rig.until("the approval to be asked", || asked.lock().unwrap().is_some()).await;
+    let id = asked.lock().unwrap().clone().unwrap();
+
+    let e = crate::approvals::approval_decide(rig.handle(), rig.state_of(), id, "always".into(), None, None).unwrap_err();
+    assert!(e.starts_with("Allowed once, but") && e.contains("max 100") && e.contains("Settings > Agents"), "{e}");
+    assert_eq!(held.await.unwrap(), ApprovalDecision::Allow);
+    assert!(rig.state.db().pending_approvals().unwrap().is_empty());
+}
