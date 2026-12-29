@@ -172,8 +172,9 @@ impl Rig {
             s.send(crate::Command::Shutdown);
         }
         self.until("the session to be forgotten", || self.state.sessions_lock().is_empty()).await;
+        let noted = std::fs::metadata(self.work("codex-pid")).and_then(|m| m.modified()).ok();
         for pid in self.pids() {
-            self.until("the agent process to end", || !alive(pid)).await;
+            self.until("the agent process to end", || !alive(pid) || noted.is_some_and(|at| reused(pid, at))).await;
         }
     }
 
@@ -209,4 +210,31 @@ impl Rig {
 fn alive(pid: u32) -> bool {
     let probe = "try { process.kill(Number(process.argv[1]), 0) } catch { process.exit(1) }";
     std::process::Command::new("node").args(["-e", probe, &pid.to_string()]).status().is_ok_and(|s| s.success())
+}
+
+/// Windows hands out a freed process id again within seconds: a process that started after the fake
+/// noted its own id is another one.
+#[cfg(windows)]
+fn reused(pid: u32, noted: std::time::SystemTime) -> bool {
+    use windows_sys::Win32::{Foundation::{CloseHandle, FILETIME}, System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION}};
+    let mut t = [FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }; 4];
+    let [created, exited, kernel, user] = &mut t;
+    // SAFETY: the handle is checked before use and closed once; the four times outlive the call.
+    let read = unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        !handle.is_null() && {
+            let ok = GetProcessTimes(handle, created, exited, kernel, user);
+            CloseHandle(handle);
+            ok != 0
+        }
+    };
+    // 100 ns steps since 1601; the Unix epoch is 11,644,473,600 s later.
+    let created = (u64::from(created.dwHighDateTime) << 32 | u64::from(created.dwLowDateTime)) / 10_000;
+    let noted = noted.duration_since(std::time::UNIX_EPOCH).map_or(u64::MAX, |d| d.as_millis() as u64 + 11_644_473_600_000);
+    read && created > noted
+}
+
+#[cfg(not(windows))]
+fn reused(_: u32, _: std::time::SystemTime) -> bool {
+    false
 }

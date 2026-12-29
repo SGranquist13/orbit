@@ -1486,9 +1486,9 @@ fn record_delivery(app: &AppHandle, state: &AppState, ws: &Workspace) {
     }
 }
 
-/// Goes to the agent ahead of a plan-only message. The session is read-only as well; this says why.
 /// A refusal that leaves the running turn alone (see `report_send_failure`).
 const PLAN_BUSY: &str = "Plan first needs the current turn to finish";
+/// Goes to the agent ahead of a plan-only message. The session is read-only as well; this says why.
 const PLAN_ONLY_NOTE: &str = "[Orbit: plan first. For this message only you have read-only access: do not try to create, edit or delete files or run commands, and use no tool that changes anything. Reply with a plan and stop.]\n\n";
 
 /// Async so agent processes are spawned inside the Tokio runtime.
