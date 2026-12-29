@@ -12,6 +12,7 @@ Track active agents in Mission control, start tasks from New chat and decide wha
 - Fixed: a workspace on an unreachable SSH machine can be archived with "Delete anyway", and a stopped Docker sandbox is started before Orbit checks it for unsaved work.
 - Fixed: a comment being typed in Review now survives switching file or tab, follows its text when a refresh moves it and says when that text changed, and Ctrl+Enter pressed twice no longer posts twice.
 - Fixed: a reply from Inbox or a message to several chats is kept when it can't be sent, a second click no longer makes a second branch or sends a goal reply twice, and Backlog no longer offers to open an archived chat.
+- Fixed: an "Always allow" rule no longer lets through whatever is chained, redirected or substituted after that command, or the other files in the same patch. Force pushes from folders with spaces in their name, and deletes after `cd ..`, are now asked about.
 - Fixed: when the GitHub CLI fails, Orbit shows a short reason, such as not signed in or no network, instead of the command it ran.
 - Fixed: an open review of local changes now says when the files changed under it, and Refresh reloads it without losing the comment you are typing. "Mark reviewed" no longer records a state you haven't seen.
 - Fixed: Agent Toolbox can implement a project's own toolbox when you change options for one run.

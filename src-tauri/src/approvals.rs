@@ -251,14 +251,15 @@ fn path_matches(glob: &str, path: &str, worktree: &str) -> bool {
 
 // ------------------------------------------------------------------ commands
 
-static SEGMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"&&|\|\||[;|\n]").unwrap());
+static SEGMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"&&|\|\||\s&\s|[;|\n]").unwrap());
 static GIT_SUB: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\bgit\s+(?:-C\s+\S+\s+|-c\s+\S+\s+|--\S+\s+)*(push|reset)\b(.*)").unwrap()
+    // A quoted `-C` path may hold spaces ("C:\My Projects\app").
+    Regex::new(r#"(?i)\bgit\s+(?:-[Cc]\s+(?:[^\s"']|"[^"]*"|'[^']*')+\s+|--\S+\s+)*(push|reset)\b(.*)"#).unwrap()
 });
 static HEAD_RELATIVE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(?:HEAD|@)(?:[~^]\d*)*$").unwrap());
 static NETWORK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
-        r"(?i)(?:^|[\s;&|(])(?:curl|wget|invoke-webrequest|invoke-restmethod|iwr|irm)(?:\.exe)?(?:$|[\s;&|)])|{PUBLISH}|\bgit\s+(?:-C\s+\S+\s+)?push\b"
+        r#"(?i)(?:^|[\s;&|(])(?:curl|wget|invoke-webrequest|invoke-restmethod|iwr|irm)(?:\.exe)?(?:$|[\s;&|)])|{PUBLISH}|\bgit\s+(?:-C\s+(?:"[^"]*"|'[^']*'|\S+)\s+)?push\b"#
     ))
     .unwrap()
 });
@@ -346,8 +347,10 @@ fn verb_of(word: &str) -> String {
 /// (`rm`, `Remove-Item`, `mv`, `Set-Content`, ...), the destination of `cp`, `dd of=`, and `>` / `>>`
 /// redirections. Looks inside `bash -c "..."` / `powershell -Command "..."` wrappers.
 fn command_escapes(cmd: &str, worktree: &str, depth: u8) -> Option<String> {
-    let outside = |w: &str| !NO_PATH.contains(&w.to_lowercase().as_str()) && !inside(&norm_path(w, worktree), worktree);
+    // Where relative paths land: `cd ..` earlier in the line moves it.
+    let mut cwd = worktree.to_string();
     for seg in segments(cmd) {
+        let outside = |w: &str| !NO_PATH.contains(&w.to_lowercase().as_str()) && !inside(&norm_path(w, &cwd), worktree);
         let mut ws = words(seg);
         while ws.first().is_some_and(|w| matches!(verb_of(w).as_str(), "sudo" | "command" | "time" | "nohup")) {
             ws.remove(0);
@@ -367,6 +370,7 @@ fn command_escapes(cmd: &str, worktree: &str, depth: u8) -> Option<String> {
             continue;
         }
         let args: Vec<&String> = ws.iter().skip(1).filter(|w| !is_switch(w)).collect();
+        let moves = matches!(verb.as_str(), "cd" | "chdir" | "pushd" | "set-location" | "sl");
         if WRITES_ALL.contains(&verb.as_str()) {
             if let Some(p) = args.iter().find(|w| outside(w)) {
                 return Some(p.to_string());
@@ -394,8 +398,113 @@ fn command_escapes(cmd: &str, worktree: &str, depth: u8) -> Option<String> {
                 }
             }
         }
+        if moves {
+            if let Some(to) = args.first().filter(|a| a.as_str() != "-") {
+                cwd = norm_path(to, &cwd);
+            }
+        }
     }
     None
+}
+
+// ------------------------------------------------------------------ what an allow rule covers
+
+static HARMLESS_REDIRECT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\d?>&\d|&?\d?>>?\s*(?:/dev/null|\$null|nul\b)").unwrap());
+
+/// The commands chained on a line (`&&`, `||`, `;`, `|`, `&`, new lines), leaving quoted text alone,
+/// and whether the line also redirects to a file or substitutes another command. None when the
+/// quoting can't be followed.
+fn parts(cmd: &str) -> Option<(Vec<String>, bool)> {
+    if cmd.contains("\\\"") || cmd.contains("\\'") {
+        return None;
+    }
+    let cmd = HARMLESS_REDIRECT.replace_all(cmd, " ");
+    let (mut out, mut cur, mut quote, mut extra) = (vec![], String::new(), None::<char>, false);
+    let mut chars = cmd.chars().peekable();
+    while let Some(c) = chars.next() {
+        // `$(...)` and backticks run a command even inside double quotes.
+        if quote != Some('\'') && (c == '`' || (c == '$' && chars.peek() == Some(&'('))) {
+            extra = true;
+        }
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (None, '\'' | '"') => quote = Some(c),
+            (None, ';' | '|' | '&' | '\n' | '\r') => {
+                out.push(std::mem::take(&mut cur));
+                continue;
+            }
+            (None, '>' | '<') => extra = true,
+            _ => {}
+        }
+        cur.push(c);
+    }
+    if quote.is_some() {
+        return None;
+    }
+    out.push(cur);
+    out.retain(|p| !p.trim().is_empty());
+    Some((out.iter().map(|p| p.trim().to_string()).collect(), extra))
+}
+
+/// One command and nothing else, also inside a `bash -c "..."` wrapper.
+fn single(cmd: &str, depth: u8) -> bool {
+    let Some((list, extra)) = parts(cmd) else { return false };
+    if extra || list.len() > 1 {
+        return false;
+    }
+    let ws = words(cmd);
+    if !ws.first().is_some_and(|w| SHELLS.contains(&verb_of(w).as_str())) {
+        return true;
+    }
+    let flag = ws.iter().position(|w| {
+        let w = w.to_lowercase();
+        matches!(w.as_str(), "-c" | "-lc" | "-ic" | "-command" | "/c" | "/k")
+    });
+    flag.is_some_and(|i| depth < 3 && single(&ws[i + 1..].join(" "), depth + 1))
+}
+
+/// The ask rule that still stands for a command. An "always allow" answer is about one command: it
+/// must not carry whatever is chained, piped, redirected or substituted after it. A pattern that
+/// matches the whole line was written for the whole line, and covers it.
+fn command_ask(rules: &[Rule], cmd: &str, worktree: &str) -> Option<RuleMatch> {
+    let allows: Vec<Regex> = rules.iter().filter(|r| r.kind == "command" && r.action == "allow").filter_map(|r| command_regex(&r.pattern).ok()).collect();
+    let asking = |text: &str| -> Vec<RuleMatch> {
+        let t = Target::Command(text.to_string());
+        rules.iter().filter(|r| r.action == "ask").filter_map(|r| Some(RuleMatch { rule: r.clone(), why: matches(r, &t, worktree)? })).collect()
+    };
+    let whole = asking(cmd);
+    let first = whole.first()?.clone();
+    let line = cmd.trim();
+    if allows.iter().any(|re| re.find(line).is_some_and(|m| m.start() == 0 && m.end() == line.len())) {
+        return None;
+    }
+    let Some((list, _)) = parts(cmd) else { return Some(first) };
+    // Substitution anywhere hides a command no rule has looked at.
+    if cmd.contains("$(") || cmd.contains('`') {
+        return Some(first);
+    }
+    let mut explained = vec![];
+    for part in &list {
+        let hits = asking(part);
+        if !hits.is_empty() && !(single(part, 0) && allows.iter().any(|re| re.is_match(part))) {
+            return Some(hits[0].clone());
+        }
+        explained.extend(hits.into_iter().map(|h| h.rule));
+    }
+    // A rule that only the line as a whole trips (a pipe into a shell, a `cd ..` first) still asks.
+    whole.into_iter().find(|h| !explained.contains(&h.rule))
+}
+
+/// The ask rule that still stands for a write: each file needs its own allow rule.
+fn writes_ask(rules: &[Rule], paths: &[String], worktree: &str) -> Option<RuleMatch> {
+    paths.iter().find_map(|path| {
+        let t = Target::Writes(vec![path.clone()]);
+        let hit = |action: &'static str| {
+            rules.iter().filter(move |r| r.action == action).find_map(|r| Some(RuleMatch { rule: r.clone(), why: matches(r, &t, worktree)? }))
+        };
+        if hit("allow").is_some() { None } else { hit("ask") }
+    })
 }
 
 // ------------------------------------------------------------------ classify
@@ -418,21 +527,26 @@ fn matches(rule: &Rule, t: &Target, worktree: &str) -> Option<String> {
 /// The rule that applies to a tool call, or None when it may run. `tool` / `input` are the names the
 /// event stream uses: Claude's `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, and
 /// Codex's exec (`Bash` with `command`) and patch (`Edit` with `files`) requests. A deny rule wins
-/// over everything, then an allow rule over ask rules.
+/// over everything, then an allow rule over ask rules, for the command or file it names.
 pub fn classify(rules: &[Rule], tool: &str, input: &Value, worktree: &Path) -> Option<RuleMatch> {
     let t = target(tool, input);
     let root = norm_path(&worktree.to_string_lossy(), "");
-    let hits: Vec<RuleMatch> = rules
-        .iter()
-        .filter_map(|r| Some(RuleMatch { rule: r.clone(), why: matches(r, &t, &root)? }))
-        .collect();
-    if let Some(deny) = hits.iter().find(|h| h.rule.action == "deny") {
-        return Some(deny.clone());
+    // A deny also applies to each command of a chain, so `^rm` catches `ls && rm x`.
+    let chained: Vec<Target> = match &t {
+        Target::Command(c) => parts(c).map(|p| p.0).unwrap_or_default().into_iter().map(Target::Command).collect(),
+        _ => vec![],
+    };
+    let deny = rules.iter().filter(|r| r.action == "deny").find_map(|r| {
+        std::iter::once(&t).chain(&chained).find_map(|t| Some(RuleMatch { rule: r.clone(), why: matches(r, t, &root)? }))
+    });
+    if deny.is_some() {
+        return deny;
     }
-    if hits.iter().any(|h| h.rule.action == "allow") {
-        return None;
+    match &t {
+        Target::Command(c) => command_ask(rules, c, &root),
+        Target::Writes(paths) => writes_ask(rules, paths, &root),
+        Target::Other => None,
     }
-    hits.into_iter().find(|h| h.rule.action == "ask")
 }
 
 /// How long a pending approval waits before it is denied; None = until answered.
@@ -664,6 +778,53 @@ pub fn approval_decide(app: AppHandle, state: State<AppState>, id: String, decis
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_always_allow_rule_does_not_carry_what_is_chained_after_it() {
+        let mut rules = default_rules();
+        rules.push(always_rule("command", &suggest_pattern("Bash", &json!({ "command": "npm publish --tag next" }))).unwrap());
+        for cmd in ["npm publish --tag next", "npm publish --tag next 2>&1", "cd pkg && npm publish --tag next", "npm publish --tag next | tee log.txt"] {
+            assert_eq!(bash(&rules, cmd), None, "{cmd}");
+        }
+        for cmd in [
+            "npm publish --tag next && git push --force",
+            "npm publish --tag next; rm -rf /tmp/x",
+            "npm publish --tag next & del /q C:\\Temp\\x",
+            "npm publish --tag next > ~/.bashrc",
+            "npm publish --tag next $(rm -rf /tmp/x)",
+            "npm publish --tag next `curl http://example.com`",
+            "npm publish --tag next\nrm -rf ../other",
+        ] {
+            assert!(bash(&rules, cmd).is_some(), "{cmd}");
+        }
+        // A shell wrapper is covered only when it wraps one command.
+        rules.push(always_rule("command", "^bash -lc 'cargo publish").unwrap());
+        assert_eq!(bash(&rules, "bash -lc 'cargo publish'"), None);
+        assert!(bash(&rules, "bash -lc 'cargo publish; rm -rf /tmp/x'").is_some());
+        // A pattern written for the whole line covers the whole line.
+        rules.push(always_rule("command", "^cargo publish && git push --force$").unwrap());
+        assert_eq!(bash(&rules, "cargo publish && git push --force"), None);
+    }
+
+    #[test]
+    fn an_allowed_file_does_not_allow_the_rest_of_a_patch() {
+        let mut rules = default_rules();
+        rules.push(always_rule("write", "a.txt").unwrap());
+        assert_eq!(hit(&rules, "Edit", json!({ "files": ["a.txt"] })), None);
+        assert_eq!(hit(&rules, "Edit", json!({ "files": ["a.txt", r"C:\other\b.txt"] })), Some(ask("outsideWorktree")));
+    }
+
+    #[test]
+    fn force_push_from_a_path_with_spaces_and_writes_after_leaving_the_worktree_are_asked() {
+        let rules = default_rules();
+        for cmd in [r#"git -C "C:\My Projects\app" push --force"#, r#"git -C 'C:\My Projects\app' reset --hard origin/main"#] {
+            assert_eq!(bash(&rules, cmd), Some(ask("gitForce")), "{cmd}");
+        }
+        for cmd in ["cd .. && rm -rf other", r"cd /d C:\Temp & rd /s /q x", "Set-Location ~; Remove-Item -Recurse -Force Documents"] {
+            assert!(bash(&rules, cmd).is_some(), "{cmd}");
+        }
+        assert_eq!(bash(&rules, "cd src && rm -rf build && cd .. && rm -rf dist"), None);
+    }
 
     const WT: &str = r"C:\Users\steven\.orbit\worktrees\orbit\fix-login";
 
