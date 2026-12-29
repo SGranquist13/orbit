@@ -276,6 +276,8 @@ const changeTimers: Record<string, number> = {};
 const planLoads = new Map<string, object>();
 const transcripts = transcriptLoader<StoredEvent>();
 
+const branching = new Set<string>();
+
 export const useApp = create<AppState>((set, get) => ({
   repos: [],
   orchestrations: {},
@@ -872,12 +874,18 @@ Uncommitted work is saved as a commit first.`, "Rewind");
   },
 
   branchFromTurn: async (workspaceId, seq) => {
+    // Making the worktree takes a few seconds; a second click must not make a second branch.
+    if (branching.has(workspaceId)) return;
+    branching.add(workspaceId);
     try {
       const ws = await api.branchFromTurn(workspaceId, seq);
       get().upsertWorkspace(ws);
-      get().select(ws.id);
+      // Don't pull you out of something you opened in the meantime.
+      if (get().selectedId === workspaceId && get().view === "workspace") get().select(ws.id);
     } catch (e) {
       get().setError(String(e));
+    } finally {
+      branching.delete(workspaceId);
     }
   },
 

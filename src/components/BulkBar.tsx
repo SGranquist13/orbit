@@ -46,7 +46,10 @@ export function BulkBar() {
     const body = text.trim();
     if (!body) return;
     setText("");
-    void runBulk("message", body);
+    // A workspace that did not get it stays selected, so keep the words to send again.
+    void runBulk("message", body).then(() => {
+      if (useBulkRun.getState().progress?.failures.length) setText((current) => current || body);
+    });
   };
 
   return (

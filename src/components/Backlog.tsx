@@ -14,6 +14,7 @@ const statusLabel: Record<BacklogItem["status"], string> = { queued: "Queued", s
 /** The per-repo list of someday tasks. Orbit starts the top one by itself when the fleet is idle (Settings > Agents). */
 export function Backlog() {
   const repos = useApp((s) => s.repos);
+  const workspaces = useApp((s) => s.workspaces);
   const repoId = useApp((s) => s.backlogRepo) ?? repos[0]?.id ?? null;
   const settings = useApp((s) => s.settings);
   const [items, setItems] = useState<BacklogItem[]>([]);
@@ -24,7 +25,9 @@ export function Backlog() {
   const refresh = useCallback(async () => {
     if (!repoId) return setItems([]);
     try {
-      setItems(await backlogApi.list(repoId));
+      const list = await backlogApi.list(repoId);
+      // A slow answer for the repository shown before must not replace this one's.
+      if ((useApp.getState().backlogRepo ?? useApp.getState().repos[0]?.id) === repoId) setItems(list);
     } catch (e) {
       useApp.getState().setError(String(e));
     }
@@ -72,10 +75,7 @@ export function Backlog() {
     setDragging(null);
     void act(id, () => backlogApi.reorder(repoId, order));
   };
-  const openWorkspace = (id: string) => {
-    useApp.getState().select(id);
-    useApp.getState().setView("workspace");
-  };
+
 
   const auto = settings?.backlogAutoStart;
   return (
@@ -177,8 +177,8 @@ export function Backlog() {
                         {statusLabel[it.status]}
                         {it.startedAt ? ` · ${timeAgo(it.startedAt)}` : ""}
                       </span>
-                      {it.workspaceId && (
-                        <button className="shrink-0 text-[12px] font-medium text-dim underline-offset-2 hover:text-fg hover:underline" onClick={() => openWorkspace(it.workspaceId!)}>
+                      {workspaces.some((w) => w.id === it.workspaceId) && (
+                        <button className="shrink-0 text-[12px] font-medium text-dim underline-offset-2 hover:text-fg hover:underline" onClick={() => useApp.getState().select(it.workspaceId)}>
                           Open
                         </button>
                       )}

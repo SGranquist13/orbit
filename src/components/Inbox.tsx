@@ -1,5 +1,4 @@
-import { appendDraft } from "../lib/drafts";
-import { NOT_SENT } from "../lib/toolbox/takeover";
+import { sendReply } from "../lib/reply";
 import { Library } from "./Library";
 import { DigestInboxItem } from "./WeeklyDigest";
 import { Clock } from "lucide-react";
@@ -143,7 +142,7 @@ export function Inbox() {
       const i = rows.findIndex((r) => r.ws.id === id);
       setFocusedId((rows[i + 1] ?? rows[i - 1])?.ws.id ?? null);
       try {
-        if (typeof chip === "string") { await api.sendMessage(id, chip); const goal = useApp.getState().goals[id]; if (goal?.status === "blocked") await goalApi.resume(goal.id); }
+        if (typeof chip === "string") { await sendReply(id, chip); const goal = useApp.getState().goals[id]; if (goal?.status === "blocked") await goalApi.resume(goal.id); }
         else if (chip.kind === "orchRetry" || chip.kind === "orchOpen") {
           const o = Object.values(useApp.getState().orchestrations).find(x => x.leadWorkspaceId === id);
           const part = o?.parts.find(p => p.status === "failed");
@@ -170,8 +169,6 @@ export function Inbox() {
         }
         else await api.sendMessage(id, chip.text);
       } catch (e) {
-        // The reply box is already empty: keep what was typed in the workspace's composer.
-        if (typeof chip === "string" && String(e).includes(NOT_SENT)) appendDraft(id, chip);
         useApp.getState().setError(String(e));
       }
     },
