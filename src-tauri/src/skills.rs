@@ -130,16 +130,21 @@ pub fn install(home: &Path, url: &str) -> anyhow::Result<String> {
     Ok(name)
 }
 
+/// The folder of an installed pack. The name comes from the window, so it must stay one folder name.
+fn installed_dir(home: &Path, name: &str) -> anyhow::Result<PathBuf> {
+    if name.is_empty() || name == BUILTIN_PACK || name.contains(['/', '\\', '.', ':']) {
+        return Err(anyhow!("can't change pack `{name}`"));
+    }
+    Ok(packs_dir(home).join(name))
+}
+
 pub fn update(home: &Path, name: &str) -> anyhow::Result<()> {
-    crate::git::run(&packs_dir(home).join(name), &["pull", "--ff-only"])?;
+    crate::git::run(&installed_dir(home, name)?, &["pull", "--ff-only"])?;
     Ok(())
 }
 
 pub fn remove(home: &Path, name: &str) -> anyhow::Result<()> {
-    if name == BUILTIN_PACK || name.contains(['/', '\\', '.']) {
-        return Err(anyhow!("can't remove pack `{name}`"));
-    }
-    let dir = packs_dir(home).join(name);
+    let dir = installed_dir(home, name)?;
     std::fs::remove_dir_all(&dir).with_context(|| format!("remove {}", dir.display()))
 }
 
@@ -400,6 +405,17 @@ mod tests {
         assert_eq!(names(&["namespace-a".into()]), vec!["a", "c"]);
         assert!(names(&["a".into(), "c".into()]).is_empty());
         assert!(packs[0].enabled); // Filtering never mutates the global configuration.
+    }
+
+    #[test]
+    fn update_and_remove_stay_inside_the_packs_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        for name in [outside.path().to_string_lossy().as_ref(), "..", "a/b", ""] {
+            assert!(update(home.path(), name).unwrap_err().to_string().starts_with("can't change pack"), "{name}");
+            assert!(remove(home.path(), name).unwrap_err().to_string().starts_with("can't change pack"), "{name}");
+        }
+        assert!(outside.path().is_dir());
     }
 
     #[test]
