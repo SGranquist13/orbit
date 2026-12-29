@@ -525,6 +525,8 @@ mod tests {
 
     type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
+    // A test helper: the library's own error type, returned as is so tests can match on it.
+    #[allow(clippy::result_large_err)]
     async fn connect(r: &Rig, path: &str) -> Result<Client, tokio_tungstenite::tungstenite::Error> {
         let (ws, _) = tokio_tungstenite::connect_async(format!("ws://{}{}", r.server.addr, path)).await?;
         Ok(ws)
@@ -695,7 +697,7 @@ mod tests {
     async fn rejects_unknown_device_bad_challenge_bad_box_and_protocol() {
         let r = rig().await;
 
-        let e = attempt(&r, &Keypair::generate(), |d, o, c| auth_msg(d, o, c)).await;
+        let e = attempt(&r, &Keypair::generate(), auth_msg).await;
         assert_err(&e, "unknown_device");
 
         // Replayed challenge: a valid auth for a paired device, but sealed for another connection's challenge.

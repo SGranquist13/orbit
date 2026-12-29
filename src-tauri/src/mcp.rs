@@ -400,8 +400,8 @@ mod tests {
             url: Some("https://example.com/mcp".into()), headers: BTreeMap::from([("X-Token".into(), "secret\"".into())]), ..stdio.clone() };
         let off = McpServer { id: "three".into(), name: "off".into(), enabled: false, ..stdio.clone() };
         let all = vec![stdio.clone(), http.clone(), off];
-        assert_eq!(effective(&all, &[stdio.id.clone()]), vec![http.clone()]);
-        assert_eq!(effective(&all, &[stdio.name.clone()]), vec![stdio.clone(), http.clone()]);
+        assert_eq!(effective(&all, std::slice::from_ref(&stdio.id)), vec![http.clone()]);
+        assert_eq!(effective(&all, std::slice::from_ref(&stdio.name)), vec![stdio.clone(), http.clone()]);
         assert_eq!(claude_config(&[stdio.clone(), http.clone()]), json!({"mcpServers": {
             "local-files": {"type":"stdio", "command":stdio.command, "args":stdio.args, "env":stdio.env},
             "remote": {"type":"http", "url":http.url, "headers":http.headers}

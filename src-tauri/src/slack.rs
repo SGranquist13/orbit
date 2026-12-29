@@ -769,7 +769,7 @@ mod tests {
         assert_eq!(parts.join(" ").split_whitespace().count(), 100);
         let solid = "x".repeat(95);
         assert_eq!(chunk_message(&solid, 40).iter().map(|p| p.len()).collect::<Vec<_>>(), vec![40, 40, 15]);
-        assert_eq!(chunk_message("héllo wörld ".repeat(10).trim(), 7).iter().map(|p| p.chars().count()).max().unwrap() <= 7, true);
+        assert!(chunk_message("héllo wörld ".repeat(10).trim(), 7).iter().map(|p| p.chars().count()).max().unwrap() <= 7);
     }
 
     #[test]

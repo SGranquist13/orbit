@@ -277,7 +277,7 @@ mod tests {
         assert_eq!((a.name.as_str(), a.size), ("notes.txt", 5));
         assert!(Path::new(&a.path).starts_with(files_dir(home.path()).join("ws")));
         assert_eq!(std::fs::read(&a.path).unwrap(), b"hello");
-        assert!(check_file_paths(home.path(), &[a.clone()]).is_ok());
+        assert!(check_file_paths(home.path(), std::slice::from_ref(&a)).is_ok());
         let outside = FileRef { path: home.path().join("state.db").to_string_lossy().to_string(), ..a.clone() };
         std::fs::write(&outside.path, b"x").unwrap();
         assert!(check_file_paths(home.path(), &[outside]).is_err());
@@ -356,7 +356,7 @@ mod tests {
     fn send_paths_must_be_in_images_dir() {
         let home = tempfile::tempdir().unwrap();
         let saved = save_base64(home.path(), "ws", PNG_B64, "image/png").unwrap();
-        assert!(check_send_paths(home.path(), &[saved.clone()]).is_ok());
+        assert!(check_send_paths(home.path(), std::slice::from_ref(&saved)).is_ok());
         let other = tempfile::tempdir().unwrap();
         let f = other.path().join("a.png");
         std::fs::write(&f, b"x").unwrap();

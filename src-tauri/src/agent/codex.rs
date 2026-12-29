@@ -817,7 +817,7 @@ mod tests {
     fn user_input_has_local_images() {
         let img = ImageRef { path: "/h/images/w/ab.png".into(), media_type: "image/png".into(), data: None };
         assert_eq!(
-            user_input("look", &[img.clone()]),
+            user_input("look", std::slice::from_ref(&img)),
             json!([{"type":"text","text":"look","text_elements":[]},{"type":"localImage","path":"/h/images/w/ab.png"}])
         );
         assert_eq!(user_input("", &[img]), json!([{"type":"localImage","path":"/h/images/w/ab.png"}]));

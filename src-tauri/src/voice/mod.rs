@@ -56,9 +56,11 @@ fn decode_audio(audio: &str) -> CmdResult<Vec<f32>> {
         return Err("audio exceeds 120 seconds".into());
     }
     Ok(bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|b| {
-            let value = f32::from_le_bytes(b.try_into().expect("four-byte sample"));
+            let value = f32::from_le_bytes(*b);
             if value.is_finite() {
                 value
             } else {

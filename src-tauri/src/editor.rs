@@ -38,7 +38,7 @@ fn resolve(paths: &[PathBuf]) -> Option<PathBuf> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            return p.metadata().is_ok_and(|m| m.permissions().mode() & 0o111 != 0);
+            p.metadata().is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
         }
         #[cfg(not(unix))]
         true

@@ -1665,6 +1665,15 @@ fn enqueue_completion(
     });
 }
 
+pub(crate) fn active_workspace(state: &AppState, workspace: &str) -> bool {
+    state
+        .db()
+        .orchestration_for_workspace(workspace)
+        .ok()
+        .flatten()
+        .is_some_and(|o| matches!(o.status.as_str(), "running" | "merging" | "paused"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1871,7 +1880,7 @@ mod tests {
         assert_eq!(route(&p, &[], &s)[0].model, "haiku");
         for kind in ["fiveHour", "weekly"] {
             let c = limits(AgentKind::Claude, kind, 85.0);
-            let r = route(&p, &[c.clone()], &s);
+            let r = route(&p, std::slice::from_ref(&c), &s);
             assert_eq!(r[0].agent, "codex");
             assert_eq!(r[0].model, "gpt-6.1-sol");
             assert!(r[0].why.contains("headroom"));
@@ -2200,13 +2209,4 @@ mod tests {
         );
         assert!(!crate::llm::Task::OrchestratePlan.optional());
     }
-}
-
-pub(crate) fn active_workspace(state: &AppState, workspace: &str) -> bool {
-    state
-        .db()
-        .orchestration_for_workspace(workspace)
-        .ok()
-        .flatten()
-        .is_some_and(|o| matches!(o.status.as_str(), "running" | "merging" | "paused"))
 }

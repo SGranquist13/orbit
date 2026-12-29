@@ -886,7 +886,7 @@ mod tests {
     fn version_file_round_trip() {
         assert_eq!(read_version("VERSION", "1.4.2\n").as_deref(), Some("1.4.2"));
         assert_eq!(write_version("VERSION", "1.4.2\n", "1.5.0").unwrap(), "1.5.0\n");
-        assert_eq!(write_version("VERSION", "v1.4.2\r\n", "1.5.0").unwrap(), "1.5.0\r\n".replace("1.5.0", "1.5.0"));
+        assert_eq!(write_version("VERSION", "v1.4.2\r\n", "1.5.0").unwrap(), "1.5.0\r\n");
         assert_eq!(read_version("VERSION", "\n"), None);
     }
 

@@ -548,7 +548,10 @@ mod tests {
         std::path::PathBuf::from(std::env::var_os("USERPROFILE").expect("USERPROFILE"))
     }
 
-    fn snapshot(cmd: &tokio::process::Command) -> (std::ffi::OsString, Vec<std::ffi::OsString>, Option<std::path::PathBuf>, Vec<(std::ffi::OsString, Option<std::ffi::OsString>)>) {
+    /// Program, arguments, working folder and environment changes of a command.
+    type Snapshot = (std::ffi::OsString, Vec<std::ffi::OsString>, Option<std::path::PathBuf>, Vec<(std::ffi::OsString, Option<std::ffi::OsString>)>);
+
+    fn snapshot(cmd: &tokio::process::Command) -> Snapshot {
         let std = cmd.as_std();
         let mut envs: Vec<_> = std.get_envs().map(|(k, v)| (k.to_os_string(), v.map(|v| v.to_os_string()))).collect();
         envs.sort();

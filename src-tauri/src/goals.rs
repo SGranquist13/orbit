@@ -1172,7 +1172,7 @@ mod tests {
         assert!(!next.contains('\x1b'));
         assert!(continue_prompt("x", &[], 10, 4).contains("0 turns remain"));
         let huge = "\u{1f600}".repeat(20000);
-        assert!(goal_prompt(&huge, &[huge.clone()]).len() <= PROMPT_BYTES);
+        assert!(goal_prompt(&huge, std::slice::from_ref(&huge)).len() <= PROMPT_BYTES);
         assert!(continue_prompt(&huge, &vec![check(&huge); 50], 3, 4).len() <= PROMPT_BYTES);
     }
     #[test]

@@ -1787,6 +1787,251 @@ impl Db {
     }
 }
 
+impl Db {
+    pub fn insert_attempt_group(&self, g: &crate::attempts::AttemptGroup, count: usize) -> anyhow::Result<()> {
+        self.conn.execute("INSERT INTO attempt_groups (id, prompt, repo_id, created_at, status, expected_count) VALUES (?1, ?2, ?3, ?4, 'running', ?5)", params![g.id, g.prompt, g.repo_id, g.created_at, count as i64])?;
+        Ok(())
+    }
+
+    pub fn insert_attempt(&self, group: &str, workspace: &str) -> anyhow::Result<()> {
+        self.conn.execute("INSERT INTO attempt_entries (workspace_id, group_id) VALUES (?1, ?2)", params![workspace, group])?;
+        Ok(())
+    }
+
+    pub fn attempt_group(&self, id: &str) -> anyhow::Result<crate::attempts::AttemptGroup> {
+        use crate::attempts::{Attempt, AttemptGroup};
+        let mut group = self.conn.query_row("SELECT id, prompt, repo_id, created_at, status, winner_workspace_id FROM attempt_groups WHERE id = ?1", [id], |r| {
+            Ok(AttemptGroup { id: r.get(0)?, prompt: r.get(1)?, repo_id: r.get(2)?, created_at: r.get(3)?, status: r.get(4)?, winner_workspace_id: r.get(5)?, workspace_ids: vec![], attempts: vec![] })
+        })?;
+        let mut stmt = self.conn.prepare("SELECT workspace_id, finished, duration_ms, cost_usd, summary FROM attempt_entries WHERE group_id = ?1 ORDER BY rowid")?;
+        let rows = stmt.query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?, r.get::<_, Option<i64>>(2)?.map(|n| n.max(0) as u64), r.get::<_, Option<f64>>(3)?, r.get::<_, Option<String>>(4)?)))?;
+        for row in rows {
+            let (workspace_id, finished, duration_ms, cost_usd, summary) = row?;
+            group.workspace_ids.push(workspace_id.clone());
+            group.attempts.push(Attempt { workspace_id, finished, duration_ms, cost_usd, summary: summary.map(|s| serde_json::from_str(&s)).transpose()? });
+        }
+        Ok(group)
+    }
+
+    /// Records only the initial turn; later messages cannot trigger another evaluation.
+    pub fn finish_attempt(&self, workspace: &str, duration: Option<u64>, cost: Option<f64>) -> anyhow::Result<Option<String>> {
+        let changed = self.conn.execute("UPDATE attempt_entries SET finished = 1, duration_ms = ?2, cost_usd = ?3 WHERE workspace_id = ?1 AND finished = 0 AND group_id IN (SELECT id FROM attempt_groups WHERE status = 'running')", params![workspace, duration.map(|n| n.min(i64::MAX as u64) as i64), cost])?;
+        if changed == 0 { return Ok(None); }
+        Ok(Some(self.conn.query_row("SELECT group_id FROM attempt_entries WHERE workspace_id = ?1", [workspace], |r| r.get(0))?))
+    }
+
+    pub fn claim_attempt_checks(&self, group: &str) -> anyhow::Result<bool> {
+        Ok(self.conn.execute("UPDATE attempt_groups SET evaluating = 1 WHERE id = ?1 AND status = 'running' AND evaluating = 0 AND expected_count = (SELECT COUNT(*) FROM attempt_entries WHERE group_id = ?1 AND finished = 1)", [group])? == 1)
+    }
+
+    pub fn store_attempt_summary(&self, group: &str, workspace: &str, summary: &crate::attempts::AttemptSummary) -> anyhow::Result<()> {
+        self.conn.execute("UPDATE attempt_entries SET summary = ?3 WHERE workspace_id = ?2 AND group_id = ?1 AND EXISTS (SELECT 1 FROM attempt_groups WHERE id = ?1 AND status = 'running')", params![group, workspace, serde_json::to_string(summary)?])?;
+        Ok(())
+    }
+
+    pub fn close_attempt_group(&self, group: &str, winner: Option<&str>) -> anyhow::Result<()> {
+        self.conn.execute("UPDATE attempt_groups SET status = ?2, winner_workspace_id = ?3 WHERE id = ?1 AND status = 'running'", params![group, if winner.is_some() { "picked" } else { "cancelled" }, winner])?;
+        Ok(())
+    }
+}
+
+// Orchestration definitions and live state are saved atomically, including plan edits/removals.
+impl Db {
+    pub fn save_orchestration(&self, o: &crate::orchestrator::OrchestrationView) -> anyhow::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("INSERT INTO orchestrations (id,repo_id,lead_workspace_id,prompt,summary,status,created_at,updated_at,error) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(id) DO UPDATE SET summary=excluded.summary,status=excluded.status,updated_at=excluded.updated_at,error=excluded.error",
+            params![o.id,o.repo_id,o.lead_workspace_id,o.prompt,o.summary,o.status,o.created_at,o.updated_at,o.error])?;
+        tx.execute("DELETE FROM orchestration_parts WHERE orchestration_id=?1", [&o.id])?;
+        for p in &o.parts {
+            tx.execute("INSERT INTO orchestration_parts (id,orchestration_id,idx,title,brief,agent,model,depends_on,files,checks,workspace_id,status,reason,merged_sha,attempts,created_at,updated_at,base_sha,reviewer_workspace_id,review_verdict,review_findings,review_rounds) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22)", params![p.id,o.id,p.idx as i64,p.title,p.brief,p.agent,p.model,serde_json::to_string(&p.depends_on)?,serde_json::to_string(&p.files)?,serde_json::to_string(&p.checks)?,p.workspace_id,p.status,p.reason,p.merged_sha,p.attempts,p.created_at,p.updated_at,p.base_sha,p.reviewer_workspace_id,p.review_verdict,serde_json::to_string(&p.review_findings)?,p.review_rounds])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn orchestration(&self, id: &str) -> anyhow::Result<Option<crate::orchestrator::OrchestrationView>> {
+        use crate::orchestrator::{OrchestrationView, Part};
+        let o = self.conn.query_row("SELECT id,repo_id,lead_workspace_id,prompt,summary,status,created_at,updated_at,error FROM orchestrations WHERE id=?1", [id], |r| Ok(OrchestrationView { id:r.get(0)?,repo_id:r.get(1)?,lead_workspace_id:r.get(2)?,prompt:r.get(3)?,summary:r.get(4)?,status:r.get(5)?,created_at:r.get(6)?,updated_at:r.get(7)?,error:r.get(8)?,parts:vec![],overlaps:vec![] })).optional()?;
+        let Some(mut o) = o else { return Ok(None) };
+        let mut stmt = self.conn.prepare("SELECT id,idx,title,brief,agent,model,depends_on,files,checks,workspace_id,status,reason,merged_sha,attempts,created_at,updated_at,base_sha,reviewer_workspace_id,review_verdict,review_findings,review_rounds FROM orchestration_parts WHERE orchestration_id=?1 ORDER BY idx")?;
+        let rows = stmt.query_map([id], |r| Ok(Part { id:r.get(0)?,idx:r.get::<_,u32>(1)? as usize,title:r.get(2)?,brief:r.get(3)?,agent:r.get(4)?,model:r.get(5)?,depends_on:json_column(r,6)?,files:json_column(r,7)?,checks:json_column(r,8)?,workspace_id:r.get(9)?,status:r.get(10)?,reason:r.get(11)?,merged_sha:r.get(12)?,attempts:r.get(13)?,created_at:r.get(14)?,updated_at:r.get(15)?,base_sha:r.get(16)?,reviewer_workspace_id:r.get(17)?,review_verdict:r.get(18)?,review_findings:json_column(r,19)?,review_rounds:r.get(20)? }))?;
+        o.parts = rows.collect::<Result<_,_>>()?;
+        o.overlaps = crate::orchestrator::overlaps(&o.parts);
+        Ok(Some(o))
+    }
+    pub fn orchestrations(&self, repo: Option<&str>) -> anyhow::Result<Vec<crate::orchestrator::OrchestrationView>> {
+        let mut stmt = self.conn.prepare("SELECT id FROM orchestrations WHERE (?1 IS NULL OR repo_id=?1) ORDER BY created_at DESC,rowid DESC")?;
+        let ids = stmt.query_map([repo], |r| r.get::<_,String>(0))?.collect::<Result<Vec<_>,_>>()?;
+        ids.iter().filter_map(|id| self.orchestration(id).transpose()).collect()
+    }
+    pub fn orchestration_for_workspace(&self, workspace: &str) -> anyhow::Result<Option<crate::orchestrator::OrchestrationView>> {
+        let id = self.conn.query_row("SELECT id FROM orchestrations WHERE lead_workspace_id=?1 OR id IN (SELECT orchestration_id FROM orchestration_parts WHERE workspace_id=?1 OR reviewer_workspace_id=?1) ORDER BY created_at DESC LIMIT 1", [workspace], |r| r.get::<_,String>(0)).optional()?;
+        match id { Some(id) => self.orchestration(&id), None => Ok(None) }
+    }
+}
+const TEMPLATE_COLS: &str = "id, name, body, agent, model, profile, run_as_goal, goal_checks, created_at, updated_at";
+const BACKLOG_COLS: &str = "id, repo_id, text, template_id, vals, agent, model, run_as_goal, priority, status, workspace_id, created_at, started_at";
+
+fn template_from_row(r: &Row<'_>) -> rusqlite::Result<crate::backlog::Template> {
+    Ok(crate::backlog::Template {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        body: r.get(2)?,
+        agent: r.get(3)?,
+        model: r.get(4)?,
+        profile: r.get(5)?,
+        run_as_goal: r.get::<_, i64>(6)? != 0,
+        goal_checks: json_column(r, 7)?,
+        created_at: r.get(8)?,
+        updated_at: r.get(9)?,
+    })
+}
+
+fn backlog_from_row(r: &Row<'_>) -> rusqlite::Result<crate::backlog::BacklogItem> {
+    Ok(crate::backlog::BacklogItem {
+        id: r.get(0)?,
+        repo_id: r.get(1)?,
+        text: r.get(2)?,
+        template_id: r.get(3)?,
+        values: json_column(r, 4)?,
+        agent: r.get(5)?,
+        model: r.get(6)?,
+        run_as_goal: r.get::<_, i64>(7)? != 0,
+        priority: r.get(8)?,
+        status: r.get(9)?,
+        workspace_id: r.get(10)?,
+        created_at: r.get(11)?,
+        started_at: r.get(12)?,
+    })
+}
+
+/// Task templates and the backlog (backlog.rs).
+impl Db {
+    pub fn templates(&self) -> anyhow::Result<Vec<crate::backlog::Template>> {
+        let mut stmt = self.conn.prepare(&format!("SELECT {TEMPLATE_COLS} FROM templates ORDER BY created_at, id"))?;
+        let rows = stmt.query_map([], template_from_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn template(&self, id: &str) -> anyhow::Result<crate::backlog::Template> {
+        self.conn
+            .query_row(&format!("SELECT {TEMPLATE_COLS} FROM templates WHERE id = ?1"), [id], template_from_row)
+            .with_context(|| format!("template {id} not found"))
+    }
+
+    pub fn save_template(&self, t: &crate::backlog::Template) -> anyhow::Result<()> {
+        self.conn.execute(
+            "INSERT INTO templates (id, name, body, agent, model, profile, run_as_goal, goal_checks, created_at, updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+             ON CONFLICT(id) DO UPDATE SET name=excluded.name, body=excluded.body, agent=excluded.agent, model=excluded.model,
+               profile=excluded.profile, run_as_goal=excluded.run_as_goal, goal_checks=excluded.goal_checks, updated_at=excluded.updated_at",
+            params![t.id, t.name, t.body, t.agent, t.model, t.profile, t.run_as_goal as i64, serde_json::to_string(&t.goal_checks)?, t.created_at, t.updated_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_template(&self, id: &str) -> anyhow::Result<()> {
+        self.conn.execute("DELETE FROM templates WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// All items, or one repo's, in queue order (priority, then oldest).
+    pub fn backlog(&self, repo: Option<&str>) -> anyhow::Result<Vec<crate::backlog::BacklogItem>> {
+        let mut stmt = self.conn.prepare(&format!("SELECT {BACKLOG_COLS} FROM backlog WHERE (?1 IS NULL OR repo_id = ?1) ORDER BY priority, created_at, id"))?;
+        let rows = stmt.query_map([repo], backlog_from_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn backlog_item(&self, id: &str) -> anyhow::Result<crate::backlog::BacklogItem> {
+        self.conn
+            .query_row(&format!("SELECT {BACKLOG_COLS} FROM backlog WHERE id = ?1"), [id], backlog_from_row)
+            .with_context(|| format!("backlog item {id} not found"))
+    }
+
+    pub fn backlog_queued(&self) -> anyhow::Result<Vec<crate::backlog::BacklogItem>> {
+        let mut stmt = self.conn.prepare(&format!("SELECT {BACKLOG_COLS} FROM backlog WHERE status = 'queued' ORDER BY priority, created_at, id"))?;
+        let rows = stmt.query_map([], backlog_from_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn backlog_started(&self) -> anyhow::Result<Vec<crate::backlog::BacklogItem>> {
+        let mut stmt = self.conn.prepare(&format!("SELECT {BACKLOG_COLS} FROM backlog WHERE status = 'started' ORDER BY started_at"))?;
+        let rows = stmt.query_map([], backlog_from_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn insert_backlog(&self, i: &crate::backlog::BacklogItem) -> anyhow::Result<()> {
+        self.conn.execute(
+            "INSERT INTO backlog (id, repo_id, text, template_id, vals, agent, model, run_as_goal, priority, status, workspace_id, created_at, started_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+            params![i.id, i.repo_id, i.text, i.template_id, serde_json::to_string(&i.values)?, i.agent, i.model, i.run_as_goal as i64, i.priority, i.status, i.workspace_id, i.created_at, i.started_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn edit_backlog(&self, id: &str, text: &str, agent: Option<&str>, model: Option<&str>, run_as_goal: bool) -> anyhow::Result<()> {
+        self.conn.execute(
+            "UPDATE backlog SET text = ?2, agent = ?3, model = ?4, run_as_goal = ?5 WHERE id = ?1 AND status = 'queued'",
+            params![id, text, agent, model, run_as_goal as i64],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_backlog_priority(&self, id: &str, priority: i64) -> anyhow::Result<()> {
+        self.conn.execute("UPDATE backlog SET priority = ?2 WHERE id = ?1", params![id, priority])?;
+        Ok(())
+    }
+
+    pub fn set_backlog_status(&self, id: &str, status: &str) -> anyhow::Result<()> {
+        self.conn.execute("UPDATE backlog SET status = ?2 WHERE id = ?1", params![id, status])?;
+        Ok(())
+    }
+
+    /// queued -> started in one statement, so a click and a tick can never both start the same item.
+    pub fn claim_backlog(&self, id: &str, ts: i64) -> anyhow::Result<bool> {
+        Ok(self.conn.execute("UPDATE backlog SET status = 'started', started_at = ?2 WHERE id = ?1 AND status = 'queued'", params![id, ts])? == 1)
+    }
+
+    pub fn unclaim_backlog(&self, id: &str) -> anyhow::Result<()> {
+        self.conn.execute("UPDATE backlog SET status = 'queued', started_at = NULL, workspace_id = NULL WHERE id = ?1 AND status = 'started'", [id])?;
+        Ok(())
+    }
+
+    pub fn link_backlog_workspace(&self, id: &str, workspace: &str) -> anyhow::Result<()> {
+        self.conn.execute("UPDATE backlog SET workspace_id = ?2 WHERE id = ?1", params![id, workspace])?;
+        Ok(())
+    }
+
+    /// How busy the fleet is, not counting the workspaces of started backlog items (those are counted apart).
+    pub fn fleet_busy(&self) -> anyhow::Result<crate::backlog::Busy> {
+        const OWN: &str = "SELECT workspace_id FROM backlog WHERE status = 'started' AND workspace_id IS NOT NULL";
+        let count = |sql: &str| -> anyhow::Result<usize> { Ok(self.conn.query_row(sql, [], |r| r.get::<_, i64>(0))? as usize) };
+        Ok(crate::backlog::Busy {
+            running_other: count(&format!("SELECT COUNT(*) FROM workspaces WHERE status = 'running' AND archived = 0 AND id NOT IN ({OWN})"))?,
+            goals: count(&format!("SELECT COUNT(*) FROM goals WHERE status = 'running' AND workspace_id NOT IN ({OWN})"))?,
+            orchestrations: count("SELECT COUNT(*) FROM orchestrations WHERE status IN ('planning', 'running', 'merging')")?,
+            backlog: count(&format!(
+                "SELECT COUNT(*) FROM workspaces WHERE archived = 0 AND id IN ({OWN}) AND (status = 'running' OR id IN (SELECT workspace_id FROM goals WHERE status = 'running'))"
+            ))?,
+        })
+    }
+
+    /// When you last wrote to an agent, ignoring backlog and routine workspaces (their messages are Orbit's, not yours).
+    pub fn last_user_message(&self) -> anyhow::Result<Option<i64>> {
+        Ok(self.conn.query_row(
+            "SELECT MAX(e.ts) FROM events e JOIN workspaces w ON w.id = e.workspace_id
+             WHERE e.payload LIKE '{\"type\":\"userMessage\"%' AND e.rewound = 0 AND w.routine_id IS NULL
+               AND e.workspace_id NOT IN (SELECT workspace_id FROM backlog WHERE workspace_id IS NOT NULL)",
+            [],
+            |r| r.get::<_, Option<i64>>(0),
+        )?)
+    }
+}
+
+fn json_column<T: serde::de::DeserializeOwned>(r: &Row<'_>, i: usize) -> rusqlite::Result<T> {
+    let text: String = r.get(i)?;
+    serde_json::from_str(&text).map_err(|e| rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, Box::new(e)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2228,249 +2473,4 @@ mod tests {
         assert_eq!(count("SELECT COUNT(*) FROM backlog"), 1);
         assert_eq!(count("SELECT COUNT(*) FROM repos WHERE id = 'r2'"), 1);
     }
-}
-
-impl Db {
-    pub fn insert_attempt_group(&self, g: &crate::attempts::AttemptGroup, count: usize) -> anyhow::Result<()> {
-        self.conn.execute("INSERT INTO attempt_groups (id, prompt, repo_id, created_at, status, expected_count) VALUES (?1, ?2, ?3, ?4, 'running', ?5)", params![g.id, g.prompt, g.repo_id, g.created_at, count as i64])?;
-        Ok(())
-    }
-
-    pub fn insert_attempt(&self, group: &str, workspace: &str) -> anyhow::Result<()> {
-        self.conn.execute("INSERT INTO attempt_entries (workspace_id, group_id) VALUES (?1, ?2)", params![workspace, group])?;
-        Ok(())
-    }
-
-    pub fn attempt_group(&self, id: &str) -> anyhow::Result<crate::attempts::AttemptGroup> {
-        use crate::attempts::{Attempt, AttemptGroup};
-        let mut group = self.conn.query_row("SELECT id, prompt, repo_id, created_at, status, winner_workspace_id FROM attempt_groups WHERE id = ?1", [id], |r| {
-            Ok(AttemptGroup { id: r.get(0)?, prompt: r.get(1)?, repo_id: r.get(2)?, created_at: r.get(3)?, status: r.get(4)?, winner_workspace_id: r.get(5)?, workspace_ids: vec![], attempts: vec![] })
-        })?;
-        let mut stmt = self.conn.prepare("SELECT workspace_id, finished, duration_ms, cost_usd, summary FROM attempt_entries WHERE group_id = ?1 ORDER BY rowid")?;
-        let rows = stmt.query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?, r.get::<_, Option<i64>>(2)?.map(|n| n.max(0) as u64), r.get::<_, Option<f64>>(3)?, r.get::<_, Option<String>>(4)?)))?;
-        for row in rows {
-            let (workspace_id, finished, duration_ms, cost_usd, summary) = row?;
-            group.workspace_ids.push(workspace_id.clone());
-            group.attempts.push(Attempt { workspace_id, finished, duration_ms, cost_usd, summary: summary.map(|s| serde_json::from_str(&s)).transpose()? });
-        }
-        Ok(group)
-    }
-
-    /// Records only the initial turn; later messages cannot trigger another evaluation.
-    pub fn finish_attempt(&self, workspace: &str, duration: Option<u64>, cost: Option<f64>) -> anyhow::Result<Option<String>> {
-        let changed = self.conn.execute("UPDATE attempt_entries SET finished = 1, duration_ms = ?2, cost_usd = ?3 WHERE workspace_id = ?1 AND finished = 0 AND group_id IN (SELECT id FROM attempt_groups WHERE status = 'running')", params![workspace, duration.map(|n| n.min(i64::MAX as u64) as i64), cost])?;
-        if changed == 0 { return Ok(None); }
-        Ok(Some(self.conn.query_row("SELECT group_id FROM attempt_entries WHERE workspace_id = ?1", [workspace], |r| r.get(0))?))
-    }
-
-    pub fn claim_attempt_checks(&self, group: &str) -> anyhow::Result<bool> {
-        Ok(self.conn.execute("UPDATE attempt_groups SET evaluating = 1 WHERE id = ?1 AND status = 'running' AND evaluating = 0 AND expected_count = (SELECT COUNT(*) FROM attempt_entries WHERE group_id = ?1 AND finished = 1)", [group])? == 1)
-    }
-
-    pub fn store_attempt_summary(&self, group: &str, workspace: &str, summary: &crate::attempts::AttemptSummary) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE attempt_entries SET summary = ?3 WHERE workspace_id = ?2 AND group_id = ?1 AND EXISTS (SELECT 1 FROM attempt_groups WHERE id = ?1 AND status = 'running')", params![group, workspace, serde_json::to_string(summary)?])?;
-        Ok(())
-    }
-
-    pub fn close_attempt_group(&self, group: &str, winner: Option<&str>) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE attempt_groups SET status = ?2, winner_workspace_id = ?3 WHERE id = ?1 AND status = 'running'", params![group, if winner.is_some() { "picked" } else { "cancelled" }, winner])?;
-        Ok(())
-    }
-}
-
-// Orchestration definitions and live state are saved atomically, including plan edits/removals.
-impl Db {
-    pub fn save_orchestration(&self, o: &crate::orchestrator::OrchestrationView) -> anyhow::Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
-        tx.execute("INSERT INTO orchestrations (id,repo_id,lead_workspace_id,prompt,summary,status,created_at,updated_at,error) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(id) DO UPDATE SET summary=excluded.summary,status=excluded.status,updated_at=excluded.updated_at,error=excluded.error",
-            params![o.id,o.repo_id,o.lead_workspace_id,o.prompt,o.summary,o.status,o.created_at,o.updated_at,o.error])?;
-        tx.execute("DELETE FROM orchestration_parts WHERE orchestration_id=?1", [&o.id])?;
-        for p in &o.parts {
-            tx.execute("INSERT INTO orchestration_parts (id,orchestration_id,idx,title,brief,agent,model,depends_on,files,checks,workspace_id,status,reason,merged_sha,attempts,created_at,updated_at,base_sha,reviewer_workspace_id,review_verdict,review_findings,review_rounds) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22)", params![p.id,o.id,p.idx as i64,p.title,p.brief,p.agent,p.model,serde_json::to_string(&p.depends_on)?,serde_json::to_string(&p.files)?,serde_json::to_string(&p.checks)?,p.workspace_id,p.status,p.reason,p.merged_sha,p.attempts,p.created_at,p.updated_at,p.base_sha,p.reviewer_workspace_id,p.review_verdict,serde_json::to_string(&p.review_findings)?,p.review_rounds])?;
-        }
-        tx.commit()?;
-        Ok(())
-    }
-    pub fn orchestration(&self, id: &str) -> anyhow::Result<Option<crate::orchestrator::OrchestrationView>> {
-        use crate::orchestrator::{OrchestrationView, Part};
-        let o = self.conn.query_row("SELECT id,repo_id,lead_workspace_id,prompt,summary,status,created_at,updated_at,error FROM orchestrations WHERE id=?1", [id], |r| Ok(OrchestrationView { id:r.get(0)?,repo_id:r.get(1)?,lead_workspace_id:r.get(2)?,prompt:r.get(3)?,summary:r.get(4)?,status:r.get(5)?,created_at:r.get(6)?,updated_at:r.get(7)?,error:r.get(8)?,parts:vec![],overlaps:vec![] })).optional()?;
-        let Some(mut o) = o else { return Ok(None) };
-        let mut stmt = self.conn.prepare("SELECT id,idx,title,brief,agent,model,depends_on,files,checks,workspace_id,status,reason,merged_sha,attempts,created_at,updated_at,base_sha,reviewer_workspace_id,review_verdict,review_findings,review_rounds FROM orchestration_parts WHERE orchestration_id=?1 ORDER BY idx")?;
-        let rows = stmt.query_map([id], |r| Ok(Part { id:r.get(0)?,idx:r.get::<_,u32>(1)? as usize,title:r.get(2)?,brief:r.get(3)?,agent:r.get(4)?,model:r.get(5)?,depends_on:json_column(r,6)?,files:json_column(r,7)?,checks:json_column(r,8)?,workspace_id:r.get(9)?,status:r.get(10)?,reason:r.get(11)?,merged_sha:r.get(12)?,attempts:r.get(13)?,created_at:r.get(14)?,updated_at:r.get(15)?,base_sha:r.get(16)?,reviewer_workspace_id:r.get(17)?,review_verdict:r.get(18)?,review_findings:json_column(r,19)?,review_rounds:r.get(20)? }))?;
-        o.parts = rows.collect::<Result<_,_>>()?;
-        o.overlaps = crate::orchestrator::overlaps(&o.parts);
-        Ok(Some(o))
-    }
-    pub fn orchestrations(&self, repo: Option<&str>) -> anyhow::Result<Vec<crate::orchestrator::OrchestrationView>> {
-        let mut stmt = self.conn.prepare("SELECT id FROM orchestrations WHERE (?1 IS NULL OR repo_id=?1) ORDER BY created_at DESC,rowid DESC")?;
-        let ids = stmt.query_map([repo], |r| r.get::<_,String>(0))?.collect::<Result<Vec<_>,_>>()?;
-        ids.iter().filter_map(|id| self.orchestration(id).transpose()).collect()
-    }
-    pub fn orchestration_for_workspace(&self, workspace: &str) -> anyhow::Result<Option<crate::orchestrator::OrchestrationView>> {
-        let id = self.conn.query_row("SELECT id FROM orchestrations WHERE lead_workspace_id=?1 OR id IN (SELECT orchestration_id FROM orchestration_parts WHERE workspace_id=?1 OR reviewer_workspace_id=?1) ORDER BY created_at DESC LIMIT 1", [workspace], |r| r.get::<_,String>(0)).optional()?;
-        match id { Some(id) => self.orchestration(&id), None => Ok(None) }
-    }
-}
-const TEMPLATE_COLS: &str = "id, name, body, agent, model, profile, run_as_goal, goal_checks, created_at, updated_at";
-const BACKLOG_COLS: &str = "id, repo_id, text, template_id, vals, agent, model, run_as_goal, priority, status, workspace_id, created_at, started_at";
-
-fn template_from_row(r: &Row<'_>) -> rusqlite::Result<crate::backlog::Template> {
-    Ok(crate::backlog::Template {
-        id: r.get(0)?,
-        name: r.get(1)?,
-        body: r.get(2)?,
-        agent: r.get(3)?,
-        model: r.get(4)?,
-        profile: r.get(5)?,
-        run_as_goal: r.get::<_, i64>(6)? != 0,
-        goal_checks: json_column(r, 7)?,
-        created_at: r.get(8)?,
-        updated_at: r.get(9)?,
-    })
-}
-
-fn backlog_from_row(r: &Row<'_>) -> rusqlite::Result<crate::backlog::BacklogItem> {
-    Ok(crate::backlog::BacklogItem {
-        id: r.get(0)?,
-        repo_id: r.get(1)?,
-        text: r.get(2)?,
-        template_id: r.get(3)?,
-        values: json_column(r, 4)?,
-        agent: r.get(5)?,
-        model: r.get(6)?,
-        run_as_goal: r.get::<_, i64>(7)? != 0,
-        priority: r.get(8)?,
-        status: r.get(9)?,
-        workspace_id: r.get(10)?,
-        created_at: r.get(11)?,
-        started_at: r.get(12)?,
-    })
-}
-
-/// Task templates and the backlog (backlog.rs).
-impl Db {
-    pub fn templates(&self) -> anyhow::Result<Vec<crate::backlog::Template>> {
-        let mut stmt = self.conn.prepare(&format!("SELECT {TEMPLATE_COLS} FROM templates ORDER BY created_at, id"))?;
-        let rows = stmt.query_map([], template_from_row)?;
-        Ok(rows.collect::<Result<_, _>>()?)
-    }
-
-    pub fn template(&self, id: &str) -> anyhow::Result<crate::backlog::Template> {
-        self.conn
-            .query_row(&format!("SELECT {TEMPLATE_COLS} FROM templates WHERE id = ?1"), [id], template_from_row)
-            .with_context(|| format!("template {id} not found"))
-    }
-
-    pub fn save_template(&self, t: &crate::backlog::Template) -> anyhow::Result<()> {
-        self.conn.execute(
-            "INSERT INTO templates (id, name, body, agent, model, profile, run_as_goal, goal_checks, created_at, updated_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
-             ON CONFLICT(id) DO UPDATE SET name=excluded.name, body=excluded.body, agent=excluded.agent, model=excluded.model,
-               profile=excluded.profile, run_as_goal=excluded.run_as_goal, goal_checks=excluded.goal_checks, updated_at=excluded.updated_at",
-            params![t.id, t.name, t.body, t.agent, t.model, t.profile, t.run_as_goal as i64, serde_json::to_string(&t.goal_checks)?, t.created_at, t.updated_at],
-        )?;
-        Ok(())
-    }
-
-    pub fn delete_template(&self, id: &str) -> anyhow::Result<()> {
-        self.conn.execute("DELETE FROM templates WHERE id = ?1", [id])?;
-        Ok(())
-    }
-
-    /// All items, or one repo's, in queue order (priority, then oldest).
-    pub fn backlog(&self, repo: Option<&str>) -> anyhow::Result<Vec<crate::backlog::BacklogItem>> {
-        let mut stmt = self.conn.prepare(&format!("SELECT {BACKLOG_COLS} FROM backlog WHERE (?1 IS NULL OR repo_id = ?1) ORDER BY priority, created_at, id"))?;
-        let rows = stmt.query_map([repo], backlog_from_row)?;
-        Ok(rows.collect::<Result<_, _>>()?)
-    }
-
-    pub fn backlog_item(&self, id: &str) -> anyhow::Result<crate::backlog::BacklogItem> {
-        self.conn
-            .query_row(&format!("SELECT {BACKLOG_COLS} FROM backlog WHERE id = ?1"), [id], backlog_from_row)
-            .with_context(|| format!("backlog item {id} not found"))
-    }
-
-    pub fn backlog_queued(&self) -> anyhow::Result<Vec<crate::backlog::BacklogItem>> {
-        let mut stmt = self.conn.prepare(&format!("SELECT {BACKLOG_COLS} FROM backlog WHERE status = 'queued' ORDER BY priority, created_at, id"))?;
-        let rows = stmt.query_map([], backlog_from_row)?;
-        Ok(rows.collect::<Result<_, _>>()?)
-    }
-
-    pub fn backlog_started(&self) -> anyhow::Result<Vec<crate::backlog::BacklogItem>> {
-        let mut stmt = self.conn.prepare(&format!("SELECT {BACKLOG_COLS} FROM backlog WHERE status = 'started' ORDER BY started_at"))?;
-        let rows = stmt.query_map([], backlog_from_row)?;
-        Ok(rows.collect::<Result<_, _>>()?)
-    }
-
-    pub fn insert_backlog(&self, i: &crate::backlog::BacklogItem) -> anyhow::Result<()> {
-        self.conn.execute(
-            "INSERT INTO backlog (id, repo_id, text, template_id, vals, agent, model, run_as_goal, priority, status, workspace_id, created_at, started_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
-            params![i.id, i.repo_id, i.text, i.template_id, serde_json::to_string(&i.values)?, i.agent, i.model, i.run_as_goal as i64, i.priority, i.status, i.workspace_id, i.created_at, i.started_at],
-        )?;
-        Ok(())
-    }
-
-    pub fn edit_backlog(&self, id: &str, text: &str, agent: Option<&str>, model: Option<&str>, run_as_goal: bool) -> anyhow::Result<()> {
-        self.conn.execute(
-            "UPDATE backlog SET text = ?2, agent = ?3, model = ?4, run_as_goal = ?5 WHERE id = ?1 AND status = 'queued'",
-            params![id, text, agent, model, run_as_goal as i64],
-        )?;
-        Ok(())
-    }
-
-    pub fn set_backlog_priority(&self, id: &str, priority: i64) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE backlog SET priority = ?2 WHERE id = ?1", params![id, priority])?;
-        Ok(())
-    }
-
-    pub fn set_backlog_status(&self, id: &str, status: &str) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE backlog SET status = ?2 WHERE id = ?1", params![id, status])?;
-        Ok(())
-    }
-
-    /// queued -> started in one statement, so a click and a tick can never both start the same item.
-    pub fn claim_backlog(&self, id: &str, ts: i64) -> anyhow::Result<bool> {
-        Ok(self.conn.execute("UPDATE backlog SET status = 'started', started_at = ?2 WHERE id = ?1 AND status = 'queued'", params![id, ts])? == 1)
-    }
-
-    pub fn unclaim_backlog(&self, id: &str) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE backlog SET status = 'queued', started_at = NULL, workspace_id = NULL WHERE id = ?1 AND status = 'started'", [id])?;
-        Ok(())
-    }
-
-    pub fn link_backlog_workspace(&self, id: &str, workspace: &str) -> anyhow::Result<()> {
-        self.conn.execute("UPDATE backlog SET workspace_id = ?2 WHERE id = ?1", params![id, workspace])?;
-        Ok(())
-    }
-
-    /// How busy the fleet is, not counting the workspaces of started backlog items (those are counted apart).
-    pub fn fleet_busy(&self) -> anyhow::Result<crate::backlog::Busy> {
-        const OWN: &str = "SELECT workspace_id FROM backlog WHERE status = 'started' AND workspace_id IS NOT NULL";
-        let count = |sql: &str| -> anyhow::Result<usize> { Ok(self.conn.query_row(sql, [], |r| r.get::<_, i64>(0))? as usize) };
-        Ok(crate::backlog::Busy {
-            running_other: count(&format!("SELECT COUNT(*) FROM workspaces WHERE status = 'running' AND archived = 0 AND id NOT IN ({OWN})"))?,
-            goals: count(&format!("SELECT COUNT(*) FROM goals WHERE status = 'running' AND workspace_id NOT IN ({OWN})"))?,
-            orchestrations: count("SELECT COUNT(*) FROM orchestrations WHERE status IN ('planning', 'running', 'merging')")?,
-            backlog: count(&format!(
-                "SELECT COUNT(*) FROM workspaces WHERE archived = 0 AND id IN ({OWN}) AND (status = 'running' OR id IN (SELECT workspace_id FROM goals WHERE status = 'running'))"
-            ))?,
-        })
-    }
-
-    /// When you last wrote to an agent, ignoring backlog and routine workspaces (their messages are Orbit's, not yours).
-    pub fn last_user_message(&self) -> anyhow::Result<Option<i64>> {
-        Ok(self.conn.query_row(
-            "SELECT MAX(e.ts) FROM events e JOIN workspaces w ON w.id = e.workspace_id
-             WHERE e.payload LIKE '{\"type\":\"userMessage\"%' AND e.rewound = 0 AND w.routine_id IS NULL
-               AND e.workspace_id NOT IN (SELECT workspace_id FROM backlog WHERE workspace_id IS NOT NULL)",
-            [],
-            |r| r.get::<_, Option<i64>>(0),
-        )?)
-    }
-}
-
-fn json_column<T: serde::de::DeserializeOwned>(r: &Row<'_>, i: usize) -> rusqlite::Result<T> {
-    let text: String = r.get(i)?;
-    serde_json::from_str(&text).map_err(|e| rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, Box::new(e)))
 }
