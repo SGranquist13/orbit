@@ -8,6 +8,11 @@ export function unsavedFiles(buffers: Record<string, { dirty: boolean }>): strin
     .map(([key]) => key.slice(key.indexOf("|") + 1));
 }
 
+/** Everything a restart would lose: edited files, then a toolbox edited but not saved. */
+export function unsavedWork(buffers: Record<string, { dirty: boolean }>, toolbox: string | null): string[] {
+  return [...unsavedFiles(buffers), ...(toolbox === null ? [] : [`the toolbox "${toolbox || "untitled"}"`])];
+}
+
 export function unsavedMessage(files: string[]): string {
   const more = files.length > 3 ? ` and ${files.length - 3} more` : "";
   return `Save or discard your unsaved changes first: ${files.slice(0, 3).join(", ")}${more}.`;

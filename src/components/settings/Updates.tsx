@@ -4,9 +4,11 @@ import { errorDetail } from "../../lib/actionErrors";
 import { confirmAction } from "../../lib/confirm";
 import { api, events, type UpdateStatus } from "../../lib/ipc";
 import { openLink } from "../../lib/openExternal";
-import { unsavedFiles, unsavedMessage } from "../../lib/updates";
+import { isDirty } from "../../lib/toolbox/draft";
+import { unsavedMessage, unsavedWork } from "../../lib/updates";
 import { useApp } from "../../stores/app";
 import { useCode } from "../../stores/code";
+import { useToolbox } from "../../stores/toolbox";
 import { Button, ErrorState } from "../ui";
 import { Row, Toggle, save, useSettings } from "./controls";
 
@@ -53,7 +55,10 @@ export function Updates() {
 
   async function install(version: string) {
     setError("");
-    const unsaved = () => unsavedFiles(useCode.getState().buffers);
+    const unsaved = () => {
+      const editor = useToolbox.getState().editor;
+      return unsavedWork(useCode.getState().buffers, editor && isDirty(editor) ? editor.name : null);
+    };
     if (unsaved().length) return setError(unsavedMessage(unsaved()));
     const message = `Install Orbit ${version} and restart?\n\nThe update downloads first, then Orbit closes. Open terminals and run scripts stop. Save any edits you make while it downloads.`;
     if (!(await confirmAction(message, "Install and restart"))) return;

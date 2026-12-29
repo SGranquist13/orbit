@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { unsavedFiles, unsavedMessage, updateWaiting } from "./updates";
+import { unsavedFiles, unsavedMessage, unsavedWork, updateWaiting } from "./updates";
 
 test("only dirty buffers block an update, named by their path in the project", () => {
   expect(unsavedFiles({ "C:/repo|src/a.ts": { dirty: true }, "C:/repo|b.ts": { dirty: false } })).toEqual(["src/a.ts"]);
@@ -19,4 +19,9 @@ test("the Settings mark needs checks on and a found update", () => {
   expect(updateWaiting({ ...status, found: null }, true)).toBe(false);
   expect(updateWaiting({ ...status, available: false }, true)).toBe(false);
   expect(updateWaiting(null, true)).toBe(false);
+});
+
+test("an unsaved toolbox blocks an update too", () => {
+  expect(unsavedWork({}, null)).toEqual([]);
+  expect(unsavedWork({ "C:/repo|a.ts": { dirty: true } }, "Mine")).toEqual(["a.ts", 'the toolbox "Mine"']);
 });
