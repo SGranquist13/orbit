@@ -209,7 +209,7 @@ await step("keybindings", async () => {
     await key("t", { ctrl: true, alt: true });
     await key("Enter");
     await until("binding saved to settings", async () => (await invoke("get_settings")).keybindings["code.toggleTerminal"]?.[0] === "ctrl+alt+t", 5000, 100);
-    await waitFor("binding persisted", `return document.querySelector('[data-command="code.toggleTerminal"]')?.innerText.includes('User')`, 5000);
+    await waitFor("binding persisted", `return document.querySelector('[data-command="code.toggleTerminal"]')?.innerText.includes('Changed')`, 5000);
     await key("2", { alt: true });
     await js(`document.activeElement?.blur()`);
     const before = await js(panelOpen);
@@ -223,7 +223,7 @@ await step("keybindings", async () => {
     await waitFor("shortcuts after rebind", `return !!document.querySelector('[data-command="code.toggleTerminal"]')`, 5000);
     await h.autoConfirm();
     await js(`[...document.querySelectorAll('#settings-shortcuts button')].find(b => b.innerText === 'Reset all').click()`);
-    await waitFor("defaults restored", `return document.querySelector('[data-command="code.toggleTerminal"]')?.innerText.includes('Default')`, 5000);
+    await waitFor("defaults restored", `return document.querySelector('[data-command="code.toggleTerminal"]')?.innerText.includes('Changed') === false`, 5000);
     await key("2", { alt: true });
     await js(`document.activeElement?.blur()`);
     const restored = await js(panelOpen);
@@ -760,8 +760,9 @@ await step("agent-model-lists", async () => {
       const options = [...(document.querySelector('select[aria-label="Default codex model"]')?.options ?? [])];
       return options.some(o => o.value === 'orbit-e2e-custom-model') &&
         ${JSON.stringify(codex)}.every(m => options.some(o => o.value === m.id && o.text === m.label));`, 15_000);
+    await js(`document.querySelectorAll('#settings-agents details').forEach(d => d.open = true)`);
     await waitFor("refresh models action ready", `return [...document.querySelectorAll('#settings-agents button')].some(b => b.innerText === 'Refresh models' && !b.disabled)`, 15_000);
-    await js(`document.querySelector('#settings-agents').scrollIntoView(); [...document.querySelectorAll('#settings-agents button')].find(b => b.innerText === 'Refresh models').click()`);
+    await js(`document.querySelector('[data-settings-nav="agents"]').click(); document.querySelectorAll('#settings-agents details').forEach(d => d.open = true); [...document.querySelectorAll('#settings-agents button')].find(b => b.innerText === 'Refresh models').click()`);
     await waitFor("model refresh finished", `return [...document.querySelectorAll('#settings-agents button')].some(b => b.innerText === 'Refresh models' && !b.disabled)`, 15_000);
     await closeSettingsView();
     await key("p", { ctrl: true, shift: true });
@@ -982,10 +983,10 @@ await step("archive-and-restore", async () => {
   await waitFor("archived in Library", `return !!document.querySelector('[data-library-id="${ws.id}"]')`, 10_000);
   // Settings > Data lists it and Restore brings it back with a worktree.
   await openSettingsView();
+  await js(`document.querySelector('[data-settings-nav="data"]').click()`);
   await waitFor("listed under Archived workspaces", `return document.body.innerText.includes('archive me') && /archived workspaces/i.test(document.body.innerText)`, 10_000);
-  await js(`document.querySelector('[data-section="data"]')?.scrollIntoView()`);
   await shot("18-archived-list");
-  await js(`const row = [...document.querySelectorAll('div')].filter((d) => d.className.includes('border-b') && d.innerText.includes('archive me') && d.querySelector('button')).at(-1); [...row.querySelectorAll('button')].find((b) => /Restore/.test(b.innerText)).click()`);
+  await js(`const row = [...document.querySelectorAll('[data-archived-row]')].find((d) => d.innerText.includes('archive me')); [...row.querySelectorAll('button')].find((b) => /Restore/.test(b.innerText)).click()`);
   await until("restored", async () => (await invoke("list_workspaces")).some((w) => w.id === ws.id), 20_000, 500);
   if (!fs.existsSync(ws.path)) throw new Error("worktree not recreated on restore");
   if (gitIn(ws.path, "rev-parse", "--abbrev-ref", "HEAD") !== ws.branch) throw new Error("restored worktree is on the wrong branch");
@@ -1021,6 +1022,7 @@ await step("cleanup-merged-dry-run", async () => {
   // UI path: Settings > Data > Scan lists it, Clean up (auto-confirmed) archives and removes the worktree.
   await h.autoConfirm(true);
   await openSettingsView();
+  await js(`document.querySelector('[data-settings-nav="data"]').click()`);
   await js(`[...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Scan').click()`);
   await waitFor("scan result lists the workspace", `return document.body.innerText.includes('merged work') && [...document.querySelectorAll('button')].some((b) => /^Clean up \\d/.test(b.innerText.trim()))`, 20_000);
   await shot("19-cleanup-scan");
@@ -1038,8 +1040,8 @@ await step("environment-diagnostics", async () => {
   if (!info.claude.ok || !info.claude.path || !info.claude.version) throw new Error(`claude not verified: ${JSON.stringify(info.claude)}`);
   if (!info.codex.path || !info.codex.version) throw new Error(`codex not verified: ${JSON.stringify(info.codex)}`);
   await openSettingsView();
-  await js(`document.querySelector('[data-section="agents"]')?.scrollIntoView()`);
-  const rows = `const rows = [...document.querySelectorAll('div.border-b')].filter((d) => /^(Claude Code|Codex)\\n/.test(d.innerText.trim()));`;
+  await js(`document.querySelector('[data-settings-nav="agents"]').click()`);
+  const rows = `const rows = [...document.querySelectorAll('[data-tool-row]')].filter((d) => /^(Claude Code|Codex)\\n/.test(d.innerText.trim()));`;
   await waitFor("diagnostic rows with paths", `${rows} return rows.length === 2 && rows.every((r) => /\\.(exe|cmd)|[\\\\/]/.test(r.innerText))`, 30_000).catch(async (e) => {
     throw new Error(`${e.message}; rows: ${await js(`${rows} return JSON.stringify(rows.map((r) => r.innerText))`)}`);
   });
@@ -1059,7 +1061,7 @@ await step("usage-report", async () => {
   }
   if (!report.totals.turns || !(report.totals.outputTokens > 0)) throw new Error(`usage report is empty: ${JSON.stringify(report.totals)}`);
   await openSettingsView();
-  await js(`document.querySelector('[data-section="usage"]')?.scrollIntoView()`);
+  await js(`document.querySelector('[data-settings-nav="usage"]').click()`);
   await waitFor("usage section", `return !!document.querySelector('[data-usage-section]')`, 10_000);
   await js(`[...document.querySelectorAll('[data-usage-section] [role=tab]')].find((t) => t.innerText.trim() === 'All').click()`);
   const stat = (label) => js(`return document.querySelector('[data-usage-section]').innerText.match(new RegExp(${JSON.stringify(label)} + '\\\\s+(\\\\S+)', 'i'))?.[1] ?? ''`);
@@ -1079,7 +1081,7 @@ await step("plan-limits", async () => {
     return limits.some((l) => l.agent === "claude" && l.windows.length > 0);
   }, 20_000, 1000);
   await openSettingsView();
-  await js(`document.querySelector('[data-section="usage"]')?.scrollIntoView()`);
+  await js(`document.querySelector('[data-settings-nav="usage"]').click()`);
   await waitFor("plan limits block", `return !!document.querySelector('[data-plan-limits]')`, 10_000);
   await waitFor("a limit window row", `return document.querySelectorAll('[data-plan-limits] [data-limit-window]').length > 0`, 10_000);
   await shot("21b-plan-limits");

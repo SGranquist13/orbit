@@ -6,7 +6,7 @@ import { askToTrust } from "../ProjectTrust";
 import { Row, Select, SubHeading, save, useSettings } from "./controls";
 
 const area =
-  "w-full resize-y rounded-lg border-[1.5px] border-line-strong bg-raised px-2 py-1.5 font-mono text-[12px] leading-relaxed text-fg placeholder:text-mute transition-colors hover:border-mute focus:border-fg focus:outline-none";
+  "w-full resize-y rounded-lg border border-transparent bg-raised px-2 py-1.5 font-mono text-[12px] leading-relaxed text-fg placeholder:text-mute transition-colors hover:border-mute focus:border-fg focus:outline-none";
 
 const EMPTY: RepoScripts = { setupScript: null, runScript: null, copyGlobs: [] };
 
@@ -137,7 +137,7 @@ export function WorktreeSetup() {
               onCommit={(v) => commit({ copyGlobs: v.split("\n").map((l) => l.trim()).filter(Boolean) })}
             />
           </Row>
-          {problem && <p className={cn("selectable whitespace-pre-wrap border-b border-line py-2 text-[12px] font-medium text-bad")}>{problem}</p>}
+          {problem && <p className={cn("selectable whitespace-pre-wrap py-2 text-[12px] font-medium text-bad")}>{problem}</p>}
         </>
       )}
       <Row label="Setup timeout" field="setupTimeoutMinutes" description="A setup script that runs longer than this is killed and reported to the agent as timed out.">

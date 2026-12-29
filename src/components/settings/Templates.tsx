@@ -7,7 +7,7 @@ import { useApp } from "../../stores/app";
 import { Button, agentLabel, cn } from "../ui";
 import { Row } from "./controls";
 
-const input = "rounded-lg border-[1.5px] border-line-strong bg-bg px-2 py-1 text-[12px] font-medium text-fg placeholder:text-mute focus:outline-none";
+const input = "rounded-lg border border-transparent bg-raised px-2.5 py-1.5 text-[13px] text-fg placeholder:text-mute focus:border-line-strong";
 
 interface Draft {
   id: string | null;
@@ -64,7 +64,7 @@ export function Templates() {
 
   return (
     <>
-      <Row stacked label="Templates" description="Saved prompts with blanks. Pick one in New workspace, type # in the chat box, or queue it on the backlog.">
+      <Row stacked label="Templates" description="Pick one in New chat, or type # in the chat box.">
         <div className="flex flex-wrap items-center gap-1.5" data-testid="template-list">
           {templates.map((t) => (
             <button
@@ -72,8 +72,8 @@ export function Templates() {
               data-template={t.id}
               onClick={() => (setSaved(false), setDraft(toDraft(t)))}
               className={cn(
-                "h-6 rounded-md border-[1.5px] px-2 text-[12px] font-medium transition-colors",
-                draft.id === t.id ? "border-fg bg-fg text-bg" : "border-line-strong text-mute hover:text-dim",
+                "h-8 rounded-[10px] px-3 text-[13px] transition-colors",
+                draft.id === t.id ? "bg-fg text-bg" : "bg-raised hover:bg-hover",
               )}
             >
               {t.name}
@@ -94,14 +94,14 @@ export function Templates() {
             </p>
           )}
           <div className="flex flex-wrap items-center gap-2 text-[12px] text-mute">
-            <select aria-label="Template agent" value={draft.agent} onChange={(e) => patch({ agent: e.target.value as AgentKind | "" })} className={cn(input, "h-7")}>
+            <select aria-label="Template agent" value={draft.agent} onChange={(e) => patch({ agent: e.target.value as AgentKind | "" })} className={cn(input, "h-8 py-0")}>
               <option value="">Default agent</option>
               <option value="claude">{agentLabel.claude}</option>
               <option value="codex">{agentLabel.codex}</option>
             </select>
-            <input aria-label="Template model" value={draft.model} onChange={(e) => patch({ model: e.target.value })} placeholder="Model (optional)" className={cn(input, "h-7 w-40")} />
+            <input aria-label="Template model" value={draft.model} onChange={(e) => patch({ model: e.target.value })} placeholder="Model (optional)" className={cn(input, "h-8 w-40 py-0")} />
             {profiles.length > 0 && (
-              <select aria-label="Template role" value={draft.profile} onChange={(e) => patch({ profile: e.target.value })} className={cn(input, "h-7")}>
+              <select aria-label="Template role" value={draft.profile} onChange={(e) => patch({ profile: e.target.value })} className={cn(input, "h-8 py-0")}>
                 <option value="">No role</option>
                 {profiles.map((p) => (
                   <option key={p.id} value={p.id}>

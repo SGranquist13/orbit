@@ -4,7 +4,7 @@ import { LoaderCircle, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, LOCAL_KEY_SERVER_CHANGED, type LocalStatus, type LocalTestResult, type Settings } from "../../lib/ipc";
 import { Button } from "../ui";
-import { Dot, Row, Segmented, Select, SubHeading, TextInput, Toggle, flash, save, useSettings } from "./controls";
+import { Advanced, Dot, Row, Segmented, Select, SubHeading, TextInput, Toggle, flash, save, useSettings } from "./controls";
 import { useApp } from "../../stores/app";
 
 /** Small instruct model that returned valid JSON in our tests, ~2 GB. */
@@ -88,7 +88,7 @@ function ModelRow({ name, detail, backend }: { name: string; detail: string; bac
     }
   };
   return (
-    <div className="flex items-center gap-3 border-b border-line py-2 text-[12px]">
+    <div className="flex items-center gap-3 py-2 text-[13px]">
       <div className="min-w-0 flex-1">
         <div className="truncate font-medium">{name}</div>
         <div className="truncate text-[11.5px] tabular-nums text-mute">{detail}</div>
@@ -134,7 +134,7 @@ function KeyForNewServer({ onKey, onCancel }: { onKey: (localApiKey: string) => 
   return (
     <form className="flex basis-full flex-wrap items-center justify-end gap-2" onSubmit={(e) => { e.preventDefault(); if (key.trim()) onKey(key); }}>
       <p role="alert" className="basis-full text-right text-[11.5px] text-bad">{LOCAL_KEY_SERVER_CHANGED}</p>
-      <input aria-label="API key for the new server" type="password" autoComplete="off" autoFocus placeholder="Key for the new server" value={key} onChange={(e) => setKey(e.target.value)} className="h-7 w-[220px] max-w-full rounded-lg border-[1.5px] border-line-strong bg-raised px-2 text-[12px] placeholder:text-mute focus:border-fg focus:outline-none" />
+      <input aria-label="API key for the new server" type="password" autoComplete="off" autoFocus placeholder="Key for the new server" value={key} onChange={(e) => setKey(e.target.value)} className="h-8 w-[220px] max-w-full rounded-lg border border-transparent bg-raised px-2.5 text-[13px] placeholder:text-mute focus:border-line-strong" />
       <Button type="submit" variant="outline" disabled={!key.trim()}>Change with key</Button>
       <Button type="button" variant="outline" onClick={() => onKey("")}>Remove key and change</Button>
       <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
@@ -192,12 +192,19 @@ export function Models() {
 
   return (
     <>
-      <p className="py-3 text-[12px] leading-relaxed text-mute">
-        Orbit makes small background calls around your agents, like inbox suggestions and commit messages. Run them on a local model and they are free and private, but slower and less accurate than Claude. Coding always stays on Claude or Codex.
-      </p>
-
-      <SubHeading>Local server</SubHeading>
-      <div className="border-t border-line">
+        <Row label="Default Claude model" field="suggestionModel" description="Used by Orbit's own background tasks. Pair review always uses Haiku.">
+          <Segmented<"haiku" | "sonnet">
+            label="Default Claude model"
+            value={s.suggestionModel}
+            options={[
+              { value: "haiku", label: "Haiku" },
+              { value: "sonnet", label: "Sonnet" },
+            ]}
+            onChange={(v) => void save({ suggestionModel: v })}
+          />
+        </Row>
+      <Advanced label="Local models" hint="Run these tasks on your own computer, free and private">
+      <div>
         <Row label="Provider" field="localProvider" description="Ollama, or any server with an OpenAI-compatible API (LM Studio, llama.cpp, vLLM).">
           <Segmented<"ollama" | "openai">
             label="Provider"
@@ -232,7 +239,7 @@ export function Models() {
           <span className="flex items-center gap-2 text-[12px] font-medium text-dim">
             <Dot tone={state.tone} /> {state.text}
           </span>
-          <Button variant="outline" disabled={loading} onClick={() => void refresh()}>
+          <Button disabled={loading} onClick={() => void refresh()}>
             <RefreshCw className={loading ? "size-3.5 animate-spin" : "size-3.5"} /> Refresh
           </Button>
         </Row>
@@ -241,8 +248,8 @@ export function Models() {
       {serverUp ? (
         <>
           <SubHeading>Installed models</SubHeading>
-          <div className="border-t border-line">
-            {installed.length === 0 && <p className="border-b border-line py-3 text-[11.5px] text-mute">No models yet. Try <code>ollama pull {SUGGESTED_MODEL}</code>.</p>}
+          <div>
+            {installed.length === 0 && <p className="py-3 text-[12px] text-mute">No models yet. Try <code>ollama pull {SUGGESTED_MODEL}</code>.</p>}
             {!openai &&
               status?.ollama.models.map((m) => (
                 <ModelRow
@@ -257,25 +264,25 @@ export function Models() {
         </>
       ) : (
         status && (
-          <p className="border-b border-line py-3 text-[11.5px] leading-relaxed text-mute">
+          <p className="py-3 text-[12px] leading-relaxed text-mute">
             {openai ? "Start your server and check the URL above." : <>Install Ollama, then run <code>ollama pull {SUGGESTED_MODEL}</code> (about 2 GB).</>}
           </p>
         )
       )}
 
-      <SubHeading>Model per task</SubHeading>
-      <div className="border-t border-line">
-        <Row label="Default Claude model" field="suggestionModel" description="Used by tasks set to Default, except Pair review which always uses Haiku. Required tasks fall back here when a local model fails.">
-          <Segmented<"haiku" | "sonnet">
-            label="Default Claude model"
-            value={s.suggestionModel}
-            options={[
-              { value: "haiku", label: "Haiku" },
-              { value: "sonnet", label: "Sonnet" },
-            ]}
-            onChange={(v) => void save({ suggestionModel: v })}
-          />
+      <SubHeading>Experimental</SubHeading>
+      <div>
+        <Row
+          label="Run agents on local models"
+          field="localAgents"
+          description="Adds Local models to the model picker in New workspace, for both Claude Code and Codex, through Ollama only. Agents need tool use and a big context window: pick a tool-capable model and start Ollama with OLLAMA_CONTEXT_LENGTH=16384 or more. Small models often fail to call tools."
+        >
+          <Toggle label="Run agents on local models" checked={s.localAgents} onChange={(v) => void save({ localAgents: v })} />
         </Row>
+      </div>
+      </Advanced>
+      <Advanced label="Model for each task" hint={`${TASKS.length} background tasks`}>
+      <div>
         {TASKS.map((t) => (
           <Row key={t.field} label={t.label} field={t.field} description={t.description}>
             <Select<string> label={t.label} value={s[t.field] ?? (t.field === "modelPostmortem" ? "default" : "off")} options={optionsFor(t.field, t.optional)} onChange={(v) => void save({ [t.field]: v })} className="min-w-[220px]" />
@@ -294,16 +301,7 @@ export function Models() {
         </Row>
       </div>
 
-      <SubHeading>Experimental</SubHeading>
-      <div className="border-t border-line">
-        <Row
-          label="Run agents on local models"
-          field="localAgents"
-          description="Adds Local models to the model picker in New workspace, for both Claude Code and Codex, through Ollama only. Agents need tool use and a big context window: pick a tool-capable model and start Ollama with OLLAMA_CONTEXT_LENGTH=16384 or more. Small models often fail to call tools."
-        >
-          <Toggle label="Run agents on local models" checked={s.localAgents} onChange={(v) => void save({ localAgents: v })} />
-        </Row>
-      </div>
+      </Advanced>
     </>
   );
 }

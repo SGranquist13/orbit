@@ -25,7 +25,7 @@ function PairingPanel({ pairing, onRefresh, onClose }: { pairing: RemotePairing;
   const left = useCountdown(pairing.expiresAt);
   const expired = left <= 0;
   return (
-    <div data-pairing-uri={pairing.uri} className="flex flex-wrap items-start gap-5 border-b border-line py-4">
+    <div data-pairing-uri={pairing.uri} className="flex flex-wrap items-start gap-5 py-4">
       {/* Functional exception to the greyscale rule: a QR code needs dark-on-light contrast to scan. */}
       <div
         aria-label="Pairing QR code"
@@ -135,7 +135,7 @@ export function Mobile() {
       <Row
         label="Allow phone connections"
         field="remoteEnabled"
-        description="Lets the Orbit phone app watch and drive your workspaces. Everything is end-to-end encrypted and only paired phones can connect. While on, Orbit listens on all network interfaces (not just this computer)."
+        description="Encrypted, and only paired phones can connect. While on, Orbit listens on all network interfaces, not just this computer."
       >
         <Toggle label="Allow phone connections" checked={s.remoteEnabled} onChange={(v) => void save({ remoteEnabled: v })} />
       </Row>
@@ -179,7 +179,7 @@ export function Mobile() {
         {devices.length === 0 && !loadError && <p className="py-2.5 text-[12px] text-mute">No phones paired yet.</p>}
         {devices.length === 0 && loadError && <p className="selectable py-2.5 text-[12px] text-bad">Couldn't load paired phones: {loadError}</p>}
         {devices.map((d) => (
-          <div key={d.id} className="flex items-center gap-3 border-b border-line py-2 text-[12px] last:border-b-0">
+          <div key={d.id} className="flex items-center gap-3 py-2 text-[12px] last:border-b-0">
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{d.name}</span>
               <span className="block truncate text-[11.5px] text-mute">

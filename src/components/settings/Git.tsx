@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type AutoAddressMode, type CheckCommandInfo, type Repo, type Settings } from "../../lib/ipc";
 import { normalizePrefix } from "../../lib/settings";
 import { useApp } from "../../stores/app";
-import { Row, Segmented, Select, SubHeading, TextInput, Toggle, save, useSettings } from "./controls";
+import { Advanced, Row, Segmented, Select, SubHeading, TextInput, Toggle, save, useSettings } from "./controls";
 
 /** Preset choices plus the current value if it isn't one of them (e.g. set by hand in the database). */
 function numberOptions(current: number, presets: number[], label: (n: number) => string) {
@@ -21,6 +21,59 @@ export function Git() {
 
   return (
     <>
+      <Row
+        label="Save points"
+        field="saveCommits"
+        description="Commits after each turn, so any turn can be undone."
+      >
+        <Toggle label="Save points" checked={s.saveCommits} onChange={(v) => void save({ saveCommits: v })} />
+      </Row>
+      <Row
+        label="Checks before Ship"
+        field="checksMode"
+        description="Block stops a failing branch from shipping. Warn ships it and flags it."
+      >
+        <Segmented<Settings["checksMode"]>
+          label="Checks before Ship"
+          value={s.checksMode}
+          options={[
+            { value: "off", label: "Off" },
+            { value: "warn", label: "Warn" },
+            { value: "block", label: "Block" },
+          ]}
+          onChange={(v) => void save({ checksMode: v })}
+        />
+      </Row>
+      {repos.map((r) => (
+        <CheckCommandRow key={r.id} repo={r} />
+      ))}
+      {repos.length === 0 && <p className="py-3 text-[13px] text-mute">Add a repository to set its check command.</p>}
+
+      <SubHeading>Merging</SubHeading>
+      <Row label="Merge method" field="mergeMethod" description="Used by the Merge button.">
+        <Segmented<Settings["mergeMethod"]>
+          label="Merge method"
+          value={s.mergeMethod}
+          options={[
+            { value: "squash", label: "Squash" },
+            { value: "merge", label: "Merge commit" },
+            { value: "rebase", label: "Rebase" },
+          ]}
+          onChange={(v) => void save({ mergeMethod: v })}
+        />
+      </Row>
+      <Row label="Delete remote branch after merge" field="deleteBranchOnMerge" description="On GitHub.">
+        <Toggle label="Delete remote branch after merge" checked={s.deleteBranchOnMerge} onChange={(v) => void save({ deleteBranchOnMerge: v })} />
+      </Row>
+      <Row
+        label="Archive after merge"
+        field="archiveOnMerge"
+        description="Puts the chat away once its pull request merges, unless it has unsaved work."
+      >
+        <Toggle label="Archive after merge" checked={s.archiveOnMerge} onChange={(v) => void save({ archiveOnMerge: v })} />
+      </Row>
+
+      <Advanced hint="Branch names, commit messages, test checks, review, syncing, stacks">
       <SubHeading>Branches</SubHeading>
       <Row
         label="Branch prefix"
@@ -46,13 +99,6 @@ export function Git() {
 
       <SubHeading>Commits</SubHeading>
       <Row
-        label="Save points"
-        field="saveCommits"
-        description="After each agent turn that changed files, Orbit commits the worktree as a wip: commit. Any turn can then be undone, and work is never only on disk."
-      >
-        <Toggle label="Save points" checked={s.saveCommits} onChange={(v) => void save({ saveCommits: v })} />
-      </Row>
-      <Row
         label="Save-point messages"
         field="commitMessages"
         description="How each wip: save point is worded. From the prompt uses the first line of your message. Written by a model reads the staged diff and your message and writes a real subject, using the model chosen for Commit messages in Settings > Models (it can be local). A call slower than the local timeout falls back to the prompt."
@@ -74,32 +120,28 @@ export function Git() {
       >
         <Toggle label="Squash save points before Ship" checked={s.squashWip} onChange={(v) => void save({ squashWip: v })} />
       </Row>
+      <Row
+        label="Delete local branch after merge"
+        field="deleteLocalBranch"
+        description="Also deletes the local branch when archiving. Off keeps it so the workspace can be restored from Settings > Data."
+      >
+        <Toggle
+          label="Delete local branch after merge"
+          checked={s.deleteLocalBranch}
+          disabled={!s.archiveOnMerge}
+          onChange={(v) => void save({ deleteLocalBranch: v })}
+        />
+      </Row>
 
       <SubHeading>Checks</SubHeading>
       <Row label="Test globs" field="testGlobs" description="Test first goals may only change these files while writing a failing test. One glob per line.">
-        <textarea aria-label="Test globs" rows={5} spellCheck={false} value={testGlobsDraft ?? s.testGlobs.join("\n")} onChange={e => setTestGlobsDraft(e.target.value)} onBlur={() => { if (testGlobsDraft !== null) { void save({ testGlobs: testGlobsDraft.split("\n").map(x => x.trim()).filter(Boolean) }); setTestGlobsDraft(null); } }} className="w-full resize-y rounded-lg border-[1.5px] border-line-strong bg-raised px-2 py-1.5 font-mono text-[12px] text-fg focus:border-fg focus:outline-none" />
+        <textarea aria-label="Test globs" rows={5} spellCheck={false} value={testGlobsDraft ?? s.testGlobs.join("\n")} onChange={e => setTestGlobsDraft(e.target.value)} onBlur={() => { if (testGlobsDraft !== null) { void save({ testGlobs: testGlobsDraft.split("\n").map(x => x.trim()).filter(Boolean) }); setTestGlobsDraft(null); } }} className="w-full resize-y rounded-lg border border-transparent bg-raised px-2 py-1.5 font-mono text-[12px] text-fg focus:border-line-strong" />
       </Row>
       <Row label="Checks after each turn" field="turnChecks" description="Opt in to run the repo check after file changes. Fix sends failures back to the agent, using additional time and agent usage.">
         <Segmented<Settings["turnChecks"]> label="Checks after each turn" value={s.turnChecks} options={[{ value: "off", label: "Off" }, { value: "report", label: "Report" }, { value: "fix", label: "Fix" }]} onChange={(v) => void save({ turnChecks: v })} />
       </Row>
       <Row label="Automatic fix retries" field="turnCheckRetries" description="Maximum fix messages per user request, including timeouts and install failures.">
         <Select label="Automatic fix retries" value={String(s.turnCheckRetries)} options={numberOptions(s.turnCheckRetries, [0, 1, 2, 3, 4, 5], String)} onChange={(v) => void save({ turnCheckRetries: Number(v) })} />
-      </Row>
-      <Row
-        label="Checks before Ship"
-        field="checksMode"
-        description="Block refuses to ship a failing branch (the inbox offers Fix checks and Ship anyway). Warn still ships but flags it in the inbox. Off never runs them."
-      >
-        <Segmented<Settings["checksMode"]>
-          label="Checks before Ship"
-          value={s.checksMode}
-          options={[
-            { value: "off", label: "Off" },
-            { value: "warn", label: "Warn" },
-            { value: "block", label: "Block" },
-          ]}
-          onChange={(v) => void save({ checksMode: v })}
-        />
       </Row>
       <Row
         label="Check timeout"
@@ -120,13 +162,6 @@ export function Git() {
       >
         <Toggle label="Install dependencies before checks" checked={s.installBeforeChecks} onChange={(v) => void save({ installBeforeChecks: v })} />
       </Row>
-      {repos.map((r) => (
-        <CheckCommandRow key={r.id} repo={r} />
-      ))}
-      {repos.length === 0 && <p className="py-3 text-[12px] text-mute">Add a repository to set its check command.</p>}
-
-
-      <SubHeading>Review</SubHeading>
       <Row
         label="Review after Ship"
         field="reviewOnShip"
@@ -163,8 +198,6 @@ export function Git() {
           onChange={(v) => void save({ reviewMaxFindings: Number(v) })}
         />
       </Row>
-
-      <SubHeading>Simplify</SubHeading>
       <Row
         label="Model for finding simplifications"
         field="simplifyModel"
@@ -196,8 +229,6 @@ export function Git() {
       >
         <Toggle label="Show Apply all low-risk" checked={s.simplifyLowRiskButton} onChange={(v) => void save({ simplifyLowRiskButton: v })} />
       </Row>
-
-      <SubHeading>Stacked PRs</SubHeading>
       <Row label="Suggest splitting into a stack" field="stackSuggestLines" description="The Ship panel offers Split into stack when a change is bigger than this many changed lines. The palette always offers it.">
         <Select
           label="Suggest splitting into a stack"
@@ -206,8 +237,6 @@ export function Git() {
           onChange={(v) => void save({ stackSuggestLines: Number(v) })}
         />
       </Row>
-
-      <SubHeading>Staying close to base</SubHeading>
       <Row
         label="Keep branches in sync with base"
         field="syncMode"
@@ -248,8 +277,6 @@ export function Git() {
           onChange={num("staleBehind")}
         />
       </Row>
-
-      <SubHeading>Review comments</SubHeading>
       <Row
         label="Address new review comments"
         field="autoAddressComments"
@@ -269,42 +296,7 @@ export function Git() {
       {repos.map((r) => (
         <AutoAddressRow key={r.id} repo={r} />
       ))}
-
-      <SubHeading>Merging</SubHeading>
-      <Row label="Merge method" field="mergeMethod" description="Used by the merge button in the Ship panel and command palette. Preselected in Review.">
-        <Segmented<Settings["mergeMethod"]>
-          label="Merge method"
-          value={s.mergeMethod}
-          options={[
-            { value: "squash", label: "Squash" },
-            { value: "merge", label: "Merge commit" },
-            { value: "rebase", label: "Rebase" },
-          ]}
-          onChange={(v) => void save({ mergeMethod: v })}
-        />
-      </Row>
-      <Row label="Delete remote branch after merge" field="deleteBranchOnMerge" description="Removes the branch on GitHub.">
-        <Toggle label="Delete remote branch after merge" checked={s.deleteBranchOnMerge} onChange={(v) => void save({ deleteBranchOnMerge: v })} />
-      </Row>
-      <Row
-        label="Archive after merge"
-        field="archiveOnMerge"
-        description="Archives the workspace and removes its worktree once its PR merges. Skipped if the worktree has uncommitted or unpushed work."
-      >
-        <Toggle label="Archive after merge" checked={s.archiveOnMerge} onChange={(v) => void save({ archiveOnMerge: v })} />
-      </Row>
-      <Row
-        label="Delete local branch after merge"
-        field="deleteLocalBranch"
-        description="Also deletes the local branch when archiving. Off keeps it so the workspace can be restored from Settings > Data."
-      >
-        <Toggle
-          label="Delete local branch after merge"
-          checked={s.deleteLocalBranch}
-          disabled={!s.archiveOnMerge}
-          onChange={(v) => void save({ deleteLocalBranch: v })}
-        />
-      </Row>
+      </Advanced>
     </>
   );
 }

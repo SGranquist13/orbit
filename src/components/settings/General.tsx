@@ -1,7 +1,7 @@
 import { WeeklyDigestSettings } from "./WeeklyDigestSettings";
 import type { AgentKind } from "../../lib/ipc";
 import { defaultEffortFor, defaultModelFor, EFFORT_LABELS, effortsFor, modelLabelFor, modelsFor } from "../../lib/settings";
-import { NumberInput, Row, Segmented, Select, SubHeading, Toggle, save, useSettings } from "./controls";
+import { Advanced, NumberInput, Row, Segmented, Select, SubHeading, Toggle, save, useSettings } from "./controls";
 import { useApp } from "../../stores/app";
 
 export function General() {
@@ -10,7 +10,7 @@ export function General() {
   const profiles = useApp((a) => a.profiles);
   if (!s) return null;
 
-  const modelSelect = (agent: AgentKind) => {
+  const modelSelect = (agent: AgentKind, part: "model" | "effort") => {
     const current = defaultModelFor(agent, s);
     const options = modelsFor(agent, s, modelLists);
     if (!options.includes(current)) options.push(current);
@@ -20,8 +20,7 @@ export function General() {
     const effort = defaultEffortFor(agent, s);
     const efforts = effortsFor(agent, current, modelLists);
     if (effort && !efforts.includes(effort)) efforts.push(effort);
-    return (
-      <>
+    return part === "model" ? (
         <Row label={`Default ${name} model`} field={field}>
           <Select
             label={`Default ${agent} model`}
@@ -30,7 +29,8 @@ export function General() {
             onChange={(v) => void save({ [field]: v })}
           />
         </Row>
-        <Row label={`Default ${name} effort`} field={effortField} description="How long the model thinks. Used by new chats; a model without this level uses its own default.">
+    ) : (
+        <Row label={`Default ${name} effort`} field={effortField} description="How long the model thinks in new chats.">
           <Select
             label={`Default ${agent} effort`}
             value={effort}
@@ -38,14 +38,12 @@ export function General() {
             onChange={(v) => void save({ [effortField]: v })}
           />
         </Row>
-      </>
     );
   };
 
   return (
     <>
-      <WeeklyDigestSettings />
-      <Row label="Default agent" field="defaultAgent" description="Pre-selected in New workspace, and used by Issues and New ticket.">
+      <Row label="Default agent" field="defaultAgent" description="Used when you start something new.">
         <Segmented<AgentKind>
           label="Default agent"
           value={s.defaultAgent}
@@ -56,7 +54,23 @@ export function General() {
           onChange={(v) => void save({ defaultAgent: v })}
         />
       </Row>
-      <Row label="Default role" field="defaultProfile" description="Role pre-selected in New workspace. None by default: add a role per workspace when you want one.">
+      {modelSelect("claude", "model")}
+      {modelSelect("codex", "model")}
+      <Row label="Desktop notifications" field="notifications" description="Notify when an agent finishes a turn or fails.">
+        <Toggle label="Desktop notifications" checked={s.notifications} onChange={(v) => void save({ notifications: v })} />
+      </Row>
+      <Row label="Only when Orbit is not focused" field="notifyOnlyUnfocused" description="Skip notifications while you are looking at the window.">
+        <Toggle
+          label="Only when Orbit is not focused"
+          disabled={!s.notifications}
+          checked={s.notifyOnlyUnfocused}
+          onChange={(v) => void save({ notifyOnlyUnfocused: v })}
+        />
+      </Row>
+      <Advanced hint="Effort, role, pair mode, preview, memory, weekly digest">
+      {modelSelect("claude", "effort")}
+      {modelSelect("codex", "effort")}
+      <Row label="Default role" field="defaultProfile" description="Pre-selected for new chats.">
         <Select
           label="Default role"
           value={s.defaultProfile}
@@ -64,8 +78,6 @@ export function General() {
           onChange={(v) => void save({ defaultProfile: v })}
         />
       </Row>
-      {modelSelect("claude")}
-      {modelSelect("codex")}
       <SubHeading>Pair mode</SubHeading>
       <Row label="Pair on by default" field="pairDefault" description="A read-only watcher flags concrete issues while an agent edits."><Toggle label="Pair on by default" checked={s.pairDefault} onChange={v => void save({ pairDefault: v })} /></Row>
       <Row label="Reviews per turn" field="pairMaxPerTurn"><NumberInput label="Reviews per turn" min={0} max={20} value={s.pairMaxPerTurn} className="w-24" onCommit={v => void save({ pairMaxPerTurn: v })} /></Row>
@@ -92,17 +104,9 @@ export function General() {
       <Row label="Suggest a fresh session at" field="handoffSuggestAt" description="Percent of the context window. Set to 0 to turn suggestions off.">
         <NumberInput label="Suggest a fresh session at" min={0} max={100} value={s.handoffSuggestAt} className="w-20" onCommit={v => void save({ handoffSuggestAt: v })} />
       </Row>
-      <Row label="Desktop notifications" field="notifications" description="Notify when an agent finishes a turn or fails.">
-        <Toggle label="Desktop notifications" checked={s.notifications} onChange={(v) => void save({ notifications: v })} />
-      </Row>
-      <Row label="Only when Orbit is not focused" field="notifyOnlyUnfocused" description="Skip notifications while you are looking at the window.">
-        <Toggle
-          label="Only when Orbit is not focused"
-          disabled={!s.notifications}
-          checked={s.notifyOnlyUnfocused}
-          onChange={(v) => void save({ notifyOnlyUnfocused: v })}
-        />
-      </Row>
+      <SubHeading>Weekly digest</SubHeading>
+      <WeeklyDigestSettings />
+      </Advanced>
     </>
   );
 }

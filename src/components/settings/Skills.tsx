@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, Lock, Package, PinOff } from "lucide-react";
 import { useApp } from "../../stores/app";
 import { Button } from "../ui";
-import { Row, SubHeading } from "./controls";
+import { Advanced, Row, SubHeading } from "./controls";
 
 export function Skills() {
   const packs = useApp((s) => s.packs);
@@ -30,8 +30,8 @@ export function Skills() {
         </Button>
       </Row>
       {packs.map((p) => (
-        <div key={p.name} className="flex items-center gap-3 border-b border-line py-2 text-[12px]">
-          <span className={p.enabled ? "size-2 bg-ok" : "size-2 bg-mute/50"} />
+        <div key={p.name} className="flex items-center gap-3 py-2 text-[13px]">
+          <span className={p.enabled ? "size-2 shrink-0 rounded-full bg-ok" : "size-2 shrink-0 rounded-full bg-line-strong"} />
           <span className="font-medium">{p.name}</span>
           <span title={p.description ?? undefined} className="min-w-0 flex-1 truncate text-[11.5px] text-mute">{p.description}</span>
           <span className="shrink-0 text-[11.5px] tabular-nums text-mute">{p.skillCount + p.commandCount} skills</span>
@@ -40,10 +40,10 @@ export function Skills() {
 
       <SubHeading>Pinned skills</SubHeading>
       <p className="pb-2 text-[11.5px] text-mute">Shown as one-click chips above the composer, in this order.</p>
-      <div className="border-t border-line">
+      <div>
         {pins.length === 0 && <p className="py-2.5 text-[12px] text-mute">Nothing pinned.</p>}
         {pins.map((id, i) => (
-          <div key={id} className="flex items-center gap-2 border-b border-line py-1.5 text-[12px]">
+          <div key={id} className="flex items-center gap-2 py-1 text-[13px]">
             <span title={`/${id}`} className="min-w-0 flex-1 truncate font-medium">/{id}</span>
             <button aria-label={`Move ${id} up`} disabled={saving || i === 0} onClick={() => move(i, -1)} className="grid size-6 place-items-center rounded-md text-mute hover:bg-hover hover:text-fg disabled:opacity-30">
               <ArrowUp className="size-3.5" />
@@ -63,7 +63,7 @@ export function Skills() {
             disabled={saving} aria-label="Pin a skill"
             value=""
             onChange={(e) => e.target.value && setPins([...pins, e.target.value])}
-            className="h-7 w-full min-w-0 rounded-lg border-[1.5px] border-line-strong bg-raised px-2 text-[12px] font-medium text-fg focus:outline-none"
+            className="h-8 w-full min-w-0 rounded-lg bg-raised px-2 text-[13px]"
           >
             <option value="">Pin a skill…</option>
             {unpinned.map((s) => (
@@ -75,11 +75,11 @@ export function Skills() {
         </div>
       )}
 
-      <SubHeading>Profiles</SubHeading>
-      <p className="pb-2 text-[11.5px] text-mute">Roles come from skill packs. Read-only roles are enforced by the agent sandbox, not just by prompt.</p>
-      <div className="border-t border-line">
+      <Advanced label="Roles" hint={profiles.map((p) => p.name).join(", ")}>
+      <p className="pb-2 text-[11.5px] text-mute">Roles come from skill packs. Read-only roles cannot change files.</p>
+      <div>
         {profiles.map((p) => (
-          <div key={p.id} className="flex items-start gap-3 border-b border-line py-2 text-[12px]">
+          <div key={p.id} className="flex items-start gap-3 py-2 text-[13px]">
             <span className="flex w-28 shrink-0 items-center gap-1.5 font-medium">
               {p.name}
               {p.readonly && <Lock className="size-3 text-mute" aria-label="Read-only" />}
@@ -88,6 +88,7 @@ export function Skills() {
           </div>
         ))}
       </div>
+      </Advanced>
     </>
   );
 }

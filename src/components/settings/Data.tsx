@@ -6,7 +6,7 @@ import { confirmAction } from "../../lib/confirm";
 import { api, type CleanupCandidate, type Workspace } from "../../lib/ipc";
 import { useApp } from "../../stores/app";
 import { Button } from "../ui";
-import { Row, SubHeading } from "./controls";
+import { Advanced, Row, SubHeading } from "./controls";
 import { useEnv, useEnvironment } from "./env";
 
 function formatBytes(n: number) {
@@ -87,27 +87,6 @@ export function Data() {
 
   return (
     <>
-      <Row label="Diagnostics" description="App version, platform and recent turn times and outcomes. Prompts, paths and credentials are excluded.">
-        <Button onClick={async () => {
-          setCopied(false);
-          try {
-            await navigator.clipboard.writeText(await api.diagnostics());
-            setCopied(true);
-          } catch (e) { setError(`Could not copy diagnostics. Check clipboard access and try again. ${String(e)}`); }
-        }}>{copied ? "Diagnostics copied" : "Copy diagnostics"}</Button>
-      </Row>
-      <Row label="Orbit home" description={<span className="selectable">{info?.orbitHome ?? "Locating…"}</span>}>
-        <Button variant="outline" disabled={!info} onClick={() => info && void showInFolder(info.orbitHome)}>
-          <FolderOpen className="size-3.5" /> Open folder
-        </Button>
-      </Row>
-      <Row label="Database size" description="Workspaces, transcripts and settings (state.db).">
-        <span className="text-[12px] font-medium tabular-nums text-dim">{info ? formatBytes(info.dbSizeBytes) : "…"}</span>
-      </Row>
-      <Row label="Worktrees on disk" description="Folders under worktrees/, including those of archived workspaces.">
-        <span className="text-[12px] font-medium tabular-nums text-dim">{info ? info.worktreeCount : "…"}</span>
-      </Row>
-
       <SubHeading>Clean up merged worktrees</SubHeading>
       <Row
         label="Find merged branches"
@@ -118,7 +97,7 @@ export function Data() {
         </Button>
       </Row>
       {candidates && (
-        <div className="border-b border-line py-2.5">
+        <div className="py-2.5">
           {candidates.length === 0 ? (
             <p className="text-[12px] text-mute">Nothing to clean up.</p>
           ) : (
@@ -144,11 +123,11 @@ export function Data() {
       )}
 
       <SubHeading>Archived workspaces</SubHeading>
-      <div className="border-t border-line">
+      <div>
         {archived === null && <p className="py-2.5 text-[12px] text-mute">Loading…</p>}
         {archived?.length === 0 && <p className="py-2.5 text-[12px] text-mute">No archived workspaces.</p>}
         {archived?.map((w) => (
-          <div key={w.id} className="flex items-center gap-3 border-b border-line py-2 text-[12px]">
+          <div key={w.id} data-archived-row className="flex items-center gap-3 py-2 text-[13px]">
             <Archive className="size-3.5 shrink-0 text-mute" />
             <span className="min-w-0 flex-1">
               <span title={w.name} className="block truncate font-medium">{w.name}</span>
@@ -163,6 +142,29 @@ export function Data() {
           </div>
         ))}
       </div>
+      <Advanced label="Details and diagnostics" hint="Where Orbit keeps data, how big it is">
+      <Row label="Diagnostics" description="App version, platform and recent turn times and outcomes. Prompts, paths and credentials are excluded.">
+        <Button onClick={async () => {
+          setCopied(false);
+          try {
+            await navigator.clipboard.writeText(await api.diagnostics());
+            setCopied(true);
+          } catch (e) { setError(`Could not copy diagnostics. Check clipboard access and try again. ${String(e)}`); }
+        }}>{copied ? "Diagnostics copied" : "Copy diagnostics"}</Button>
+      </Row>
+      <Row label="Orbit home" description={<span className="selectable">{info?.orbitHome ?? "Locating…"}</span>}>
+        <Button variant="outline" disabled={!info} onClick={() => info && void showInFolder(info.orbitHome)}>
+          <FolderOpen className="size-3.5" /> Open folder
+        </Button>
+      </Row>
+      <Row label="Database size" description="Workspaces, transcripts and settings (state.db).">
+        <span className="text-[12px] font-medium tabular-nums text-dim">{info ? formatBytes(info.dbSizeBytes) : "…"}</span>
+      </Row>
+      <Row label="Worktrees on disk" description="Folders under worktrees/, including those of archived workspaces.">
+        <span className="text-[12px] font-medium tabular-nums text-dim">{info ? info.worktreeCount : "…"}</span>
+      </Row>
+
+      </Advanced>
     </>
   );
 }

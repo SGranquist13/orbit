@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api, type EditorInfo } from "../../lib/ipc";
 import { useKeybindingLabels } from "../../lib/useKeybinding";
 import { useTheme, type ThemeMode } from "../../lib/theme";
-import { Row, Segmented, Select, TextInput, Toggle, save, useSettings } from "./controls";
+import { Advanced, Row, Segmented, Select, TextInput, Toggle, save, useSettings } from "./controls";
 
 export function Editor() {
   const keyLabel = useKeybindingLabels();
@@ -19,7 +19,7 @@ export function Editor() {
   const choice = cmd == null ? "" : isCustom ? "__custom" : cmd;
   return (
     <>
-      <Row label="Theme" description={"System follows your OS." + (keyLabel("workbench.theme") ? ` ${keyLabel("workbench.theme")} flips between dark and light.` : "")}>
+      <Row label="Theme" description={keyLabel("workbench.theme") ? `${keyLabel("workbench.theme")} switches dark and light.` : undefined}>
         <Segmented<ThemeMode>
           label="Theme"
           value={mode}
@@ -34,7 +34,7 @@ export function Editor() {
       <Row
         label="External editor"
         field="editorCommand"
-        description="Used by Open in editor. Custom: a command line; {path} marks where the folder goes (added at the end if missing)"
+        description={choice === "__custom" ? "A command line; {path} is where the folder goes." : "Used by Open in editor."}
       >
         <div className="flex flex-col items-end gap-1.5">
           <Select
@@ -71,6 +71,7 @@ export function Editor() {
       <Row label="Word wrap" field="editorWordWrap">
         <Toggle label="Word wrap" checked={s.editorWordWrap} onChange={(v) => void save({ editorWordWrap: v })} />
       </Row>
+      <Advanced hint="Autosave, watching the agent type, terminal shell">
       <Row label="Autosave" field="editorAutosave">
         <Select
           label="Autosave"
@@ -114,6 +115,7 @@ export function Editor() {
           onCommit={(v) => void save({ terminalShell: v })}
         />
       </Row>
+      </Advanced>
     </>
   );
 }

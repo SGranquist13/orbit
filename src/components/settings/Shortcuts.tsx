@@ -1,6 +1,6 @@
-import { Dialog } from "../ui";
+import { Dialog, IconButton } from "../ui";
 import { useEffect, useRef, useState } from "react";
-import { Pencil } from "lucide-react";
+import { Pencil, Plus, RotateCcw, X } from "lucide-react";
 import { commands, bindings, conflicts, displayBinding, normalizeEvent, type Command } from "../../lib/keybindings";
 import { setRecordingKeys } from "../../lib/keybindingRuntime";
 import { confirmAction } from "../../lib/confirm";
@@ -105,118 +105,66 @@ export function Shortcuts() {
 
   return (
     <>
-      <div className="flex items-center gap-3 py-3">
+      <div className="flex items-center gap-3">
         <input
           aria-label="Search keyboard shortcuts"
-          placeholder="Search commands or keybindings"
+          placeholder="Search shortcuts"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="min-w-0 flex-1 rounded-lg border border-line bg-raised px-3 py-2 text-[12px] focus:outline-accent"
+          className="h-9 min-w-0 flex-1 rounded-lg bg-raised px-3 text-[13px]"
         />
         <Button onClick={resetAll}>Reset all</Button>
       </div>
-      <p className="text-[12px] text-mute">
-        Double-click a command to change its keybinding. A second key within one second records a chord.
-      </p>
       {groups.map((group) => {
         const rows = matches.filter((c) => c.group === group);
         if (!rows.length) return null;
         return (
-          <div key={group} className="overflow-x-auto">
+          <div key={group}>
             <SubHeading>{group}</SubHeading>
-            <table className="w-full table-fixed text-left text-[12px]">
-              <thead className="border-y border-line text-[11px] text-mute">
-                <tr>
-                  <th scope="col" className="w-[31%] py-2 font-medium">
-                    Command
-                  </th>
-                  <th scope="col" className="w-[27%] font-medium">
-                    Keybinding
-                  </th>
-                  <th scope="col" className="w-[14%] font-medium">
-                    When
-                  </th>
-                  <th scope="col" className="font-medium">
-                    Source
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((c) => (
-                  <tr
-                    key={c.id}
-                    data-command={c.id}
-                    onDoubleClick={() => change(c)}
-                    className="border-b border-line hover:bg-hover"
-                  >
-                    <td className="py-2.5 pr-2 text-dim" title={c.id}>
+            <ul>
+              {rows.map((c) => {
+                const changed = Object.hasOwn(overrides, c.id);
+                return (
+                  <li key={c.id} data-command={c.id} onDoubleClick={() => change(c)} className="group/key flex min-h-10 flex-wrap items-center gap-x-3 rounded-lg px-2 -mx-2 hover:bg-hover focus-within:bg-hover">
+                    <span className="min-w-0 flex-1 text-[13px]" title={c.id}>
                       {c.title}
-                    </td>
-                    <td className="py-2 pr-1">
-                      <span className="flex flex-wrap gap-2">
-                        {bindings(c.id, overrides).map((key) => (
-                          <Chips key={key} binding={key} />
-                        ))}
-                      </span>
-                    </td>
-                    <td className="text-mute">{c.when}</td>
-                    <td>
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-mute">
-                        <span>{Object.hasOwn(overrides, c.id) ? "User" : "Default"}</span>
-                        <button
-                          aria-label={`Change ${c.title}`}
-                          title="Change"
-                          onClick={() => change(c)}
-                          className="p-1 hover:text-fg"
-                        >
-                          <Pencil className="size-3" />
-                        </button>
-                        <button onClick={() => change(c, true)} className="hover:text-fg">
-                          Add another
-                        </button>
-                        <button
-                          onClick={() => void save({ keybindings: { ...overrides, [c.id]: [] } })}
-                          className="hover:text-fg"
-                        >
-                          Remove
-                        </button>
-                        {Object.hasOwn(overrides, c.id) && (
-                          <button onClick={() => reset(c.id)} className="hover:text-fg">
-                            Reset to default
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      {changed && <span className="ml-2 text-[12px] text-mute">Changed</span>}
+                    </span>
+                    <span className="flex gap-0.5 opacity-0 group-hover/key:opacity-100 group-focus-within/key:opacity-100">
+                      <IconButton label={`Change ${c.title}`} onClick={() => change(c)}><Pencil className="size-3.5" /></IconButton>
+                      <IconButton label={`Add another key for ${c.title}`} onClick={() => change(c, true)}><Plus className="size-3.5" /></IconButton>
+                      {bindings(c.id, overrides).length > 0 && (
+                        <IconButton label={`Remove keys for ${c.title}`} onClick={() => void save({ keybindings: { ...overrides, [c.id]: [] } })}><X className="size-3.5" /></IconButton>
+                      )}
+                      {changed && <IconButton label={`Reset ${c.title} to default`} onClick={() => reset(c.id)}><RotateCcw className="size-3.5" /></IconButton>}
+                    </span>
+                    <span className="flex min-w-24 flex-wrap justify-end gap-2">
+                      {bindings(c.id, overrides).length ? bindings(c.id, overrides).map((key) => <Chips key={key} binding={key} />) : <span className="text-[12px] text-mute">None</span>}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         );
       })}
-      {!matches.length && <p className="py-6 text-[12px] text-mute">No matching commands.</p>}
-      <SubHeading>Chat</SubHeading>
-      <table className="w-full text-[12px]">
-        <tbody>
-          {chatKeys
-            .filter(([key, title]) => `${key} ${title}`.toLowerCase().includes(search.toLowerCase()))
-            .map(([key, title]) => (
-              <tr key={title} className="border-b border-line">
-                <td className="py-2 text-dim">{title}</td>
-                <td>
-                  <Kbd>{key}</Kbd>
-                </td>
-                <td className="text-mute">chat</td>
-                <td className="text-mute">Fixed</td>
-              </tr>
-            ))}
-        </tbody>
-      </table>
+      {!matches.length && <p className="py-6 text-[13px] text-mute">No matching shortcuts.</p>}
+      <SubHeading>Chat (fixed)</SubHeading>
+      <ul>
+        {chatKeys
+          .filter(([key, title]) => `${key} ${title}`.toLowerCase().includes(search.toLowerCase()))
+          .map(([key, title]) => (
+            <li key={title} className="flex min-h-10 items-center justify-between gap-3 text-[13px]">
+              {title}
+              <Kbd>{key}</Kbd>
+            </li>
+          ))}
+      </ul>
       {record && (
         <Dialog aria-label="Record keybinding" className="fixed inset-0 z-[80] grid place-items-center bg-overlay" onDismiss={closeRecorder}>
           <div
             onMouseDown={(e) => e.stopPropagation()}
-            className="max-h-[90vh] w-[480px] max-w-[90vw] overflow-y-auto rounded-[10px] border-[1.5px] border-line-strong bg-raised p-5 shadow-pop"
+            className="max-h-[90vh] w-[480px] max-w-[90vw] overflow-y-auto rounded-2xl bg-raised p-5 shadow-pop"
           >
             <h3 className="text-[15px] font-semibold">Press a shortcut, then Enter to save</h3>
             <p className="mt-2 text-[12px] text-mute">{record.command.title} · Escape to cancel</p>

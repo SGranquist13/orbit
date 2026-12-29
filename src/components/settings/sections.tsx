@@ -7,6 +7,7 @@ import { Button } from "../ui";
 import { Dot, Row, Toggle, save, useSettings } from "./controls";
 import { useEnvironment } from "./env";
 import { Updates } from "./Updates";
+import { useApp } from "../../stores/app";
 
 export function GitHub() {
   const s = useSettings();
@@ -23,7 +24,7 @@ export function GitHub() {
         : "GitHub CLI (gh) not found on PATH";
   return (
     <>
-      <Row label="GitHub CLI" description="Orbit uses gh for pull requests, checks and issues, with your own sign-in.">
+      <Row label="GitHub CLI" description="Used for pull requests, checks and issues.">
         <span className="flex items-center gap-2 text-[12px] font-medium text-dim">
           <Dot tone={tone} /> {status}
         </span>
@@ -42,10 +43,12 @@ export function InboxSettings() {
   if (!s) return null;
   return (
     <>
-      <Row label="AI suggestions" field="aiSuggestions" description="Ask a small model for next-prompt ideas on each inbox item. Costs a fraction of a cent per item.">
+      <Row label="AI suggestions" field="aiSuggestions" description="Ideas for what to ask next. Costs a fraction of a cent per item.">
         <Toggle label="AI suggestions" checked={s.aiSuggestions} onChange={(v) => void save({ aiSuggestions: v })} />
       </Row>
-      <Row label="Suggestion model" description="Which model writes them (Claude, or a local one) is set in Settings > Models." />
+      <Row label="Suggestion model" description="Choose Claude or a local model.">
+        <Button onClick={() => useApp.getState().openSettingsAt("models:modelSuggestions")}>Open Models</Button>
+      </Row>
     </>
   );
 }
@@ -57,7 +60,7 @@ export function About() {
   const open = (path: string) => void showInFolder(path);
   return (
     <>
-      <Row label="Orbit" description="A desktop IDE for running a fleet of coding agents in parallel git worktrees.">
+      <Row label="Orbit" description="Run coding agents side by side.">
         <span className="text-[12px] font-medium tabular-nums text-dim">v{pkg.version}</span>
         <Button variant="outline" onClick={() => reportProblem()}>Report a problem</Button>
       </Row>

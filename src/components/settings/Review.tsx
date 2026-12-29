@@ -1,5 +1,5 @@
 import type { ReviewQueueSource } from "../../lib/ipc";
-import { Row, Segmented, Select, Toggle, save, useSettings } from "./controls";
+import { Advanced, Row, Segmented, Select, Toggle, save, useSettings } from "./controls";
 
 const SOURCES: { value: ReviewQueueSource; label: string; hint: string }[] = [
   { value: "requested", label: "Review requested", hint: "PRs waiting on your review" },
@@ -15,7 +15,7 @@ export function ReviewSettings() {
     void save({ reviewQueueSources: on ? [...new Set([...sources, v])] : sources.filter((x) => x !== v) });
   return (
     <>
-      <Row label="Diff layout" field="reviewDiffLayout" description="The toolbar in the Review view switches it for the current session">
+      <Row label="Diff layout" field="reviewDiffLayout" >
         <Segmented
           label="Diff layout"
           value={s.reviewDiffLayout}
@@ -26,7 +26,13 @@ export function ReviewSettings() {
           onChange={(v) => void save({ reviewDiffLayout: v })}
         />
       </Row>
-      <Row label="Context lines" field="reviewContextLines" description="Unchanged lines shown around each change before the rest collapses">
+      {SOURCES.map((o) => (
+        <Row key={o.value} label={`Queue: ${o.label}`} field="reviewQueueSources" description={o.hint}>
+          <Toggle label={`Show ${o.label} in the Review queue`} checked={sources.includes(o.value)} onChange={(v) => toggle(o.value, v)} />
+        </Row>
+      ))}
+      <Advanced hint="Context lines, line wrap, whitespace, viewed marks">
+      <Row label="Context lines" field="reviewContextLines" description="Unchanged lines shown around each change.">
         <Select
           label="Context lines"
           value={String(s.reviewContextLines)}
@@ -37,17 +43,13 @@ export function ReviewSettings() {
       <Row label="Wrap long lines" field="reviewWrapLines">
         <Toggle label="Wrap long lines" checked={s.reviewWrapLines} onChange={(v) => void save({ reviewWrapLines: v })} />
       </Row>
-      <Row label="Hide whitespace changes" field="reviewHideWhitespace" description="W in the Review view switches it for the current session">
+      <Row label="Hide whitespace changes" field="reviewHideWhitespace" description="W switches it in Review.">
         <Toggle label="Hide whitespace changes" checked={s.reviewHideWhitespace} onChange={(v) => void save({ reviewHideWhitespace: v })} />
       </Row>
-      <Row label="Mark viewed on next file" field="reviewMarkViewedOnNext" description="Moving to the next file with ] marks the one you leave as viewed">
+      <Row label="Mark viewed on next file" field="reviewMarkViewedOnNext" description="When you press ] to move on.">
         <Toggle label="Mark viewed on next file" checked={s.reviewMarkViewedOnNext} onChange={(v) => void save({ reviewMarkViewedOnNext: v })} />
       </Row>
-      {SOURCES.map((o) => (
-        <Row key={o.value} label={`Queue: ${o.label}`} field="reviewQueueSources" description={o.hint}>
-          <Toggle label={`Show ${o.label} in the Review queue`} checked={sources.includes(o.value)} onChange={(v) => toggle(o.value, v)} />
-        </Row>
-      ))}
+      </Advanced>
     </>
   );
 }

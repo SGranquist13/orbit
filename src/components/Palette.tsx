@@ -125,7 +125,7 @@ export function Palette() {
             {selected && <Command.Item className={item} value={selected.pinned ? "Unpin workspace" : "Pin workspace"} onSelect={run(() => void togglePin(selected))}>{selected.pinned ? "Unpin workspace" : "Pin workspace"}</Command.Item>}
             <Command.Item className={item} value="Copy diagnostics" onSelect={run(() => void api.diagnostics().then(text => navigator.clipboard.writeText(text)).catch(e => useApp.getState().setError(String(e))))}>Copy diagnostics</Command.Item>
             <Command.Item className={item} value="Report a problem (bug, feedback, issue)" onSelect={run(() => reportProblem())}>Report a problem</Command.Item>
-            <Command.Item className={item} value="Weekly digest settings" onSelect={run(() => openSettingsAt("general"))}>Weekly digest settings</Command.Item>
+            <Command.Item className={item} value="Weekly digest settings" onSelect={run(() => openSettingsAt("general:weeklyDigest"))}>Weekly digest settings</Command.Item>
             <Command.Item className={item} value="Orbit MCP server settings" onSelect={run(() => useApp.getState().openPlugins("MCP servers"))}>Orbit MCP server settings</Command.Item>
           </Command.Group>
           <Command.Group heading="Conflicts and dependencies" className={heading}>
@@ -453,31 +453,21 @@ export function Palette() {
             <Command.Item
               className={item}
               value="Pair a phone (Mobile settings)"
-              onSelect={run(() => {
-                useApp.getState().openSettings();
-                // Settings mounts on the next frame; then bring the Mobile section into view.
-                window.setTimeout(() => document.getElementById("settings-mobile")?.scrollIntoView({ block: "start" }), 120);
-              })}
+              onSelect={run(() => openSettingsAt("mobile"))}
             >
               <Smartphone className="size-3.5" /> Pair a phone
             </Command.Item>
             <Command.Item
               className={item}
               value="Remote targets (SSH hosts and Docker sandboxes, Remote settings)"
-              onSelect={run(() => {
-                useApp.getState().openSettings();
-                window.setTimeout(() => document.getElementById("settings-remote")?.scrollIntoView({ block: "start" }), 120);
-              })}
+              onSelect={run(() => openSettingsAt("remote"))}
             >
               <Server className="size-3.5" /> Remote targets
             </Command.Item>
             <Command.Item
               className={item}
               value="Local models (Ollama, Models settings)"
-              onSelect={run(() => {
-                useApp.getState().openSettings();
-                window.setTimeout(() => document.getElementById("settings-models")?.scrollIntoView({ block: "start" }), 120);
-              })}
+              onSelect={run(() => openSettingsAt("models:localProvider"))}
             >
               <Cpu className="size-3.5" /> Local models
             </Command.Item>

@@ -2,7 +2,7 @@ import { LoaderCircle, Lock, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { EnvironmentInfo } from "../../lib/ipc";
 import { Button } from "../ui";
-import { Cards, Dot, Row, Select, SubHeading, TagInput, TextInput, Toggle, save, useSettings } from "./controls";
+import { Advanced, Cards, Dot, Row, Select, SubHeading, TagInput, TextInput, Toggle, save, useSettings } from "./controls";
 import { Approvals } from "./Approvals";
 import { useEnvironment } from "./env";
 import { useApp } from "../../stores/app";
@@ -14,11 +14,11 @@ type Tone = "ok" | "warn" | "bad";
 
 function ToolRow({ name, tone, status, detail }: { name: string; tone: Tone; status: string; detail?: string | null }) {
   return (
-    <div className="flex items-center gap-3 border-b border-line py-2.5 text-[12px]">
+    <div data-tool-row className="flex min-h-10 items-center gap-3 text-[13px]">
       <Dot tone={tone} />
       <span className="w-24 shrink-0 font-medium">{name}</span>
       <span className="shrink-0 font-medium text-dim">{status}</span>
-      {detail && <span className="selectable min-w-0 flex-1 truncate text-right text-[11.5px] text-mute" title={detail}>{detail}</span>}
+      {detail && <span className="selectable min-w-0 flex-1 truncate text-right text-[12px] text-mute" title={detail}>{detail}</span>}
     </div>
   );
 }
@@ -43,21 +43,19 @@ export function Agents() {
   if (!s) return null;
   return (
     <>
-      <Row field="allowAutomationFullAccess" label="Use normal access for automation" description="Slack and review comment runs normally have limited access. Enabling this can grant full access if selected below.">
-        <Toggle label="Use normal access for automation" checked={s.allowAutomationFullAccess} onChange={v => void save({ allowAutomationFullAccess: v })} />
-      </Row>
+      <Approvals />
       <Row
         stacked
         field="claudePermissionMode"
         label="Claude permissions"
-        description="How Claude Code treats tool use in non-read-only workspaces. Applies to new and restarted sessions."
+        description="Applies to new and restarted chats."
       >
         <Cards
           label="Claude permission mode"
           value={s.claudePermissionMode}
           options={[
-            { value: "bypassPermissions", label: "Run unattended", hint: "Every tool call is allowed. Fastest, and safe enough inside an isolated worktree." },
-            { value: "acceptEdits", label: "Accept edits only", hint: "File edits are allowed; other tools such as shell commands are denied, since nobody is there to approve." },
+            { value: "bypassPermissions", label: "Run unattended", hint: "Every tool is allowed. Fastest, and each chat works in its own copy." },
+            { value: "acceptEdits", label: "Accept edits only", hint: "It can change files. Commands and other tools are refused." },
           ]}
           onChange={(v) => void save({ claudePermissionMode: v })}
         />
@@ -66,25 +64,56 @@ export function Agents() {
         stacked
         field="codexSandbox"
         label="Codex sandbox"
-        description="How much of your machine Codex can touch in non-read-only workspaces. Applies to new and restarted sessions."
+        description="Applies to new and restarted chats."
       >
         <Cards
           label="Codex sandbox"
           value={s.codexSandbox}
           options={[
-            { value: "danger-full-access", label: "Full access", hint: "No sandbox, network included. Needed for git push and gh from inside the agent." },
-            { value: "workspace-write", label: "Workspace write", hint: "Writes limited to the worktree. Pushing and other network use may fail." },
+            { value: "danger-full-access", label: "Full access", hint: "No sandbox, network included. Needed to push from inside the agent." },
+            { value: "workspace-write", label: "Workspace write", hint: "Writes stay in the chat's folder. Pushing may fail." },
           ]}
           onChange={(v) => void save({ codexSandbox: v })}
         />
       </Row>
-      <p className="flex items-center gap-1.5 border-b border-line py-2.5 text-[11.5px] text-mute">
-        <Lock className="size-3 shrink-0" /> Read-only profiles (Planner, Reviewer, Ticket writer) are always enforced, whatever is chosen above.
+      <p className="flex items-center gap-1.5 py-2 text-[12px] text-mute">
+        <Lock className="size-3 shrink-0" /> Planner, Reviewer and Ticket writer can only read, whatever you choose.
       </p>
 
-      <Approvals />
-
-      <SubHeading>Orchestrator</SubHeading>
+      <div className="flex items-center justify-between pb-1 pt-5">
+        <h3 className="text-[13px] font-semibold">Installed tools</h3>
+        <Button onClick={() => void refresh()} disabled={loading}>
+          {loading ? <LoaderCircle className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+          Re-check
+        </Button>
+      </div>
+      <div className="rounded-2xl bg-panel px-4 py-1">
+        {error && <p className="py-2.5 text-[12px] text-bad">{error}</p>}
+        {!info && !error && <p className="py-2.5 text-[12px] text-mute">Checking installed tools…</p>}
+        {info && (
+          <>
+            <ToolRow
+              name="Claude Code"
+              tone={info.claude.ok && signIn.claude === "signedOut" ? "warn" : claudeTone(info.claude)}
+              status={info.claude.ok ? `v${info.claude.version ?? "?"}${signIn.claude === "signedOut" ? ", not signed in" : signIn.claude === "signedIn" ? ", signed in" : ""}` : info.claude.path ? "Found, but did not run" : info.claude.error ? "Not verified" : "Not found on PATH"}
+              detail={info.claude.path ?? info.claude.error}
+            />
+            <ToolRow
+              name="Codex"
+              tone={codexTone(info.codex)}
+              status={!info.codex.path ? (info.codex.error ? "Not verified" : "Not found on PATH") : `${info.codex.version ? `v${info.codex.version}` : "Installed"}, ${info.codex.loggedIn ? "signed in" : "not signed in"}`}
+              detail={info.codex.path ?? info.codex.error}
+            />
+            {AGENTS.filter((agent) => signIn[agent] === "signedOut").map((agent) => <div key={agent} className="py-2"><SignInNotice agent={agent} onRetry={() => check(agent)} /></div>)}
+            <ToolRow name="git" tone={info.git.version ? "ok" : "bad"} status={info.git.version ? `v${info.git.version}` : "Not found on PATH"} detail={info.git.path} />
+          </>
+        )}
+      </div>
+      <Advanced hint="Automation access, splitting into parts, routines, backlog, extra models">
+      <Row field="allowAutomationFullAccess" label="Use normal access for automation" description="Slack and review comment runs normally have limited access. Enabling this can grant full access if selected below.">
+        <Toggle label="Use normal access for automation" checked={s.allowAutomationFullAccess} onChange={v => void save({ allowAutomationFullAccess: v })} />
+      </Row>
+      <SubHeading>Splitting into parts</SubHeading>
       <Row field="orchestratorAgents" label="Agents" description="Agents available when splitting a request into parallel parts.">
         <Select label="Orchestrator agents" value={s.orchestratorAgents} options={[{ value: "both", label: "Claude and Codex" }, { value: "claude", label: "Claude" }, { value: "codex", label: "Codex" }]} onChange={v => void save({ orchestratorAgents: v as typeof s.orchestratorAgents })} />
       </Row>
@@ -156,8 +185,8 @@ export function Agents() {
       </Row>
 
       <div className="flex flex-wrap items-center justify-between gap-2 pb-1 pt-5">
-        <h3 className="label text-mute">Extra models</h3>
-        <Button variant="outline" disabled={modelsLoading} onClick={() => void useApp.getState().loadModels(true)}>
+        <h3 className="text-[13px] font-semibold">Extra models</h3>
+        <Button disabled={modelsLoading} onClick={() => void useApp.getState().loadModels(true)}>
           {modelsLoading ? <LoaderCircle className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
           {modelsLoading ? "Loading models…" : "Refresh models"}
         </Button>
@@ -169,35 +198,8 @@ export function Agents() {
         <TagInput label="Extra Codex models" values={s.extraModelsCodex} placeholder="gpt-6-sol-mini" onChange={(v) => void save({ extraModelsCodex: v })} />
       </Row>
 
-      <div className="flex items-center justify-between pb-1 pt-5">
-        <h3 className="label text-mute">Diagnostics</h3>
-        <Button variant="outline" onClick={() => void refresh()} disabled={loading}>
-          {loading ? <LoaderCircle className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
-          Re-check
-        </Button>
-      </div>
-      <div className="border-t border-line">
-        {error && <p className="py-2.5 text-[12px] text-bad">{error}</p>}
-        {!info && !error && <p className="py-2.5 text-[12px] text-mute">Checking installed tools…</p>}
-        {info && (
-          <>
-            <ToolRow
-              name="Claude Code"
-              tone={info.claude.ok && signIn.claude === "signedOut" ? "warn" : claudeTone(info.claude)}
-              status={info.claude.ok ? `v${info.claude.version ?? "?"}${signIn.claude === "signedOut" ? ", not signed in" : signIn.claude === "signedIn" ? ", signed in" : ""}` : info.claude.path ? "Found, but did not run" : info.claude.error ? "Not verified" : "Not found on PATH"}
-              detail={info.claude.path ?? info.claude.error}
-            />
-            <ToolRow
-              name="Codex"
-              tone={codexTone(info.codex)}
-              status={!info.codex.path ? (info.codex.error ? "Not verified" : "Not found on PATH") : `${info.codex.version ? `v${info.codex.version}` : "Installed"}, ${info.codex.loggedIn ? "signed in" : "not signed in"}`}
-              detail={info.codex.path ?? info.codex.error}
-            />
-            {AGENTS.filter((agent) => signIn[agent] === "signedOut").map((agent) => <div key={agent} className="border-b border-line py-2"><SignInNotice agent={agent} onRetry={() => check(agent)} /></div>)}
-            <ToolRow name="git" tone={info.git.version ? "ok" : "bad"} status={info.git.version ? `v${info.git.version}` : "Not found on PATH"} detail={info.git.path} />
-          </>
-        )}
-      </div>
+      </Advanced>
+
     </>
   );
 }

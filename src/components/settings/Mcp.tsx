@@ -1,3 +1,4 @@
+import { Advanced } from "./controls";
 import { OrbitMcpServer } from "./OrbitMcpServer";
 import { LoaderCircle, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -23,7 +24,7 @@ const toServer = (d: Draft): McpServer => ({
   headers: d.transport === "http" ? toMap(d.headers) : {},
 });
 
-const field = "h-7 min-w-0 rounded-lg border-[1.5px] border-line-strong bg-bg px-2 text-[12px] placeholder:text-mute focus:border-accent";
+const field = "h-7 min-w-0 rounded-lg border border-transparent bg-raised px-2 text-[12px] placeholder:text-mute focus:border-line-strong";
 
 function PairRows({ label, rows, onChange }: { label: string; rows: Pair[]; onChange: (r: Pair[]) => void }) {
   return (
@@ -69,7 +70,7 @@ function Form({ initial, onDone }: { initial: Draft; onDone: () => void }) {
     }
   };
   return (
-    <div className="space-y-3 border-b border-line py-4">
+    <div className="space-y-3 py-4">
       <div className="flex gap-2">
         <input aria-label="Server name" className={`${field} w-[200px]`} placeholder="name (a-z, 0-9, - _)" value={d.name} onChange={(e) => set({ name: e.target.value })} />
         <select aria-label="Transport" className={field} value={d.transport} onChange={(e) => set({ transport: e.target.value as Draft["transport"] })}>
@@ -134,15 +135,14 @@ export function Mcp({ onServers }: { onServers?: (rows: McpServer[]) => void } =
 
   return (
     <div>
-      <OrbitMcpServer />
-      <div className="flex gap-2 py-3">
+      <div className="flex gap-2 pb-3">
         <Button variant="outline" onClick={() => setEditing(blank())}><Plus className="size-3.5" />Add server</Button>
         <Button variant="outline" onClick={() => void startImport()}>Import from Claude</Button>
       </div>
-      <p className="pb-2 text-[11.5px] leading-relaxed text-mute">Enabled servers are available to Claude and Codex in new sessions. Manage workspace access in Plugins.</p>
+      <p className="pb-2 text-[12px] leading-relaxed text-mute">Servers you switch on reach Claude and Codex in new chats.</p>
       {editing && <Form key={editing.id || "new"} initial={editing} onDone={() => { setEditing(null); void reload(); }} />}
       {candidates && (
-        <div className="space-y-2 border-b border-line py-4 text-[12px]">
+        <div className="space-y-2 py-4 text-[12px]">
           {candidates.length === 0 && <p className="text-mute">No new servers found in ~/.claude.json.</p>}
           {candidates.map((c) => (
             <label key={c.id} className="flex items-center gap-2">
@@ -158,14 +158,14 @@ export function Mcp({ onServers }: { onServers?: (rows: McpServer[]) => void } =
           </div>
         </div>
       )}
-      {servers.length === 0 && !editing && <p className="py-4 text-[12px] text-mute">No MCP servers yet.</p>}
+      {servers.length === 0 && !editing && <p className="py-4 text-[13px] text-mute">No MCP servers yet.</p>}
       {servers.map((s) => {
         const r = results[s.id];
         return (
-          <div key={s.id} className="border-b border-line py-3">
+          <div key={s.id} className="py-3">
             <div className="flex items-center gap-3">
               <span className="text-[13px] font-medium">{s.name}</span>
-              <span className="label text-mute">{s.transport}</span>
+              <span className="text-[12px] text-mute">{s.transport}</span>
               <span title={s.transport === "http" ? s.url ?? "" : [s.command, ...s.args].join(" ")} className="min-w-0 flex-1 truncate font-mono text-[11px] text-mute">{s.transport === "http" ? s.url : [s.command, ...s.args].join(" ")}</span>
               <Button variant="outline" onClick={() => void test(s)} disabled={r === "busy"}>{r === "busy" && <LoaderCircle className="size-3.5 animate-spin" />}Test</Button>
               <button aria-label={`Edit ${s.name}`} className="text-mute hover:text-fg" onClick={() => setEditing(toDraft(s))}><Pencil className="size-3.5" /></button>
@@ -176,6 +176,9 @@ export function Mcp({ onServers }: { onServers?: (rows: McpServer[]) => void } =
           </div>
         );
       })}
+      <Advanced label="Use Orbit from other tools" hint="Orbit as an MCP server">
+        <OrbitMcpServer />
+      </Advanced>
     </div>
   );
 }

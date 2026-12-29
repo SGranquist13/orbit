@@ -3,7 +3,7 @@ import { useState } from "react";
 import { approvalsApi, type ApprovalRule, type ApprovalRuleAction, type ApprovalRuleKind } from "../../lib/ipc";
 import { useApp } from "../../stores/app";
 import { Button } from "../ui";
-import { Cards, Row, Select, SubHeading, TextInput, save, useSettings } from "./controls";
+import { Advanced, Cards, Row, Select, TextInput, save, useSettings } from "./controls";
 
 const KIND_LABEL: Record<ApprovalRuleKind, string> = {
   command: "Command matches",
@@ -33,25 +33,24 @@ export function Approvals() {
   const canAdd = !needsPattern(kind) || pattern.trim() !== "";
   return (
     <>
-      <SubHeading>Approvals</SubHeading>
       <Row
         stacked
         field="approvalsMode"
-        label="Risky actions"
-        description="Pause an agent when it tries something your rules flag, and ask you in the inbox. Everything else keeps running unattended. Read-only profiles are not affected. Claude never asks about read-only commands such as echo or ls, so rules only catch actions that change something. Applies to new and restarted sessions."
+        label="When an agent wants to do something risky"
+        description="Applies to new and restarted chats."
       >
         <Cards
           label="Approvals mode"
           value={s.approvalsMode}
           options={[
-            { value: "off", label: "Off", hint: "Agents run unattended, as set above." },
-            { value: "rules", label: "Ask by rules", hint: "Claude runs in default permission mode and Codex asks before anything it does not consider safe. Orbit answers the harmless calls itself." },
+            { value: "off", label: "Off", hint: "Agents go ahead, within the access below." },
+            { value: "rules", label: "Ask by rules", hint: "The agent waits for you when a rule matches, such as a force push." },
           ]}
           onChange={(v) => void save({ approvalsMode: v })}
         />
       </Row>
       {s.approvalsMode === "rules" && (
-        <>
+        <Advanced label="Rules" hint={`${rules.length} ${rules.length === 1 ? "rule" : "rules"}, and how long to wait for you`}>
           <Row
             field="approvalTimeoutMinutes"
             label="Unanswered requests"
@@ -64,11 +63,10 @@ export function Approvals() {
               onChange={(v) => void save({ approvalTimeoutMinutes: Number(v) })}
             />
           </Row>
-          <div className="space-y-2 border-b border-line py-3" data-approval-rules>
+          <div className="space-y-2 py-2" data-approval-rules>
             <div className="flex items-center justify-between gap-3">
               <div>
-                <div className="text-[12.5px] font-medium">Rules</div>
-                <p className="mt-0.5 text-[11.5px] leading-relaxed text-mute">A deny rule wins over everything; an allow rule (what "Always allow" adds) wins over ask. A force push or a write outside the worktree still asks unless the allow rule names the flag or the path.</p>
+                <p className="text-[12px] leading-relaxed text-mute">Deny beats allow, and allow beats ask. A force push or a write outside the chat's folder still asks unless an allow rule names it.</p>
               </div>
               <Button
                 variant="ghost"
@@ -123,7 +121,7 @@ export function Approvals() {
               </Button>
             </div>
           </div>
-        </>
+        </Advanced>
       )}
     </>
   );

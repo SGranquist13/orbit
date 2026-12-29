@@ -1,3 +1,4 @@
+import { Advanced } from "./controls";
 import { Container, LoaderCircle, Server } from "lucide-react";
 import { useEffect, useState } from "react";
 import { confirmAction } from "../../lib/confirm";
@@ -24,7 +25,7 @@ function TargetForm({ initial, onSave, onCancel }: { initial: TargetInput; onSav
   const set = (patch: Partial<TargetInput>) => setF((x) => ({ ...x, ...patch }));
   const ready = f.name.trim() !== "" && (f.kind === "ssh" ? !!f.sshHost?.trim() && !!f.remoteRoot?.trim() : !!f.dockerImage?.trim());
   return (
-    <div data-testid="target-form" className="space-y-2.5 border-b border-line py-3">
+    <div data-testid="target-form" className="space-y-2.5  py-3">
       {!editing && (
         <Segmented
           label="Kind"
@@ -129,19 +130,19 @@ export function Remote() {
     <>
       <Row
         label="Remote and sandboxed workspaces"
-        description="Preview: run a workspace's agent on an SSH host or inside a local Docker container, with the same chat. Chat, stop, resume, the changes list and Ship work there; the Code view, terminal, live preview and setup scripts stay on this PC, and auto-sync and turn checks skip remote workspaces. Sign in to Claude Code or Codex on the target yourself: Orbit never copies credentials."
+        description="Preview. Run an agent over SSH or in Docker. Sign in there yourself: Orbit never copies credentials."
       >
         <Button variant="outline" data-testid="target-add" onClick={() => setEditing("new")}>
           Add target
         </Button>
       </Row>
       {editing === "new" && <TargetForm initial={EMPTY} onSave={save} onCancel={() => setEditing(null)} />}
-      {targets.length === 0 && editing !== "new" && <p className="border-b border-line py-3 text-[12px] text-mute">No targets yet. New workspaces run on this PC.</p>}
+      {targets.length === 0 && editing !== "new" && <p className="py-3 text-[13px] text-mute">No targets yet. New workspaces run on this PC.</p>}
       {targets.map((t) =>
         editing !== "new" && editing?.id === t.id ? (
           <TargetForm key={t.id} initial={{ kind: t.kind, name: t.name, sshHost: t.sshHost, sshPort: t.sshPort, dockerImage: t.dockerImage, remoteRoot: t.remoteRoot }} onSave={save} onCancel={() => setEditing(null)} />
         ) : (
-          <div key={t.id} data-target={t.name} className="border-b border-line py-3">
+          <div key={t.id} data-target={t.name} className=" py-3">
             <div className="flex items-center gap-3">
               {t.kind === "ssh" ? <Server className="size-4 shrink-0 text-mute" /> : <Container className="size-4 shrink-0 text-mute" />}
               <div className="min-w-0 flex-1">
@@ -162,6 +163,9 @@ export function Remote() {
           </div>
         ),
       )}
+      <Advanced label="What works on a target" hint="Chat and Ship do; some tools stay on this PC">
+        <p className="text-[13px] leading-relaxed text-mute">Chat, stop, resume, the changes list and Ship work on the target. The Code view, terminal, live preview and setup scripts stay on this PC. Auto-sync and turn checks skip remote chats.</p>
+      </Advanced>
     </>
   );
 }

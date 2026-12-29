@@ -9,7 +9,7 @@ import { grantMicLabels, listInputDevices, type InputDevice } from "../../lib/vo
 import { useApp } from "../../stores/app";
 import { useVoice } from "../../stores/voice";
 import { Button, cn } from "../ui";
-import { Row, Segmented, Select, SubHeading, Toggle, save, useSettings } from "./controls";
+import { Advanced, Row, Segmented, Select, SubHeading, Toggle, save, useSettings } from "./controls";
 
 const MODEL_NOTES: Record<string, string> = {
   "tiny.en": "Fastest, least accurate",
@@ -28,7 +28,7 @@ function PackRow({ model, title, active, onSelect }: { model: VoiceModel; title:
   const downloading = !!dl && !dl.error;
   const pct = dl && dl.total > 0 ? Math.round((dl.received / dl.total) * 100) : 0;
   return (
-    <div className="flex items-center gap-3 border-b border-line py-2.5 last:border-b-0">
+    <div className="flex items-center gap-3 py-2">
       {onSelect && (
         <button
           role="radio"
@@ -205,11 +205,12 @@ export function Voice() {
         <Toggle label="Send after dictating" checked={s.voiceAutoSend} onChange={(v) => void save({ voiceAutoSend: v })} />
       </Row>
       <Row label="Clean up dictation" description="Remove filler words and fix punctuation and file names with a model before inserting. Choose the model in Settings > Models > Voice tidy-up; it is off until you pick one.">
-        <Button variant="outline" onClick={() => useApp.getState().openSettingsAt("models")}>
+        <Button variant="outline" onClick={() => useApp.getState().openSettingsAt("models:modelVoiceTidy")}>
           Open Models
         </Button>
       </Row>
 
+      <Advanced label="Hands-free and read aloud" hint="Talking back and forth, and the voice that reads replies">
       <SubHeading>Hands-free</SubHeading>
       <Row label="Stop speaking when I talk" field="voiceBargeIn" description="Orbit stops talking the moment you start. Off lets it finish its reply; you can still interrupt by saying stop.">
         <Toggle label="Stop speaking when I talk" checked={s.voiceBargeIn} onChange={(v) => void save({ voiceBargeIn: v })} />
@@ -270,6 +271,7 @@ export function Voice() {
       <Row label="Speed" field="voiceTtsRate">
         <Slider label="Speech speed" field="voiceTtsRate" min={0.5} max={2} step={0.1} format={(v) => `${v.toFixed(1)}x`} />
       </Row>
+      </Advanced>
     </>
   );
 }

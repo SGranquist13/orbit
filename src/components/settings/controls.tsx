@@ -1,6 +1,6 @@
 // Small form primitives for the Settings page. Every control saves immediately (no Save button);
 // `Row` shows a brief "Saved" tick next to a row whose `field` was just persisted.
-import { Check, X } from "lucide-react";
+import { Check, ChevronRight, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import type { Settings } from "../../lib/ipc";
@@ -35,16 +35,30 @@ export function useSettings(): Settings | null {
 
 export function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: React.ReactNode }) {
   return (
-    <section id={`settings-${id}`} data-section={id} tabIndex={-1} aria-labelledby={`settings-title-${id}`} className="scroll-mt-4 pb-10 [overflow-wrap:anywhere]">
-      <h2 id={`settings-title-${id}`} className="text-[15px] font-semibold tracking-[-0.01em]">{title}</h2>
-      {description && <p className="mt-1 text-[12px] leading-relaxed text-mute">{description}</p>}
-      <div className="mt-2 border-t-[1.5px] border-line">{children}</div>
+    <section id={`settings-${id}`} data-section={id} tabIndex={-1} aria-labelledby={`settings-title-${id}`} className="scroll-mt-4 [overflow-wrap:anywhere] focus:outline-none">
+      <h2 id={`settings-title-${id}`} className="text-[24px] font-semibold tracking-tight">{title}</h2>
+      {description && <p className="mt-1 text-[14px] text-mute">{description}</p>}
+      <div className="mt-6">{children}</div>
     </section>
   );
 }
 
 export function SubHeading({ children }: { children: React.ReactNode }) {
-  return <h3 className="label pb-1 pt-5 text-mute">{children}</h3>;
+  return <h3 className="pb-1 pt-6 text-[13px] font-semibold">{children}</h3>;
+}
+
+/** Rare and technical settings, folded away with one line saying what is inside. */
+export function Advanced({ label = "Advanced", hint, children }: { label?: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <details data-advanced className="group/adv mt-4">
+      <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg text-[13px] [&::-webkit-details-marker]:hidden">
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-mute transition-transform duration-150 motion-reduce:transition-none group-open/adv:rotate-90" />
+        <span className="shrink-0 font-medium">{label}</span>
+        {hint && <span data-setting-label={hint} className="min-w-0 truncate text-mute group-open/adv:hidden">{hint}</span>}
+      </summary>
+      <div className="pb-2 pl-6">{children}</div>
+    </details>
+  );
 }
 
 /** Label + description on the left, control on the right. `field` enables the "Saved" tick. */
@@ -64,7 +78,7 @@ export function Row({
 }) {
   const saved = useSaved((s) => (field ? s.at[field] !== undefined : false));
   return (
-    <div data-setting={field} data-setting-label={label} className={cn("border-b border-line py-3", stacked ? "space-y-2.5" : "flex flex-wrap items-start justify-between gap-x-5 gap-y-2")}>
+    <div data-setting={field} data-setting-label={label} className={cn("py-2.5", stacked ? "space-y-2.5" : "flex min-h-12 flex-wrap items-center justify-between gap-x-6 gap-y-2")}>
       <div className="min-w-0 flex-[1_1_208px]">
         <div className="flex flex-wrap items-center gap-x-2 text-[13px] font-medium">
           {label}
@@ -78,7 +92,7 @@ export function Row({
             </span>
           )}
         </div>
-        {description && <div className="mt-0.5 text-[11.5px] leading-relaxed text-mute">{description}</div>}
+        {description && <div className="mt-0.5 text-[12px] leading-relaxed text-mute">{description}</div>}
       </div>
       {children !== undefined && <div className={cn("flex max-w-full flex-wrap items-center gap-2", stacked && "w-full")}>{children}</div>}
     </div>
@@ -86,7 +100,7 @@ export function Row({
 }
 
 const field =
-  "h-7 max-w-full rounded-lg border-[1.5px] border-line-strong bg-raised px-2 text-[12px] font-medium text-fg transition-colors hover:border-mute focus:border-fg focus:outline-none";
+  "h-8 max-w-full rounded-lg border border-transparent bg-raised px-2.5 text-[13px] text-fg transition-colors hover:bg-hover focus:border-line-strong";
 
 export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
@@ -97,14 +111,14 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        "relative h-[20px] w-9 rounded-lg border-[1.5px] transition-colors disabled:pointer-events-none disabled:opacity-40",
-        checked ? "border-accent bg-accent" : "border-line-strong bg-raised",
+        "relative h-5 w-9 shrink-0 rounded-full transition-colors duration-150 disabled:pointer-events-none disabled:opacity-40",
+        checked ? "bg-accent" : "bg-line-strong",
       )}
     >
       <span
         className={cn(
-          "absolute top-[2px] size-3 rounded-[2px] transition-[left,background-color]",
-          checked ? "left-[18px] bg-accent-fg" : "left-[2px] bg-mute",
+          "absolute top-0.5 size-4 rounded-full transition-[left] duration-150 motion-reduce:transition-none",
+          checked ? "left-[18px] bg-accent-fg" : "left-0.5 bg-fg",
         )}
       />
     </button>
@@ -142,7 +156,7 @@ function moveRadio(event: React.KeyboardEvent<HTMLDivElement>) {
 
 export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: Option<T>[]; onChange: (v: T) => void; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} onKeyDown={moveRadio} className="flex flex-wrap rounded-lg border-[1.5px] border-line-strong p-0.5">
+    <div role="radiogroup" aria-label={label} onKeyDown={moveRadio} className="flex flex-wrap gap-0.5 rounded-[10px] bg-panel p-0.5">
       {options.map((o) => (
         <button
           key={o.value}
@@ -152,8 +166,8 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
           aria-checked={value === o.value}
           onClick={() => value !== o.value && onChange(o.value)}
           className={cn(
-            "h-6 rounded-[2px] px-2.5 text-[12px] font-medium transition-colors",
-            value === o.value ? "bg-fg text-bg" : "text-mute hover:text-dim",
+            "h-7 rounded-lg px-2.5 text-[13px] font-medium transition-colors",
+            value === o.value ? "bg-raised text-fg shadow-hard-sm" : "text-mute hover:text-fg",
           )}
         >
           {o.label}
@@ -262,7 +276,7 @@ export function TagInput({ values, onChange, placeholder, label }: { values: str
     if (next.length !== values.length) onChange(next);
   };
   return (
-    <div className="flex min-h-8 w-full flex-wrap items-center gap-1 rounded-lg border-[1.5px] border-line-strong bg-raised px-1.5 py-1 focus-within:border-fg">
+    <div className="flex min-h-8 w-full flex-wrap items-center gap-1 rounded-lg border border-transparent bg-raised px-1.5 py-1 focus-within:border-line-strong">
       {values.map((v) => (
         <span key={v} className="flex h-5 items-center gap-1 rounded-md bg-hover pl-1.5 pr-0.5 text-[11.5px] font-medium">
           {v}
@@ -296,10 +310,10 @@ export function TagInput({ values, onChange, placeholder, label }: { values: str
   );
 }
 
-/** Radio cards: a choice with a one-line trade-off under each title. */
+/** Option cards: a choice with a sentence under each title. */
 export function Cards<T extends string>({ value, options, onChange, label }: { value: T; options: (Option<T> & { hint: string })[]; onChange: (v: T) => void; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} onKeyDown={moveRadio} className="grid w-full gap-2 sm:grid-cols-2">
+    <div role="radiogroup" aria-label={label} onKeyDown={moveRadio} className={cn("grid w-full gap-3", options.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -309,24 +323,18 @@ export function Cards<T extends string>({ value, options, onChange, label }: { v
           aria-checked={value === o.value}
           onClick={() => value !== o.value && onChange(o.value)}
           className={cn(
-            "rounded-lg border-[1.5px] p-2.5 text-left transition-colors",
-            value === o.value ? "border-fg bg-raised" : "border-line-strong hover:border-mute",
+            "flex flex-col items-start rounded-2xl border p-4 text-left transition-colors",
+            value === o.value ? "border-fg bg-raised" : "border-line hover:bg-hover",
           )}
         >
-          <div className="flex items-center gap-2 text-[12.5px] font-medium">
-            <span className={cn("grid size-3.5 place-items-center rounded-full border-[1.5px]", value === o.value ? "border-fg" : "border-mute")}>
-              {value === o.value && <span className="size-1.5 rounded-full bg-fg" />}
-            </span>
-            {o.label}
-          </div>
-          <div className="mt-1 text-[11.5px] leading-relaxed text-mute">{o.hint}</div>
+          <span className="text-[14px] font-medium">{o.label}</span>
+          <span className="mt-1 text-[13px] leading-relaxed text-mute">{o.hint}</span>
         </button>
       ))}
     </div>
   );
 }
 
-/** Square status marker, matching the sidebar's pixel dots. */
 export function Dot({ tone }: { tone: "ok" | "warn" | "bad" }) {
-  return <span className={cn("size-2 shrink-0", tone === "ok" ? "bg-ok" : tone === "warn" ? "bg-warn" : "bg-bad")} />;
+  return <span className={cn("size-2 shrink-0 rounded-full", tone === "ok" ? "bg-ok" : tone === "bad" ? "bg-bad" : "bg-fg")} />;
 }

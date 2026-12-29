@@ -98,7 +98,7 @@ export function Backlog() {
             ? `Starts the top item by itself after ${settings?.backlogIdleMinutes ?? 20} idle minutes.`
             : "Auto-start is off: items run when you press Start now."}
         </span>
-        <button className="font-medium text-dim underline-offset-2 hover:text-fg hover:underline" onClick={() => useApp.getState().openSettingsAt("agents")}>
+        <button className="font-medium text-dim underline-offset-2 hover:text-fg hover:underline" onClick={() => useApp.getState().openSettingsAt("agents:backlogAutoStart")}>
           Change
         </button>
       </div>

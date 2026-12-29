@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useApp } from "../stores/app";
 import { Search } from "lucide-react";
 import { settingsGroups, matchesSettings, type SectionId } from "../lib/settingsNavigation";
-import { Button, Kbd, cn, ListRow, ErrorState, Skeleton } from "./ui";
+import { Button, cn, ListRow, ErrorState, Skeleton } from "./ui";
 import { Editor } from "./settings/Editor";
 import { Agents } from "./settings/Agents";
 import { Section } from "./settings/controls";
@@ -22,22 +22,22 @@ import { UsageSection } from "./settings/UsageSection";
 import { Voice } from "./settings/Voice";
 
 const SECTIONS: SectionIdAndBody[] = [
-  { id: "general", title: "Defaults", body: <General /> },
-  { id: "editor", title: "Appearance and editor", body: <Editor />, description: "Theme, editor, autosave and terminal." },
-  { id: "agents", title: "Access and tools", body: <Agents />, description: "Permissions, models and the tools Orbit drives." },
-  { id: "repos", title: "Repositories", body: <WorktreeSetup />, description: "Setup and run scripts for each repository." },
-  { id: "git", title: "Git", body: <Git />, description: "Choose how Orbit handles commits, checks, syncing and merging." },
+  { id: "general", title: "General", body: <General /> },
+  { id: "editor", title: "Appearance and editor", body: <Editor /> },
+  { id: "agents", title: "Permissions and tools", body: <Agents />, description: "What agents may do on this PC." },
+  { id: "repos", title: "Repositories", body: <WorktreeSetup />, description: "What to run when a chat starts in a repository." },
+  { id: "git", title: "Git", body: <Git />, description: "How work is saved, checked and merged." },
   { id: "github", title: "GitHub", body: <GitHub /> },
-  { id: "integrations", title: "Linear and Slack", body: <Integrations />, description: "Linear issues and Slack requests as ways to start work, with the result reported back where it began." },
-  { id: "review", title: "Review", body: <ReviewSettings />, description: "Choose how diffs look and which pull requests fill the queue." },
+  { id: "integrations", title: "Linear and Slack", body: <Integrations />, description: "Start work from a Linear issue or a Slack message." },
+  { id: "review", title: "Review", body: <ReviewSettings />, description: "How changes look, and which pull requests you see." },
   { id: "skills", title: "Skills & profiles", body: <Skills /> },
-  { id: "templates", title: "Templates", body: <Templates />, description: "Saved prompts with blanks for tasks you repeat." },
-  { id: "mcp", title: "MCP servers", body: <Mcp />, description: "Tools and data sources your agents can call, added once for Claude and Codex." },
+  { id: "templates", title: "Templates", body: <Templates />, description: "Saved prompts for tasks you repeat." },
+  { id: "mcp", title: "MCP servers", body: <Mcp />, description: "Extra tools your agents can use." },
   { id: "inbox", title: "Inbox", body: <InboxSettings /> },
-  { id: "models", title: "Models", body: <Models />, description: "Which model runs Orbit's small background tasks, and the optional local server." },
-  { id: "voice", title: "Voice", body: <Voice />, description: "Dictate prompts, talk hands-free, and have replies read aloud. Speech is recognised on this computer." },
-  { id: "remote", title: "Remote", body: <Remote />, description: "Connect to SSH hosts and Docker sandboxes where a workspace's agent can run instead of this PC." },
-  { id: "mobile", title: "Mobile", body: <Mobile />, description: "Watch and steer your workspaces from the Orbit phone app." },
+  { id: "models", title: "Models", body: <Models />, description: "For Orbit's small background tasks. Coding stays on Claude or Codex." },
+  { id: "voice", title: "Voice", body: <Voice />, description: "Talk instead of typing. Speech stays on this computer." },
+  { id: "remote", title: "Remote", body: <Remote />, description: "Run agents on another machine or in Docker." },
+  { id: "mobile", title: "Mobile", body: <Mobile />, description: "Follow and steer chats from your phone." },
   { id: "usage", title: "Usage", body: <UsageSection /> },
   { id: "data", title: "Storage", body: <Data /> },
   { id: "shortcuts", title: "Keyboard shortcuts", body: <Shortcuts /> },
@@ -51,28 +51,39 @@ const groups = settingsGroups.map(({ title, ids }) => ({
 }));
 const ordered = groups.flatMap((group) => group.items);
 
+const labelled = "[data-setting-label], h3, [aria-label]";
+const labelOf = (el: HTMLElement) => el.dataset.settingLabel ?? el.getAttribute("aria-label") ?? el.textContent ?? "";
+
+/** Opens every folded part around a control, so it can be seen. */
+function unfold(el: Element) {
+  for (let box = el.closest("details"); box; box = box.parentElement?.closest("details") ?? null) box.open = true;
+}
+
 export function Settings() {
   const scroller = useRef<HTMLDivElement>(null);
   const navigation = useRef<HTMLElement>(null);
   const [active, setActive] = useState<string>("general");
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<SectionId[] | null>(null);
+  // A control to show once its section is on screen: a setting's name, or what was searched for.
+  const [target, setTarget] = useState<{ field?: string; text?: string } | null>(null);
   const settingsLoaded = useApp((s) => s.settings !== null);
   const settingsError = useApp((s) => s.settingsError);
   const requestedSection = useApp((s) => s.settingsSection);
   const visible = (item: SectionIdAndBody) => !matches || matches.includes(item.id);
   const first = ordered.find(visible);
+  const shown = matches && !matches.includes(active as SectionId) ? first?.id : active;
 
   function search(text: string) {
     setQuery(text);
     const hits = !text.trim() ? null : groups.flatMap((group) => group.items.filter((item) => {
       const body = document.getElementById(`settings-${item.id}`);
-      const labels = Array.from(body?.querySelectorAll<HTMLElement>("[data-setting-label], h3, [aria-label]") ?? [],
-        (el) => el.dataset.settingLabel ?? el.getAttribute("aria-label") ?? el.textContent ?? "");
+      const labels = Array.from(body?.querySelectorAll<HTMLElement>(labelled) ?? [], labelOf);
       return matchesSettings(text, group.title, item.title, item.description ?? "", item.id, ...labels);
     }).map((item) => item.id));
     setMatches(hits);
     setActive(hits?.[0] ?? "general");
+    setTarget(hits?.length ? { text } : null);
     scroller.current?.scrollTo(0, 0);
     navigation.current?.scrollTo(0, 0);
   }
@@ -80,9 +91,10 @@ export function Settings() {
   function jump(id: string, focus = false) {
     const section = document.getElementById(`settings-${id}`);
     if (!section) return;
-    if (focus) section.focus({ preventScroll: true });
-    section.scrollIntoView({ block: "start" });
     setActive(id);
+    setTarget(query.trim() ? { text: query } : null);
+    scroller.current?.scrollTo(0, 0);
+    if (focus) requestAnimationFrame(() => section.focus({ preventScroll: true }));
   }
 
   useLayoutEffect(() => {
@@ -91,26 +103,27 @@ export function Settings() {
       search("");
       return;
     }
-    jump(requestedSection, true);
+    // "section" or "section:setting", so a link can land on one control inside a folded part.
+    const [id, field] = requestedSection.split(":");
+    jump(id, true);
+    if (field) setTarget({ field });
     useApp.setState({ settingsSection: null });
   }, [settingsLoaded, requestedSection, query]);
 
+  useLayoutEffect(() => {
+    const section = shown && document.getElementById(`settings-${shown}`);
+    if (!section || !target) return;
+    const hit = target.field
+      ? section.querySelector<HTMLElement>(`[data-setting="${target.field}"]`)
+      : Array.from(section.querySelectorAll<HTMLElement>(labelled)).find((el) => matchesSettings(target.text ?? "", labelOf(el)));
+    if (!hit) return;
+    unfold(hit);
+    hit.scrollIntoView({ block: "nearest" });
+  }, [shown, target]);
+
   useEffect(() => {
     navigation.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [active]);
-
-  const onScroll = () => {
-    const box = scroller.current;
-    if (!box || !first) return;
-    const top = box.getBoundingClientRect().top + 100;
-    let current = first.id;
-    const bottom = box.scrollTop > 0 && box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
-    for (const item of ordered.filter(visible)) {
-      const section = document.getElementById(`settings-${item.id}`);
-      if (section && (bottom || section.getBoundingClientRect().top <= top)) current = item.id;
-    }
-    setActive(current);
-  };
+  }, [shown]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -127,9 +140,9 @@ export function Settings() {
 
   return (
     <main className="@container/settings flex min-w-0 flex-1 flex-col bg-bg">
-      <header className="flex h-12 shrink-0 items-center gap-4 border-b border-line px-4" data-tauri-drag-region>
+      <header className="flex h-12 shrink-0 items-center gap-4 px-4" data-tauri-drag-region>
         <h1 className="text-[14px] font-semibold">Settings</h1>
-        <label className="flex h-8 min-w-0 max-w-md flex-1 items-center gap-2 rounded border border-line bg-raised px-2 focus-within:border-mute">
+        <label className="flex h-8 min-w-0 max-w-md flex-1 items-center gap-2 rounded-lg bg-raised px-2.5">
           <Search className="size-3.5 shrink-0 text-mute" />
           <input type="search" aria-label="Search settings" placeholder="Search settings"
             disabled={!settingsLoaded} value={query} onChange={(e) => search(e.target.value)}
@@ -145,25 +158,25 @@ export function Settings() {
             }}
             className="min-w-0 flex-1 bg-transparent text-[13px] placeholder:text-mute" />
         </label>
-        <Button className="ml-auto" onClick={() => useApp.getState().closeSettings()}>Close <Kbd>Esc</Kbd></Button>
+        <Button className="ml-auto" title="Close (Esc)" onClick={() => useApp.getState().closeSettings()}>Close</Button>
       </header>
       <div className="flex min-h-0 flex-1">
-        <nav ref={navigation} aria-label="Settings sections" className="w-48 shrink-0 space-y-4 overflow-y-auto border-r border-line bg-panel px-2 py-4 @min-[960px]/settings:w-56">
+        <nav ref={navigation} aria-label="Settings sections" className="w-48 shrink-0 space-y-5 overflow-y-auto px-2 py-4 @min-[960px]/settings:w-56">
           {groups.map(({ title, items }) => items.some(visible) && (
             <div key={title}>
               <h2 className="mb-1 px-2 text-[12px] font-medium text-mute">{title}</h2>
               {items.filter(visible).map((s) => (
                 <ListRow key={s.id} data-settings-nav={s.id} aria-controls={`settings-${s.id}`}
                   onClick={(e) => jump(s.id, e.detail === 0)}
-                  aria-current={active === s.id ? "true" : undefined}
-                  className={cn("pl-4", active === s.id ? "bg-hover font-medium text-fg" : "text-dim")}>
+                  aria-current={shown === s.id ? "true" : undefined}
+                  className={cn("pl-4", shown === s.id ? "bg-hover font-medium text-fg" : "text-dim")}>
                   {s.title}
                 </ListRow>
               ))}
             </div>
           ))}
         </nav>
-        <div ref={scroller} onScroll={onScroll} className="min-w-0 flex-1 overflow-y-auto">
+        <div ref={scroller} className="min-w-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-[760px] px-4 pb-24 pt-5 @min-[960px]/settings:px-8">
             {!settingsLoaded && !settingsError && <Skeleton label="Loading settings" />}
             {!settingsLoaded && settingsError && (
@@ -179,7 +192,7 @@ export function Settings() {
               </div>
             )}
             {settingsLoaded && ordered.map((s) => (
-              <div key={s.id} hidden={!visible(s)}>
+              <div key={s.id} hidden={shown !== s.id}>
                 <Section id={s.id} title={s.title} description={s.description}>{s.body}</Section>
               </div>
             ))}
