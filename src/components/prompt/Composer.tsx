@@ -436,7 +436,7 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
       )}
       <div className="mx-auto mt-1.5 flex max-w-[760px] flex-wrap items-center gap-x-2 px-2 text-[12px] text-dim">
         <ContextMeter ws={ws} running={running} />
-        <LimitsBadge />
+        <LimitsBadge agent={ws.agent} />
         <span className="min-w-0 flex-1 truncate" title={ws.path}>{project} / {ws.branch}</span>
         <ReviewChip wsId={ws.id} />
         {settings && <button className="shrink-0 hover:text-fg" onClick={() => useApp.getState().openSettingsAt("agents")}>
