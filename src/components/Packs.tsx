@@ -145,7 +145,7 @@ export function Packs() {
             <div><Button variant="primary" onClick={() => useApp.getState().openPlugins("Installed packs")}>Add a pack</Button></div>
           ) : (
             <>
-              <label className="flex h-9 shrink-0 items-center gap-2 rounded-lg bg-panel px-3 focus-within:outline-2 focus-within:outline-dim">
+              <label className="flex h-9 shrink-0 items-center gap-2 rounded-lg bg-panel px-3 focus-within:outline-1 focus-within:outline-dim">
                 <Search className="size-3.5 text-mute" />
                 <input
                   aria-label="Search skills"

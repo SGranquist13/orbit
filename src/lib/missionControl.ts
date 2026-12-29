@@ -1,4 +1,4 @@
-import type { Reason } from "./attention";
+import { waitsOnYou, type Reason } from "./attention";
 import type { Goal, OrchestrationStatus, PrStatus, WorkspaceStatus } from "./ipc";
 
 export const stations = {
@@ -28,7 +28,7 @@ export const finished = new Set<Reason>(["done", "goalDone", "orchDone", "commen
 
 /** Assign one station per workspace. Only old or undated history is left out. */
 export function stationFor(s: Signals, now: number): Station | null {
-  if (s.reason && !finished.has(s.reason)) return "needs";
+  if (waitsOnYou(s.reason)) return "needs";
   if (s.archivedAt != null || s.pr === "MERGED") {
     const at = s.archivedAt ?? s.mergedAt;
     return at != null && at <= now && now - at < doneWindow ? "done" : null;

@@ -249,7 +249,7 @@ export function Palette() {
               <Plus className="size-3.5" /> New ticket
             </Command.Item>
             <Command.Item className={item} onSelect={run(() => void pickRepo())}>
-              <FolderPlus className="size-3.5" /> Add repository
+              <FolderPlus className="size-3.5" /> Add project
             </Command.Item>
             {repos.filter((r) => !r.trusted).map((r) => (
               <Command.Item key={r.id} className={item} value={`Trust project ${r.name} ${r.path}`} onSelect={run(() => askToTrust(r.id))}>
@@ -381,7 +381,7 @@ export function Palette() {
                 )}
                 {openPr && openPr.checks.failed > 0 && (
                   <Command.Item className={item} value="Fix CI (fix failing checks)" onSelect={run(() => void useApp.getState().runSkill(selectedId, "shipkit:fix-ci"))}>
-                    <Rocket className="size-3.5" /> Fix CI
+                    <Rocket className="size-3.5" /> Fix checks
                   </Command.Item>
                 )}
                 {openPr && openPr.mergeable === "CONFLICTING" && (

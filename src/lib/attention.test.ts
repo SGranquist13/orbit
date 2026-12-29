@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { attentionReason, contextAlmostFull, hasApproval, isOnScreen, reasonMeta, ruleSuggestions } from "./attention";
+import { attentionReason, contextAlmostFull, hasApproval, isOnScreen, reasonMeta, ruleSuggestions, waitsOnYou } from "./attention";
 import type { Goal, Summary, Workspace } from "./ipc";
 
 const ws: Workspace = {
@@ -123,4 +123,21 @@ test("a chat behind New chat or another view is not on screen", () => {
   expect(isOnScreen(app, "w2")).toBe(false);
   expect(isOnScreen({ ...app, view: "inbox" }, "w1")).toBe(false);
   expect(isOnScreen({ ...app, newWorkspaceOpen: true }, "w1")).toBe(false);
+});
+
+test("a failed chat waits until dismissed; a question, only until it is seen", () => {
+  const failed = { ...ws, status: "error" as const };
+  expect(attentionReason(failed, summary, null)).toBe("error");
+  expect(attentionReason(failed, undefined, null)).toBe("error");
+  expect(attentionReason({ ...failed, dismissedSeq: 10 }, summary, null)).toBeNull();
+  const asks = { ...summary, lastAssistantText: "Keep it?" };
+  expect(attentionReason({ ...ws, seenSeq: 9 }, asks, null)).toBe("question");
+  expect(attentionReason(ws, asks, null)).toBeNull();
+  // A failed turn the chat got past counts as new only once.
+  expect(attentionReason(ws, { ...summary, lastTurnError: "limit" }, null)).toBeNull();
+});
+
+test("only what waits on the user counts as needing them", () => {
+  for (const r of ["done", "goalDone", "orchDone", "commentsDone", "contextFull", "stale", "conflictSoon", null] as const) expect(waitsOnYou(r)).toBe(false);
+  for (const r of ["approval", "error", "question", "checks", "toolbox"] as const) expect(waitsOnYou(r)).toBe(true);
 });

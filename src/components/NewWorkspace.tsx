@@ -506,7 +506,7 @@ export function NewWorkspace() {
               </div>
             ) : (
               <Button variant="outline" onClick={() => void pickRepo().then((r) => r && chooseProject(r.id))}>
-                <FolderPlus className="size-3.5" /> Add repository
+                <FolderPlus className="size-3.5" /> Add project
               </Button>
             )}
             <div className={chip}>
@@ -592,7 +592,7 @@ export function NewWorkspace() {
             <MicButton wsId={voiceId} shortcut={false} />
             <Button variant="primary" className="h-9 rounded-full px-4" title={untrusted ? UNTRUSTED_NOTE : needs || (prompt.trim() || withImage ? "Ctrl+Enter" : "Create the chat now. The agent starts with your first message (Ctrl+Enter)")} onClick={() => void create()} disabled={untrusted || !!blocked || !!needs || !repoId || busy}>
               {busy && <LoaderCircle className="size-3.5 animate-spin" />}
-              {orchestrate ? "Plan parts" : waiting ? "Queue" : attempts ? `Start ${count} attempts` : prompt.trim() || withImage || needs ? "Start" : "Create"}
+              {orchestrate ? "Plan parts" : waiting ? "Queue" : attempts ? `Start ${count} attempts` : "Start"}
             </Button>
           </div>}
         />

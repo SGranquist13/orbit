@@ -1,17 +1,7 @@
 // The sidebar's three groups: what waits on you, what is working, and everything else.
-import { asksQuestion, isSnoozed, type Reason } from "./attention";
-import type { Summary, Workspace } from "./ipc";
+import type { Reason } from "./attention";
+import type { Workspace } from "./ipc";
 import { recents } from "./recents";
-
-/** Reasons that wait on the user. A finished chat, an old branch or a full context do not. */
-const NEEDS = new Set<Reason>(["approval", "orchPaused", "orchPartFailed", "orchConflict", "goalStuck", "goalBudget", "goalBlocked", "error", "question", "checksFailed", "needsSync", "stackRebase", "conflictSoon", "checks", "changes", "comments", "review", "toolbox"]);
-
-/** A failure or a question stays here after you have looked at it, until it is answered or dismissed. */
-export function needsYou(ws: Workspace, summary: Summary | undefined, reason: Reason | null): boolean {
-  if (reason && NEEDS.has(reason)) return true;
-  if (ws.status === "running" || isSnoozed(ws) || (summary && ws.dismissedSeq >= summary.lastSeq)) return false;
-  return ws.status === "error" || asksQuestion(summary?.lastAssistantText ?? null);
-}
 
 /** Red for something that broke; white for anything else that waits. */
 export const broke = (ws: Workspace, reason: Reason | null) =>

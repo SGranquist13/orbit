@@ -4,6 +4,8 @@ import { useShallow } from "zustand/react/shallow";
 import { reasonMeta, timeAgo, type Reason } from "../lib/attention";
 import { confirmAction } from "../lib/confirm";
 import { api, backlogApi, orchestratorApi, type Approval, type BacklogItem, type OrchestrationView, type Workspace } from "../lib/ipc";
+import { useRemote } from "../lib/useRemote";
+import { approvalText } from "../lib/chatText";
 import { stationFor, stations, type Station } from "../lib/missionControl";
 import { diffTotals, useApp } from "../stores/app";
 import { reasonOf } from "../stores/bulk";
@@ -298,12 +300,14 @@ function Task({ entry, since, refresh }: { entry: Entry; since: number; refresh:
   }, [id, running, hasPlan]);
   const signal: Signal = approval ? "waiting" : entry.failed ? "failed" : station === "needs" ? "waiting" :
     running ? "running" : station === "backlog" ? "queued" : "ready";
-  const status = approval ? "Approval required" : running ? "Running" : entry.step;
+  const status = approval ? "Waiting for your OK" : running ? "Running" : entry.step;
   const progress = entry.progress;
   const progressText = progress && progress.done + " of " + progress.total + " " + progress.label;
   const age = timeAgo(since);
   const step = running && live ? "Writing a reply" : entry.step;
-  const subtitle = approval?.summary ?? entry.problem ?? entry.message;
+  const remote = useRemote(ws?.id ?? "", approval?.rule === "gitForce");
+  const question = approval && approvalText(approval, !!remote?.startsWith("github.com/")).title;
+  const subtitle = question ?? entry.problem ?? entry.message;
   const label = [entry.name, entry.repo, entry.agent, stations[station], status, step !== status ? step : "",
     running && entry.started ? elapsed(entry.started, Date.now()) + " elapsed" : age, progressText, details].filter(Boolean).join(", ");
   const act = async (fn: () => Promise<unknown>) => {
@@ -349,7 +353,7 @@ function Task({ entry, since, refresh }: { entry: Entry; since: number; refresh:
       </> : station === "needs" ? <>
         {matrix}
         <span className="task-copy">{title}
-          {subtitle && <span title={subtitle} className={approval ? "task-detail font-mono" : "task-detail"}>{subtitle}</span>}
+          {subtitle && <span title={subtitle} className="task-detail">{subtitle}</span>}
         </span>
         {source}
         <span className="task-status">{status}</span>
@@ -375,11 +379,11 @@ function Task({ entry, since, refresh }: { entry: Entry; since: number; refresh:
         </Button>
       </> : approval ? <>
         <Button disabled={busy} onClick={() => void act(async () => {
-          if (await confirmAction([entry.name, approval.summary, approval.detail.why].filter(Boolean).join("\n\n"), "Allow once")) {
+          if (await confirmAction([question, approval.summary, approval.detail.why].filter(Boolean).join("\n\n"), "Allow once")) {
             await useApp.getState().decideApproval(approval.id, "allow");
           }
         })}>Allow</Button>
-        <Button disabled={busy} onClick={() => void act(() => useApp.getState().decideApproval(approval.id, "deny"))}>Deny</Button>
+        <Button disabled={busy} onClick={() => void act(() => useApp.getState().decideApproval(approval.id, "deny"))}>Don't allow</Button>
       </> : station === "needs" ? <Button onClick={() => useApp.getState().select(id)}>Open</Button>
       : station === "ready" ? <>
         <Button onClick={() => {

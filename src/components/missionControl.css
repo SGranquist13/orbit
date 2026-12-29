@@ -165,7 +165,7 @@
 .station-needs .task-main {
   grid-template-columns: 32px minmax(0, 1fr) minmax(152px, 19%) minmax(148px, 17%) 42px;
 }
-.station-needs .task-actions { width: 150px; flex-wrap: nowrap; }
+.station-needs .task-actions { width: 172px; justify-content: flex-end; flex-wrap: nowrap; }
 .station-needs .task-actions:has(> :only-child) { flex-wrap: nowrap; }
 .station-needs [data-signal="waiting"] .task-actions > button:first-child:not(:only-child) {
   background: var(--accent);

@@ -125,7 +125,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 |---|---|---|
 | Ship panel (Ctrl+Shift+G): PR state, checks, review decision | ✅ | Opens only when you ask for it |
 | One-click Ship: commit, push, draft PR | ✅ | |
-| Fix CI, Address comments, Rebase, Push updates | ✅ | Fix CI also one click from the inbox |
+| Fix checks, Address comments, Rebase, Push updates | ✅ | Fix checks also one click from the inbox |
 | Ready for review and merge, gated on green checks | ✅ | Merge method and branch deletion in Settings > Git |
 | Live PR status while checks run | 🧪 | |
 | **AI review after Ship**: a read-only Claude pass over the PR diff; findings in the Ship panel and inbox, sent to the agent or posted to the PR | 🧪 | Settings > Git > Review; off by default |

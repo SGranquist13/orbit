@@ -714,7 +714,7 @@ async fn create_sample_project(state: State<'_, AppState>) -> CmdResult<Repo> {
 #[tauri::command]
 async fn add_repo(state: State<'_, AppState>, path: String) -> CmdResult<Repo> {
     if !test_paths_allowed() {
-        return Err("Choose the folder with Add repository".into());
+        return Err("Choose the folder with Add project".into());
     }
     add_repo_at(&state, path).await
 }

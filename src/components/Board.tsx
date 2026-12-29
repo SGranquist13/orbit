@@ -14,6 +14,8 @@ import { finished } from "../lib/missionControl";
 const settled = new Set<string>();
 
 type WsCard = { key: string; column: Column; kind: "ws"; ws: Workspace; reason: Reason | null };
+/** Why the inbox lists this card's chat, if it does. */
+const reasonFor = (card: Card) => (card.kind === "ws" ? card.reason : null);
 type Card =
   | WsCard
   | { key: string; column: "backlog"; kind: "backlog"; item: BacklogItem }
@@ -134,7 +136,7 @@ export function Board() {
     const card = drag;
     setDrag(null);
     setOver(null);
-    if (!card || !moveAllowed(card.column, to)) return;
+    if (!card || !moveAllowed(card.column, to, reasonFor(card))) return;
     if (card.kind === "backlog") {
       backlogApi.startNow(card.item.id).catch((e) => useApp.getState().setError(String(e))).finally(() => void refreshBacklog());
     } else if (card.kind === "ws") {
@@ -172,7 +174,7 @@ export function Board() {
         <Tabs value={liveView ? "Live" : "Board"} options={["Live", "Board"] as const}
           onChange={tab => useApp.getState().setView(tab === "Live" ? "control" : "board")} />
   </>;
-  const done = columns.needs.filter((c) => c.kind === "ws" && !!c.reason && finished.has(c.reason)).length;
+  const done = columns.review.filter((c) => c.kind === "ws" && !!c.reason && finished.has(c.reason)).length;
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid={liveView ? "mission-control" : "board"}>
       {!liveView && <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-4 px-6 py-2.5">
@@ -182,17 +184,17 @@ export function Board() {
       {liveView ? <MissionControl controls={controls} repoId={repoId} repoName={repoName} archived={archived} backlog={backlog}
         loading={!archivesReady || !backlogReady} refresh={refreshBacklog} /> : <>
       <div className="shrink-0 px-6 pb-2 pt-2">
-        <PageTitle sub={[done && `${done} finished, ready for a look`, hidden && `${hidden} idle not shown`].filter(Boolean).join(" · ") || undefined}>{headline(columns.needs.length - done, columns.running.length)}</PageTitle>
+        <PageTitle sub={[done && `${done} finished, ready for a look`, hidden && `${hidden} idle not shown`].filter(Boolean).join(" · ") || undefined}>{headline(columns.needs.length, columns.running.length)}</PageTitle>
       </div>
       <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-4 py-3">
         {COLUMNS.map((col) => {
           const cards = columns[col.id];
-          const allowed = !!drag && moveAllowed(drag.column, col.id);
+          const allowed = !!drag && moveAllowed(drag.column, col.id, reasonFor(drag));
           return (
             <section
               key={col.id}
               data-testid={`board-col-${col.id}`}
-              title={col.id === "running" ? "Drag a queued task here to start it" : col.id === "done" ? "Drag a Needs you card here to dismiss it" : undefined}
+              title={col.id === "running" ? "Drag a queued task here to start it" : col.id === "done" ? "Drag a card from Needs you or Review here to dismiss it" : undefined}
               onDragOver={(e) => {
                 if (!drag) return;
                 e.dataTransfer.dropEffect = allowed ? "move" : "none";

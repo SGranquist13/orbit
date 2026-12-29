@@ -4,6 +4,7 @@
 
 Track active agents in Mission control, start tasks from New chat and decide what agents can do before the first run.
 
+- Every "needs you" count and list follows one rule: the sidebar, Inbox, Mission control and Board agree. Finished chats sit under Review on the board, a failed chat waits until you dismiss it, and approvals ask the same question everywhere.
 - Settings shows one section at a time, in four groups, with rare choices under Advanced.
 - Agent Toolbox: a new run is the project, the task and Quick, Standard or Thorough, with the rest under Customize; live output starts closed.
 - Review: the header keeps one main button; merge, reviewers, check out, reload and the diff view options are in menus.

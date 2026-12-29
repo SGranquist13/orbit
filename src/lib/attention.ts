@@ -3,6 +3,10 @@ import type { Approval, OrchestrationView, Goal, PrStatus, Review, Summary, Work
 
 export type Reason = "approval" | "orchPaused" | "orchDone" | "orchPartFailed" | "orchConflict" | "goalDone" | "goalStuck" | "goalBudget" | "goalBlocked" | "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "stackRebase" | "conflictSoon" | "checks" | "changes" | "comments" | "commentsDone" | "review" | "done" | "stale" | "toolbox";
 
+/** Reasons that wait on the user: the one rule behind every "needs you" count and list. A finished chat, an old branch, a full context or a forecast does not wait. */
+const WAITS = new Set<Reason>(["approval", "orchPaused", "orchPartFailed", "orchConflict", "goalStuck", "goalBudget", "goalBlocked", "error", "question", "checksFailed", "needsSync", "stackRebase", "checks", "changes", "comments", "review", "toolbox"]);
+export const waitsOnYou = (reason: Reason | null | undefined) => !!reason && WAITS.has(reason);
+
 export type Suggestion =
   | { label: string; kind: "orchRetry" }
   | { label: string; kind: "orchOpen" }
@@ -122,7 +126,7 @@ export function attentionReason(
     }
     return "toolbox";
   }
-  if (!summary) return null;
+  if (!summary) return ws.status === "error" && !isSnoozed(ws) ? "error" : null;
   if (orchestration?.leadWorkspaceId === ws.id && !isSnoozed(ws) && ws.dismissedSeq < summary.lastSeq) {
     if (orchestration.status === "paused") return "orchPaused";
     if (orchestration.parts.some(p => p.status === "merging")) return "orchConflict";
@@ -133,11 +137,12 @@ export function attentionReason(
   if (isSnoozed(ws)) return null;
   if (ws.dismissedSeq >= summary.lastSeq) return null;
   const unseen = summary.lastSeq > ws.seenSeq;
-  const failed = ws.status === "error" || (!!summary.lastTurnError && !summary.lastTurnInterrupted);
+  // A failed chat waits until it is retried or dismissed; a failed turn it got past, until it is seen.
+  const failed = ws.status === "error" || (unseen && !!summary.lastTurnError && !summary.lastTurnInterrupted);
   // PR signals stay until dismissed or new activity, even once the workspace has been seen.
   const open = pr?.state === "OPEN";
   // Priority: error > question > Orbit's checks > needs sync > PR checks > changes > review > context full > done > stale.
-  if (unseen && failed) return "error";
+  if (failed) return "error";
   if (goal?.status === "blocked") return "goalBlocked";
   if (goal?.status === "stuck") return "goalStuck";
   if (unseen && asksQuestion(summary.lastAssistantText)) return "question";
@@ -258,11 +263,11 @@ export function ruleSuggestions(
     case "stale":
       return [{ label: "Sync now", kind: "sync" }, text("Keep going")];
     case "error":
-      return [text("Try that again"), text("Explain what went wrong and propose a fix")];
+      return [text("Keep going"), text("Explain what went wrong and propose a fix")];
     case "question":
       return [text("Yes, go ahead"), text("No, stop here and summarize")];
     case "checks":
-      return [skill("Fix CI", "shipkit:fix-ci"), text("Explain why CI is failing")];
+      return [skill("Fix checks", "shipkit:fix-ci"), text("Explain why the checks fail")];
     case "changes":
       return [skill("Address comments", "shipkit:address-comments")];
     case "stackRebase":

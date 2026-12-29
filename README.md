@@ -108,7 +108,7 @@ The preview composer puts attachments, goals, scheduling and skills under **+**.
 - A **natural voice** (Kokoro) reads replies aloud. Speech recognition (Whisper) and speech both run on your computer; a one-time setup downloads them.
 
 ### Ship to GitHub
-- **Ship panel:** commit, push, draft PR, live checks, *Fix CI*, *Address comments*, *Ready for review*, *Merge* (squash, merge commit or rebase, as set in Settings).
+- **Ship panel:** commit, push, draft PR, live checks, *Fix checks*, *Address comments*, *Ready for review*, *Merge* (squash, merge commit or rebase, as set in Settings).
 - **Trunk-friendly git:** save-point commits after each turn (with *Undo last turn*), squashed before shipping, plus a ship gate that runs your project's check command first. Merged workspaces archive themselves.
 - **Issues:** browse a repo's issues, start or plan a workspace from one (`Closes #n` included), and turn rough notes into a well-formed ticket.
 - **Preflight:** before shipping, checks boundary changes against their consumers in this repo and attached folders.

@@ -503,7 +503,7 @@ export function uiHelpers(h) {
         Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, ${JSON.stringify(model)});
         sel.dispatchEvent(new Event('change', { bubbles: true }));`);
     }
-    if (!prompt && name) await h.js(`[...document.querySelectorAll('[data-testid=new-workspace] button')].find(b => b.innerText.trim() === 'Create').click()`);
+    if (!prompt && name) await h.js(`[...document.querySelectorAll('[data-testid=new-workspace] button')].find(b => b.innerText.trim() === 'Start').click()`);
     else await h.key("Enter", { ctrl: true });
     const ws = await h.until("new workspace created", async () => (await h.invoke("list_workspaces")).find((w) => !known.has(w.id)), 60_000, 500);
     await h.waitFor("new workspace on screen", `return document.querySelector('header h1')?.innerText === ${JSON.stringify(ws.name)}`, 15_000);

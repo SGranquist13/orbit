@@ -5,7 +5,10 @@ import { DigestInboxItem } from "./WeeklyDigest";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { attemptsReady, attemptLetter } from "../lib/attempts";
 import { activeProfile } from "../lib/ipc";
-import { attentionReason, formatSnooze, hasApproval, isSnoozed, reasonMeta, reviewBugCount, ruleSuggestions, snoozeOptions, timeAgo, type Reason, type Suggestion } from "../lib/attention";
+import { finished as finishedReasons } from "../lib/missionControl";
+import { broke } from "../lib/sidebar";
+import { useRemote } from "../lib/useRemote";
+import { waitsOnYou, attentionReason, formatSnooze, hasApproval, isSnoozed, reasonMeta, reviewBugCount, ruleSuggestions, snoozeOptions, timeAgo, type Reason, type Suggestion } from "../lib/attention";
 import { api, goalApi, orchestratorApi, type Approval, type Summary, type Workspace } from "../lib/ipc";
 import { diffTotals, useApp } from "../stores/app";
 import { ApprovalCard } from "./ApprovalCard";
@@ -16,8 +19,8 @@ import { AgentIcon, Button, PageTitle, Popover, StatusDot, WorkingMark, agentLab
 
 type Tab = "needs" | "all" | "library";
 /** Plain "it finished" needs no decision, so it is a quiet row under the cards. */
-const isFinished = (reason: Reason | null) => reason === "done" || reason === "commentsDone";
-const rank = (reason: Reason | null) => !reason ? 2 : isFinished(reason) ? 1 : 0;
+const isFinished = (reason: Reason | null) => !!reason && finishedReasons.has(reason);
+const rank = (reason: Reason | null) => waitsOnYou(reason) ? 0 : isFinished(reason) ? 1 : 2;
 interface Row {
   ws: Workspace;
   summary: Summary | undefined;
@@ -104,7 +107,7 @@ export function Inbox() {
   const needs = useMemo(() => all.filter((r) => r.reason), [all]);
   // In the order shown: what needs a decision, then what finished, then the rest.
   const rows = useMemo(() => (tab === "needs" ? [...needs] : tab === "all" ? [...all] : []).sort((a, b) => rank(a.reason) - rank(b.reason)), [tab, needs, all]);
-  const waitingOnYou = needs.filter((r) => !isFinished(r.reason)).length + readyGroups.length;
+  const waitingOnYou = needs.filter((r) => waitsOnYou(r.reason)).length + readyGroups.length;
   const working = workspaces.filter((w) => w.status === "running").length;
   // When the focused row leaves the list (dismissed, snoozed, sent), focus the row that now sits
   // at the same index (the next one, or the previous if it was last) instead of jumping to the top.
@@ -278,9 +281,9 @@ export function Inbox() {
 }
 
 /** One plain sentence for what happened or what is asked. */
-function sentence(row: Row, approval: Approval | undefined, bugs: number | undefined): string {
+function sentence(row: Row, approval: Approval | undefined, bugs: number | undefined, github: boolean): string {
   const { ws, summary, reason } = row;
-  if (approval) return approvalText(approval).title;
+  if (approval) return approvalText(approval, github).title;
   const said = (summary?.lastAssistantText ?? "").replace(/\s+/g, " ").trim();
   const then = (start: string, more: string) => more ? `${start} ${more}` : start;
   switch (reason) {
@@ -383,7 +386,8 @@ function InboxRow({
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const card = rank(reason) === 0;
-  const text = sentence(row, approval, bugs);
+  const remote = useRemote(ws.id, approval?.rule === "gitForce");
+  const text = sentence(row, approval, bugs, !!remote?.startsWith("github.com/"));
   const planner = activeProfile(profiles, ws);
   const totals = diffTotals(changes);
   // The likely action, from the rules alone, so every card has it before it is pointed at.
@@ -411,7 +415,7 @@ function InboxRow({
       className={cn("relative", card ? "rounded-2xl bg-panel p-4" : "rounded-xl px-4 py-2.5 hover:bg-panel", focused && engaged && (card ? "ring-1 ring-line-strong" : "bg-panel"))}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <StatusDot status={ws.status} needsYou={card && ws.status !== "error"} />
+        <StatusDot status={card && broke(ws, reason) ? "error" : ws.status} needsYou={card && !broke(ws, reason)} />
         {card ? (
           <div className="min-w-[220px] flex-1">
             <div className="flex items-baseline gap-2">
