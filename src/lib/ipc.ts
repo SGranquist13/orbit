@@ -1225,6 +1225,7 @@ export const voiceApi = {
   models: () => invoke<VoiceModel[]>("voice_models"),
   /** Resolves when the download finishes; progress arrives as `voice-download` events. */
   download: (id: VoiceModelId) => invoke<void>("voice_download", { id }),
+  cancelDownload: (id: VoiceModelId) => invoke<void>("voice_download_cancel", { id }),
   deleteModel: (id: VoiceModelId) => invoke<void>("voice_delete_model", { id }),
   /** `audio`: base64 of little-endian f32 PCM, 16 kHz mono. Errors with `no model: …` when Whisper is missing. */
   transcribe: (workspaceId: string, audio: string, mode: "dictate" | "handsfree") => invoke<VoiceResult>("voice_transcribe", { workspaceId, audio, mode }),

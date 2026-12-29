@@ -66,7 +66,10 @@ function SetupDialog() {
                     </div>
                     <p className="mt-0.5 text-[11.5px] text-mute">{row.description}</p>
                     {running && <div role="status" className="mt-2 text-[11.5px] tabular-nums text-dim">
-                      Downloading… {pct}%
+                      <div className="flex items-center justify-between gap-2">
+                        Downloading… {pct}%
+                        <Button variant="outline" className="h-6" aria-label={`Cancel download: ${row.title}`} onClick={() => void useVoice.getState().cancelDownload(row.id)}>Cancel</Button>
+                      </div>
                       <div role="progressbar" aria-label={row.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}
                         className="relative mt-1 h-1.5 overflow-hidden rounded-[2px] bg-line">
                         <span className="dither-50 absolute inset-y-0 left-0 bg-run" style={{ width: `${pct}%` }} />

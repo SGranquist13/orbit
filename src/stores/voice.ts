@@ -69,6 +69,7 @@ interface VoiceStore {
 
   refreshModels: () => Promise<void>;
   download: (id: VoiceModelId) => Promise<void>;
+  cancelDownload: (id: VoiceModelId) => Promise<void>;
   deleteModel: (id: VoiceModelId) => Promise<void>;
   clearError: () => void;
   toggleDictation: (workspaceId: string) => Promise<void>;
@@ -157,6 +158,15 @@ export const useVoice = create<VoiceStore>((set, get) => ({
       set((s) => ({ downloads: { ...s.downloads, [id]: { id, received: 0, total, error: errorText(e) } } }));
     }
     await get().refreshModels();
+  },
+
+  cancelDownload: async (id) => {
+    try {
+      // `download` then resolves and clears the row.
+      await voiceApi.cancelDownload(id);
+    } catch (e) {
+      useApp.getState().setError(errorText(e));
+    }
   },
 
   deleteModel: async (id) => {

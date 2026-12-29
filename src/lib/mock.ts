@@ -1047,12 +1047,18 @@ async function mockTranscribe(workspaceId: string, audio: string, mode: "dictate
   const text = mode === "dictate" && settings.modelVoiceTidy !== "off" ? raw.replace(/^Um so like /, "").replace(/^./, (c) => c.toUpperCase()) : raw;
   return { workspaceId, text, raw, dropped: false };
 }
+const voiceCancelled = new Set<string>();
 async function mockVoiceDownload(id: VoiceModelId) {
   const m = voiceModels.find((x) => x.id === id);
   if (!m) throw `unknown model ${id}`;
   const steps = 30;
+  voiceCancelled.delete(id);
   for (let i = 1; i <= steps; i++) {
     await voiceSleep(100);
+    if (voiceCancelled.delete(id)) {
+      void emit("voice-download", { id, received: 0, total: m.sizeBytes, done: true });
+      return;
+    }
     if (i === steps) m.installed = true;
     void emit("voice-download", { id, received: Math.round((m.sizeBytes * i) / steps), total: m.sizeBytes, ...(i === steps ? { done: true } : {}) });
   }
@@ -2303,6 +2309,9 @@ Thanks to everyone who contributed.`;
           return voiceModels.map((m) => ({ ...m }));
         case "voice_download":
           await mockVoiceDownload(id as VoiceModelId);
+          return null;
+        case "voice_download_cancel":
+          voiceCancelled.add(id as string);
           return null;
         case "voice_delete_model": {
           const m = voiceModels.find((x) => x.id === id);

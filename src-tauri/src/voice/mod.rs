@@ -33,6 +33,10 @@ pub async fn voice_download(state: State<'_, AppState>, app: AppHandle, id: Stri
     models::download(&state.home, &app, &id).await
 }
 #[tauri::command]
+pub fn voice_download_cancel(id: String) {
+    models::cancel(&id)
+}
+#[tauri::command]
 pub fn voice_delete_model(state: State<AppState>, id: String) -> CmdResult<()> {
     models::delete(&state.home, &id)
 }

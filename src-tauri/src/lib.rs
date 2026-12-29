@@ -2490,6 +2490,7 @@ pub fn run() {
             memory::memory_reject,
             voice::voice_models,
             voice::voice_download,
+            voice::voice_download_cancel,
             voice::voice_delete_model,
             voice::voice_transcribe,
             voice::voice_file,

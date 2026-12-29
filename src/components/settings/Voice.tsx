@@ -1,5 +1,5 @@
 // Settings > Voice: speech model, microphone, dictation, hands-free behaviour, and the voice replies are read in.
-import { Download, LoaderCircle, Trash2, Volume2 } from "lucide-react";
+import { Download, Trash2, Volume2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { KokoroVoiceId, Settings, VoiceModel, VoiceModelId } from "../../lib/ipc";
 import * as tts from "../../lib/tts";
@@ -66,10 +66,14 @@ function PackRow({ model, title, active, onSelect }: { model: VoiceModel; title:
         <Button variant="outline" onClick={() => void useVoice.getState().deleteModel(model.id)} aria-label={`Delete ${model.id}`}>
           <Trash2 className="size-3.5" /> Delete
         </Button>
+      ) : downloading ? (
+        <Button variant="outline" onClick={() => void useVoice.getState().cancelDownload(model.id)} aria-label={`Cancel download of ${model.id}`}>
+          Cancel
+        </Button>
       ) : (
-        <Button variant="outline" disabled={downloading} onClick={() => void useVoice.getState().download(model.id)}>
-          {downloading ? <LoaderCircle className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
-          {downloading ? "Downloading" : dl?.error ? "Retry" : "Download"}
+        <Button variant="outline" onClick={() => void useVoice.getState().download(model.id)}>
+          <Download className="size-3.5" />
+          {dl?.error ? "Retry" : "Download"}
         </Button>
       )}
     </div>
