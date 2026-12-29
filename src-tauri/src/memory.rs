@@ -109,6 +109,11 @@ pub fn normalize(text: &str) -> String {
         .collect()
 }
 
+/// A key or token seen in a run must not become a note: notes are plain text every agent reads.
+fn holds_secret(text: &str) -> bool {
+    crate::run_export::redact(text, "", "", false) != text
+}
+
 pub fn is_duplicate(candidate: &str, existing_text: &str) -> bool {
     let key = normalize(candidate);
     !key.is_empty()
@@ -501,7 +506,9 @@ pub fn suggest(app: &AppHandle, state: &AppState, ws_id: &str, events: Vec<Store
                 let Ok(pending) = state.db().memory_pending(Some(&ws.repo_id)) else {
                     continue;
                 };
-                if is_duplicate(&p.text, &existing)
+                if holds_secret(&p.text)
+                    || holds_secret(&p.reason)
+                    || is_duplicate(&p.text, &existing)
                     || pending
                         .iter()
                         .any(|old| normalize(&old.text) == normalize(&p.text))
@@ -539,6 +546,13 @@ pub fn suggest(app: &AppHandle, state: &AppState, ws_id: &str, events: Vec<Store
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_suggestion_with_a_key_in_it_is_not_a_note() {
+        assert!(holds_secret("CI uses ghp_abcdefghij0123456789 to publish"));
+        assert!(!holds_secret("Run the tests with scripts/cargo.cmd"));
+    }
+
 
     #[test]
     fn excerpts_are_capped_complete_lines() {
