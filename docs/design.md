@@ -8,7 +8,7 @@ Simplify how features are presented; don't remove them. A control that leaves th
 
 - **One thing in focus.** A sidebar and one centered column by default. Review, Ship and Code open beside the chat when asked for, then get out of the way.
 - **Progressive disclosure.** Show the next likely action; put the rest one click away.
-- **Dark, greyscale, compact.** No gradients, oversized cards, big radii or dashboard filler. Colour only carries meaning.
+- **Dark, greyscale, compact.** No gradients, oversized cards or dashboard filler. Big radii belong to the prompt box alone. Colour only carries meaning.
 - **Real or absent.** No placeholder features, dead controls or invented progress.
 
 ## System
@@ -17,10 +17,10 @@ Use the tokens in `src/index.css`. Never put raw hex in a component.
 
 | Thing | Rule |
 |---|---|
-| Surfaces | `bg` page, `panel` sidebar and side panels, `raised` composer, menus and dialogs, `hover` hover. Separate regions by surface before adding a border |
+| Surfaces | `bg` page, `panel` sidebar and side panels, `raised` prompt box, menus and dialogs, `hover` hover. Separate regions by surface before adding a border |
 | Type | Inter. 13px body and controls, 12px secondary, 15px view titles, 20px only for the New chat heading. Weights 400, 500 and 600. JetBrains Mono only for literal code |
 | Spacing | 4, 8, 12, 16, 24, 32 |
-| Radii | 4px controls, 6px menus and dialogs, 10px composer |
+| Radii | 4px controls, 6px menus and dialogs. The prompt box is the exception: 20px, with 10px chips and a round send button |
 | Icons | Lucide, 16px in navigation and toolbars, 14px inline. Icon-only buttons need a tooltip and an `aria-label` |
 | Buttons | One primary per view (filled `accent`). Secondary is a quiet `hover` fill. Tertiary is text or an icon. Avoid outlined buttons |
 | Shortcuts | In tooltips, menus and the palette, never as permanent badges |
@@ -41,7 +41,7 @@ Keep one quiet detail per row. Right-click for pinning and other actions. Inbox 
 
 ## New chat
 
-Keep the project, agent and start action beside the prompt. Paper uses a sharp vector disk, ring and circular satellite. Void retains the original stippled artwork. Respect reduced motion. Options holds the model, Split into parts, Start from issue, name, template, role, execution target, start after, attempts and goal. Keep Create and Start reachable at 960×600. Show selected overrides when Options closes.
+The prompt box is the page: the brand mark, one line of heading, the box, suggestions under it. The header bar holds project, agent and model, and role; the settings icon opens the options. Paper uses a sharp vector disk, ring and circular satellite. Void retains the original stippled artwork. Respect reduced motion. Options holds the model, Split into parts, Start from issue, name, template, role, execution target, start after, attempts and goal. Keep Start reachable at 960×600. Show selected overrides when Options closes.
 
 Split into parts proposes two to six editable parts with agents and dependencies. After Start, they appear under their parent in Projects.
 
@@ -49,24 +49,38 @@ Split into parts proposes two to six editable parts with agents and dependencies
 
 Keep the name, a plain status, review, Code, Ship and workspace menu on one line. Chat returns from the open side panel. Show the project and branch under the composer. The menu contains the linked issue, attachments, external editor, preview, run script, Simplify, stack, share and archive. Keep goals compact with the next useful action visible. Always show blocked questions.
 
-## Composer
+## Prompt box
 
-One rounded container on `raised`, anchored to the bottom, centered with the transcript. It grows with the text up to 40% of the window height, then scrolls.
+The one part of Orbit people touch all day, so it is the one part with presence: a large, soft, rounded box with room to write, a header above it and a row of actions inside it. The chat composer and New chat are the same component. Every part does something real in Orbit.
 
 ```
- +----------------------------------------------------------+
- | Ask for a change...                                      |
- |                                                          |
- | [+] [mic]                    [Sonnet v] [Agent v] [send] |
- +----------------------------------------------------------+
-   Context 34%   relay / you/refactor-auth
+  [* Claude Sonnet v] | [(o) Builder v]                 [settings] [history]     header bar
+ .----------------------------------------------------------------------.
+ |  [img x] [img x] [notes.md x]                                         |      attachments
+ |  Ask Claude anything, / for skills, # for templates          [improve]|      text, improve
+ |                                                                       |
+ |  [+] | [plan] [goal] [skills]                    [hands-free] [mic] (^)|     actions, send
+ '----------------------------------------------------------------------'
+   [Fix a bug]  [Write tests]  [Explain this code]  [Review my changes]          suggestions
+   Context 34%   relay / you/refactor-auth                      Full access     quiet line
 ```
 
-- **[+]** holds attach files, attach folder, skills, goal, schedule, pair mode and session settings, grouped.
-- **Agent** holds role and access: full access, accept edits or read-only.
-- **Send** becomes **Stop** while the agent works; typing still queues or steers as it does today.
-- The skills toolbar goes. `/` still opens skills, pinned ones first, and `#` still opens templates.
-- The line below is quiet: context use and location. Clicking it opens tokens, cost and plan limits. It turns `warn` only near a limit.
+| Part | What it is |
+|---|---|
+| Header bar | Two chips on `raised`: agent and model, then the role ("No role" when none). On the right, icon buttons for session settings and history |
+| History | A popover with this chat's earlier prompts, newest first, to put one back in the box, and what is scheduled or queued for this chat, each cancellable |
+| Box | `raised`, 20px corners, 1px `line-strong` border and a 5px outer ring of `panel`. 15px text, 16 to 20px padding, at least 128px tall in a chat and 160px in New chat. It grows to 40% of the window, then scrolls. The ring turns to `line` on focus; there is no blue outline |
+| Attachments | Inside the box, above the text. Images are 56px thumbnails with a round remove button on the corner; files are chips with name and size. Progress and errors show on the item |
+| Improve | A wand in the top right corner. It rewrites the draft with the utility model, keeps the meaning, and offers Undo. Disabled when the box is empty. Never sends by itself |
+| Completion | While typing at the end of the text, grey text offers the rest of an earlier prompt or template that starts the same way. Tab or Right accepts it. It is found on this PC; no model is called |
+| Actions | Plus opens attach files, attach folder, schedule and pair mode. After a thin divider, toggles with a real effect: Plan first (this message only plans, nothing is edited), Goal, and Skills (opens the `/` list). An active toggle is filled and named |
+| Voice | Hands-free and Dictate sit left of Send |
+| Send | A 36px round `accent` button with an arrow. Absent while there is nothing to send, except in New chat, where it carries its label (Start, Queue, Plan parts). While the agent works and the box is empty it is Stop, a rounded square |
+| Working | The box sits in a `panel` tray whose lower edge says what the agent is doing now, with elapsed time and a small spinner. The empty box says "Working on it. Type to steer." The shimmer on that text uses `mute` and `fg`, and stops with reduced motion |
+| Suggestions | Only in New chat and in a chat without messages: up to four chips from the user's templates, or four built in. A chip fills the box; it never sends. Icons may use `run`, `ok`, `info` and `merged` |
+| Quiet line | Context use and limits, project and branch, access. Clicking opens the detail. It turns `warn` only near a limit |
+
+At 960x600 the header chips truncate, the action names collapse to icons, suggestions wrap to one row that scrolls, and nothing leaves the window. Everything works with the keyboard, in reading order, with visible focus.
 
 ## Conversation
 
