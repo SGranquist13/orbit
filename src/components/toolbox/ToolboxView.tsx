@@ -1,7 +1,7 @@
 // Agent Toolbox: runs and the toolboxes they use.
 import { useEffect } from "react";
 import { useToolbox } from "../../stores/toolbox";
-import { Tabs } from "../ui";
+import { PageHeader, Tabs } from "../ui";
 import { LibraryTab } from "./Library";
 import { RunsTab } from "./RunsTab";
 
@@ -14,10 +14,7 @@ export function ToolboxView() {
   }, []);
   return (
     <main className="flex min-w-0 flex-1 flex-col bg-bg">
-      <header className="flex h-12 shrink-0 items-center gap-4 px-4" data-tauri-drag-region>
-        <h1 className="mr-auto truncate text-[15px] font-semibold">Agent Toolbox <span className="ml-1 align-middle text-[11px] font-medium text-mute">Preview</span></h1>
-        <Tabs value={tab} options={["Runs", "Toolboxes"] as const} onChange={(next) => useToolbox.setState({ tab: next })} />
-      </header>
+      <PageHeader title="Agent Toolbox" note="Preview" tabs={<Tabs value={tab} options={["Runs", "Toolboxes"] as const} onChange={(next) => useToolbox.setState({ tab: next })} />} />
       {tab === "Runs" ? <RunsTab /> : <LibraryTab />}
     </main>
   );

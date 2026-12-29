@@ -10,7 +10,7 @@ import { Ellipsis, Trash2 } from "lucide-react";
 import { Button, IconButton, cn, Menu } from "../ui";
 import { signedOutAgent } from "../../lib/signin";
 import { SignInNotice } from "../SignIn";
-import { ActionButton, CopyButton, Field, Problem, input, saveText } from "./shared";
+import { ActionButton, CopyButton, Field, Fold, Problem, input, saveText } from "./shared";
 
 function Items({ title, one, items, onChange }: { title: string; one: string; items: string[]; onChange: (items: string[]) => void }) {
   return (
@@ -27,6 +27,10 @@ function Items({ title, one, items, onChange }: { title: string; one: string; it
   );
 }
 
+/** `name` is drawn as code. Everything between the backticks is still shown. */
+const withCode = (text: string) => visible(text).split(/(`[^`\n]+`)/).map((part, i) =>
+  i % 2 ? <code key={i} className="rounded-[3px] border border-line bg-raised px-1 font-mono text-[12px]">{part.slice(1, -1)}</code> : part);
+
 // Drawn as plain text, never as markdown: a comment, a link target or a tag would hide words from the
 // person approving that the implementer still reads.
 function PlanText({ run }: { run: ToolboxRun }) {
@@ -36,14 +40,14 @@ function PlanText({ run }: { run: ToolboxRun }) {
   return (
     <div data-plan-text className="space-y-3 text-[13px]">
       {hasHidden(plan) && <Problem tone="warn">This plan has hidden characters. They are shown as ⟨U+…⟩.</Problem>}
-      {plan.summary && <p className={wrap}>{visible(plan.summary)}</p>}
+      {plan.summary && <p className={wrap}>{withCode(plan.summary)}</p>}
       {lists.map(([title, items]) => {
         const List = title === "Steps" ? "ol" : "ul";
         return items.length > 0 && (
           <section key={title}>
             <h3 className="font-semibold">{title}</h3>
             <List className={cn("mt-1 space-y-1 pl-5", title === "Steps" ? "list-decimal" : "list-disc")}>
-              {items.map((item, i) => <li key={i} className={cn(wrap, title === "Files" && "font-mono text-[12px]")}>{visible(item)}</li>)}
+              {items.map((item, i) => <li key={i} className={cn(wrap, title === "Files" && "font-mono text-[12px]")}>{title === "Files" ? visible(item) : withCode(item)}</li>)}
             </List>
           </section>
         );
@@ -129,7 +133,7 @@ export function PlanPanel({ run }: { run: ToolboxRun }) {
   if (!waiting) {
     return (
       <details data-fold="plan">
-        <summary className="cursor-pointer text-[13px] font-medium">Plan</summary>
+        <Fold className="text-[13px] font-medium">Plan</Fold>
         <div className="mt-2 space-y-2 rounded-2xl bg-panel p-4"><div className="flex">{tools}</div>{body}</div>
       </details>
     );

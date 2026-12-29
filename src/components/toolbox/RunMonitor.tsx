@@ -8,10 +8,10 @@ import {
 } from "../../lib/toolbox/view";
 import { useApp } from "../../stores/app";
 import { useToolbox } from "../../stores/toolbox";
-import { Button, DiffStat, IconButton, Menu, WorkingMark, cn } from "../ui";
+import { Button, DiffStat, IconButton, Menu, PageColumn, WorkingMark, cn } from "../ui";
 import { ResumeButton, RunCard, hasCard } from "./RunActions";
 import { PlanPanel } from "./PlanPanel";
-import { ActionButton, Heading, Md, Problem, openChat, openDiff } from "./shared";
+import { ActionButton, Fold, Heading, Md, Problem, openChat, openDiff } from "./shared";
 
 const stageDot: Record<StageStatus, string> = {
   queued: "bg-line-strong",
@@ -45,7 +45,7 @@ function Stepper({ run }: { run: ToolboxRun }) {
 
 const workingTitle: Partial<Record<ToolboxRun["state"], string>> = {
   planning: "Reading your project and writing a plan",
-  preflight: "Setting up its workspace",
+  preflight: "Setting up its copy of the project",
   implementing: "Writing the change",
   testing: "Running your tests",
   reviewing: "Reviewers are checking the change",
@@ -77,7 +77,7 @@ function Metrics({ run }: { run: ToolboxRun }) {
       {run.files > 0 && <span><DiffStat additions={run.additions} deletions={run.deletions} className="!text-[12px]" /> in {run.files} {run.files === 1 ? "file" : "files"}</span>}
       {split.length > 0 && (
         <details>
-          <summary className="cursor-pointer hover:text-fg">Where the tokens went</summary>
+          <Fold className="hover:text-fg">Where the tokens went</Fold>
           <dl aria-label="Tokens by step" className="mt-1 grid grid-cols-[auto_auto] justify-start gap-x-3 gap-y-0.5">
             {split.map(([step, n]) => <div key={step} className="contents"><dt>{step}</dt><dd className="text-right text-fg">{number(n)}</dd></div>)}
           </dl>
@@ -97,7 +97,7 @@ function Lanes({ run }: { run: ToolboxRun }) {
   if (!run.lanes.length) return null;
   return (
     <details data-fold="lanes" open={run.state === "reviewing" || undefined}>
-      <summary className="cursor-pointer text-[13px] font-medium">Reviewers <span className="font-normal text-mute">{run.lanes.length}</span></summary>
+      <Fold className="text-[13px] font-medium">Reviewers <span className="font-normal text-mute">{run.lanes.length}</span></Fold>
       <ul aria-label="Review lanes" className="mt-2 space-y-2 rounded-2xl bg-panel p-4">
         {run.lanes.map((l) => (
           <li key={l.id} data-lane={l.id} data-status={l.status}>
@@ -130,7 +130,7 @@ function Findings({ run }: { run: ToolboxRun }) {
         {severityLabel[f.severity]} · {laneName(f.lane)} · <code className="selectable break-all font-mono text-[11px]">{f.file}{f.line == null ? "" : `:${f.line}`}</code>
       </p>
       <Md text={f.description} className="!text-[13px] text-dim" />
-      {f.suggestedFix && <details className="text-[13px]"><summary className="cursor-pointer text-mute hover:text-fg">Suggested fix</summary><Md text={f.suggestedFix} className="!text-[13px] text-dim" /></details>}
+      {f.suggestedFix && <details className="text-[13px]"><Fold className="text-mute hover:text-fg">Suggested fix</Fold><Md text={f.suggestedFix} className="!text-[13px] text-dim" /></details>}
     </li>
   );
   return (
@@ -139,7 +139,7 @@ function Findings({ run }: { run: ToolboxRun }) {
       {open.length > 0 && <ul className="space-y-4 rounded-2xl bg-panel p-4">{open.map(row)}</ul>}
       {fixed.length > 0 && (
         <details>
-          <summary className="cursor-pointer text-[13px] text-mute">{fixed.length} fixed</summary>
+          <Fold className="text-[13px] text-mute">{fixed.length} fixed</Fold>
           <ul className="mt-2 space-y-4 rounded-2xl bg-panel p-4">{fixed.map(row)}</ul>
         </details>
       )}
@@ -153,11 +153,11 @@ function Tests({ run }: { run: ToolboxRun }) {
   return (
     <section aria-label="Tests">
       <details open={!tests.ok} key={String(tests.ok)}>
-        <summary className="cursor-pointer text-[13px]">
+        <Fold className="text-[13px]">
           <span aria-hidden className={cn("mr-2 inline-block size-2 rounded-full", tests.ok ? "bg-ok" : "bg-bad")} />
           <span className="font-medium">{tests.ok ? "Tests passed" : "Tests failed"}</span>{" "}
           <code className="selectable font-mono text-[12px] [overflow-wrap:anywhere]">{tests.command}</code>
-        </summary>
+        </Fold>
         <pre className="selectable mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-2xl bg-panel p-4 font-mono text-[11px] text-dim [overflow-wrap:anywhere]">{tests.tail || "No output."}</pre>
       </details>
     </section>
@@ -210,13 +210,13 @@ export function RunMonitor({ run }: { run: ToolboxRun }) {
   const long = run.task.length > 160 || run.task.includes("\n");
   // The card and the plan show errors next to their own buttons.
   const errorShown = card || run.state === "awaitingApproval";
-  const gone = ws ? undefined : "The run's workspace was archived or removed";
+  const gone = ws ? undefined : "The run's chat was archived or removed";
   const item = "w-full justify-start";
   const pick = (act: () => void) => () => { setMenu(false); act(); };
 
   return (
-    <div data-run-monitor={run.id} className="@container/monitor flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto w-full max-w-[760px] space-y-5 px-6 py-6">
+    <div data-run-monitor={run.id} className="@container/monitor flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable_both-edges]">
+      <PageColumn className="space-y-5">
         <header className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <p className={cn("selectable text-[13px] text-mute [overflow-wrap:anywhere]", !whole && "line-clamp-2")}>{whole ? run.task : runTitle(run, 200)}</p>
@@ -270,7 +270,7 @@ export function RunMonitor({ run }: { run: ToolboxRun }) {
         )}
         {run.plan && run.state !== "awaitingApproval" && <PlanPanel run={run} />}
         <Output run={run} />
-      </div>
+      </PageColumn>
     </div>
   );
 }

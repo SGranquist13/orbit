@@ -15,7 +15,7 @@ import { pickRepo } from "../Sidebar";
 import { SignInNotice } from "../SignIn";
 import { ChevronRight } from "lucide-react";
 import { Cards } from "../settings/controls";
-import { Button, Notice, PageTitle, Skeleton, cn } from "../ui";
+import { Button, Notice, PageColumn, PageTitle, Skeleton, cn } from "../ui";
 import { ApproveDialog } from "./ApproveDialog";
 import { RunOptions } from "./RunOptions";
 import { ActionButton, Field, Problem, input, quiet, useAction } from "./shared";
@@ -81,7 +81,7 @@ export function StartForm() {
     return (
       <div className="m-auto max-w-sm space-y-3 p-6 text-center">
         <p className="text-[13px] font-medium">No projects yet</p>
-        <p className="text-[13px] text-mute">A run works on one of your repositories.</p>
+        <p className="text-[13px] text-mute">A run works on one of your projects.</p>
         <Button variant="primary" onClick={() => void pickRepo()}>Add project</Button>
       </div>
     );
@@ -138,8 +138,9 @@ export function StartForm() {
   });
 
   return (
-    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-      <form aria-label="Start a run" className="mx-auto max-w-[760px] space-y-5 px-6 pt-8" onSubmit={(e) => { e.preventDefault(); start(); }}>
+    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]">
+      <PageColumn className="pb-0">
+      <form aria-label="Start a run" className="space-y-5" onSubmit={(e) => { e.preventDefault(); start(); }}>
         <PageTitle sub="You read the plan before anything is changed.">New run</PageTitle>
         {signIn && (
           <div ref={notice}>
@@ -216,7 +217,7 @@ export function StartForm() {
         )}
         {planError && !signedOutAgent(planError) && <Problem>{planError}</Problem>}
         <div className="sticky bottom-0 -mx-6 flex items-center gap-4 bg-bg px-6 py-3">
-          <ActionButton type="submit" title="Plan (Ctrl+Enter)" variant={approval ? "outline" : "primary"} className="h-10 px-6" busy={planning} busyLabel="Creating the workspace…" disabled={!canPlan || planning}>Plan</ActionButton>
+          <ActionButton type="submit" title="Plan (Ctrl+Enter)" variant={approval ? "outline" : "primary"} className="h-10 px-6" busy={planning} busyLabel="Creating the chat…" disabled={!canPlan || planning}>Plan</ActionButton>
           {usual && !approval && (
             <span className="min-w-0 text-[12px] tabular-nums text-mute" data-testid="usual-tokens">
               This run: {range(usual, effective!.loop.maxIterations)}. {basis(usual)}
@@ -224,6 +225,7 @@ export function StartForm() {
           )}
         </div>
       </form>
+      </PageColumn>
       {approving && found && (
         <ApproveDialog project={repo!.name} found={found} busy={!!approve.busy} error={approve.error} onClose={() => setApproving(false)}
           onApprove={() => void approve.run("approve", async () => {

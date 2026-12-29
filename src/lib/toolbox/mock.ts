@@ -2,6 +2,7 @@
 // that move through their states on timers. `?toolbox` also seeds a run in every state.
 import type { AgentEvent, HandoffAction, LaneRun, Repo, RunOptions, RunState, Severity, Toolbox, ToolboxFinding, ToolboxPlan, ToolboxResolution, ToolboxRun, Workspace } from "../ipc";
 import { withOptions } from "./options";
+import { laneName } from "./view";
 
 export interface ToolboxMockHost {
   repos: Repo[];
@@ -270,7 +271,10 @@ export function createToolboxMock(host: ToolboxMockHost) {
       [2200, () => {
         const findings = polish ? [] : [first, ...minor];
         step(run, { findings: polish ? run.findings.map((f) => ({ ...f, status: "fixed" as const })) : findings, lanes: doneLanes(findings), ...spend(run, "reviewing", 52_800) },
-          ...enabled.map((id) => `${id} review: ${findings.filter((f) => f.lane === id).length} findings`));
+          ...enabled.map((id) => {
+            const found = findings.filter((f) => f.lane === id).length;
+            return `${laneName(id)} review: ${found} ${found === 1 ? "finding" : "findings"}`;
+          }));
       }],
       ...(polish ? [] : [
         [900, () => { busyWorkspace(run, true); step(run, { state: "implementing" as const, iteration: run.iteration + 1 }, "Fix pass for 1 blocking finding."); }],
@@ -284,7 +288,7 @@ export function createToolboxMock(host: ToolboxMockHost) {
           state: "handoff", findings,
           lanes: doneLanes(findings).map((l) => (l.id === "test_coverage" || l.id === "codebase_standards" ? { ...l, summary: "Not run again after the last fix: it had found nothing blocking." } : l)),
           ...spend(run, "reviewing", 18_300),
-          reason: `Tests passed on pass ${run.iteration} of ${run.maxIterations}. Review lanes run: ${enabled.join(", ")}. ${left ? `${left} minor findings remain. ` : ""}A clean pass is not proof of correctness: read the diff, then choose what to do next.`,
+          reason: `Tests passed on pass ${run.iteration} of ${run.maxIterations}. Reviewers: ${enabled.map((id) => laneName(id).toLowerCase()).join(", ")}. ${left ? `${left} minor findings remain. ` : ""}A clean pass is not proof of correctness: read the diff, then choose what to do next.`,
         });
       }],
     ]);
@@ -341,7 +345,7 @@ export function createToolboxMock(host: ToolboxMockHost) {
       ["interrupted", "Add rate limits to the invite endpoint", { ...base, resumeFrom: "testing", reason: "Orbit closed while this run was working. Resume to continue from the same stage." }],
       ["failed", "Upgrade the queue client", { ...base, resumeFrom: "reviewing", tests: TEST_PASS, lanes: doneLanes([]).map((l) => (l.id === "security" ? { ...l, status: "failed" as const, summary: "The reply could not be used, twice: findings must be a list." } : l.id === "test_coverage" ? { ...l, status: "skipped" as const, summary: "Not run: the token budget ran out." } : l)), reason: "These review lanes gave no usable result, so the change is not fully reviewed: security. Resume to run them again." }],
       ["escaped", "Fix the flaky webhook retry test", { ...base, iteration: 5, tests: TEST_FAIL, findings: open, lanes: doneLanes(open).map((l) => ({ ...l, status: "skipped" as const, summary: "Skipped because the tests failed." })), reason: "All 5 passes are used and \"bun run test\" still fails. The changes are kept in the run's workspace: resume, carry on in its chat, or commit them." }],
-      ["handoff", "Add refresh token rotation", { ...base, iteration: 2, tests: TEST_PASS, findings: fixed, lanes: doneLanes(fixed), tokensUsed: 145_320, reason: "Tests passed on pass 2 of 5. Review lanes run: correctness, security, test coverage, codebase standards. Not run: architecture, performance, maintainability, error handling. 2 minor findings remain. A clean pass is not proof of correctness: read the diff, then choose what to do next." }],
+      ["handoff", "Add refresh token rotation", { ...base, iteration: 2, tests: TEST_PASS, findings: fixed, lanes: doneLanes(fixed), tokensUsed: 145_320, reason: "Tests passed on pass 2 of 5. Reviewers: correctness, security, test coverage, codebase standards. Not run: architecture, performance, maintainability, error handling. 2 minor findings remain. A clean pass is not proof of correctness: read the diff, then choose what to do next." }],
       ["reviewing", "Cache the plan lookup per request", { ...base, iteration: 2, tests: TEST_PASS, findings: [open[0]], lanes: [laneRun("correctness", "passed", [], "No problems found."), laneRun("security", "findings", [open[0]], "1 high finding."), laneRun("test_coverage", "running", []), laneRun("codebase_standards", "queued", [])] }],
       ["testing", "Validate webhook signatures", { ...base }],
       ["implementing", "Add CSV export to the usage report", { ...base, iteration: 1, additions: 0, deletions: 0, files: 0, tokensUsed: 9_100 }],

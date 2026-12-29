@@ -27,6 +27,15 @@ const NAMED: usize = 10;
 /// How that note starts, so that a later pass replaces it.
 const NOT_SENT: &str = "Reviewers were not sent the full content of these generated files, so check them yourself:";
 
+/// "codebase_standards", 1 reads as "Codebase standards review: 1 finding".
+fn review_line(lane: &str, found: usize) -> String {
+    let mut name = lane.replace('_', " ");
+    if let Some(first) = name.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    format!("{name} review: {found} finding{}", if found == 1 { "" } else { "s" })
+}
+
 fn lane_run(id: &str, status: LaneStatus, summary: impl Into<Option<String>>, findings: &[Finding]) -> LaneRun {
     let mut counts = Counts::default();
     findings.iter().filter(|f| f.lane == id && f.status == FindingStatus::Open).for_each(|f| counts.add(f.severity));
@@ -366,7 +375,7 @@ pub async fn review(cx: &mut Ctx, rec: &mut Record) -> Result<(), End> {
                 memory.blocking = found.iter().any(|f| threshold.blocks(f.severity));
                 memory.reviewed_diff = Some(diff.hash.clone());
                 let status = if found.is_empty() { LaneStatus::Passed } else { LaneStatus::Findings };
-                cx.say(&format!("{} review: {} findings", done.lane, found.len()));
+                cx.say(&review_line(&done.lane, found.len()));
                 rec.run.findings.retain(|f| !found.iter().any(|n| n.signature == f.signature));
                 rec.run.findings.extend(found);
                 lane_run(&done.lane, status, summary, &rec.run.findings)
@@ -400,6 +409,12 @@ pub async fn review(cx: &mut Ctx, rec: &mut Record) -> Result<(), End> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn output_line_names_the_reviewer_plainly() {
+        assert_eq!(review_line("codebase_standards", 1), "Codebase standards review: 1 finding");
+        assert_eq!(review_line("security", 0), "Security review: 0 findings");
+    }
 
     fn reply(findings: Value) -> String {
         json!({ "summary": "s", "findings": findings }).to_string()

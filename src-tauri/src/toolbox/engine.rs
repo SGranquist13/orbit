@@ -710,7 +710,7 @@ async fn evaluate(cx: &mut Ctx, rec: &mut Record) -> Stage<()> {
         Some(_) => vec![],
         None => rec.run.lanes.iter().filter(|l| l.status == LaneStatus::Failed).map(|l| l.id.clone()).collect(),
     };
-    let not_reviewed = || format!("These review lanes gave no usable result, so the change is not fully reviewed: {}. Resume to run them again.", names(&unreviewed));
+    let not_reviewed = || format!("These reviewers gave no usable result, so the change is not fully reviewed: {}. Resume to run them again.", names(&unreviewed));
     if broken.is_none() && blocking.is_empty() {
         if unreviewed.is_empty() {
             return Err(End::Handoff);
@@ -796,7 +796,7 @@ fn summary(rec: &Record, now: Option<&str>) -> String {
     let ran: Vec<&str> = rec.run.lanes.iter().filter(|l| l.status != LaneStatus::Skipped).map(|l| l.id.as_str()).collect();
     let skipped: Vec<&str> = t.lanes.iter().map(|l| l.id.as_str()).filter(|id| !ran.contains(id)).collect();
     let list = |ids: &[&str]| if ids.is_empty() { "none".to_string() } else { names(ids) };
-    let mut out = format!("{tests} Review lanes run: {}. Not run: {}.", list(&ran), list(&skipped));
+    let mut out = format!("{tests} Reviewers: {}. Not run: {}.", list(&ran), list(&skipped));
     if !rec.internal.stale.is_empty() {
         out.push_str(&format!(" Not run again after the last fix: {}.", names(&rec.internal.stale)));
     }

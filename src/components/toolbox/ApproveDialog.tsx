@@ -22,7 +22,7 @@ const mono = (lines: string[]) =>
   lines.length ? <pre className="selectable whitespace-pre-wrap rounded bg-panel px-2 py-1.5 font-mono text-[12px] [overflow-wrap:anywhere]">{lines.join("\n")}</pre> : none;
 
 const stage = (s: Toolbox["planner"]) => [agentLabel[s.agent], s.model, s.effort && `${EFFORT_LABELS[s.effort] ?? s.effort} effort`].filter(Boolean).join(", ");
-const failure = { pause: "Stop and keep the changes", wipBranch: "Keep the changes and put them on a local branch", rollback: "Roll the run's workspace back" };
+const failure = { pause: "Stop and keep the changes", wipBranch: "Keep the changes and put them on a local branch", rollback: "Roll the run's copy of the project back" };
 
 export function ApproveDialog({ project, found, busy, error, onApprove, onClose }: {
   project: string; found: ToolboxResolution; busy: boolean; error: string; onApprove: () => void; onClose: () => void;

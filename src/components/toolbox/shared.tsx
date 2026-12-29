@@ -1,5 +1,6 @@
 // Pieces the Agent Toolbox views share.
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
 import { toolboxApi, type AgentKind, type RunState } from "../../lib/ipc";
 import { isTauri } from "../../lib/env";
 import { errorDetail } from "../../lib/actionErrors";
@@ -42,6 +43,16 @@ export function Heading({ children, aside }: { children: ReactNode; aside?: Reac
       <h3 className="text-[13px] font-semibold">{children}</h3>
       {aside && <span className="text-[12px] text-mute">{aside}</span>}
     </div>
+  );
+}
+
+/** The line that opens a fold: the same chevron everywhere. */
+export function Fold({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <summary className={cn("flex cursor-pointer list-none items-start gap-1 rounded [&::-webkit-details-marker]:hidden", className)}>
+      <ChevronRight aria-hidden className="mt-[3px] size-3.5 shrink-0 text-mute [details[open]>summary>&]:rotate-90" />
+      <span className="min-w-0">{children}</span>
+    </summary>
   );
 }
 

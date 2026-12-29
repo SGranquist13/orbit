@@ -418,7 +418,7 @@ async fn a_passing_run_hands_off_with_teardown_and_no_ordinary_turn_handling() {
     let samples: Vec<_> = run.calls.iter().map(|c| c.step).collect();
     assert_eq!(samples, [runs::Spend::Planning, runs::Spend::Writing], "one for each step that completed");
     let reason = run.reason.unwrap();
-    assert!(reason.contains("pass 1 of 3") && reason.contains("Review lanes run: none") && reason.contains("not proof") && !reason.contains("secure"), "{reason}");
+    assert!(reason.contains("pass 1 of 3") && reason.contains("Reviewers: none") && reason.contains("not proof") && !reason.contains("secure"), "{reason}");
     assert_eq!((b.marks("up.log"), b.marks("down.log")), (1, 1));
     assert_eq!((git(&b.repo(), &["rev-parse", "HEAD"]), git(&b.repo(), &["status", "--porcelain"])), before, "the user's checkout is never touched");
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
@@ -946,7 +946,7 @@ async fn four_read_only_lanes_review_the_diff_and_pass() {
         }
     }
     let reason = run.reason.unwrap();
-    assert!(reason.contains("Review lanes run: correctness, security, test coverage, codebase standards") && reason.contains("Not run: architecture, performance"), "{reason}");
+    assert!(reason.contains("Reviewers: correctness, security, test coverage, codebase standards") && reason.contains("Not run: architecture, performance"), "{reason}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

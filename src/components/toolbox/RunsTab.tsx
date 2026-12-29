@@ -36,8 +36,8 @@ export function RunsTab() {
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
           {loadError && <Problem>Couldn’t load runs. {loadError}{"\n"}<Button className={cn(quiet, "mt-2")} onClick={() => void useToolbox.getState().refresh()}>Retry</Button></Problem>}
           {!loaded && !loadError && <Skeleton label="Loading runs" />}
-          {loaded && !all.length && <p className="px-2 py-4 text-center text-[12px] text-mute">No runs yet.</p>}
-          {!!all.length && !found.length && <p className="px-2 py-4 text-center text-[12px] text-mute">No matching runs.</p>}
+          {loaded && !all.length && <p className="px-2 py-1 text-[12px] text-mute">No runs yet.</p>}
+          {!!all.length && !found.length && <p className="px-2 py-1 text-[12px] text-mute">No matching runs.</p>}
           <ul className="space-y-0.5">
             {found.slice(0, SHOWN).map((r) => (
               <li key={r.id}>

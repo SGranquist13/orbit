@@ -66,10 +66,10 @@ export function LibraryTab() {
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
           {error && <Problem>{error}{"\n"}<Button className={cn(quiet, "mt-2")} onClick={() => void useToolbox.getState().loadToolboxes()}>Retry</Button></Problem>}
           {!toolboxes && !error && <Skeleton label="Loading toolboxes" />}
-          {editor && !editor.base.id && <p aria-current className="rounded bg-raised px-2 py-1.5 text-[13px] font-medium">{editor.name || "New toolbox"} <span className="text-[12px] text-mute">not saved</span></p>}
+          {editor && !editor.base.id && <p aria-current className="rounded-lg bg-raised px-2 py-1.5 text-[13px] font-medium">{editor.name || "New toolbox"} <span className="text-[12px] text-mute">not saved</span></p>}
           {group("Yours", found.filter((t) => !t.builtin))}
           {group("Templates", found.filter((t) => t.builtin))}
-          {toolboxes && !found.length && <p className="px-2 py-4 text-center text-[12px] text-mute">No matching toolboxes.</p>}
+          {toolboxes && !found.length && <p className="px-2 py-1 text-[12px] text-mute">No matching toolboxes.</p>}
         </div>
       </aside>
       {editor ? <Editor draft={editor} /> : (

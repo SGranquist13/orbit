@@ -162,7 +162,7 @@ export function RunCard({ run, detail }: { run: ToolboxRun; detail?: boolean }) 
         </ul>
       )}
       {next[run.state] && <p className="text-[12px] text-mute">{run.state === "escaped" && !run.canResume ? ROLLED_BACK : next[run.state]}</p>}
-      {!hasWorkspace && run.state !== "complete" && <p className="text-[12px] text-fg">The run's workspace was archived or removed, so it cannot be resumed or finished here.</p>}
+      {!hasWorkspace && run.state !== "complete" && <p className="text-[12px] text-fg">The run's chat was archived or removed, so it cannot be resumed or finished here.</p>}
       {error && <Problem>{error}</Problem>}
       {signIn && run.canResume && <SignInNotice agent={signIn} onRetry={() => resume()} onAnyway={refused ? () => resume(true) : undefined} />}
       {/* An unfinished run already has this in the bar above the chat. */}

@@ -9,7 +9,7 @@ import { useApp } from "../../stores/app";
 import { useToolbox } from "../../stores/toolbox";
 import { askToTrust } from "../ProjectTrust";
 import { Segmented } from "../settings/controls";
-import { Button, IconButton, cn, Menu } from "../ui";
+import { Button, IconButton, cn, Menu, PageColumn } from "../ui";
 import { ActionButton, AgentModel, ConnectedApps, CopyButton, Field, Problem, quiet, saveText, useAction, input } from "./shared";
 
 const update = (patch: Partial<Draft>) => useToolbox.setState((s) => ({ editor: s.editor ? { ...s.editor, ...patch } : null }));
@@ -114,11 +114,11 @@ function Lanes({ draft }: { draft: Draft }) {
         ))}
       </ul>
       <div className="flex gap-2">
-        <input aria-label="New lane name" className={input} placeholder="New lane, for example accessibility" value={name} onChange={(e) => setName(e.target.value)}
+        <input aria-label="New lane name" className={input} placeholder="New reviewer, for example accessibility" value={name} onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") add(); }} />
-        <Button className={quiet} disabled={!id || taken} onClick={add}>Add lane</Button>
+        <Button className={quiet} disabled={!id || taken} onClick={add}>Add reviewer</Button>
       </div>
-      {taken && <p role="alert" className="text-[12px] text-bad">There is already a lane called {laneName(id)}.</p>}
+      {taken && <p role="alert" className="text-[12px] text-bad">There is already a reviewer called {laneName(id)}.</p>}
     </div>
   );
 }
@@ -208,7 +208,8 @@ export function Editor({ draft }: { draft: Draft }) {
 
   return (
     <div data-toolbox-editor className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="shrink-0 space-y-2 px-4 py-3">
+      <PageColumn scroll className="pt-0">
+      <header className="sticky top-0 z-10 space-y-2 bg-bg pb-3 pt-6">
         <div className="flex items-center gap-2">
           <input aria-label="Toolbox name" className={cn(input, "!text-[15px] font-semibold")} value={draft.name} onChange={(e) => update({ name: e.target.value })} />
           <ActionButton variant="primary" className="shrink-0 whitespace-nowrap" busy={action.busy === "save"} busyLabel="Saving…" disabled={!!action.busy || problems.length > 0 || (!builtin && !unsaved)} onClick={save}>
@@ -235,18 +236,16 @@ export function Editor({ draft }: { draft: Draft }) {
         </p>
         {action.error && <Problem>{action.error}</Problem>}
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[680px] px-4 pb-6 pt-3">
           {of("name").length > 0 && <Problem>{of("name").join("\n")}</Problem>}
           <Binding toolbox={toolbox} dirty={unsaved} />
 
           <Section title="Guidance" problems={of("guidance")}>
             {area("Guidance for every stage", draft.guidance, (guidance) => update({ guidance }), { rows: 4, placeholder: "Rules, conventions and things never to do" })}
           </Section>
-          <Section title="Test commands" problems={[]} hint="They run on this PC in the run's workspace.">
+          <Section title="Test commands" problems={[]} hint="They run on this PC in the run's copy of the project.">
             {area("Commands to check the change, one per line", draft.test, (test) => update({ test }), { mono: true, hint: draft.test.trim() ? undefined : "Without a test command, nothing is built or tested." })}
           </Section>
-          <Section title="Review lanes" problems={of("lanes")} hint="Read-only reviewers that check the diff once the tests pass. More lanes cost more.">
+          <Section title="Reviewers" problems={of("lanes")} hint="Read-only reviewers that check the diff once the tests pass. More reviewers cost more.">
             <Lanes draft={draft} />
           </Section>
           <Section title="Planner" problems={of("planner")} fold hint="Reads only. Nothing changes until you approve the plan.">
@@ -258,7 +257,7 @@ export function Editor({ draft }: { draft: Draft }) {
             {draft.implementer.agent === "claude" && <ConnectedApps checked={draft.useConnectedApps} onChange={(useConnectedApps) => update({ useConnectedApps })} />}
             {area("Implementer instructions", draft.implementer.instructions, (instructions) => update({ implementer: { ...draft.implementer, instructions } }))}
           </Section>
-          <Section title="Setup and other commands" problems={of("environment")} fold hint="Commands run on this PC, one per line, in the run's workspace.">
+          <Section title="Setup and other commands" problems={of("environment")} fold hint="Commands run on this PC, one per line, in the run's copy of the project.">
             {area("Setup commands", draft.setup, (setup) => update({ setup }), { mono: true })}
             {area("Teardown commands, always run after setup", draft.teardown, (teardown) => update({ teardown }), { mono: true })}
             <div className="flex flex-wrap items-end gap-3">
@@ -290,14 +289,14 @@ export function Editor({ draft }: { draft: Draft }) {
             </div>
             <div className="space-y-1">
               <span className="block text-[12px] font-medium text-dim">After a fix, review again with</span>
-              <Segmented label="Re-review" value={draft.reReview} options={[{ value: "targeted", label: "Lanes that need it" }, { value: "full", label: "Every lane" }]} onChange={(reReview) => update({ reReview })} />
+              <Segmented label="Re-review" value={draft.reReview} options={[{ value: "targeted", label: "Reviewers that need it" }, { value: "full", label: "Every reviewer" }]} onChange={(reReview) => update({ reReview })} />
             </div>
           </Section>
           <Section title="If it gives up" problems={of("onFailure")} fold hint="When passes, tokens or time run out, or it goes in circles. Your own checkout is never touched.">
             {([
-              ["pause", "Stop and keep the changes", "They stay in the run's workspace."],
+              ["pause", "Stop and keep the changes", "They stay in the run's copy of the project."],
               ["wipBranch", "Put them on a local branch", "A toolbox/wip branch with the open findings."],
-              ["rollback", "Roll back", "The run's workspace goes back to where it started. It cannot be resumed."],
+              ["rollback", "Roll back", "The run's copy of the project goes back to where it started. It cannot be resumed."],
             ] as const).map(([value, label, detail]) => (
               <label key={value} className="flex items-start gap-2 text-[13px]">
                 <input type="radio" name="on-failure" className="mt-0.5 accent-[var(--accent)]" checked={draft.onFailure === value} onChange={() => update({ onFailure: value })} />
@@ -312,8 +311,7 @@ export function Editor({ draft }: { draft: Draft }) {
             {check("Follow up", draft.actions.includes("followUp"), (on) => toggleAction("followUp", on))}
             {check("Use conventional commit messages", draft.conventionalCommits, (conventionalCommits) => update({ conventionalCommits }))}
           </Section>
-        </div>
-      </div>
+      </PageColumn>
     </div>
   );
 }
