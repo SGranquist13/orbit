@@ -133,6 +133,22 @@ pub fn finish_turn(app: &AppHandle, state: &AppState, workspace: &str, event: &A
     let AgentEvent::TurnCompleted { duration_ms, cost_usd, .. } = event else { return };
     let group = state.db().finish_attempt(workspace, *duration_ms, *cost_usd);
     let Ok(Some(id)) = group else { return };
+    evaluate(app, state, id);
+}
+
+/// Checks that were still running when Orbit closed: run them again, or their group never gets a result.
+pub fn resume_checks(app: &AppHandle, state: &AppState) {
+    let ids = state.db().running_attempt_groups().unwrap_or_default();
+    for id in ids {
+        let group = state.db().attempt_group(&id);
+        let Ok(group) = group else { continue };
+        if group.attempts.iter().all(|a| a.finished) && group.attempts.iter().any(|a| a.summary.is_none()) {
+            evaluate(app, state, id);
+        }
+    }
+}
+
+fn evaluate(app: &AppHandle, state: &AppState, id: String) {
     let claimed = state.db().claim_attempt_checks(&id).unwrap_or(false);
     if !claimed { return; }
     let (app, state) = (app.clone(), state.clone());
@@ -221,7 +237,10 @@ async fn close_inner(app: &AppHandle, state: &AppState, id: &str, winner: Option
             let sessions = state.sessions_lock();
             if let Some(h) = sessions.get(workspace) { h.send(Command::Interrupt); }
         }
-        crate::archive_inner(state, workspace, false, false).await?;
+        // Its worktree goes too, unless it holds unsaved work: then it stays on disk.
+        if crate::archive_inner(state, workspace, true, false).await.is_err() {
+            crate::archive_inner(state, workspace, false, false).await?;
+        }
         let _ = app.emit("workspace-archived", workspace);
     }
     publish(app, state, id);
@@ -250,6 +269,27 @@ pub async fn cancel_attempts(app: AppHandle, state: State<'_, AppState>, group_i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn discarded_attempts_lose_their_worktree_unless_it_has_unsaved_work() {
+        let rig = crate::agent_tests::Rig::new(true);
+        let repo = rig.tmp.path().join("repo");
+        let g = |args: &[&str]| git::run(&repo, args).unwrap();
+        g(&["init", "-q", "-b", "main"]);
+        g(&["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "first"]);
+        let mut paths = vec![];
+        for id in ["clean", "dirty"] {
+            let path = rig.tmp.path().join(id);
+            g(&["worktree", "add", "-q", "-b", id, &path.to_string_lossy()]);
+            rig.state.db().insert_workspace(&crate::Workspace { id: id.into(), repo_id: "r".into(), name: id.into(), agent: "codex".into(), path: path.to_string_lossy().into_owned(), branch: id.into(), status: "idle".into(), ..Default::default() }).unwrap();
+            paths.push(path);
+        }
+        std::fs::write(paths[1].join("work.txt"), "unsaved").unwrap();
+        close_inner(&rig.handle(), &rig.state, "none", None, &["clean".into(), "dirty".into()]).await.unwrap();
+        assert!(!paths[0].exists());
+        assert_eq!(std::fs::read_to_string(paths[1].join("work.txt")).unwrap(), "unsaved");
+        assert!(rig.state.db().workspaces().unwrap().iter().all(|w| w.id != "clean" && w.id != "dirty"));
+    }
     fn attempt(id: &str, checks: CheckStatus, additions: u64, deletions: u64) -> Attempt {
         Attempt { workspace_id: id.into(), finished: true, duration_ms: Some(10), cost_usd: Some(0.1), summary: Some(AttemptSummary { checks, files_changed: 1, additions, deletions, duration_ms: Some(10), cost_usd: Some(0.1) }) }
     }

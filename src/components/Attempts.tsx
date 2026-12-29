@@ -76,7 +76,7 @@ export function Attempts() {
 
   const keep = async (att: Attempt) => {
     const ok = await confirmAction(
-      `Keep attempt ${letterOf(att.workspaceId)} and archive the other ${group.workspaceIds.length - 1}?\n\nTheir worktrees are removed; the branches are kept.`,
+      `Keep attempt ${letterOf(att.workspaceId)} and archive the other ${group.workspaceIds.length - 1}?\n\nTheir worktrees are removed, except any with unsaved work; the branches are kept.`,
       "Keep this one",
     );
     if (!ok) return;
@@ -123,6 +123,8 @@ export function Attempts() {
         <div className="grid gap-3 px-6 py-4" style={{ gridTemplateColumns: `repeat(${group.attempts.length}, minmax(0, 1fr))` }}>
           {group.attempts.map((att) => {
             const ws = workspaces.find((w) => w.id === att.workspaceId);
+            // Cut off (Orbit closed, say): no turn is coming, so it can still be kept.
+            const stopped = !att.finished && !!ws && ws.status !== "running";
             const s = att.summary;
             const letter = letterOf(att.workspaceId);
             const winner = group.winnerWorkspaceId === att.workspaceId;
@@ -143,6 +145,8 @@ export function Attempts() {
                     s ? <span className={checksTone[s.checks]}>{checksLabel[s.checks]}</span> : (
                       <span className="flex items-center gap-1 text-mute"><LoaderCircle className="size-3 animate-spin" /> Running checks</span>
                     )
+                  ) : stopped ? (
+                    <span className="text-mute">Stopped before finishing</span>
                   ) : (
                     <span className="flex items-center gap-1 text-mute"><LoaderCircle className="size-3 animate-spin" /> Working</span>
                   )}
@@ -180,7 +184,7 @@ export function Attempts() {
                     </Button>
                   )}
                   {live && (
-                    <Button variant="primary" className="whitespace-nowrap" onClick={() => void keep(att)} disabled={busy || !att.finished}>
+                    <Button variant="primary" className="whitespace-nowrap" onClick={() => void keep(att)} disabled={busy || (!att.finished && !stopped)}>
                       Keep this one
                     </Button>
                   )}

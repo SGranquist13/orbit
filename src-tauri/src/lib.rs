@@ -2452,6 +2452,7 @@ pub fn run() {
             app.manage::<AppState>(state.clone());
             // Toolbox runs cut off by the last exit become "interrupted", and get their teardown.
             toolbox::recover(app.handle(), &state);
+            attempts::resume_checks(app.handle(), &state);
             // Phone bridge: listens only while Settings > Mobile allows it.
             let handle = app.handle().clone();
             let remote_state = state.clone();

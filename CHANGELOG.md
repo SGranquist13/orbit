@@ -19,6 +19,7 @@ Track active agents in Mission control, start tasks from New chat and decide wha
 - Fixed: rewind and Undo last turn wait for a goal or split to stop, a check that was still running can no longer ask for a fix to code you took back, and what a rewind replaces stays in git under `refs/orbit/rewind`.
 - Fixed: a goal's time limit no longer counts the time it was paused, waiting for your answer or with Orbit closed, and a goal that ran out of time can be given 30 more minutes.
 - Fixed: a task set to start after another one finishes now waits for that chat's goal or split to finish, not for its first turn.
+- Fixed: keeping or cancelling a Best of N now removes the discarded worktrees as it says, and a comparison interrupted by closing Orbit can be finished.
 - Fixed: when the GitHub CLI fails, Orbit shows a short reason, such as not signed in or no network, instead of the command it ran.
 - Fixed: an open review of local changes now says when the files changed under it, and Refresh reloads it without losing the comment you are typing. "Mark reviewed" no longer records a state you haven't seen.
 - Fixed: Agent Toolbox can implement a project's own toolbox when you change options for one run.

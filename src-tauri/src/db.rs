@@ -756,6 +756,8 @@ impl Db {
         }
         // `updated_at` stays: Resume counts the goal's time up to it, not the time Orbit was closed.
         tx.execute("UPDATE goals SET status='paused', reason='Orbit restarted' WHERE status='running'", [])?;
+        // Checks don't survive either: give up the claim so they can be run again.
+        tx.execute("UPDATE attempt_groups SET evaluating = 0 WHERE status = 'running'", [])?;
         // No agent survives a restart. Leave the part records intact so only an
         // explicit Resume command can continue work on the saved branches.
         tx.execute("UPDATE orchestrations SET status='paused', error='Orbit restarted. Review the saved work before resuming. Resume can run agents and checks.', updated_at=?1 WHERE status IN ('running','merging')", [now()])?;
@@ -1791,6 +1793,12 @@ impl Db {
     pub fn insert_attempt_group(&self, g: &crate::attempts::AttemptGroup, count: usize) -> anyhow::Result<()> {
         self.conn.execute("INSERT INTO attempt_groups (id, prompt, repo_id, created_at, status, expected_count) VALUES (?1, ?2, ?3, ?4, 'running', ?5)", params![g.id, g.prompt, g.repo_id, g.created_at, count as i64])?;
         Ok(())
+    }
+
+    pub fn running_attempt_groups(&self) -> anyhow::Result<Vec<String>> {
+        let mut stmt = self.conn.prepare("SELECT id FROM attempt_groups WHERE status = 'running'")?;
+        let ids = stmt.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        Ok(ids)
     }
 
     pub fn insert_attempt(&self, group: &str, workspace: &str) -> anyhow::Result<()> {
