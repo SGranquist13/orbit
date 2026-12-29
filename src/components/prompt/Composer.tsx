@@ -9,6 +9,7 @@ import { planFirstNote } from "../../lib/planFirst";
 import { clearSentDraft, readDraft, writeDraft } from "../../lib/drafts";
 import { markSending, useSending } from "../../lib/sending";
 import { actionText, describeShort, formatNext } from "../../lib/routines";
+import { formatTokens } from "../../lib/transcript";
 import { ModelMenu } from "../ModelMenu";
 import { appendPrompt, fill as fillTemplate, rankTemplates } from "../../lib/templates";
 import { runToolboxCommand, type Handled } from "../../lib/toolbox/actions";
@@ -41,6 +42,7 @@ import { Suggestions } from "./Suggestions";
 import { WorkingTray } from "./WorkingTray";
 
 export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
+  const context = useApp((s) => s.usage[ws.id]?.contextTokens ?? 0);
   const [text, setText] = useState(() => readDraft(ws.id));
   const [draftOf, setDraftOf] = useState(ws.id);
   // Swapped during render, so the save below never writes one workspace's text under another.
@@ -325,6 +327,7 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
             <AgentIcon agent={ws.agent} />
             <ModelMenu data-composer-model aria-label="Workspace model" title={running ? "Wait for the current turn to finish" : "Model and effort for the next turn"} disabled={running}
               agent={ws.agent} model={ws.model ?? ""} effort={ws.effort ?? ""}
+              note={context >= 20_000 ? `Each model keeps its own cache: changing it sends this whole chat again, about ${formatTokens(context)} tokens.` : undefined}
               onChange={(model, effort) => void api.changeModel(ws.id, model || null, effort || null).then(w => useApp.getState().upsertWorkspace(w)).catch(e => useApp.getState().setError(String(e)))} />
           </div>
           <Divider />

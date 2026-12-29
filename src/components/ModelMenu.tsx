@@ -10,7 +10,7 @@ import { chipChevron } from "./prompt/HeaderChip";
 
 const row = "flex w-full items-start gap-2 rounded-[3px] px-2.5 py-1.5 text-left hover:bg-hover";
 
-export function ModelMenu({ agent, model, effort, onChange, local = [], className, defaultName, ...trigger }: {
+export function ModelMenu({ agent, model, effort, onChange, local = [], className, defaultName, note, ...trigger }: {
   agent: AgentKind;
   /** "" = the agent's default model. */
   model: string;
@@ -21,6 +21,8 @@ export function ModelMenu({ agent, model, effort, onChange, local = [], classNam
   local?: string[];
   /** What "" is called where it doesn't mean the agent's default model. */
   defaultName?: string;
+  /** Said under the list, before a model is picked. */
+  note?: string;
 } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "onChange">) {
   const settings = useApp((s) => s.settings);
   const lists = useApp((s) => s.agentModels);
@@ -98,11 +100,12 @@ export function ModelMenu({ agent, model, effort, onChange, local = [], classNam
                 <input autoFocus aria-label="Model ID" value={other} onChange={(e) => setOther(e.target.value)} placeholder="Exact model ID, then Enter"
                   className="h-7 w-full rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] text-fg" />
                 {other.trim() && !validModelId(other.trim()) && (
-                  <p role="alert" className="mt-1 text-[11px] text-warn">Use letters, numbers and . _ - [ ] : / only, not starting with -.</p>
+                  <p role="alert" className="mt-1 text-[11px] text-warn">Use letters, numbers and . _ - [ ] : / @ only, not starting with -.</p>
                 )}
               </form>
             )}
           </div>
+          {note && <p data-model-note className="shrink-0 border-t border-line px-2.5 py-1.5 text-[11px] text-mute">{note}</p>}
           {efforts.length > 0 && (
             <div role="group" aria-label="Effort" className="mt-1 shrink-0 border-t border-line px-2.5 pb-1.5 pt-2">
               <p className="mb-1 text-[11px] font-medium text-mute">Effort</p>

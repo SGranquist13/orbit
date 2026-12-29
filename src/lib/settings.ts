@@ -47,7 +47,7 @@ export function chipLabel(agent: AgentKind, model: string, effort: string, lists
 
 /** Mirrors `valid_id` in agent/models.rs. */
 export function validModelId(id: string): boolean {
-  return /^(?!-)[A-Za-z0-9._\-[\]:/]{1,256}$/.test(id);
+  return /^(?!-)[A-Za-z0-9._\-[\]:/@]{1,256}$/.test(id);
 }
 
 export function defaultEffortFor(agent: AgentKind, settings: Settings | null): string {

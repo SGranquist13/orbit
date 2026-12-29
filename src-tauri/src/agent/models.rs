@@ -27,7 +27,7 @@ const COMMON_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
 /// A model ID that is safe to pass to a CLI.
 pub fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 256 && !id.starts_with('-') && id.chars().all(|c| c.is_ascii_alphanumeric() || "._-[]:/".contains(c))
+    !id.is_empty() && id.len() <= 256 && !id.starts_with('-') && id.chars().all(|c| c.is_ascii_alphanumeric() || "._-[]:/@".contains(c))
 }
 
 pub fn valid_effort(effort: &str) -> bool {
@@ -45,9 +45,18 @@ fn supported_effort(catalog: Option<&[ModelInfo]>, model: Option<&str>, effort: 
     known.is_none_or(|m| m.efforts.iter().any(|e| e == effort)).then(|| effort.to_string())
 }
 
+/// The model's own default, for a chat set back to it (an effort of ""). Codex keeps the last level a
+/// thread was given, so there the default has to be named; Claude takes the level per process.
+fn restored_default(catalog: Option<&[ModelInfo]>, model: Option<&str>) -> Option<String> {
+    catalog?.iter().find(|m| model.map_or(m.is_default, |id| m.id == id))?.default_effort.clone().filter(|e| valid_effort(e))
+}
+
 /// `supported_effort` against whatever catalog is loaded now. Never waits for discovery.
 pub fn effort_to_send(agent: AgentKind, model: Option<&str>, effort: Option<&str>) -> Option<String> {
     let cache = cache(agent).try_lock().ok();
+    if effort == Some("") && matches!(agent, AgentKind::Codex) {
+        return restored_default(cache.as_ref().and_then(|c| c.as_deref()), model);
+    }
     supported_effort(cache.as_ref().and_then(|c| c.as_deref()), model, effort)
 }
 
@@ -170,13 +179,28 @@ const CLAUDE_PROBE: &[&str] = &[
     "--no-session-persistence", "--setting-sources", "local", "--strict-mcp-config", "--disable-slash-commands",
 ];
 
+/// A model the user set for Claude Code itself is what a chat with none gets. One that isn't in the
+/// list leaves the default unnamed, which beats naming the wrong model.
+fn own_default(models: &mut [ModelInfo], own: Option<&str>) {
+    let Some(own) = own.filter(|m| !m.is_empty() && *m != "default") else { return };
+    for m in models { m.is_default = m.id == own; }
+}
+
 async fn discover_claude() -> anyhow::Result<Vec<ModelInfo>> {
     tokio::task::spawn_blocking(|| process::resolve("claude")).await??;
     let dir = std::env::temp_dir().join(format!("orbit-models-{}", uuid::Uuid::new_v4().simple()));
     std::fs::create_dir(&dir)?;
     let result = probe_claude(&dir).await;
     let _ = std::fs::remove_dir_all(&dir);
-    result
+    let mut models = result?;
+    // The probe leaves out the user's settings, and with them their hooks, so read the one that matters.
+    let home = std::env::var_os("CLAUDE_CONFIG_DIR").map(Into::into).or_else(|| dirs::home_dir().map(|h| h.join(".claude")));
+    let own = std::env::var("ANTHROPIC_MODEL").ok().filter(|m| !m.is_empty()).or_else(|| {
+        let settings: Value = serde_json::from_str(&std::fs::read_to_string(home?.join("settings.json")).ok()?).ok()?;
+        settings["model"].as_str().map(str::to_owned)
+    });
+    own_default(&mut models, own.as_deref());
+    Ok(models)
 }
 
 async fn probe_claude(dir: &std::path::Path) -> anyhow::Result<Vec<ModelInfo>> {
@@ -304,8 +328,26 @@ mod tests {
     }
 
     #[test]
+    fn defaults_the_user_changed() {
+        let mut models = fallback(AgentKind::Claude);
+        models[0].is_default = true;
+        let named = |m: &[ModelInfo]| m.iter().filter(|m| m.is_default).map(|m| m.id.clone()).collect::<Vec<_>>();
+        own_default(&mut models, Some("default"));
+        assert_eq!(named(&models), ["opus"]);
+        own_default(&mut models, Some("sonnet"));
+        assert_eq!(named(&models), ["sonnet"]);
+        own_default(&mut models, Some("claude-opus-5-5"));
+        assert!(named(&models).is_empty());
+        // Set back to the default: Codex is told the level by name.
+        let mut models = fallback(AgentKind::Codex);
+        models[1].default_effort = Some("low".into());
+        assert_eq!(restored_default(Some(&models), Some(&models[1].id)).as_deref(), Some("low"));
+        assert_eq!(restored_default(None, Some("x")), None);
+    }
+
+    #[test]
     fn model_ids() {
-        for ok in ["opus", "claude-opus-5-5", "opus[1m]", "local:qwen3:8b", "hf.co/a/b_c"] { assert!(valid_id(ok), "{ok}"); }
+        for ok in ["opus", "claude-opus-5-5", "opus[1m]", "local:qwen3:8b", "hf.co/a/b_c", "claude-opus-5-5@20261001"] { assert!(valid_id(ok), "{ok}"); }
         for bad in ["", "-x", "--model", "a b", "a;b", "a&b", "a\"b", "a\nb", "é"] { assert!(!valid_id(bad), "{bad}"); }
     }
 
