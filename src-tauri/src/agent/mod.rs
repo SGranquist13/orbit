@@ -118,6 +118,8 @@ pub enum AgentEvent {
     Plan { items: Vec<PlanItem>, explanation: Option<String> },
     TextDelta { text: String },
     Message { text: String },
+    /// The agent's own summary of its reasoning, for the "Everything" view of a chat.
+    Thinking { text: String },
     ToolCall { id: String, name: String, input: Value },
     /// Live tool input; the final ToolCall replaces it in history.
     ToolDraft { id: String, name: String, input: Value },

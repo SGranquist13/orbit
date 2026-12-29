@@ -51,6 +51,9 @@ pub fn args(cfg: &SessionConfig) -> Vec<String> {
         "stream-json",
         "--verbose",
         "--include-partial-messages",
+        // Without this a headless run returns empty thinking blocks. Older versions ignore the key.
+        "--settings",
+        r#"{"showThinkingSummaries":true}"#,
         "--tools",
         if cfg.plan_only { PLAN_TOOLS } else { SESSION_TOOLS },
         "--permission-mode",
@@ -399,6 +402,7 @@ impl ClaudeParser {
                 let mut events: Vec<_> = content(&v)
                     .iter()
                     .filter_map(|block| match block["type"].as_str()? {
+                        "thinking" => block["thinking"].as_str().filter(|t| !t.trim().is_empty()).map(|t| AgentEvent::Thinking { text: t.to_string() }),
                         "text" => Some(AgentEvent::Message { text: block["text"].as_str()?.to_string() }),
                         "tool_use" => Some(AgentEvent::ToolCall {
                             id: block["id"].as_str()?.to_string(),
@@ -904,6 +908,12 @@ mod tests {
         assert!(event(delta(2, &first)).is_empty());
     }
 
+    #[test]
+    fn thinking_summaries_are_kept_and_empty_blocks_dropped() {
+        let line = json!({"type":"assistant","message":{"content":[{"type":"thinking","thinking":"","signature":"x"},{"type":"thinking","thinking":"Check the slug first.","signature":"y"}]}}).to_string();
+        assert_eq!(parse_line(&line), vec![AgentEvent::Thinking { text: "Check the slug first.".into() }]);
+    }
+
     fn parse_fixture(name: &str) -> Vec<AgentEvent> {
         let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
         let mut parser = ClaudeParser::default();
@@ -1304,6 +1314,7 @@ mod tests {
         // Frozen copy of the arguments before approvals existed: any change here changes every session.
         let expected: Vec<String> = [
             "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+            "--settings", r#"{"showThinkingSummaries":true}"#,
             "--tools", SESSION_TOOLS, "--permission-mode", "bypassPermissions", "--mcp-config", "/mcp/workspace.json",
             "--model", "opus", "--resume", "abc", "--plugin-dir", "/packs/ecc", "--add-dir", "/code/shared-ui",
             "--append-system-prompt", "ctx",

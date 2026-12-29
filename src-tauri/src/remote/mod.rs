@@ -49,6 +49,10 @@ fn bridge() -> &'static Bridge {
 
 /// Mirrors an `agent-event` emitted to the desktop UI.
 pub fn publish_event(payload: &crate::AgentEventPayload) {
+    // Not in the phone protocol: thinking stays on the desktop.
+    if matches!(payload.event, crate::agent::AgentEvent::Thinking { .. }) {
+        return;
+    }
     let hub = &bridge().hub;
     if !hub.has_listeners() {
         return;
@@ -169,6 +173,7 @@ impl Backend for OrbitBackend {
                 if let Some(since) = since {
                     events.retain(|ev| ev.seq > since);
                 }
+                events.retain(|ev| !matches!(ev.event, crate::agent::AgentEvent::Thinking { .. }));
                 serde_json::to_value(events).map_err(j)
             }
             "send" => {

@@ -654,8 +654,33 @@ fn parse_numstat(line: &str) -> Option<FileChange> {
     })
 }
 
+/// `host/owner/repo` of a remote URL, without any credentials or query it carries. None for a
+/// local path or anything that does not look like a hosted repository.
+pub fn remote_slug(url: &str) -> Option<String> {
+    let url = url.trim();
+    let (host, path) = match url.split_once("://") {
+        Some(("https" | "http" | "ssh" | "git", rest)) => rest.split_once('/')?,
+        Some(_) => return None,
+        // scp form, `git@host:owner/repo`. A one-letter "host" is a Windows drive.
+        None => url.split_once(':').filter(|(h, _)| h.len() > 1 && !h.contains(['/', '\\']))?,
+    };
+    let host = host.rsplit('@').next()?.split(':').next()?;
+    let path = path.split(['?', '#']).next()?.trim_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    (!host.is_empty() && path.contains('/') && !path.contains('@')).then(|| format!("{host}/{path}"))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn remote_slug_drops_credentials_and_local_paths() {
+        for url in ["https://github.com/acme/relay.git", "https://user:s3cret@github.com/acme/relay", "git@github.com:acme/relay.git", "ssh://git@github.com:22/acme/relay.git", "https://github.com/acme/relay.git?token=s3cret"] {
+            assert_eq!(super::remote_slug(url).as_deref(), Some("github.com/acme/relay"), "{url}");
+        }
+        for url in ["C:/repos/relay", r"C:\repos\relay", "/srv/git/relay.git", "file:///srv/git/relay.git", ""] {
+            assert_eq!(super::remote_slug(url), None, "{url}");
+        }
+    }
     use super::*;
 
     #[test]

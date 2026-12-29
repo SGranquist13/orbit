@@ -1088,6 +1088,16 @@ async fn list_issues(state: State<'_, AppState>, repo_id: String) -> CmdResult<V
         .map_err(err)
 }
 
+/// Where the workspace's branch gets pushed, as `host/owner/repo`; None without a hosted `origin`.
+#[tauri::command]
+async fn repo_remote(state: State<'_, AppState>, workspace_id: String) -> CmdResult<Option<String>> {
+    let ws = state.db().workspace(&workspace_id).map_err(err)?;
+    let repo = state.db().repo(&ws.repo_id).map_err(err)?;
+    tauri::async_runtime::spawn_blocking(move || git::run(Path::new(&repo.path), &["remote", "get-url", "origin"]).ok().and_then(|u| git::remote_slug(&u)))
+        .await
+        .map_err(err)
+}
+
 /// URL of the GitHub issue linked to the workspace.
 #[tauri::command]
 async fn issue_url(state: State<'_, AppState>, workspace_id: String) -> CmdResult<String> {
@@ -2653,6 +2663,7 @@ pub fn run() {
             start_issue,
             list_issues,
             issue_url,
+            repo_remote,
             integrations::integrations_status,
             integrations::integrations_set_secret,
             integrations::integrations_test,

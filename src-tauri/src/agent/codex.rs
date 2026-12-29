@@ -231,6 +231,11 @@ fn item_completed(item: &Value) -> Option<AgentEvent> {
     let id = item["id"].as_str()?.to_string();
     match item["type"].as_str()? {
         "agentMessage" => Some(AgentEvent::Message { text: item["text"].as_str()?.to_string() }),
+        // Only the summary: raw reasoning (`content`) is never kept.
+        "reasoning" => {
+            let text = item["summary"].as_array()?.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n\n");
+            (!text.trim().is_empty()).then_some(AgentEvent::Thinking { text })
+        }
         "commandExecution" => Some(AgentEvent::ToolResult {
             id,
             output: item["aggregatedOutput"].as_str().unwrap_or_default().to_string(),
@@ -760,6 +765,13 @@ mod tests {
             .map(|l| serde_json::from_str::<Value>(l).unwrap())
             .map(|v| (v["method"].as_str().unwrap().to_string(), v["params"].clone()))
             .collect()
+    }
+
+    #[test]
+    fn reasoning_keeps_only_the_summary() {
+        let item = json!({ "id": "r1", "type": "reasoning", "summary": ["Read the test.", "Then fix it."], "content": ["raw"] });
+        assert_eq!(item_completed(&item), Some(AgentEvent::Thinking { text: "Read the test.\n\nThen fix it.".into() }));
+        assert_eq!(item_completed(&json!({ "id": "r2", "type": "reasoning", "summary": [], "content": ["raw"] })), None);
     }
 
     #[test]
