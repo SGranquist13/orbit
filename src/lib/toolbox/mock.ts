@@ -10,6 +10,8 @@ export interface ToolboxMockHost {
   emit: (name: string, payload: unknown) => void;
   chat: (workspaceId: string, event: AgentEvent) => void;
   setStatus: (workspaceId: string, status: Workspace["status"]) => void;
+  /** The check command set or detected for a project. */
+  checkCommand: (repoId: string) => string | null;
 }
 
 const LANES: [string, boolean, string][] = [
@@ -151,7 +153,8 @@ export function createToolboxMock(host: ToolboxMockHost) {
     }
     if (toolboxId === "project") source = "project";
     const hash = `hash-${toolbox.id}-${JSON.stringify(toolbox).length}`;
-    return { toolbox, source, commands: commandsOf(toolbox), commandsHash: hash, commandsApproved: source !== "project" || approved[repoId] === hash, problem, warnings };
+    return { toolbox, source, commands: commandsOf(toolbox), commandsHash: hash, commandsApproved: source !== "project" || approved[repoId] === hash, problem, warnings,
+      testNotes: toolbox.builtin ? ["package.json has a typecheck script.", "package.json has a test script."] : [], checkCommand: host.checkCommand(repoId) };
   }
 
   function validate(t: Toolbox) {

@@ -4,6 +4,8 @@
 //! agent access choice made; the library of toolboxes itself needs neither, and stopping never does.
 mod agent;
 pub mod config;
+mod detect;
+pub(crate) use detect::lockfile_runner;
 mod engine;
 mod exec;
 mod finish;
@@ -36,6 +38,10 @@ pub struct Resolution {
     pub commands_hash: String,
     pub problem: Option<String>,
     pub warnings: Vec<String>,
+    /// Why a built-in toolbox has these test commands.
+    pub test_notes: Vec<String>,
+    /// The project's check command, to offer as a test command.
+    pub check_command: Option<String>,
 }
 
 /// A saved toolbox plus what the import did not use.
@@ -60,13 +66,20 @@ pub(crate) fn resolve(state: &AppState, repo_id: &str, override_id: Option<&str>
         let db = state.db();
         (db.bound_toolbox(repo_id)?, db.saved_toolboxes()?)
     };
-    let config::Found { toolbox, source, problem, warnings } =
+    let config::Found { mut toolbox, source, problem, warnings } =
         config::resolve(Path::new(&repo.path), override_id, bound.as_deref(), |id| saved.iter().find(|t| t.id == id).cloned());
+    let path = Path::new(&repo.path);
+    let own_check = state.db().check_command(repo_id)?;
+    let added = detect::add_check(&mut toolbox, own_check.as_deref());
+    let test_notes = if toolbox.builtin { detect::notes(&toolbox, path, added) } else { vec![] };
+    // The check Orbit would guess is only worth offering when there is nothing else to run.
+    let check_command = crate::checks::effective(path, own_check.as_deref())
+        .filter(|_| toolbox.environment.test.is_empty() || own_check.is_some());
     let commands_hash = config::commands_hash(&toolbox);
     let commands = config::commands(&toolbox);
     // Built-in and saved toolboxes are the user's own; only the project's file needs a yes.
     let commands_approved = source != Source::Project || state.db().commands_approved(repo_id, &commands_hash)?;
-    Ok(Resolution { toolbox, source, commands, commands_approved, commands_hash, problem, warnings })
+    Ok(Resolution { toolbox, source, commands, commands_approved, commands_hash, problem, warnings, test_notes, check_command })
 }
 
 /// A run planned from the project's file only goes on while that toolbox is both approved and still

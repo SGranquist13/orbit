@@ -129,7 +129,7 @@ export function StartForm() {
                 <Button variant="primary" onClick={() => setApproving(true)}>Review project toolbox…</Button>
               </div>
             )}
-            {usable && draft && !approval && <RunOptions toolbox={usable} value={draft} problems={chosen!.problems} onChange={(options) => set({ options })} />}
+            {usable && draft && !approval && <RunOptions toolbox={usable} value={draft} problems={chosen!.problems} notes={found!.testNotes} checkCommand={found!.checkCommand} onChange={(options) => set({ options })} />}
             {changed && !approval && (
               <div className="flex flex-wrap items-center gap-2 text-[12px] text-mute">
                 <span>Changed for this run only.</span>

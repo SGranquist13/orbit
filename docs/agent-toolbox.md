@@ -36,6 +36,21 @@ From a project chat, the same steps are:
 
 The loop also ends when it reaches your limit for passes, time or tokens, or when it is going round in circles: the same problems twice in a row, or a change that returns to an earlier version. What happens then is your choice: keep the work and wait, put it on a `toolbox/wip-` branch, or roll the run's worktree back.
 
+## How the test commands are found
+
+A built-in toolbox reads the project's files to choose its setup and test commands. Nothing is run to find them, and the New run screen says where each one came from.
+
+| Project | Commands |
+|---|---|
+| JavaScript and TypeScript | The `typecheck`, `type-check` or `check-types` script, or `tsc --noEmit` for a TypeScript project without one. Then the `test` or `test:unit` script, run once rather than watching. Without either, Vitest or Jest if installed, or `bun test` for test files in a bun project. With no tests at all, the `build` script. |
+| Rust | `cargo test`, for a crate at the root or one folder down (such as `src-tauri`). |
+| Python | pytest if the project is set up for it, else `unittest`, when there are test files. Through `uv` or Poetry when their lock file is there. |
+| Go, .NET | `go test ./...`, or `dotnet build` and `dotnet test`. |
+| Java | `test` with Maven or Gradle, through the project's wrapper if it has one. |
+| Anything else | `make test` if the Makefile has that target. |
+
+When the root has no project of its own, folders one level down such as `frontend` and `backend` are read. If you set a check command for the project in Settings, a built-in toolbox runs it too. If nothing is found, type the command on the New run screen.
+
 ## Options for one run
 
 The New run screen shows what the run will use, and you can change it for that run only:

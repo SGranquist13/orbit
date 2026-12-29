@@ -1837,6 +1837,10 @@ export interface ToolboxResolution {
   commandsHash: string;
   problem: string | null;
   warnings: string[];
+  /** Why a built-in toolbox has these test commands. */
+  testNotes: string[];
+  /** The project's check command, to offer as a test command. */
+  checkCommand: string | null;
 }
 
 export const toolboxApi = {

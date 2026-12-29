@@ -130,6 +130,7 @@ describe("mock engine", () => {
     const events: ToolboxRun[] = [];
     let n = 0;
     const mock = createToolboxMock({
+      checkCommand: () => null,
       repos: [{ id: "r1", name: "relay", path: "p", baseBranch: "main", trusted: true }],
       workspaces: [],
       addWorkspace: () => ({ id: `w${++n}` }) as never,

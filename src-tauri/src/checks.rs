@@ -34,15 +34,7 @@ pub struct CheckCommandInfo {
 pub fn detect(repo: &Path) -> Option<String> {
     if let Ok(text) = std::fs::read_to_string(repo.join("package.json")) {
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-            let runner = if repo.join("bun.lock").exists() || repo.join("bun.lockb").exists() {
-                "bun"
-            } else if repo.join("pnpm-lock.yaml").exists() {
-                "pnpm"
-            } else if repo.join("yarn.lock").exists() {
-                "yarn"
-            } else {
-                "npm"
-            };
+            let runner = crate::toolbox::lockfile_runner(|f| repo.join(f).exists()).unwrap_or("npm");
             if let Some(scripts) = v.get("scripts").and_then(|s| s.as_object()) {
                 for name in ["typecheck", "check", "lint", "test"] {
                     if scripts.contains_key(name) {

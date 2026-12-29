@@ -1231,6 +1231,7 @@ function seedMissionControl() {
 }
 
 const mockToolbox = createToolboxMock({
+  checkCommand: (repoId) => checkOverrides[repoId] ?? null,
   repos,
   workspaces,
   addWorkspace: (repoId, name) => {

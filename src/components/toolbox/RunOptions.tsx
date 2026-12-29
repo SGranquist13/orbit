@@ -3,10 +3,21 @@ import type { Toolbox } from "../../lib/ipc";
 import { laneName } from "../../lib/toolbox/view";
 import { preset, presetOf, type OptionsDraft, type Preset } from "../../lib/toolbox/options";
 import { Segmented } from "../settings/controls";
-import { cn } from "../ui";
-import { AgentModel, Field, Problem, input } from "./shared";
+import { Button, cn } from "../ui";
+import { AgentModel, Field, Problem, input, quiet } from "./shared";
 
-export function RunOptions({ toolbox, value, problems, onChange }: { toolbox: Toolbox; value: OptionsDraft; problems: string[]; onChange: (next: OptionsDraft) => void }) {
+interface Props {
+  toolbox: Toolbox;
+  value: OptionsDraft;
+  problems: string[];
+  /** Why the test commands are what they are, and the project's check command if it can be added. */
+  notes: string[];
+  checkCommand: string | null;
+  onChange: (next: OptionsDraft) => void;
+}
+
+export function RunOptions({ toolbox, value, problems, notes, checkCommand, onChange }: Props) {
+  const lines = value.test.split("\n").map((l) => l.trim());
   const set = (patch: Partial<OptionsDraft>) => onChange({ ...value, ...patch });
   const toggle = (id: string) => set({ lanes: value.lanes.includes(id) ? value.lanes.filter((l) => l !== id) : [...value.lanes, id] });
   const number = (label: string, key: "passes" | "tokens" | "minutes", placeholder?: string) => (
@@ -57,8 +68,18 @@ export function RunOptions({ toolbox, value, problems, onChange }: { toolbox: To
       <AgentModel label="Planner" agent={value.planner.agent} model={value.planner.model} onChange={(agent, model) => set({ planner: { agent: agent!, model } })} />
       <AgentModel label="Implementer" agent={value.implementer.agent} model={value.implementer.model} onChange={(agent, model) => set({ implementer: { agent: agent!, model } })} />
       <Field label="Test commands, one per line" hint={value.test.trim() ? "They run on this PC in the run's workspace after each change." : "Without one, nothing is built or tested. Only the reviewers check the change."}>
-        <textarea className={cn(input, "font-mono text-[12px]")} rows={2} spellCheck={false} value={value.test} onChange={(e) => set({ test: e.target.value })} />
+        <textarea className={cn(input, "font-mono text-[12px]")} rows={Math.min(6, Math.max(2, lines.length))} spellCheck={false} value={value.test} onChange={(e) => set({ test: e.target.value })} />
       </Field>
+      {notes.length > 0 && (
+        <ul aria-label="How these commands were found" className="space-y-0.5 text-[12px] text-mute">
+          {notes.map((n) => <li key={n}>{n}</li>)}
+        </ul>
+      )}
+      {checkCommand && !lines.includes(checkCommand) && (
+        <Button className={quiet} onClick={() => set({ test: [value.test.trim(), checkCommand].filter(Boolean).join("\n") })}>
+          Add the check command: <code className="break-all font-mono">{checkCommand}</code>
+        </Button>
+      )}
       {problems.length > 0 && <Problem>{problems.join("\n")}</Problem>}
     </section>
   );

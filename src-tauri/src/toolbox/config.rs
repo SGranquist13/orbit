@@ -270,16 +270,16 @@ pub fn detect_stack(repo: &Path) -> Stack {
         Stack::TypeScript
     } else if repo.join("Cargo.toml").is_file() {
         Stack::Rust
-    } else if repo.join("pyproject.toml").is_file() {
+    } else if ["pyproject.toml", "requirements.txt", "setup.py", "pytest.ini"].iter().any(|f| repo.join(f).is_file()) {
         Stack::Python
     } else {
         Stack::Generic
     }
 }
 
-/// The template for `stack`. With `repo`, the JavaScript commands follow its lockfile and scripts.
+/// The template for `stack`. With `repo`, the commands follow what `detect` finds in it.
 pub fn template(stack: Stack, repo: Option<&Path>) -> Toolbox {
-    match stack {
+    let mut t = match stack {
         Stack::Dotnet => {
             let mut t = base("dotnet", ".NET / C#");
             t.environment.setup = strings(&["dotnet restore"]);
@@ -289,9 +289,8 @@ pub fn template(stack: Stack, repo: Option<&Path>) -> Toolbox {
         }
         Stack::TypeScript => {
             let mut t = base("typescript", "TypeScript / JavaScript");
-            let (setup, test) = javascript(repo);
-            t.environment.setup = setup;
-            t.environment.test = test;
+            t.environment.setup = strings(&["npm install"]);
+            t.environment.test = strings(&["npm test"]);
             t.context.exclude_globs = strings(&["**/node_modules/**", "**/dist/**", "**/build/**"]);
             t
         }
@@ -310,23 +309,11 @@ pub fn template(stack: Stack, repo: Option<&Path>) -> Toolbox {
             t
         }
         Stack::Generic => base("generic", "Generic"),
-    }
-}
-
-fn javascript(repo: Option<&Path>) -> (Vec<String>, Vec<String>) {
-    let Some(repo) = repo else { return (strings(&["npm install"]), strings(&["npm test"])) };
-    let has = |f: &str| repo.join(f).exists();
-    let runner = if has("bun.lock") || has("bun.lockb") { "bun" } else if has("pnpm-lock.yaml") { "pnpm" } else if has("yarn.lock") { "yarn" } else { "npm" };
-    let install = match runner {
-        "bun" => "bun install",
-        "pnpm" => "pnpm install --frozen-lockfile",
-        "yarn" => "yarn install --frozen-lockfile",
-        _ if has("package-lock.json") => "npm ci",
-        _ => "npm install",
     };
-    let scripts: Value = read_capped(repo, &repo.join("package.json"), 256 * 1024).ok().flatten().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
-    let test = ["typecheck", "test"].iter().filter(|s| scripts["scripts"].get(**s).is_some()).map(|s| format!("{runner} run {s}")).collect();
-    (vec![install.to_string()], test)
+    if let Some(repo) = repo {
+        super::detect::apply(&mut t, stack, repo);
+    }
+    t
 }
 
 /// The built-in templates, in the order the library lists them.
@@ -1106,7 +1093,7 @@ extra: 1
         assert_eq!(detect_stack(&at("e", &[])), Stack::Generic);
         let js = at("f", &[("package.json", r#"{"scripts":{"test":"x","typecheck":"y"}}"#), ("bun.lock", ""), ("Cargo.toml", "")]);
         let t = template(detect_stack(&js), Some(&js));
-        assert_eq!((t.id.as_str(), t.environment.setup, t.environment.test), ("builtin:typescript", strings(&["bun install"]), strings(&["bun run typecheck", "bun run test"])));
+        assert_eq!((t.id.as_str(), t.environment.setup, t.environment.test), ("builtin:typescript", strings(&["bun install"]), strings(&["bun run typecheck", "bun run test", "cargo test"])));
     }
 
     #[test]
