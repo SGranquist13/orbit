@@ -50,6 +50,7 @@ describe("approved folders", () => {
     expect(ipc).toContain('invoke<Repo | null>("pick_repo")');
     expect(ipc.includes('"add_repo"')).toBe(false);
     expect(read("src/components/Chat.tsx").includes("plugin-dialog")).toBe(false);
+    expect(read("src/components/prompt/Composer.tsx").includes("plugin-dialog")).toBe(false);
     expect(read("src/components/Sidebar.tsx").includes("plugin-dialog")).toBe(false);
   });
 });

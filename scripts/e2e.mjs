@@ -50,7 +50,7 @@ const DOM = `
 const newWorkspace = (opts) => ui.newWorkspace(opts);
 
 async function composerSend(text) {
-  await js(`document.querySelector('textarea[placeholder*="Claude"], textarea[placeholder*="Codex"]').focus()`);
+  await js(`document.querySelector('textarea[data-composer-input]:not([aria-label=Task])').focus()`);
   await type(text);
   await key("Enter");
 }
@@ -320,16 +320,16 @@ await step("follow-up-message", async () => {
 
 await step("slash-autocomplete-and-skill", async () => {
   await needClaudeWs("slash-autocomplete-and-skill");
-  await js(`document.querySelector('textarea[placeholder*="Claude"]').focus()`);
+  await js(`document.querySelector('textarea[data-composer-input]:not([aria-label=Task])').focus()`);
   await type("/rebase");
   await waitFor("autocomplete popup", `return [...document.querySelectorAll('ul li button')].some(b => b.innerText.includes('/shipkit:rebase'))`, 5000);
   await shot("04-autocomplete");
   await key("Tab");
-  const val = await js(`return document.querySelector('textarea[placeholder*="Claude"]').value`);
+  const val = await js(`return document.querySelector('textarea[data-composer-input]:not([aria-label=Task])').value`);
   if (val !== "/shipkit:rebase ") throw new Error(`tab completion gave "${val}"`);
   // Clear and run a harmless skill through a pinned chip instead (no remote, so nothing leaves the machine).
   await js(`
-    const t = document.querySelector('textarea[placeholder*="Claude"]');
+    const t = document.querySelector('textarea[data-composer-input]:not([aria-label=Task])');
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, '');
     t.dispatchEvent(new Event('input', { bubbles: true }));`);
   const before = await js(turnEnds);
@@ -343,7 +343,7 @@ await step("interrupt", async () => {
   await needClaudeWs("interrupt");
   const before = await js(turnEnds);
   await composerSend("Count slowly from 1 to 400, one number per line, no tools.");
-  await waitFor("streaming started", `return !!document.querySelector('.streaming-caret') || !!document.querySelector('.dither-march')`, 60_000);
+  await waitFor("streaming started", `return !!document.querySelector('.streaming-caret') || !!document.querySelector('[data-working]')`, 60_000);
   await sleep(1500);
   await js(`document.querySelector('textarea').focus()`);
   await key("Escape");
@@ -835,7 +835,7 @@ await step("roles-opt-in", async () => {
   await js(`document.querySelector('button[data-profile-trigger]').click()`);
   await waitFor("No role option", `return !!document.querySelector('button[data-profile=""]')`, 5000);
   await js(`document.querySelector('button[data-profile=""]').click()`);
-  await waitFor("footer shows No role", `return [...document.querySelectorAll('button[data-profile-trigger]')].some(b => b.innerText.includes('Agent'))`, 5000);
+  await waitFor("footer shows No role", `return [...document.querySelectorAll('button[data-profile-trigger]')].some(b => b.innerText.includes('No role'))`, 5000);
   const cleared = (await invoke("list_workspaces")).find((w) => w.id === planWs.id);
   if (cleared.profile) throw new Error(`profile not cleared: ${cleared.profile}`);
 });
@@ -1158,7 +1158,7 @@ await step("claude-midturn-queue", async () => {
 
 await step("codex-steer", async () => {
   const ws = await newWorkspace({ agent: "codex", prompt: "Count from 1 to 40, one number per line. Do not run any commands." });
-  await waitFor("codex turn running", `return !!document.querySelector('.streaming-caret') || !!document.querySelector('.dither-march') || !!document.querySelector('header[data-running]')`, 60_000);
+  await waitFor("codex turn running", `return !!document.querySelector('.streaming-caret') || !!document.querySelector('[data-working]') || !!document.querySelector('header[data-running]')`, 60_000);
   await composerSend("Also end your reply with the word: steered");
   if ((await wsStatus(ws.id)) !== "running") throw new Error("the turn ended before the steer was sent; not a mid-turn test");
   await waitFor("steer message shown", `${DOM} return userBlocks().some(t => t.includes('end your reply with the word: steered'))`, 15_000);
@@ -1221,7 +1221,7 @@ const packTab = async name => {
 };
 const packRow = `document.querySelector('[data-pack="e2e-pack"]')`;
 const setComposer = async (text) => {
-  await js(`const t = document.querySelector('textarea[placeholder*="Claude"], textarea[placeholder*="Codex"]'); t.focus(); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ${JSON.stringify(text)}); t.dispatchEvent(new Event('input', { bubbles: true }))`);
+  await js(`const t = document.querySelector('textarea[data-composer-input]:not([aria-label=Task])'); t.focus(); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ${JSON.stringify(text)}); t.dispatchEvent(new Event('input', { bubbles: true }))`);
 };
 const autocompleteHas = (id) => js(`return [...document.querySelectorAll('ul li button')].some((b) => b.innerText.includes(${JSON.stringify("/" + id)}))`);
 const paletteRun = async (text, itemText) => {
@@ -2046,7 +2046,7 @@ await step("voice", async () => {
   }
   await invoke("update_settings", { patch: { voiceModel: "tiny.en", voiceTtsEngine: "kokoro", voiceReadAloud: "handsfree", voiceAutoSend: false, modelVoiceTidy: "off" } });
   await newWorkspace({ agent: "claude", model: "haiku", prompt: "" });
-  const composer = `document.querySelector('textarea[placeholder*="Claude"]')`;
+  const composer = `document.querySelector('textarea[data-composer-input]:not([aria-label=Task])')`;
 
   // Dictation: the recording plays in real time (~2 s), then stop inserts the transcript.
   await js(`document.querySelector('button[aria-label="Dictate"]').click()`);

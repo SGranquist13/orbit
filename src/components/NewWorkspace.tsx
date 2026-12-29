@@ -1,13 +1,12 @@
 import { FirstProject } from "./FirstProject";
 import { OrbitHero } from "./OrbitHero";
-import { GitFork, CircleDot, SlidersHorizontal } from "lucide-react";
+import { CircleDot, CircleUserRound, ChevronDown, Folder as FolderIcon, GitFork, ImagePlus, Lightbulb, SlidersHorizontal, Target } from "lucide-react";
 import { GoalFields, goalChecks } from "./Goal";
 import { goalApi, orchestratorApi } from "../lib/ipc";
 import { FolderPlus, Lock, LoaderCircle, ShieldAlert, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type AgentKind, type Profile, type Template } from "../lib/ipc";
 import { clearCreatedTask, MAX_DRAFT_CHARS, newChatStart, rememberProject, startOrKeep, writeNewChatDraft } from "../lib/drafts";
-import { actionFailure } from "../lib/actionErrors";
 import { IMAGE_INTRO } from "../lib/debugPrompt";
 import { appendPrompt, fill, placeholders, unfilled } from "../lib/templates";
 import { defaultModelFor, modelLabelFor, modelsFor } from "../lib/settings";
@@ -20,6 +19,14 @@ import { droppedByToolbox, isToolboxCommand } from "../lib/toolbox/slash";
 import { askToTrust } from "./ProjectTrust";
 import { UNTRUSTED_NOTE } from "../lib/trust";
 import { AgentIcon, Button, IconButton, agentLabel, cn } from "./ui";
+import { actionFailure, errorDetail } from "../lib/actionErrors";
+import { isImageFile, prepareImage } from "../lib/images";
+import { ActionToggle, ChipSelect, RoundIcon, chip, chipChevron } from "./prompt/HeaderChip";
+import { HistoryMenu } from "./prompt/HistoryMenu";
+import { ImproveButton, ImproveError, useImprove } from "./prompt/ImproveButton";
+import { Divider, PromptBox } from "./prompt/PromptBox";
+import { PromptField } from "./prompt/PromptField";
+import { Suggestions } from "./prompt/Suggestions";
 
 /** First line of the prompt, trimmed to a sidebar-friendly title. */
 function titleFrom(prompt: string) {
@@ -201,6 +208,34 @@ export function NewWorkspace() {
     }
   }), [repoId]);
 
+  // "Plan first": the first message runs read-only. Off wherever it could not be honoured.
+  const [planFirst, setPlanFirst] = useState(false);
+  const planBlocker = orchestrate ? "Split into parts has its own plan" : goalMode ? "Turn off the goal first" :
+    after ? "Turn off Start after first" : count > 1 ? "Use a single attempt first" :
+    profile?.readonly ? "This role already only reads" : isToolboxCommand(prompt) ? "Toolbox commands plan by themselves" : "";
+  const planning = planFirst && !planBlocker;
+  const [recent, setRecent] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    setRecent([]);
+    // Completion is a nicety: without the list it offers less, so a failure is not worth a banner.
+    if (repoId) api.recentPrompts(repoId).then((list) => { if (live) setRecent(list); }, () => {});
+    return () => { live = false; };
+  }, [repoId]);
+  const offers = useMemo(() => [...recent, ...templates.map((t) => t.body)], [recent, templates]);
+  const improve = useImprove(repoId, repoId, prompt, (text) => setPrompt(text));
+  const fileInput = useRef<HTMLInputElement>(null);
+  const attachImage = async (file: File) => {
+    try { setImage(await prepareImage(file)); }
+    catch (e) { useApp.getState().setError(`Couldn’t attach ${file.name || "the image"}. ${errorDetail(e)}`); }
+  };
+  const addText = (text: string) => { setPrompt(prompt.trim() ? appendPrompt(prompt, text) : text); ref.current?.focus(); };
+  const openRole = () => {
+    setOptions(true);
+    setPickerOpen(true);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>("#workspace-options [data-profile]")?.focus());
+  };
+
   const close = () => useApp.getState().setNewWorkspaceOpen(false);
   const created = () => {
     if (!clearCreatedTask(repoId, typedPrompt)) useApp.getState().setError(
@@ -266,7 +301,7 @@ export function NewWorkspace() {
         name: name.trim() || titleFrom(prompt) || "New workspace",
         agent,
         model: model || null,
-        prompt: !goalMode && !withImage && prompt.trim() ? prompt : null,
+        prompt: !goalMode && !withImage && !planning && prompt.trim() ? prompt : null,
         profile: profile?.id ?? null,
         ...(waiting ? { afterWorkspaceId: after, afterMode } : {}),
         ...(remote ? { targetId: remote } : {}),
@@ -275,8 +310,8 @@ export function NewWorkspace() {
       const unsent = await startOrKeep(ws.id, prompt.trim(), async () => {
         if (withImage && image) {
           const ref = await api.saveImage(ws.id, image.data, image.mediaType);
-          await api.sendMessage(ws.id, prompt.trim() || IMAGE_INTRO, [ref]);
-        }
+          await api.sendMessage(ws.id, prompt.trim() || IMAGE_INTRO, [ref], undefined, planning);
+        } else if (planning && prompt.trim()) await api.sendMessage(ws.id, prompt.trim(), undefined, undefined, true);
         if (goalMode) await goalApi.start(ws.id, prompt.trim(), goalChecks(checks), turns, undefined, minutes, testFirst);
       });
       // A message or goal sent above has already changed the status; don't put the old row back over it.
@@ -285,7 +320,7 @@ export function NewWorkspace() {
       close();
       created();
       if (unsent) useApp.getState().setError(actionFailure("Workspace created, but the task didn’t start.", unsent.failed,
-        "Your task is in the chat box." + (withImage ? " Attach the screenshot again before sending." : " Check the conversation before sending it.")));
+        "Your task is in the chat box." + (withImage ? " Attach the screenshot again before sending." : " Check the conversation before sending it.") + (planning ? " Turn on Plan first again if you only want a plan." : "")));
     } catch (e) {
       useApp.getState().setError(String(e));
       setBusy(false);
@@ -303,84 +338,147 @@ export function NewWorkspace() {
 
   return (
     <main data-explicit={explicit} data-testid="new-workspace" data-repo-id={repoId} data-profile-id={profile?.id ?? ""}
-      className="relative flex min-w-0 flex-1 flex-col items-center justify-center overflow-y-auto bg-bg p-4"
+      className={cn("relative flex min-w-0 flex-1 flex-col items-center justify-center overflow-y-auto bg-bg p-4", explicit && options && "pt-12")}
       onKeyDown={e => {
         if (e.key === "Escape") close();
         if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void create(); }
       }}>
       {explicit && <IconButton label="Close new chat" className="absolute right-4 top-4" onClick={close} />}
-      <div className="flex max-h-full w-full max-w-[680px] flex-col">
+      <div className="flex max-h-full w-full max-w-[760px] flex-col">
         {!options && <div className="mb-6 flex shrink-0 flex-col items-center">
           <OrbitHero size={132} />
           <h1 className="-mt-3 text-[20px] font-semibold tracking-tight">What would you like to work on?</h1>
         </div>}
-        <div className="orbit-composer shrink-0 rounded-[10px] border border-line-strong bg-raised shadow-sm focus-within:border-dim">
-        <textarea
-          data-composer-input aria-label="Task" ref={ref}
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          rows={3}
-          placeholder="Describe the task…"
-          className="block w-full resize-none bg-transparent px-4 py-3 text-[13px] leading-relaxed placeholder:text-mute focus:outline-none"
-        />
-
-        {draftWarning && <p role="status" className="px-4 pb-2 text-[12px] text-warn">{draftWarning}</p>}
-        {image && (
-          <div data-testid="pasted-image" className="flex items-center gap-2 border-t border-line px-4 py-2 text-[12px] text-dim">
-            <img src={`data:${image.mediaType};base64,${image.data}`} alt="Pasted screenshot" className="h-10 max-w-[96px] rounded-[3px] border border-line object-cover" />
-            <span className="flex-1">Screenshot attached to the first message</span>
-            <button onClick={() => setImage(null)} title="Remove the screenshot" className="grid size-6 place-items-center rounded-[4px] text-mute hover:bg-hover hover:text-fg">
-              <X className="size-3.5" />
-            </button>
-          </div>
-        )}
-          <div className="flex flex-wrap items-center gap-1.5 px-3 pb-3 pt-1">
-          {repos.length > 0 ? (
-            <select
-              aria-label="Project" value={repoId} title={repos.find((r) => r.id === repoId)?.name}
-              onChange={(e) => chooseProject(e.target.value)}
-              className="h-7 max-w-40 rounded bg-transparent hover:bg-hover px-2 text-[12px] font-medium text-fg focus:outline-none"
-            >
-              {repos.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
+        <PromptBox
+          className="shrink-0"
+          left={<>
+            {repos.length > 0 ? (
+              <div className={cn(chip, "max-w-[28%]")}>
+                <FolderIcon className="size-3.5 shrink-0 text-mute" />
+                <ChipSelect
+                  aria-label="Project" value={repoId} title={repos.find((r) => r.id === repoId)?.name}
+                  onChange={(e) => chooseProject(e.target.value)}
+                >
+                  {repos.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </ChipSelect>
+              </div>
+            ) : (
+              <Button variant="outline" onClick={() => void pickRepo().then((r) => r && chooseProject(r.id))}>
+                <FolderPlus className="size-3.5" /> Add repository
+              </Button>
+            )}
+            <div aria-label="Agent" role="group" className={cn(chip, "shrink-0 gap-0.5 px-0.5")}>
+              {(["claude", "codex"] as const).map((a) => (
+                <button
+                  key={a} aria-pressed={agent === a}
+                  onClick={() => {
+                    setAgent(a);
+                    setModel(defaultModelFor(a, settings));
+                  }}
+                  className={cn(
+                    "flex h-[26px] items-center gap-1.5 rounded-[8px] px-2 text-[12px] font-medium transition-colors",
+                    agent === a ? "bg-fg text-bg [&_svg]:text-bg" : "text-mute hover:text-fg",
+                  )}
+                >
+                  <AgentIcon agent={a} className="size-3" />
+                  {agentLabel[a]}
+                </button>
               ))}
-            </select>
-          ) : (
-            <Button variant="outline" onClick={() => void pickRepo().then((r) => r && chooseProject(r.id))}>
-              <FolderPlus className="size-3.5" /> Add repository
-            </Button>
-          )}
-          <div aria-label="Agent" role="group" className="flex rounded-[4px] bg-panel p-0.5">
-            {(["claude", "codex"] as const).map((a) => (
-              <button
-                key={a} aria-pressed={agent === a}
-                onClick={() => {
-                  setAgent(a);
-                  setModel(defaultModelFor(a, settings));
-                }}
-                className={cn(
-                  "flex h-6 items-center gap-1.5 rounded-[2px] px-2 text-[12px] font-medium transition-colors",
-                  agent === a ? "bg-fg text-bg [&_svg]:text-bg" : "text-mute hover:text-dim",
-                )}
+            </div>
+            <div className={chip}>
+              <ChipSelect
+                aria-label="Model" value={model}
+                onChange={(e) => setModel(e.target.value)}
               >
-                <AgentIcon agent={a} className="size-3" />
-                {agentLabel[a]}
+                {models.map((m) => (
+                  <option key={m} value={m}>
+                    {modelLabelFor(agent, m, modelLists) || "Default model"}
+                  </option>
+                ))}
+                {localModels.length > 0 && (
+                  <optgroup label="Local (Ollama) · Experimental">
+                    {localModels.map((m) => (
+                      <option key={m} value={`local:${m}`}>
+                        Local: {m} (experimental)
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </ChipSelect>
+            </div>
+            {profiles.length > 0 && <>
+              <Divider />
+              <button type="button" data-role-chip onClick={openRole} title={profile?.description ?? "No role set"} className={cn(chip, "hover:bg-hover")}>
+                {profile?.readonly ? <Lock className="size-3.5 shrink-0 text-mute" /> : <CircleUserRound className="size-3.5 shrink-0 text-mute" />}
+                <span className="min-w-0 truncate">{profile?.name ?? "No role"}</span>
+                <ChevronDown className={chipChevron} />
               </button>
-            ))}
-          </div>
-
-          <span className="flex-1" />
-          <Button data-testid="workspace-options" aria-expanded={options} aria-controls="workspace-options" className="text-dim" onClick={() => setOptions(!options)}>
-            <SlidersHorizontal className="size-3.5" />Options
-          </Button>
-          <Button variant="primary" title={untrusted ? UNTRUSTED_NOTE : "Ctrl+Enter"} onClick={() => void create()} disabled={untrusted || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || !repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (!!after && !goalMode && !orchestrate && !prompt.trim())}>
-            {busy && <LoaderCircle className="size-3.5 animate-spin" />}
-            {orchestrate ? "Plan parts" : waiting ? "Queue" : attempts ? `Start ${count} attempts` : prompt.trim() || withImage ? "Start" : "Create"}
-          </Button>
-          </div>
-        </div>
+            </>}
+          </>}
+          right={<>
+            <RoundIcon data-testid="workspace-options" label="Options" aria-expanded={options} aria-controls="workspace-options" className={options ? "bg-hover text-fg" : ""} onClick={() => setOptions(!options)}>
+              <SlidersHorizontal className="size-4" />
+            </RoundIcon>
+            <HistoryMenu prompts={recent.slice(0, 30)} onPick={addText} />
+          </>}
+          above={<>
+            {image && (
+              <div data-testid="pasted-image" className="flex items-center gap-3 pl-4 pr-14 pt-4 text-[12px] text-dim">
+                <span className="relative inline-flex">
+                  <img src={`data:${image.mediaType};base64,${image.data}`} alt="Pasted screenshot" className="size-14 rounded-[12px] border border-line-strong object-cover" />
+                  <button type="button" onClick={() => setImage(null)} aria-label="Remove the screenshot" title="Remove the screenshot"
+                    className="absolute -right-2 -top-2 grid size-5 place-items-center rounded-full border border-line-strong bg-raised text-dim hover:text-fg">
+                    <X className="size-3" />
+                  </button>
+                </span>
+                <span className="flex-1">Screenshot attached to the first message</span>
+              </div>
+            )}
+            {draftWarning && <p role="status" className="px-4 pr-14 pt-3 text-[12px] text-warn">{draftWarning}</p>}
+            <ImproveError error={improve.error} />
+          </>}
+          field={
+            <PromptField
+              data-composer-input aria-label="Task" ref={ref}
+              value={prompt}
+              onValue={(value) => setPrompt(value)}
+              candidates={offers}
+              onPaste={(e) => {
+                const file = [...e.clipboardData.files].find(isImageFile);
+                if (!file) return;
+                e.preventDefault();
+                void attachImage(file);
+              }}
+              rows={1}
+              placeholder="Describe the task…"
+              className={options ? "min-h-[64px]" : "min-h-[108px]"}
+            />
+          }
+          corner={<ImproveButton improve={improve} />}
+          actions={<>
+            <RoundIcon label="Attach a screenshot" onClick={() => fileInput.current?.click()}><ImagePlus className="size-[18px]" /></RoundIcon>
+            <input ref={fileInput} type="file" accept="image/*" hidden
+              onChange={(e) => { const file = e.target.files?.[0]; if (file) void attachImage(file); e.target.value = ""; }} />
+            <Divider />
+            <ActionToggle data-plan-first label="Plan first" on={planning} disabled={!!planBlocker}
+              icon={<Lightbulb className="size-[18px]" />}
+              title={planBlocker || "Plan first: the first message runs read-only, so the agent plans and edits nothing"}
+              onClick={() => { setPlanFirst(!planFirst); ref.current?.focus(); }} />
+            <ActionToggle label="Goal" on={goalMode} icon={<Target className="size-[18px]" />} title="Goal: keep working until checks pass"
+              onClick={() => { if (!goalMode) { setOrchestrate(false); setOptions(true); } setGoalMode(!goalMode); }} />
+          </>}
+          submit={
+            <Button variant="primary" className="h-9 rounded-full px-4" title={untrusted ? UNTRUSTED_NOTE : prompt.trim() || withImage ? "Ctrl+Enter" : "Create the workspace now. The agent starts with your first message (Ctrl+Enter)"} onClick={() => void create()} disabled={untrusted || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || !repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (!!after && !goalMode && !orchestrate && !prompt.trim())}>
+              {busy && <LoaderCircle className="size-3.5 animate-spin" />}
+              {orchestrate ? "Plan parts" : waiting ? "Queue" : attempts ? `Start ${count} attempts` : prompt.trim() || withImage ? "Start" : "Create"}
+            </Button>
+          }
+        />
+        {!options && <Suggestions templates={templates} onPick={(text, templateId) => { if (templateId && !prompt.trim()) { pickTemplate(templateId); ref.current?.focus(); } else addText(text); }} />}
         {untrusted && (
           <div data-testid="untrusted-project" className="flex shrink-0 items-center gap-2 px-2 py-2 text-[12px] text-dim">
             <ShieldAlert className="size-3.5 shrink-0 text-warn" />
@@ -394,29 +492,6 @@ export function NewWorkspace() {
         </button>}
         <section id="workspace-options" aria-label="Workspace options" hidden={!options} className="mt-3 min-h-0 overflow-y-auto rounded-md border border-line bg-raised">
           <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
-            <label className="mr-auto flex items-center gap-2 text-[12px] text-dim">Model
-          <select
-            aria-label="Model" value={model}
-            onChange={(e) => setModel(e.target.value)}
-            className="h-7 min-w-0 max-w-44 truncate rounded bg-transparent hover:bg-hover px-2 text-[12px] font-medium text-fg focus:outline-none"
-          >
-            {models.map((m) => (
-              <option key={m} value={m}>
-                {modelLabelFor(agent, m, modelLists) || "default model"}
-              </option>
-            ))}
-            {localModels.length > 0 && (
-              <optgroup label="Local (Ollama) · Experimental">
-                {localModels.map((m) => (
-                  <option key={m} value={`local:${m}`}>
-                    Local: {m} (experimental)
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
-
-            </label>
           <Button aria-pressed={orchestrate} className={orchestrate ? "bg-hover text-fg" : ""} onClick={() => {
             setOrchestrate(!orchestrate); setGoalMode(false); ref.current?.focus();
             useApp.setState({ newOrchestration: false });

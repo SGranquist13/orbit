@@ -40,7 +40,7 @@ export async function batchA({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
       if (ws.status !== 'idle' || !ws.branch || !fs.existsSync(path.join(ws.path, '.git'))) throw new Error('Idle workspace has no worktree or branch');
       const { execFileSync } = await import('node:child_process');
       if (execFileSync('git', ['branch', '--show-current'], { cwd: ws.path, encoding: 'utf8' }).trim() !== ws.branch) throw new Error('Worktree branch differs from db');
-      await waitFor('empty focused composer', `const t = document.querySelector('textarea[placeholder*="Claude"]'); return !!t && document.activeElement === t && t.value === '' && !document.querySelector('[data-user-message]')`, 10_000);
+      await waitFor('empty focused composer', `const t = document.querySelector('textarea[data-composer-input]:not([aria-label=Task])'); return !!t && document.activeElement === t && t.value === '' && !document.querySelector('[data-user-message]')`, 10_000);
       if ((await events(ws.id)).some(e => e.type === 'userMessage')) throw new Error('Empty prompt sent a user message');
     });
   });

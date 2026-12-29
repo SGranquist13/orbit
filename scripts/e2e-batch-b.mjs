@@ -47,7 +47,7 @@ export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
     return ws;
   };
   const send = async text => {
-    await fill('textarea[placeholder*="Claude"], textarea[placeholder*="Codex"]', text);
+    await fill('textarea[data-composer-input]:not([aria-label=Task])', text);
     await key('Enter');
   };
   const openCode = async (ws, filename) => {
@@ -77,7 +77,6 @@ export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
     await js(`const c = ${goalCard(objective)}; [...c.querySelectorAll('button')].find(b => b.textContent === ${q(text)}).click()`);
   };
   const startGoal = async (objective, check, turns) => {
-    await js(`document.querySelector('[data-composer-more][aria-expanded=false]')?.click()`);
     await js(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Goal').click()`);
     for (const [label, control, value] of [['Acceptance checks', 'textarea', check], ['Max turns', 'input', String(turns)]]) {
       await js(`[...document.querySelectorAll('label')].find(l => l.textContent.startsWith(${q(label)})).querySelector('${control}').focus()`);

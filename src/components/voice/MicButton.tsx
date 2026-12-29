@@ -5,7 +5,7 @@ import { useVoice } from "../../stores/voice";
 import { Button, cn } from "../ui";
 import { LevelBar } from "./LevelBar";
 
-const box = "grid size-8 place-items-center rounded-[4px] border-[1.5px] transition-colors";
+const box = "grid size-8 shrink-0 place-items-center rounded-full transition-colors";
 
 /** Dictation button for the composer: tap to toggle, hold to talk. Level bar and progress sit to its left. */
 export function MicButton({ wsId }: { wsId: string }) {
@@ -32,7 +32,7 @@ export function MicButton({ wsId }: { wsId: string }) {
         title={listening ? "Stop and insert (Esc cancels)" : `Dictate (${keyLabel("voice.dictate")}, hold to talk)`}
         aria-label={listening ? "Stop dictation" : "Dictate"}
         aria-pressed={listening}
-        className={cn(box, listening ? "border-run bg-run/10 text-run" : "border-line-strong text-dim hover:bg-hover hover:text-fg disabled:opacity-30")}
+        className={cn(box, listening ? "bg-run/10 text-run" : "text-dim hover:bg-hover hover:text-fg disabled:opacity-30")}
       >
         <Mic className="size-4" />
       </button>
@@ -55,7 +55,7 @@ export function HandsFreeButton({ wsId }: { wsId: string }) {
       title={on ? "Stop hands-free" : `Hands-free: talk, the agent replies out loud${keyLabel("voice.handsFree") ? ` (${keyLabel("voice.handsFree")})` : ""}`}
       aria-label="Hands-free"
       aria-pressed={on}
-      className={cn(box, on ? "border-run bg-run/10 text-run" : "border-line-strong text-dim hover:bg-hover hover:text-fg disabled:opacity-30")}
+      className={cn(box, on ? "bg-run/10 text-run" : "text-dim hover:bg-hover hover:text-fg disabled:opacity-30")}
     >
       <Headphones className="size-4" />
     </button>

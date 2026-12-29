@@ -361,7 +361,6 @@ input:focus-visible {
   /* The default half-opacity placeholder falls to about 3:1 in Paper. */
   ::placeholder { color: var(--mute); }
 }
-.orbit-composer:focus-within { border-color: var(--dim); }
 textarea[data-composer-input]:focus-visible { outline: none !important; }
 .orbit-dialog { padding: 12px; grid-template-rows: minmax(0,1fr); }
 .orbit-dialog > :is(div,section,[cmdk-root]), .orbit-popover {
@@ -379,4 +378,19 @@ textarea[data-composer-input]:focus-visible { outline: none !important; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; animation: none !important; scroll-behavior: auto !important; }
+}
+
+/* The prompt box: a 5px ring of panel that firms up on focus, and the shimmer on "Working on it". */
+.prompt-ring { background: var(--panel); transition: background-color 150ms; }
+.prompt-ring:focus-within { background: var(--line); }
+.prompt-shimmer {
+  background: linear-gradient(90deg, var(--mute) 40%, var(--fg) 50%, var(--mute) 60%) 0 0 / 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: prompt-shimmer 2.4s linear infinite;
+}
+@keyframes prompt-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .prompt-shimmer { background: none; color: var(--mute); }
 }
