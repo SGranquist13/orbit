@@ -754,7 +754,8 @@ impl Db {
                 params![g.workspace_id, now(), serde_json::to_string(&event)?],
             )?;
         }
-        tx.execute("UPDATE goals SET status='paused', reason='Orbit restarted', updated_at=?1 WHERE status='running'", [now()])?;
+        // `updated_at` stays: Resume counts the goal's time up to it, not the time Orbit was closed.
+        tx.execute("UPDATE goals SET status='paused', reason='Orbit restarted' WHERE status='running'", [])?;
         // No agent survives a restart. Leave the part records intact so only an
         // explicit Resume command can continue work on the saved branches.
         tx.execute("UPDATE orchestrations SET status='paused', error='Orbit restarted. Review the saved work before resuming. Resume can run agents and checks.', updated_at=?1 WHERE status IN ('running','merging')", [now()])?;
@@ -767,7 +768,7 @@ impl Db {
     }
 
     pub fn save_goal(&self, g: &crate::goals::Goal) -> anyhow::Result<()> {
-        self.conn.execute("INSERT INTO goals (id,workspace_id,objective,checks,max_turns,max_tokens,max_minutes,status,reason,turns_used,tokens_used,started_at,updated_at,last_check,history,test_first,phase,start_sha,red_sha,red_tail,red_files,test_warning_sent) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22) ON CONFLICT(id) DO UPDATE SET max_turns=excluded.max_turns,max_tokens=excluded.max_tokens,max_minutes=excluded.max_minutes,status=excluded.status,reason=excluded.reason,turns_used=excluded.turns_used,tokens_used=excluded.tokens_used,updated_at=excluded.updated_at,last_check=excluded.last_check,history=excluded.history,test_first=excluded.test_first,phase=excluded.phase,start_sha=excluded.start_sha,red_sha=excluded.red_sha,red_tail=excluded.red_tail,red_files=excluded.red_files,test_warning_sent=excluded.test_warning_sent",
+        self.conn.execute("INSERT INTO goals (id,workspace_id,objective,checks,max_turns,max_tokens,max_minutes,status,reason,turns_used,tokens_used,started_at,updated_at,last_check,history,test_first,phase,start_sha,red_sha,red_tail,red_files,test_warning_sent) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22) ON CONFLICT(id) DO UPDATE SET max_turns=excluded.max_turns,max_tokens=excluded.max_tokens,max_minutes=excluded.max_minutes,status=excluded.status,reason=excluded.reason,turns_used=excluded.turns_used,tokens_used=excluded.tokens_used,started_at=excluded.started_at,updated_at=excluded.updated_at,last_check=excluded.last_check,history=excluded.history,test_first=excluded.test_first,phase=excluded.phase,start_sha=excluded.start_sha,red_sha=excluded.red_sha,red_tail=excluded.red_tail,red_files=excluded.red_files,test_warning_sent=excluded.test_warning_sent",
             params![g.id,g.workspace_id,g.objective,serde_json::to_string(&g.checks)?,g.max_turns,g.max_tokens.map(|n| n.min(i64::MAX as u64) as i64),g.max_minutes,g.status,g.reason,g.turns_used,g.tokens_used.min(i64::MAX as u64) as i64,g.started_at,g.updated_at,g.last_check.as_ref().map(serde_json::to_string).transpose()?,serde_json::to_string(&g.history)?,g.test_first,g.phase,g.start_sha,g.red_sha,g.red_tail,serde_json::to_string(&g.red_files)?,g.test_warning_sent])?;
         Ok(())
     }

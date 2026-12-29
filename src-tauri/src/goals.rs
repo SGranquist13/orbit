@@ -907,6 +907,21 @@ pub(crate) fn start_inner(app: &AppHandle, state: &AppState, workspace_id: Strin
     }
     Ok(g)
 }
+/// Minutes added when a goal that ran out of time is given more.
+const EXTRA_MINUTES: u64 = 30;
+
+/// The time limit is for the goal working: time spent paused, waiting for your answer or with Orbit
+/// closed (since the goal was last saved) does not count. Asking for more also adds time when that is
+/// what ran out.
+fn resume_clock(g: &mut Goal, now: i64, more: bool) {
+    g.started_at += (now - g.updated_at).max(0);
+    g.updated_at = now;
+    let minutes = ((now - g.started_at).max(0) as u64).div_ceil(60000);
+    if more && g.max_minutes.is_some_and(|max| minutes >= u64::from(max)) {
+        g.max_minutes = Some(u32::try_from(minutes + EXTRA_MINUTES).unwrap_or(u32::MAX));
+    }
+}
+
 // The workspace for a goal is immutable. Drop the database guard before
 // waiting, then have the caller reload the goal under its workspace lock.
 fn lock_goal(state: &AppState, id: &str) -> Result<crate::rewind::OperationGuard, String> {
@@ -961,6 +976,8 @@ pub(crate) fn resume_inner(
         publish(app, state, &g);
         return Ok(g);
     }
+    resume_clock(&mut g, db::now(), extra_turns.unwrap_or(0) > 0);
+    // `transition` saves the goal, so a refusal below leaves the stored one as it was.
     if g.turns_used >= g.max_turns
         || g.max_tokens.is_some_and(|max| g.tokens_used >= max)
         || g.max_minutes
@@ -1017,6 +1034,20 @@ pub fn goals_list(state: State<AppState>) -> Result<Vec<Goal>, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn resuming_does_not_count_the_time_the_goal_stood_still() {
+        let mut g = goal();
+        (g.started_at, g.updated_at) = (0, 10 * 60000);
+        resume_clock(&mut g, 24 * 60 * 60000, false);
+        assert_eq!(g.updated_at - g.started_at, 10 * 60000);
+        assert_eq!(g.max_minutes, Some(120));
+        // Out of time: asking for more gives some.
+        let now = g.updated_at;
+        g.started_at = now - 121 * 60000;
+        resume_clock(&mut g, now, true);
+        assert_eq!(g.max_minutes, Some(151));
+    }
 
     pub(super) fn goal() -> Goal {
         Goal {
