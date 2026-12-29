@@ -1365,6 +1365,19 @@ fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: 
     deliver_message(app, state, &ws, payload, images, automated, plan_only)
 }
 
+/// The first message of a chat started from a Linear issue: marked, so it is not listed as the user's own prompt.
+pub(crate) fn send_linear(app: &AppHandle, state: &AppState, id: &str, text: String) -> anyhow::Result<()> {
+    let result = {
+        let _operation = rewind::operation_lock(id);
+        let payload = external_data("Linear", &text);
+        send_with_images_inner(app, state, id, text, None, payload, vec![], vec![], Some("linear".into()), false)
+    };
+    if let Err(e) = &result {
+        report_send_failure(app, state, id, e);
+    }
+    result
+}
+
 fn send_slack(app: &AppHandle, state: &AppState, id: &str, text: String) -> anyhow::Result<()> {
     let result = {
         let _operation = rewind::operation_lock(id);

@@ -381,7 +381,7 @@ pub async fn start_linear_issue(
     emit_workspace(&app, &ws);
     let plan_only = crate::resolve_profile(&state, &ws).is_some_and(|p| p.readonly);
     let text = first_message(&issue, plan_only);
-    crate::send(&app, &state, &ws.id, text.clone(), None, crate::external_data("Linear", &text)).map_err(err)?;
+    crate::send_linear(&app, &state, &ws.id, text).map_err(err)?;
     Ok(state.db().workspace(&ws.id).unwrap_or(ws))
 }
 

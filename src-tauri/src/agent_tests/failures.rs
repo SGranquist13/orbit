@@ -144,3 +144,16 @@ async fn a_refused_plan_first_leaves_the_working_turn_alone() {
     assert_eq!(rig.workspace().status, "running");
     assert!(rig.state.db().events(&rig.ws).unwrap().is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_linear_issue_is_not_listed_as_the_users_own_prompt() {
+    if !super::node_present() {
+        return;
+    }
+    let rig = Rig::new(true);
+    crate::send_linear(&rig.handle(), &rig.state, &rig.ws, "Work on Linear issue ENG-1".into()).unwrap();
+    let events = rig.state.db().events(&rig.ws).unwrap();
+    assert!(matches!(&events[0].event, AgentEvent::UserMessage { origin: Some(o), .. } if o == "linear"));
+    assert!(rig.state.db().recent_prompts("r", 10).unwrap().is_empty());
+    rig.close().await;
+}

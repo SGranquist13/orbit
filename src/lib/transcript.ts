@@ -19,7 +19,7 @@ export type Block =
   | { kind: "orchestration"; key: string; event: Extract<AgentEvent, { type: "orchestration" }> }
   | { kind: "goal"; key: string; event: Extract<AgentEvent, { type: "goal" }> }
   | { kind: "checks"; key: string; event: Extract<AgentEvent, { type: "checks" }>; sentFix?: boolean }
-  | { kind: "user"; origin?: "mcp" | "slack"; key: string; text: string; skill?: string; images?: ImageRef[]; files?: FileRef[]; rewindSeq?: number }
+  | { kind: "user"; origin?: "mcp" | "slack" | "linear"; key: string; text: string; skill?: string; images?: ImageRef[]; files?: FileRef[]; rewindSeq?: number }
   | { kind: "assistant"; key: string; text: string }
   | { kind: "tools"; key: string; calls: ToolCallView[] }
   | {
