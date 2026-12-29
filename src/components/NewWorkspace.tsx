@@ -20,7 +20,8 @@ import { runToolboxCommand } from "../lib/toolbox/actions";
 import { droppedByToolbox, isToolboxCommand } from "../lib/toolbox/slash";
 import { askToTrust } from "./ProjectTrust";
 import { UNTRUSTED_NOTE } from "../lib/trust";
-import { AgentIcon, Button, IconButton, OrbitMark, agentLabel, cn } from "./ui";
+import { OrbitHero } from "./OrbitHero";
+import { AgentIcon, Button, IconButton, agentLabel, cn } from "./ui";
 import { actionFailure, errorDetail } from "../lib/actionErrors";
 import { isImageFile, prepareImage } from "../lib/images";
 import { ActionToggle, ChipSelect, RoundIcon, chip } from "./prompt/HeaderChip";
@@ -483,7 +484,8 @@ export function NewWorkspace() {
       {explicit && <IconButton label="Close new chat" className="absolute right-4 top-4" onClick={close} />}
       <div className="flex max-h-full w-full max-w-[760px] flex-col">
         {!options && <div className="mb-7 flex shrink-0 flex-col items-center gap-2 [@media(max-height:700px)]:mb-4">
-          <span data-orbit-mark><OrbitMark size={116} className="[@media(max-height:700px)]:size-20" /></span>
+          {/* The art has empty space around it. */}
+          <div data-orbit-mark className="-mb-4 -mt-6"><OrbitHero size={window.innerHeight < 700 ? 128 : 184} /></div>
           <h1 className="text-[24px] font-semibold tracking-tight">What should we work on?</h1>
         </div>}
         <VoiceNotice wsId={voiceId} />

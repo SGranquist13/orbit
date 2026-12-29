@@ -7,7 +7,7 @@ import type { Settings } from "../lib/ipc";
 import { useApp } from "../stores/app";
 import { OrbitHero } from "./OrbitHero";
 import { ProjectButtons, ToolList, useTools } from "./SetupTools";
-import { Button, OrbitMark, StatusDot, WorkingMark, cn } from "./ui";
+import { Button, StatusDot, WorkingMark, cn } from "./ui";
 
 const steps = [
   { title: "Every task gets its own copy of your code", body: "Agents can’t trip over each other, and your own files stay as they are until you say so.", art: CopiesArt },
@@ -96,7 +96,7 @@ function CopiesArt() {
       <ellipse cx="220" cy="180" rx="200" ry="112" /><ellipse cx="220" cy="180" rx="124" ry="64" />
     </svg>
     <div className="absolute inset-0 grid place-content-center justify-items-center gap-2">
-      <OrbitMark size={56} /><span className="text-[13px] font-medium">Your project</span>
+      <div className="-mb-5 -mt-4"><OrbitHero size={128} /></div><span className="text-[13px] font-medium">Your project</span>
     </div>
     <div className={cn(card, "left-0 top-8")} style={float(0)}><WorkingMark />Fix onboarding crash</div>
     <div className={cn(card, "right-0 top-16")} style={float(-1.6)}><StatusDot status="done" />Billing webhooks</div>
