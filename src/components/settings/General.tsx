@@ -1,7 +1,7 @@
 import { WeeklyDigestSettings } from "./WeeklyDigestSettings";
 import type { AgentKind } from "../../lib/ipc";
 import { defaultModelFor, modelLabelFor, modelsFor } from "../../lib/settings";
-import { Row, Segmented, Select, SubHeading, Toggle, save, useSettings } from "./controls";
+import { NumberInput, Row, Segmented, Select, SubHeading, Toggle, save, useSettings } from "./controls";
 import { useApp } from "../../stores/app";
 
 export function General() {
@@ -53,7 +53,7 @@ export function General() {
       {modelSelect("codex")}
       <SubHeading>Pair mode</SubHeading>
       <Row label="Pair on by default" field="pairDefault" description="A read-only watcher flags concrete issues while an agent edits."><Toggle label="Pair on by default" checked={s.pairDefault} onChange={v => void save({ pairDefault: v })} /></Row>
-      <Row label="Reviews per turn" field="pairMaxPerTurn"><input aria-label="Reviews per turn" type="number" min={0} max={20} value={s.pairMaxPerTurn} className="w-24 rounded-[4px] border border-line bg-panel px-2 py-1 text-sm" onChange={e => { const v = e.target.valueAsNumber; if (Number.isInteger(v) && v >= 0 && v <= 20) void save({ pairMaxPerTurn: v }); }} /></Row>
+      <Row label="Reviews per turn" field="pairMaxPerTurn"><NumberInput label="Reviews per turn" min={0} max={20} value={s.pairMaxPerTurn} className="w-24" onCommit={v => void save({ pairMaxPerTurn: v })} /></Row>
       <SubHeading>Preview</SubHeading>
       <Row label="Reload after each turn" field="previewReloadOnTurn">
         <Toggle label="Reload after each turn" checked={s.previewReloadOnTurn} onChange={v => void save({ previewReloadOnTurn: v })} />
@@ -62,7 +62,7 @@ export function General() {
         <Select label="Screenshots after turns" value={s.previewScreenshots} options={[{ value: "off", label: "Off" }, { value: "changed", label: "When files changed" }, { value: "always", label: "Every turn" }]} onChange={v => void save({ previewScreenshots: v as typeof s.previewScreenshots })} />
       </Row>
       <Row label="Hot reload settle time (ms)" field="previewSettleMs" description="Wait for the dev server before taking the screenshot.">
-        <input aria-label="Hot reload settle time (ms)" type="number" min={0} max={30000} step={100} value={s.previewSettleMs} className="w-24 rounded-[4px] border border-line bg-panel px-2 py-1 text-sm" onChange={e => { const v = e.target.valueAsNumber; if (Number.isInteger(v) && v >= 0 && v <= 30000) void save({ previewSettleMs: v }); }} />
+        <NumberInput label="Hot reload settle time (ms)" min={0} max={30000} step={100} value={s.previewSettleMs} className="w-24" onCommit={v => void save({ previewSettleMs: v })} />
       </Row>
       <SubHeading>Memory</SubHeading>
       <Row label="Give agents your memory" field="memoryEnabled" description="Include your saved notes in agent context.">
@@ -75,7 +75,7 @@ export function General() {
         <Toggle label="Brief when starting a new session" checked={s.handoffBrief} onChange={(v) => void save({ handoffBrief: v })} />
       </Row>
       <Row label="Suggest a fresh session at" field="handoffSuggestAt" description="Percent of the context window. Set to 0 to turn suggestions off.">
-        <input aria-label="Suggest a fresh session at" type="number" min={0} max={100} value={s.handoffSuggestAt} className="w-20 rounded-[4px] border border-line bg-panel px-2 py-1 text-sm" onChange={(e) => { const v = e.target.valueAsNumber; if (Number.isInteger(v) && v >= 0 && v <= 100) void save({ handoffSuggestAt: v }); }} />
+        <NumberInput label="Suggest a fresh session at" min={0} max={100} value={s.handoffSuggestAt} className="w-20" onCommit={v => void save({ handoffSuggestAt: v })} />
       </Row>
       <Row label="Desktop notifications" field="notifications" description="Notify when an agent finishes a turn or fails.">
         <Toggle label="Desktop notifications" checked={s.notifications} onChange={(v) => void save({ notifications: v })} />

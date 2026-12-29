@@ -222,6 +222,35 @@ export function TextInput({
   );
 }
 
+/** A whole number in a range. Saves on blur or Enter, so it can be cleared and retyped; anything else reverts. */
+export function NumberInput({ value, min, max, step, onCommit, label, className }: { value: number; min: number; max: number; step?: number; onCommit: (v: number) => void; label: string; className?: string }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      aria-label={label}
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      value={draft ?? String(value)}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        const next = Number(draft);
+        if (draft?.trim() && Number.isInteger(next) && next >= min && next <= max && next !== value) onCommit(next);
+        setDraft(null);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        else if (e.key === "Escape" && draft !== null) {
+          e.stopPropagation();
+          setDraft(null);
+        }
+      }}
+      className={cn(field, className)}
+    />
+  );
+}
+
 /** Chips plus an input: Enter or comma adds, Backspace on empty removes the last, x removes one. */
 export function TagInput({ values, onChange, placeholder, label }: { values: string[]; onChange: (v: string[]) => void; placeholder: string; label: string }) {
   const [text, setText] = useState("");
