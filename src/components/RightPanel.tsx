@@ -65,7 +65,7 @@ export function RightPanel({ ws }: { ws: Workspace }) {
   };
 
   return (
-    <aside className={cn("flex h-full shrink-0 flex-col border-l border-line bg-panel", preview ? "w-[48vw] max-w-[720px]" : "w-[304px]")}>
+    <aside className={cn("flex h-full shrink-0 flex-col border-l border-line bg-panel", preview ? "w-[48vw] max-w-[min(720px,calc(100vw-600px))]" : "w-[304px]")}>
       <div className="flex h-12 items-center gap-1 px-3" data-tauri-drag-region>
         <button className={cn("rounded-lg px-2.5 py-1 text-[13px] text-mute hover:bg-hover", !preview && "bg-hover font-medium text-fg")} aria-pressed={!preview} onClick={() => usePreview.getState().setTab(ws.id, false)}>Ship</button>
         <button disabled={!!ws.targetId} title={ws.targetId ? REMOTE_NOTE : undefined} className={cn("rounded-lg px-2.5 py-1 text-[13px] text-mute hover:bg-hover disabled:pointer-events-none disabled:opacity-40", preview && "bg-hover font-medium text-fg")} aria-pressed={preview} onClick={() => usePreview.getState().setTab(ws.id, true)}>Preview</button>

@@ -1,3 +1,4 @@
+import { cn } from "../lib/cn";
 import { Popover } from "./ui";
 import { Minimize2, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -54,7 +55,7 @@ export function ContextMeter({ ws, running, inline }: { ws: Workspace; running: 
         }\nCompact or start a new session to free context`}
         className={inline ? "flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[13px] tabular-nums hover:bg-hover" : "flex h-6 items-center gap-2 rounded-md px-1.5 text-[12px] tabular-nums hover:bg-hover"}
       >
-        <span className={levelText[level]}>{inline ? `Context ${pct}% used` : `Context nearly full (${pct}%)`}</span>
+        <span className={cn("whitespace-nowrap", levelText[level])}>{inline ? `Context ${pct}% used` : `Context nearly full (${pct}%)`}</span>
       </button>
       {open && (
         <Popover onDismiss={() => setOpen(false)}

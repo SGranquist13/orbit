@@ -73,10 +73,10 @@ export function GoalCard({ wsId }: { wsId: string }) {
   const quiet = "bg-hover text-fg hover:bg-line";
   const tone = goal.status === "running" ? "text-run" : goal.status === "done" ? "text-ok" : ["stuck", "failed"].includes(goal.status) ? "text-bad" : "text-fg";
   return <div data-goal-strip={goal.status} className={cn(strip, "mb-3 max-h-[40vh] overflow-y-auto")}>
-    <div className="flex items-center gap-2.5">
+    <div className="flex flex-wrap items-center gap-2.5">
       <Target className={cn("size-4 shrink-0", tone)} />
       <span className={cn("shrink-0 font-medium capitalize", tone)}>{goal.status}</span>
-      <button title={goal.objective} className="min-w-0 flex-1 truncate text-left" aria-expanded={expanded} onClick={() => setOpen(!open)}>{goal.objective}</button>
+      <button title={goal.objective} className="min-w-24 flex-1 truncate text-left" aria-expanded={expanded} onClick={() => setOpen(!open)}>{goal.objective}</button>
       <span className="shrink-0 tabular-nums text-mute">Turn {goal.turnsUsed} of {goal.maxTurns}</span>
       {goal.status === "running" && <Button onClick={() => act(() => goalApi.pause(goal.id))}>Pause</Button>}
       {["paused", "stuck"].includes(goal.status) && <Button className={quiet} onClick={() => act(() => goalApi.resume(goal.id))}>Resume</Button>}
