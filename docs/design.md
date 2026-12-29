@@ -41,7 +41,7 @@ Keep one quiet detail per row. Right-click for pinning and other actions. Inbox 
 
 ## New chat
 
-The prompt box is the page: the brand mark, one line of heading, the box, suggestions under it. The header bar holds project, agent and model, and role; the settings icon opens the options. Paper uses a sharp vector disk, ring and circular satellite. Void retains the original stippled artwork. Respect reduced motion. Options holds the model, Split into parts, Start from issue, name, template, role, execution target, start after, attempts and goal. Keep Start reachable at 960×600. Show selected overrides when Options closes.
+The prompt box is the page: the brand mark, one line of heading, the box, suggestions under it. The header bar holds project, agent and model, and role; the settings icon opens the options. Paper uses a sharp vector disk, ring and circular satellite. Void retains the original stippled artwork. Respect reduced motion. The role chip opens the options at the roles. Options holds Split into parts, Start from issue, name, template, role, execution target, start after, attempts and goal. New chat's first action attaches a screenshot, and it has Plan first and Goal; Skills and voice need a chat. Keep Start reachable at 960×600. Show selected overrides when Options closes.
 
 Split into parts proposes two to six editable parts with agents and dependencies. After Start, they appear under their parent in Projects.
 
@@ -73,7 +73,7 @@ The one part of Orbit people touch all day, so it is the one part with presence:
 | Attachments | Inside the box, above the text. Images are 56px thumbnails with a round remove button on the corner; files are chips with name and size. Progress and errors show on the item |
 | Improve | A wand in the top right corner. It rewrites the draft with the utility model, keeps the meaning, and offers Undo. Disabled when the box is empty. Never sends by itself |
 | Completion | While typing at the end of the text, grey text offers the rest of an earlier prompt or template that starts the same way. Tab or Right accepts it. It is found on this PC; no model is called |
-| Actions | Plus opens attach files, attach folder, schedule and pair mode. After a thin divider, toggles with a real effect: Plan first (this message only plans, nothing is edited), Goal, and Skills (opens the `/` list). An active toggle is filled and named |
+| Actions | Plus opens attach files, attach folder, schedule, pair mode and the pinned skills with their preview. After a thin divider, toggles with a real effect: Plan first (this message only plans, nothing is edited), Goal, and Skills (opens the `/` list). An active toggle is filled and named |
 | Voice | Hands-free and Dictate sit left of Send |
 | Send | A 36px round `accent` button with an arrow. Absent while there is nothing to send, except in New chat, where it carries its label (Start, Queue, Plan parts). While the agent works and the box is empty it is Stop, a rounded square |
 | Working | The box sits in a `panel` tray whose lower edge says what the agent is doing now, with elapsed time and a small spinner. The empty box says "Working on it. Type to steer." The shimmer on that text uses `mute` and `fg`, and stops with reduced motion |
