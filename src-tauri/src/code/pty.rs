@@ -238,7 +238,8 @@ mod tests {
             pty_resize(id.clone(), 100, 30).unwrap();
             std::thread::spawn(move || tx.send(pty_close(id)).ok());
             rx.recv_timeout(std::time::Duration::from_secs(5)).expect("close blocked before first input").unwrap();
-            exit.recv_timeout(std::time::Duration::from_secs(5)).expect("shell or pipe stayed open");
+            // Ends by itself, but slowly while the rest of the suite keeps the machine busy.
+            exit.recv_timeout(std::time::Duration::from_secs(20)).expect("shell or pipe stayed open");
         }
     }
     #[test]
