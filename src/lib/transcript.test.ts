@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { fold } from "./transcript";
+import { carriedOn, failureTail, fold, type Block } from "./transcript";
 
 test("hand-off brief is its own collapsible block after the reset", () => {
   expect(fold([
@@ -114,4 +114,14 @@ test("a turn cut off by closing Orbit says why; a stopped turn stays plain", () 
   const end = (error: string | null) => ({ type: "turnCompleted" as const, durationMs: null, costUsd: null, isError: false, interrupted: true, error });
   const blocks = fold([{ seq: 1, ts: 0, event: end("Orbit closed before this turn finished.") }, { seq: 2, ts: 0, event: end(null) }]);
   expect(blocks.map((b) => (b.kind === "turnEnd" ? b.note : ""))).toEqual(["Orbit closed before this turn finished.", undefined]);
+});
+
+test("a failed command the agent worked past is not shown as where it stopped", () => {
+  const tools: Block = { kind: "tools", key: "t", calls: [] };
+  const said: Block = { kind: "assistant", key: "a", text: "ok" };
+  const asked: Block = { kind: "user", key: "u", text: "next" };
+  expect(carriedOn([tools, said], 0)).toBe(true);
+  expect(carriedOn([tools, asked, said], 0)).toBe(false);
+  expect(carriedOn([tools], 0)).toBe(false);
+  expect(failureTail("Exit code 1\nM README.md\n\na\r\nb\nno pull requests found\n", 2)).toBe("b\nno pull requests found");
 });

@@ -240,6 +240,21 @@ export function nearest_sha_for_turn(turns: SavedTurn[], turn: number): string |
   return turns.findLast(t => t.turn <= turn && t.sha !== null)?.sha ?? null;
 }
 
+/** Whether the agent went on after the tools at `index`: a failure among them was not where it stopped. */
+export function carriedOn(blocks: Block[], index: number): boolean {
+  for (let i = index + 1; i < blocks.length; i++) {
+    const b = blocks[i];
+    if (b.kind === "assistant" || b.kind === "tools") return true;
+    if (b.kind === "user" || b.kind === "turnEnd") return false;
+  }
+  return false;
+}
+
+/** The end of a failed command's output: the reason is nearly always in its last lines. */
+export function failureTail(output: string, lines = 3): string {
+  return output.split(/\r?\n/).filter((l) => l.trim()).slice(-lines).join("\n");
+}
+
 /** Describe observed operations without implying a command succeeded. */
 export function describeTools(calls: ToolCallView[]) {
   const edits = new Set<string>();

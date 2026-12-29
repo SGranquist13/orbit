@@ -25,7 +25,7 @@ export function ResumeButton({ run, variant = "primary" }: { run: ToolboxRun; va
 
 const nothing: Finishing = { open: null, commit: "", followUp: "" };
 
-function Actions({ run }: { run: ToolboxRun }) {
+function Actions({ run, openRun }: { run: ToolboxRun; openRun?: React.ReactNode }) {
   const busy = useToolbox((s) => s.busy[run.id]);
   const conventional = useToolbox((s) => s.toolboxes?.find((t) => t.id === run.toolboxId)?.handoff.conventionalCommits ?? true);
   // In the store, so leaving the page or looking at another run loses nothing.
@@ -51,7 +51,7 @@ function Actions({ run }: { run: ToolboxRun }) {
     }
   };
 
-  if (!run.actions.length && !run.canResume) return null;
+  if (!run.actions.length && !run.canResume) return openRun ?? null;
   // Resume is the main step for a run that did not finish; a draft PR for one that did.
   const main = run.canResume ? null : has("draftPr") ? "draftPr" : "commitLocal";
   return (
@@ -63,6 +63,7 @@ function Actions({ run }: { run: ToolboxRun }) {
           onClick={() => patch({ commit: message || commitMessage(run.task, conventional), open: open === "commitLocal" ? null : "commitLocal" })}>Commit on this computer</Button>}
         {has("fixRemaining") && <ActionButton variant="outline" busy={busy === "fixRemaining"} busyLabel="Starting…" disabled={!!busy} title="One more pass over the open findings" onClick={() => void finish("fixRemaining")}>Fix remaining</ActionButton>}
         {has("followUp") && <Button variant="outline" disabled={!!busy} aria-expanded={open === "followUp"} onClick={() => setOpen(open === "followUp" ? null : "followUp")}>Follow up</Button>}
+        {openRun}
       </div>
       {open === "commitLocal" && has("commitLocal") && (
         <div className="space-y-2">
@@ -164,9 +165,8 @@ export function RunCard({ run, detail }: { run: ToolboxRun; detail?: boolean }) 
       {!hasWorkspace && run.state !== "complete" && <p className="text-[12px] text-warn">The run's workspace was archived or removed, so it cannot be resumed or finished here.</p>}
       {error && <Problem>{error}</Problem>}
       {signIn && run.canResume && <SignInNotice agent={signIn} onRetry={() => resume()} onAnyway={refused ? () => resume(true) : undefined} />}
-      <Actions run={run} />
       {/* An unfinished run already has this in the bar above the chat. */}
-      {detail && run.state === "complete" && <Button className={quiet} onClick={() => useToolbox.getState().openRun(run.id)}>Open run</Button>}
+      <Actions run={run} openRun={detail && run.state === "complete" && <Button className={quiet} onClick={() => useToolbox.getState().openRun(run.id)}>Open run</Button>} />
     </section>
   );
 }

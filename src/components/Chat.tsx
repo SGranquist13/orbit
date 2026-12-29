@@ -23,7 +23,7 @@ import { Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useS
 const MarkdownText = lazy(() => import("./MarkdownText"));
 import { ChatImage, FileRow, ImageRow } from "./ChatImage";
 import { api, type Attachment, type EditorInfo, type PrStatus, type Related, type Workspace } from "../lib/ipc";
-import { describeTools, fold, formatCost, formatDuration, formatTokens, toolSummary, type Block, type ToolCallView } from "../lib/transcript";
+import { carriedOn as wentOn, describeTools, failureTail, fold, formatCost, formatDuration, formatTokens, toolSummary, type Block, type ToolCallView } from "../lib/transcript";
 import { editorLabel } from "../lib/openEditor";
 import { useCode } from "../stores/code";
 import { REMOTE_NOTE, TargetBadge } from "./TargetBadge";
@@ -482,9 +482,9 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
           </div>
         )}
         {start > 0 && <Button onClick={earlier}>Show earlier messages</Button>}
-        {blocks.slice(start, end).map((b) => (
+        {blocks.slice(start, end).map((b, i) => (
           <div key={b.key} data-event-seq={b.key}>
-            <BlockView block={b} wsId={wsId} />
+            <BlockView block={b} wsId={wsId} carriedOn={b.kind === "tools" && wentOn(blocks, start + i)} />
             {b === latest && <ChatSignIn block={b} wsId={wsId} />}
             {rewound && b.key === String(rewound.seq) && (
               <div data-rewind-divider className="flex items-center gap-3 text-[11px] font-medium text-mute">
@@ -524,7 +524,7 @@ function ChatSignIn({ block, wsId }: { block: Block; wsId: string }) {
   return <div className="mt-2"><SignInNotice agent={ws.agent} /></div>;
 }
 
-const BlockView = memo(function BlockView({ block, wsId }: { block: Block; wsId: string }) {
+const BlockView = memo(function BlockView({ block, wsId, carriedOn }: { block: Block; wsId: string; carriedOn: boolean }) {
   switch (block.kind) {
     case "pairNotes":
       return <details data-pair-notes className="my-1 text-[12px] text-mute"><summary className="cursor-pointer">Pair: {block.notes.length} notes</summary><ul className="mt-1 space-y-1">{block.notes.map((n, i) => <li key={i}><button className="text-left hover:text-fg" onClick={() => void openPairNote(wsId, n.path, n.line)}><span className="font-mono">{n.path}:{n.line}</span> {n.text}</button></li>)}</ul></details>;
@@ -565,7 +565,7 @@ const BlockView = memo(function BlockView({ block, wsId }: { block: Block; wsId:
         </div>
       );
     case "tools":
-      return <ToolGroup calls={block.calls} wsId={wsId} />;
+      return <ToolGroup calls={block.calls} wsId={wsId} carriedOn={carriedOn} />;
     case "turnEnd":
       return (
         <div data-turn-end className="flex items-center gap-3 text-[11px] font-medium tabular-nums text-mute">
@@ -719,7 +719,8 @@ function RewindActions({ wsId, seq }: { wsId: string; seq: number }) {
   );
 }
 
-function ToolGroup({ calls, wsId }: { calls: ToolCallView[]; wsId: string }) {
+/** A failure the agent worked past stays one quiet word; one that stopped it shows its last lines. */
+function ToolGroup({ calls, wsId, carriedOn }: { calls: ToolCallView[]; wsId: string; carriedOn: boolean }) {
   const [open, setOpen] = useState(false);
   const failed = calls.filter((c) => c.isError).length;
   const images = calls.flatMap((c) => c.images ?? []);
@@ -730,9 +731,13 @@ function ToolGroup({ calls, wsId }: { calls: ToolCallView[]; wsId: string }) {
         <span className="min-w-0 truncate text-[13px]">
           {describeTools(calls)}
         </span>
-        {failed > 0 && <span className="label shrink-0 text-bad">· {failed} failed</span>}
+        {failed > 0 && <span className={cn("shrink-0", carriedOn ? "text-[13px]" : "label text-bad")}>· {failed} failed</span>}
       </button>
-      {!open && calls.filter(call => call.isError).map(call => <div key={call.id} className="selectable my-1 line-clamp-3 break-words rounded bg-panel p-2 text-bad">{call.name} failed · {call.output || toolSummary(call.name,call.input)}</div>)}
+      {!open && !carriedOn && calls.filter((c) => c.isError).map((c) => (
+        <div key={c.id} data-tool-failure className="selectable my-1 line-clamp-4 whitespace-pre-wrap rounded bg-panel p-2 text-bad [overflow-wrap:anywhere]">
+          {c.name} failed{"\n"}{failureTail(c.output || toolSummary(c.name, c.input))}
+        </div>
+      ))}
       {!open && images.length > 0 && <ImageRow workspaceId={wsId} images={images} className="mt-2 pl-5" />}
       {open && (
         <ul className="relative mt-2 space-y-px pl-3.5">
