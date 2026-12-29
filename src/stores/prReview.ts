@@ -478,7 +478,11 @@ export const usePrReview = create<PrReviewState>((set, get) => {
       if (!pr) return false;
       if (!(await confirmAction(`${method === "squash" ? "Squash and merge" : method === "rebase" ? "Rebase and merge" : "Merge"} #${pr.number} into ${pr.baseRef}?`, "Merge"))) return false;
       set({ busy: "merge" });
-      const ok = await write$(() => reviewApi.merge(pr.repo, pr.number, method, deleteBranch));
+      const ok = await write$(async () => {
+        const out = await reviewApi.merge(pr.repo, pr.number, method, deleteBranch, pr.workspaceId);
+        // Orbit archived the workspace and removed its worktree.
+        if (out?.archived && pr.workspaceId) useApp.getState().removeWorkspace(pr.workspaceId);
+      });
       set({ busy: null });
       if (ok) void get().loadQueue();
       return ok;

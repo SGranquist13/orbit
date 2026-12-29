@@ -1424,7 +1424,9 @@ export const reviewApi = {
   localBlob: (workspaceId: string, path: string, side: DiffSide) => invoke<string | null>("local_review_blob", { workspaceId, path, side }),
   /** A workspace on the PR's head branch (same-repo PRs push back to it; forks get a local pr/<n>-… branch). Rejects with "Add owner/name to Orbit first" when no repo matches. */
   checkout: (repo: string, number: number, agent: AgentKind | null) => invoke<Workspace>("pr_review_checkout", { repo, number, agent }),
-  merge: (repo: string, number: number, method: MergeMethod, deleteBranch: boolean) => invoke<void>("pr_review_merge", { repo, number, method, deleteBranch }),
+  /** `workspaceId` (the PR's local workspace, if any) gets the same after-merge steps as `mergePr`. */
+  merge: (repo: string, number: number, method: MergeMethod, deleteBranch: boolean, workspaceId: string | null) =>
+    invoke<{ archived: boolean }>("pr_review_merge", { repo, number, method, deleteBranch, workspaceId }),
   /** Draft → ready for review. */
   ready: (repo: string, number: number) => invoke<void>("pr_review_ready", { repo, number }),
   /** Also re-requests a review from someone who already reviewed. */

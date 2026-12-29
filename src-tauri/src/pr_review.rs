@@ -925,7 +925,7 @@ pub async fn local_review_blob(state: State<'_, AppState>, workspace_id: String,
     }).await
 }
 #[tauri::command]
-pub async fn pr_review_merge(repo: String, number: u64, method: String, delete_branch: bool) -> CmdResult<()> {
+pub async fn pr_review_merge(app: crate::AppHandle, state: State<'_, AppState>, repo: String, number: u64, method: String, delete_branch: bool, workspace_id: Option<String>) -> CmdResult<crate::trunk::MergeOutcome> {
     blocking(move || {
         ensure!(valid_repo(&repo), "Not a repository name");
         let mut args = crate::gh::merge_args(number, &method)?;
@@ -936,7 +936,12 @@ pub async fn pr_review_merge(repo: String, number: u64, method: String, delete_b
             let _ = gh(&["api","--method","DELETE",&format!("repos/{repo}/git/refs/heads/{}",percent_encode(&s(&pr,"headRefName")))]);
         }
         Ok(())
-    }).await
+    }).await?;
+    // A PR with a local workspace gets the same archive and sync steps as a merge from the Ship panel.
+    Ok(match workspace_id {
+        Some(id) => crate::trunk::after_merge(&app, state.inner(), &id).await,
+        None => crate::trunk::MergeOutcome { archived: false },
+    })
 }
 #[tauri::command]
 pub async fn pr_review_ready(repo: String, number: u64) -> CmdResult<()> {
