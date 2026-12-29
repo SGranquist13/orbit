@@ -23,6 +23,10 @@ fn api_base() -> String {
 }
 
 fn test_api_url() -> Option<String> {
+    // Never in a release build: the bot token goes wherever this points.
+    if !cfg!(debug_assertions) {
+        return None;
+    }
     std::env::var("ORBIT_TEST_SLACK_API_URL").ok().map(|u| u.trim().trim_end_matches('/').to_string()).filter(|u| !u.is_empty())
 }
 /// Slack accepts far more, but long messages are unreadable in a thread.

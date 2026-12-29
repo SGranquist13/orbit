@@ -18,7 +18,7 @@ const ENDPOINT: &str = "https://api.linear.app/graphql";
 
 /// `ORBIT_TEST_LINEAR_URL` (set only by the e2e harness) points the GraphQL calls at a local fake.
 fn endpoint() -> String {
-    std::env::var("ORBIT_TEST_LINEAR_URL").ok().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| ENDPOINT.to_string())
+    std::env::var("ORBIT_TEST_LINEAR_URL").ok().filter(|_| cfg!(debug_assertions)).filter(|u| !u.trim().is_empty()).unwrap_or_else(|| ENDPOINT.to_string())
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
