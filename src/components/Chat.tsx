@@ -314,8 +314,9 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
   };
 
   return (
-    <div ref={ref} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-[792px] space-y-5 px-4 py-6">
+    <div ref={ref} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-[max(0px,calc(1rem-var(--scrollbar,0px)))] [scrollbar-gutter:stable_both-edges]">
+      {/* The same edges as the message box: the scrollbar's room is kept on both sides and taken off the padding. */}
+      <div className="mx-auto max-w-[760px] space-y-5 py-6">
         <SetupRow wsId={wsId} />
         {loading && loadError && (
           <div className="flex items-start gap-3 rounded-2xl bg-panel p-4">

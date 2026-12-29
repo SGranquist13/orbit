@@ -9,7 +9,7 @@ export function FirstProject({ preferred, onAdd, onClose }: {
   onClose?: () => void;
 }) {
   const tools = useTools(preferred);
-  return <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto bg-bg p-6"
+  return <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto bg-bg p-6 [scrollbar-gutter:stable_both-edges]"
     onKeyDown={e => { if (e.key === "Escape") onClose?.(); }} data-testid="first-project">
     {onClose && <IconButton label="Close new chat" className="absolute right-4 top-4" onClick={onClose} />}
     <div className="m-auto w-full max-w-[560px]">

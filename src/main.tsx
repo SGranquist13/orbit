@@ -7,6 +7,7 @@ import { useApp } from "./stores/app";
 import { isTauri } from "./lib/env";
 import { installDitherTiles } from "./lib/dither";
 import { installTheme } from "./lib/theme";
+import { installScrollbarWidth } from "./lib/scrollbar";
 import "./index.css";
 
 async function boot() {
@@ -16,6 +17,7 @@ async function boot() {
     if (new URLSearchParams(location.search).has("dashboard")) useApp.getState().setView("control");
   }
   installTheme();
+  installScrollbarWidth();
   installDitherTiles();
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>

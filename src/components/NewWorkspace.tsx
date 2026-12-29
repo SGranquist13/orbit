@@ -471,7 +471,7 @@ export function NewWorkspace() {
 
   return (
     <main data-explicit={explicit} data-testid="new-workspace" data-repo-id={repoId} data-profile-id={profile?.id ?? ""}
-      className={cn("relative flex min-w-0 flex-1 flex-col items-center justify-center overflow-y-auto bg-bg p-4", explicit && options && "pt-12")}
+      className={cn("relative flex min-w-0 flex-1 flex-col items-center justify-center overflow-y-auto bg-bg p-4 [scrollbar-gutter:stable_both-edges]", explicit && options && "pt-12")}
       onKeyDown={e => {
         if (e.key === "Escape") close();
         if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void create(); }
