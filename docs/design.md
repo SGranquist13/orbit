@@ -22,7 +22,7 @@ Use the tokens in `src/index.css`. Never put raw hex in a component.
 |---|---|
 | Surfaces | `bg` page, `panel` sidebar, cards and notices, `raised` prompt box, chips, menus and dialogs, `hover` hover and quiet buttons. A card is a `panel` surface with 16px corners and no border |
 | State colour | `run` blue: working. `ok` green: done. `bad` red: failed. What waits on the user is bright `fg` (a white dot or a filled white "Needs you" pill), not a colour. `warn` is that same neutral. Colour goes on a small mark or word, never on a border, a fill behind text or a whole sentence |
-| Working | `WorkingMark`, the turning planet, everywhere something runs: 14px in rows, 34px on the live card. Nothing else spins or pulses |
+| Working | A card at the end of the chat says what the agent is doing in plain words, the elapsed time, and the plan step when its own plan has one. The box asks "Add something, or change direction" |
 | Notices | `Notice`: a sentence as its title, one muted line of why, then at most three buttons with the likely one first. For approvals, failures, questions and results alike |
 | Type | Inter. 14px reading text, 13px controls and rows, 12px metadata, 15px view titles, 24px for a page's opening sentence. Weights 400, 500 and 600. Sentence case everywhere; no capitals as style. JetBrains Mono only for literal code |
 | Spacing | 4, 8, 12, 16, 24, 32. Rows are 32 to 48px tall; leave 24 to 32px between groups |
@@ -42,9 +42,9 @@ Paper and Void use independently tuned neutral surfaces. Keep the dark core and 
 
 ## Sidebar
 
-Show New chat (Ctrl+N), Search, Inbox (Alt+1) and Mission control (Alt+4). Keep Plugins beside Settings and the theme switch in the footer. A neutral dot on Settings, named "Settings, update available", marks a waiting update; no popup. Search includes commands, workspaces and transcripts; before typing it shows recent chats and a few likely commands. Preserve shortcuts and palette routes to every view.
+Show New chat (Ctrl+N), Search, Inbox (Alt+1), Mission control (Alt+4) and Agent Toolbox, with plain muted counts. The footer has Add project, then small icons for Plugins, Settings and the theme. A neutral dot on Settings, named "Settings, update available", marks a waiting update; no popup. Search includes commands, workspaces and transcripts; before typing it shows recent chats and a few likely commands. Preserve shortcuts and palette routes to every view.
 
-Switch between Recents and Projects. Recents shows pinned chats first, then up to eight recent unpinned chats. Projects shows the expandable tree with attempts and split parts. A workspace occurs only once on screen. Number shortcuts follow visible rows first. Use Ctrl+B for the compact sidebar.
+Chats are listed under Needs you, Working and Recent. Each chat appears once, empty groups are hidden, and pinned chats lead their group. Needs you holds an approval, a question, a failure or a failing check: a white dot, or a red one when something broke. Inbox counts the same chats. Working rows show the planet and how long the turn has run. Recent holds pinned chats and up to eight others. Unread names are brighter. A small Projects switch shows the expandable tree with attempts and split parts. Number shortcuts follow visible rows first. Use Ctrl+B for the compact sidebar.
 
 Keep one quiet detail per row. Right-click for pinning and other actions. Inbox includes a Library for finished and archived work. Plugins includes Skills, MCP servers and Installed packs.
 
@@ -62,50 +62,53 @@ A welcome, a three-step tour with drawn pictures, then one setup page: the tools
 
 ## Workspace header
 
-Keep the name, a plain status, review, Code, Ship and workspace menu on one line. Chat returns from the open side panel. Show the project and branch under the composer. The menu contains the linked issue, attachments, external editor, preview, run script, Simplify, stack, share and archive. Keep goals compact with the next useful action visible. Always show blocked questions.
+One line: the title, a state pill only while Working (planet) or when it Needs you (filled white), then Changes with its numbers (opens Review), Ship and "…". Chat returns from the open side panel.
+
+The "…" menu starts with "Where this runs": this PC or the target, branch, remote and linked issue. Then come the actions, each with an icon and plain words: Open in Code, the external editor, Run the app, Preview, Simplify, attachments, stack, share and archive, and last "How much to show".
 
 ## Prompt box
 
 The one part of Orbit people touch all day, so it is the one part with presence: a large, soft, rounded box with room to write, a header above it and a row of actions inside it. The chat composer and New chat are the same component. Every part does something real in Orbit.
 
 ```
-  [* Claude Sonnet v] | [(o) Builder v]                 [settings] [history]     header bar
+  [* Sonnet v]                                               [options] [history]  header bar
  .----------------------------------------------------------------------.
- |  [img x] [img x] [notes.md x]                                         |      attachments
- |  Ask Claude anything, / for skills, # for templates          [improve]|      text, improve
+ |  [img x] [notes.md x]                                                 |      attachments
+ |  Ask for a change, or type / for more                        [improve]|      text, improve
  |                                                                       |
- |  [+] | [plan] [goal] [skills]                    [hands-free] [mic] (^)|     actions, send
+ |  [+] | [plan] [goal]                                      [mic] (^)   |      actions, send
  '----------------------------------------------------------------------'
-   [Fix a bug]  [Write tests]  [Explain this code]  [Review my changes]          suggestions
-   Context 34%   relay / you/refactor-auth                      Full access     quiet line
+   branch · This PC                                  Asks before risky actions   quiet line
 ```
 
 | Part | What it is |
 |---|---|
-| Header bar | Two chips on `raised`: agent and model, then the role ("No role" when none). On the right, icon buttons for session settings and history |
+| Header bar | The model chip, with the agent's logo, and the role chip only when a role is set. On the right, icon buttons for options (role, context, access, packs) and history |
 | Model menu | The model chip reads "Opus 5.6 · High", or "Default (Opus 5.6)" when none is set. Its menu lists each model with a one-line description, "Other model…" for an exact ID, and an Effort row with only the levels that model takes. Picking a model keeps the menu open; picking an effort closes it. The list scrolls; the Effort row stays in view |
 | History | A popover with this chat's earlier prompts, newest first, to put one back in the box, and what is scheduled or queued for this chat, each cancellable |
-| Box | `raised`, 20px corners, 1px `line-strong` border and a 5px outer ring of `panel`. 15px text, 16 to 20px padding, at least 128px tall in a chat and 160px in New chat. It grows to 40% of the window, then scrolls. The ring turns to `line` on focus; there is no blue outline |
+| Box | `raised`, 20px corners, one `line-strong` border that turns `mute` on focus. 15px text, growing to 40% of the window, then scrolling. While the agent works it glows |
 | Attachments | Inside the box, above the text. Images are 56px thumbnails with a round remove button on the corner; files are chips with name and size. Progress and errors show on the item |
 | Improve | A wand in the top right corner. It rewrites the draft with the utility model, keeps the meaning, and offers Undo. Disabled when the box is empty. Never sends by itself |
 | Completion | While typing at the end of the text, grey text offers the rest of an earlier prompt or template that starts the same way. Tab or Right accepts it. It is found on this PC; no model is called |
-| Actions | Plus opens attach files, attach folder, schedule, pair mode and the pinned skills with their preview. After a thin divider, toggles with a real effect: Plan first (this message only plans, nothing is edited), Goal, and Skills (opens the `/` list). An active toggle is filled and named |
-| Voice | Hands-free and Dictate sit left of Send |
-| Send | A 36px round `accent` button with an arrow. Absent while there is nothing to send, except in New chat, where it carries its label (Start, Queue, Plan parts). While the agent works and the box is empty it is Stop, a rounded square |
+| Actions | Plus opens attach files, attach folder, schedule, Skills, hands-free, pair mode and the pinned skills with their preview. After a thin divider, Plan first (this message only plans, nothing is edited) and Goal. Whatever else is on shows as a filled, named chip |
+| Voice | Dictate sits left of Send. Hands-free starts from plus and is stopped from its chip |
+| Send | A 36px round `accent` button with an arrow, dim while there is nothing to send. New chat shows its label (Start, Queue, Plan parts). While the agent works there is Stop, a rounded square |
 | Working | The box sits in a `panel` tray whose lower edge says what the agent is doing now, with elapsed time and a small spinner. The empty box says "Working on it. Type to steer." The shimmer on that text uses `mute` and `fg`, and stops with reduced motion |
 | Suggestions | Only in New chat and in a chat without messages: up to four plain text buttons from the user's templates, or four built in. One fills the box, replacing an untouched suggestion; it never sends |
-| Quiet line | Context use and limits, project and branch, access. Clicking opens the detail. It turns `warn` only near a limit |
+| Quiet line | Branch and where it runs, and access. Context and plan limits appear only near a limit, in words |
 
 At 960x600 the header chips truncate, the action names collapse to icons, suggestions wrap to one row that scrolls, and nothing leaves the window. Everything works with the keyboard, in reading order, with visible focus.
 
 ## Conversation
 
 - The column is at most 760px wide. Your messages are the soft bubble; replies are plain text on the page.
-- Consecutive tool calls fold into one line in plain words ("Edited 3 files, ran the tests"), which opens to the detail. Failures show without opening.
-- While it works, show one live line with the current step and elapsed time.
-- Tokens, cost and timings move to the turn's menu.
-- An approval, a question or a failed check is a clear block with its actions, never a line of log.
-- Keep review and Ship in the header. Offer Fix checks near the composer for a failure and Reply for a question.
+- How much it shows has three levels, switched with Ctrl+O or the chat menu: Just the answers, Steps (the default), Everything (thinking summaries when the agent sends them, commands and their output). The chat says which one is on.
+- Consecutive tool calls fold into one line in plain words ("Edited 3 files, ran tests"), which opens to the detail. A failure that stopped the agent shows without opening.
+- While it works, a live card at the end says what it is doing now and for how long.
+- A goal is one sentence in a strip above the prompt box. "Change" opens its limits in a popover.
+- A split is a card in the column that folds to one line.
+- Tokens, cost and timings show on hover.
+- An approval, a question, a failure or a failed check is one calm block above the prompt box, never over the text. Approvals are a plain question with one line on the consequence, Allow, Don't allow and Always allow. The exact command is one click away, and shown at once unless the case is a plain force push or publish.
 
 ## Mission control
 

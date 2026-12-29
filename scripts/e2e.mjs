@@ -835,14 +835,14 @@ await step("roles-opt-in", async () => {
     await waitFor("sidebar after reload", `return !!document.querySelector('aside')`, 15_000);
   }
 
-  // The profiles step left its workspace on Builder; "No role" in the footer clears it.
+  // The profiles step left its workspace on Builder; "No role" in the role chip's menu clears it, and the chip goes away.
   const planWs = (await invoke("list_workspaces")).find((w) => w.name.includes("PLAN_TEST.md"));
   if (!planWs) throw new Error("needs the full suite (the profiles step's workspace)");
   await selectWsInSidebar(planWs.name);
   await js(`document.querySelector('button[data-profile-trigger]').click()`);
   await waitFor("No role option", `return !!document.querySelector('button[data-profile=""]')`, 5000);
   await js(`document.querySelector('button[data-profile=""]').click()`);
-  await waitFor("footer shows No role", `return [...document.querySelectorAll('button[data-profile-trigger]')].some(b => b.innerText.includes('No role'))`, 5000);
+  await waitFor("role chip gone", `return !document.querySelector('button[data-profile-trigger]')`, 5000);
   const cleared = (await invoke("list_workspaces")).find((w) => w.id === planWs.id);
   if (cleared.profile) throw new Error(`profile not cleared: ${cleared.profile}`);
 });
@@ -910,7 +910,10 @@ await step("context-meter-and-compact", async () => {
   await selectWsInSidebar("memory test");
   await composerSend("Remember the secret word PINEAPPLE-7. Do not use tools. Reply with just: noted");
   await waitFor("first turn completed", `${turnEnds} >= 1`, 120_000);
+  // The meter lives in the composer's options; the quiet line only shows it when the context is nearly full.
+  const options = () => js(`document.querySelector('[data-chat-options][aria-expanded=false]')?.click()`);
   const meter = `return document.querySelector('[data-context-meter]')?.innerText ?? ''`;
+  await options();
   await waitFor("context meter shown", meter, 15_000);
   const pct = async () => Number((await js(meter)).match(/(\d+)%/)?.[1] ?? -1);
   const used = async () => (await invoke("workspace_usage", { id: ws.id })).contextTokens;
@@ -919,6 +922,7 @@ await step("context-meter-and-compact", async () => {
   await shot("17-context-meter");
 
   // Compact: the popover button sends /compact; the turn ends and the context shrinks or at least gets re-measured.
+  await options();
   await js(`document.querySelector('[data-context-meter]').click()`);
   await waitFor("context popover", `return !!document.querySelector('[data-context-popover]')`, 5000);
   const endsBefore = await js(turnEnds);
@@ -934,6 +938,7 @@ await step("context-meter-and-compact", async () => {
   // Explicit opt-out preserves the original clear-context path.
   await invoke("update_settings", { patch: { handoffBrief: false } });
   // New session: divider, and the agent no longer knows the word.
+  await options();
   await js(`document.querySelector('[data-context-meter]')?.click()`);
   await waitFor("context popover", `return !!document.querySelector('[data-context-popover]')`, 5000);
   await js(`document.querySelector('[data-new-session]').click()`);
@@ -1699,6 +1704,7 @@ await step("resume-after-restart", async () => {
 // Standalone: node scripts/e2e.mjs open-in-editor (renders only; never launches an editor).
 await step("open-in-editor", async () => {
   await newWorkspace({ agent: "claude", model: "haiku", prompt: "" });
+  await js(`document.querySelector('[aria-label="Workspace actions"][aria-expanded=false]')?.click()`);
   await waitFor("Open in editor button", `return !!document.querySelector('button[aria-label="Open in editor"]')`, 10_000);
   const editors = await invoke("list_editors");
   if (!Array.isArray(editors)) throw new Error("list_editors did not return an array");
@@ -1713,6 +1719,7 @@ await step("code-live", async () => {
   const filename = "COUNT.txt";
   fs.writeFileSync(path.join(ws.path, filename), "Before streaming\n");
   try {
+    await js(`document.querySelector('[aria-label="Workspace actions"][aria-expanded=false]')?.click()`);
     await js(`document.querySelector('button[title^="Open in Code"]').click()`);
     await waitFor("linked Code root", `return !!document.querySelector('[data-code-view] [aria-label="Editor mode"]')`, 10000);
     await waitFor("live fixture", `return !!document.getElementById('file-${filename}')`, 10000);
@@ -1765,6 +1772,7 @@ await step("diff-comments", async () => {
   const filename = "REVIEW.txt";
   fs.writeFileSync(path.join(ws.path, filename), "alpha\nbeta\ngamma\n");
   try {
+    await js(`document.querySelector('[aria-label="Workspace actions"][aria-expanded=false]')?.click()`);
     await js(`document.querySelector('button[title^="Open in Code"]').click()`);
     await waitFor("linked Code root", `return !!document.querySelector('[data-code-view] [aria-label="Editor mode"]')`, 10000);
     await waitFor("fixture file", `return !!document.getElementById('file-${filename}')`, 10000);
@@ -2077,6 +2085,7 @@ await step("voice", async () => {
   // Hands-free: hears the recording once, sends it, reads the reply back.
   const users = `return document.querySelectorAll('[data-user-message]').length`;
   const sent = await js(users);
+  await js(`document.querySelector('[data-composer-more][aria-expanded=false]')?.click()`);
   await js(`document.querySelector('button[aria-label="Hands-free"]').click()`);
   await waitFor("hands-free sent", `${users} > ${sent}`, 60_000);
   await waitFor("reply read back", `return /Speaking/.test(document.querySelector('[data-hands-free]')?.innerText ?? '')`, 240_000);

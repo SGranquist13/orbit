@@ -10,6 +10,7 @@ Track active agents in Mission control, start tasks from New chat and decide wha
 - Ship panel: it says whether the pull request is ready, shows the next step as the main button and keeps Address comments, Push updates and Open on GitHub in a menu.
 - Code: the agent activity list and turn history stay closed until you press Activity or History.
 - A first launch now opens a welcome, a short tour and one setup page, with a sample project to try. New chat picks the agent in the model menu and the role in its options, and Search shows only recent chats and likely commands until you type.
+- Chats: Ctrl+O sets how much a chat shows, up to the agent's thinking summaries and command output; the sidebar groups chats under Needs you, Working and Recent; approvals are plain questions; and the chat menu says which PC, branch and remote a chat runs on.
 - New look across the app: simpler screens, plain wording, one calm style for questions, failures and results, no yellow, and the agents' own logos.
 - Costs of Claude chats count each turn once. They added up Claude's running session total, so longer chats looked far more expensive than they were. Costs recorded before this update stay as they were.
 - The limit warning under the prompt box names the plan and window it means ("Claude weekly limit 89%") and only covers the agent this chat uses.

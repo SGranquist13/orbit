@@ -101,7 +101,8 @@ export default function App() {
   if (pending == null) return <div role="status" className="grid h-full place-items-center text-dim">Loading settings…<ErrorToast /></div>;
   return (
     <div className="flex h-full">
-      {!focusMode && <ErrorBoundary name="The sidebar"><Sidebar /></ErrorBoundary>}
+      {/* Settings has a list of its own; two side by side is one too many. */}
+      {!focusMode && (view !== "settings" || newOpen) && <ErrorBoundary name="The sidebar"><Sidebar /></ErrorBoundary>}
       {(codeLoaded || view === "code") && (
         <div className={view === "code" && !newOpen ? "flex min-w-0 flex-1" : "hidden"}>
           <Lazy name="Code"><CodeView /></Lazy>

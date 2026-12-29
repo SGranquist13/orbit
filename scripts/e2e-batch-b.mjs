@@ -52,6 +52,7 @@ export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
   };
   const openCode = async (ws, filename) => {
     await selectWsInSidebar(ws.name);
+    await js(`document.querySelector('[aria-label="Workspace actions"][aria-expanded=false]')?.click()`);
     await js(`document.querySelector('button[title^="Open in Code"]').click()`);
     await waitFor('linked Code root', `return !!document.querySelector('[data-code-view] [aria-label="Editor mode"]')`, 10_000);
     await waitFor('fixture in explorer', `return !!document.getElementById(${q('file-' + filename)})`, 10_000);
@@ -78,6 +79,8 @@ export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
   };
   const startGoal = async (objective, check, turns) => {
     await js(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Goal').click()`);
+    // The limits sit behind "Change" in the goal's one-sentence strip.
+    await js(`[...document.querySelectorAll('[data-goal-draft] button')].find(b => b.textContent.trim() === 'Change').click()`);
     for (const [label, control, value] of [['Acceptance checks', 'textarea', check], ['Max turns', 'input', String(turns)]]) {
       await js(`[...document.querySelectorAll('label')].find(l => l.textContent.startsWith(${q(label)})).querySelector('${control}').focus()`);
       await key('a', { ctrl: true }); await type(value);

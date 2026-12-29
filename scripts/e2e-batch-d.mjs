@@ -301,7 +301,9 @@ export async function batchD({ h, mkWs, selectWsInSidebar, withSettings, openSet
       if (!onDisk) throw new Error("REMOTE.txt should exist inside the fake remote root");
       await waitFor("target badge on the sidebar row", `return !!([...document.querySelectorAll('aside li button')].find(b => b.innerText.includes(${q(workspaceName)}))?.querySelector('[data-target-badge]'))`, 10_000);
       await selectWsInSidebar(workspaceName);
-      await waitFor("Code button disabled with a note", `return !!document.querySelector('header button[disabled][title="Not available for remote workspaces yet"]')`, 10_000);
+      await js(`document.querySelector('[aria-label="Workspace actions"][aria-expanded=false]')?.click()`);
+      await waitFor("Code action disabled with a note", `return !!document.querySelector('[role=menuitem][disabled][title="Not available for remote workspaces yet"]')`, 10_000);
+      await js(`document.querySelector('[aria-label="Workspace actions"][aria-expanded=true]')?.click()`);
       await h.shot(`remote-${targetInput.kind}-fake`);
       await onWorkspace?.(ws);
       await invoke("archive_workspace", { id: ws.id, removeWorktree: true, force: true });

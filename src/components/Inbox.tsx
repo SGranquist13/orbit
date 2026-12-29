@@ -1,4 +1,5 @@
 import { sendReply } from "../lib/reply";
+import { approvalText } from "../lib/chatText";
 import { Library } from "./Library";
 import { DigestInboxItem } from "./WeeklyDigest";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -276,20 +277,10 @@ export function Inbox() {
   );
 }
 
-/** An approval as a question. One function, so it can be joined with the chat's wording. */
-function approvalAsk(a: Approval): string {
-  if (a.kind === "write") return a.rule === "outsideWorktree" ? "Can I change files outside the project folder?" : "Can I change this file?";
-  if (a.kind === "tool") return `Can I use ${a.summary}?`;
-  if (a.rule === "gitForce") return "Can I run a command that can throw work away?";
-  if (a.rule === "network") return "Can I use the internet?";
-  if (a.rule === "outsideWorktree") return "Can I change something outside the project folder?";
-  return "Can I run this command?";
-}
-
 /** One plain sentence for what happened or what is asked. */
 function sentence(row: Row, approval: Approval | undefined, bugs: number | undefined): string {
   const { ws, summary, reason } = row;
-  if (approval) return approvalAsk(approval);
+  if (approval) return approvalText(approval).title;
   const said = (summary?.lastAssistantText ?? "").replace(/\s+/g, " ").trim();
   const then = (start: string, more: string) => more ? `${start} ${more}` : start;
   switch (reason) {

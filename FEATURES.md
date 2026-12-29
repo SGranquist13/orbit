@@ -35,11 +35,11 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Project trust: a newly added repository runs nothing until you trust it | ✅ | Asked when adding; New chat and Settings > Repositories change it. Existing projects stay trusted. |
 | Create a workspace without a task | 🧪 | Empty prompt = **Create** (idle worktree, composer focused); optional name |
 | Open a workspace in VS Code, Cursor, Zed, Windsurf or JetBrains | 🧪 | Header button and palette; pick the editor in Settings > Editor |
-| Per-repo setup and run scripts; `.env` and other ignored files are copied into new worktrees | 🧪 | Settings > Git > Worktree setup. The first message waits for setup; Run / Stop dev server in the chat header |
+| Per-repo setup and run scripts; `.env` and other ignored files are copied into new worktrees | 🧪 | Settings > Git > Worktree setup. The first message waits for setup; Run / Stop dev server in the chat menu |
 | Many workspaces running in parallel, Claude and Codex side by side | ✅ | |
 | Best of N: run one prompt as 2-4 attempts (different agents or models) and keep the best | 🧪 | Compare view with checks, diff size, cost and time per attempt; keep one, the rest are archived |
 | **Agent Toolbox**: plan a task, approve the plan, then implement, test and review it in its own worktree within the limits you set | 🧪 | Sidebar, palette or `/toolbox` in a chat. Built-in templates, a stage editor and YAML import and export. Nothing changes before you approve. |
-| Sidebar with Pinned, Recents and Projects | 🧪 | Switch between Recents and Projects. Right-click a workspace to pin it. Ctrl+B collapses the sidebar. |
+| Sidebar with Needs you, Working, Recent and Projects | 🧪 | Pinned chats lead their group. Right-click a workspace to pin it. Ctrl+B collapses the sidebar. |
 | Inbox → Library | 🧪 | Search finished and archived work by project, name, branch or agent and restore archived workspaces. |
 | Rename a workspace; right-click menu (rename, reveal in Explorer, archive) | 🧪 | |
 | Unread marker when a background workspace finishes | ✅ | |
@@ -73,10 +73,11 @@ What Orbit does today and where it's heading. For how features were designed, an
 | **Images and file attachments**: paste, drop or attach images and files; images go to the agent natively, files as paths it reads with its own tools | ✅ | Thumbnails, file chips and a lightbox in the chat |
 | **Voice**: dictate into the chat (mic button or hold Ctrl+Shift+Space), a hands-free mode that listens, sends and reads replies back as the agent writes them (talk over it to interrupt), a natural read-aloud voice, and an optional tidy-up into a clean prompt | 🧪 | Speech recognition (Whisper) and the natural voice (Kokoro) run on your computer; a one-time setup downloads both. Windows voices are the fallback |
 | Images from the agent (a screenshot it reads, Codex image view / generation, markdown images) shown in the chat | 🧪 | |
-| **Agent plan**: the agent's own todo list pinned above the chat with live progress (Claude TodoWrite, Codex plan updates), and a progress count in the sidebar | 🧪 | |
+| **Agent plan**: the agent's own todo list at the end of the chat with live progress (Claude TodoWrite, Codex plan updates), and a progress count in the sidebar | 🧪 | |
 | Steer Codex mid-turn; Claude queues messages sent mid-turn | ✅ | |
 | Choose a different model or effort for the next turn | 🧪 | Use the model chip in the prompt box when the agent is idle; "Other model…" takes an exact ID |
 | Prompt box | 🧪 | Model and role above the box, session settings and history beside them. **+** holds attachments, scheduling, pair mode and pinned skills; Goal and Skills sit next to it |
+| **How much to show**: just the answers, steps, or everything including thinking summaries and command output (Ctrl+O or the chat menu) | 🧪 | Thinking appears only when the agent sends a summary; not verified against the live APIs |
 | **Plan first**: one message runs read-only, so the agent plans and edits no files. With Codex, MCP servers from your own Codex settings still load and are not limited | 🧪 | The lightbulb in the prompt box |
 | Improve a draft with the utility model, with Undo | 🧪 | The wand. Choose its model, or turn it off, under Settings > Models |
 | Grey completion from your earlier prompts in the project and your templates | 🧪 | Tab or Right accepts it. No model is called |
@@ -180,7 +181,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Manual mode: edit by hand; agent changes never overwrite unsaved work silently | 🧪 | Reload · Keep mine · Compare |
 | Comment on diff lines (the + in the gutter, Shift-click for a range) and send them all to the agent as one message | 🧪 | Review bar under the diff, count in the chat composer |
 | Ask about a selection (Ctrl+I) | ✅ | Sends the lines + your question to the workspace's agent |
-| Open in Code from the chat header, Ship panel and palette | ✅ | |
+| Open in Code from the chat menu, Ship panel and palette | ✅ | |
 | Settings > Editor: font size, tabs, word wrap, autosave, follow the agent, terminal shell | 🧪 | |
 | Time travel: step through a workspace's turns and see each file as it was after that turn | 🧪 | "History" beside the file tabs opens a scrubber above the editor |
 
