@@ -128,7 +128,7 @@ VS Code keybindings throughout, including the editor and `Ctrl+K` chords.
 | Shortcut | Action | Shortcut | Action |
 |---|---|---|---|
 | `Ctrl+Shift+P` / `F1` | Command palette | `Ctrl+Shift+G` | Ship panel |
-| `Ctrl+N` | New chat | `Ctrl+1…9` | Jump to workspace |
+| `Ctrl+N` | New chat | `Ctrl+1…9` | Go to chat |
 | `Alt+1` | Inbox | `Alt+2` | Code view |
 | `Alt+3` | Routines | `Alt+5` | Issues |
 | `Alt+4` | Mission control | `Alt+8` | Board |

@@ -44,7 +44,7 @@ export function ChatMenu({ ws, running, onClose }: { ws: Workspace; running: boo
         <h2 className="mb-1 text-[12px] text-mute">Where this runs</h2>
         <div className={info} data-target-badge={ws.targetId ? place : undefined}><Place className={icon} /><span className="truncate">{place}</span></div>
         <div className={info} title={ws.path}><GitBranch className={icon} /><span className="min-w-0 truncate">{ws.branch}</span></div>
-        {remote && <button role="menuitem" className={cn(info, "rounded hover:text-fg")} title="Open the repository in your browser" onClick={close(() => void openLink(`https://${remote}`))}><Globe className={icon} /><span className="min-w-0 truncate">{remote}</span></button>}
+        {remote && <button role="menuitem" className={cn(info, "rounded hover:text-fg")} title="Open the project in your browser" onClick={close(() => void openLink(`https://${remote}`))}><Globe className={icon} /><span className="min-w-0 truncate">{remote}</span></button>}
         {ws.issueNumber != null && <button role="menuitem" className={cn(info, "rounded")} title="Open the linked issue on GitHub" onClick={close(() => void api.issueUrl(ws.id).then(openLink).catch(fail))}><CircleDot className={icon} />Issue #{ws.issueNumber}</button>}
         {ws.linearIssue && <button role="menuitem" data-linear-chip={ws.linearIssue} className={cn(info, "rounded")} title="Open the linked issue in Linear" onClick={close(() => void api.linearIssueUrl(ws.id).then(openLink).catch(fail))}><CircleDot className={icon} />{ws.linearIssue}</button>}
       </section>

@@ -65,7 +65,7 @@ export function ScheduleButton({ ws, text, onScheduled }: { ws: Workspace; text:
             <WhenControl schedule={schedule} onChange={setSchedule} />
             <SchedulePreview schedule={schedule} />
             <p className="text-[11.5px] leading-relaxed text-mute">
-              {isToolboxCommand(text) ? "Toolbox commands can’t be scheduled. Send it now instead." : text.trim() ? "It will run in this workspace." : "Write the message in the box first."}
+              {isToolboxCommand(text) ? "Toolbox commands can’t be scheduled. Send it now instead." : text.trim() ? "It will run in this chat." : "Write the message in the box first."}
             </p>
             <div className="flex items-center gap-2">
               <Button variant="primary" disabled={!text.trim() || busy || isToolboxCommand(text)} onClick={() => void confirm()}>

@@ -407,7 +407,7 @@ export function NewWorkspace() {
       // No prompt = set the workspace up first: the worktree exists, the agent starts with your first message.
       const ws = await api.createWorkspace({
         repoId,
-        name: name.trim() || chatTitle(prompt) || "New workspace",
+        name: name.trim() || chatTitle(prompt) || "New chat",
         agent,
         model: model || null,
         effort,
@@ -430,7 +430,7 @@ export function NewWorkspace() {
       useApp.getState().select(ws.id);
       close();
       created();
-      if (unsent) useApp.getState().setError(actionFailure("Workspace created, but the task didn’t start.", unsent.failed,
+      if (unsent) useApp.getState().setError(actionFailure("Chat created, but the task didn’t start.", unsent.failed,
         "Your task is in the chat box." + (withImage ? " Attach the image again before sending." : " Check the conversation before sending it.") + (planning ? " Turn on Plan first again if you only want a plan." : "")));
     } catch (e) {
       useApp.getState().setError(String(e));

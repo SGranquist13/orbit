@@ -87,7 +87,7 @@ export function SimplifyPanel({ ws }: { ws: Workspace }) {
         <div className="space-y-3 px-4 py-5">
           <p className="flex items-center gap-2 text-[16px] font-semibold text-fg"><WorkingMark /> Finding simplifications…</p>
           <p className="text-[11.5px] leading-relaxed text-mute">
-            A read-only pass over this workspace's changes. Nothing is edited until you apply.
+            A read-only pass over this chat's changes. Nothing is edited until you apply.
           </p>
           <Button variant="outline" onClick={() => void useApp.getState().simplifyCancel(ws.id)}>
             Cancel
@@ -102,7 +102,7 @@ export function SimplifyPanel({ ws }: { ws: Workspace }) {
               <p className="text-[16px] font-semibold text-fg">Nothing to simplify</p>
               <p className="text-[12px] leading-relaxed text-mute">
                 {st.scopeFiles === 0
-                  ? "This workspace has no changed source files to look at."
+                  ? "This chat has no changed source files to look at."
                   : `The ${st.scopeFiles} changed ${st.scopeFiles === 1 ? "file looks" : "files look"} clean already.`}
               </p>
               <Button variant="outline" disabled={running} onClick={() => void useApp.getState().simplifyFind(ws.id)}>
@@ -149,7 +149,7 @@ function Intro({ ws, st, running }: { ws: Workspace; st: SimplifyState; running:
     <div className="space-y-3 px-4 py-5">
       <p className="text-[16px] font-semibold text-fg">Make the changes simpler</p>
       <p className="text-[13px] leading-relaxed text-dim">
-        Claude reads this workspace's changes without editing and lists what could be simpler. You pick what to apply.
+        Claude reads this chat's changes without editing and lists what could be simpler. You pick what to apply.
       </p>
       <p className="text-[12px] leading-relaxed text-mute">
         Each pick is checked and committed, or put back. Edits that touch tests are always put back.

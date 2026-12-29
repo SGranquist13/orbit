@@ -87,7 +87,7 @@ export function PreviewPanel({ ws }: { ws: Workspace }) {
       </div>
     </> : <div className="space-y-3 px-4 py-6 text-[13px] text-mute">
       <p className="text-[16px] font-semibold text-fg">See your app here</p>
-      <p>Run this workspace's app to see it beside the chat.</p>
+      <p>Run this chat's app to see it beside the chat.</p>
       {hasScript === null ? <p>Checking run script...</p> : hasScript ? <Button variant="primary" disabled={starting} onClick={() => {
         setStarting(true); setError("");
         void startDevServer(ws.id, setError).finally(() => setStarting(false));

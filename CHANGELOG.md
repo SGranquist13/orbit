@@ -5,6 +5,7 @@
 Track active agents in Mission control, start tasks from New chat and decide what agents can do before the first run.
 
 - Every page has the same header and one centred column, so titles and cards line up. Mission control rows use the same status dots as the rest of the app, Toolbox chats show as working, and a few cut-off or wordy spots are fixed.
+- Easier to read: Settings is laid out like other pages, menus line up with their buttons, fields and notices share one style, long chat titles end on a whole word, and the palette and shortcuts say chat.
 - Dialogs keep their intended width; Report a problem no longer fills the window.
 - Inbox cards open with More instead of when the pointer passes over them, so nothing moves under a click.
 - An approval always shows the whole command, however long or padded; the palette opens a pending approval instead of allowing it unseen.

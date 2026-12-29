@@ -32,7 +32,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | One git worktree + branch per task | ✅ | Agents never touch your main checkout |
 | **New chat** | 🧪 | Ctrl+N, then choose a project and agent. Open Options for the model, Split into parts and Start from issue. Ctrl+Enter submits. |
 | First project setup | 🧪 | A welcome and short tour, then one page to check Git and the agent CLIs, choose an access level and open a folder or a sample project. Replay it from Settings > About or Search. Existing users retain their settings. |
-| Project trust: a newly added repository runs nothing until you trust it | ✅ | Asked when adding; New chat and Settings > Repositories change it. Existing projects stay trusted. |
+| Project trust: a newly added repository runs nothing until you trust it | ✅ | Asked when adding; New chat and Settings > Project setup change it. Existing projects stay trusted. |
 | Create a workspace without a task | 🧪 | Empty prompt = **Create** (idle worktree, composer focused); optional name |
 | Open a workspace in VS Code, Cursor, Zed, Windsurf or JetBrains | 🧪 | Header button and palette; pick the editor in Settings > Editor |
 | Per-repo setup and run scripts; `.env` and other ignored files are copied into new worktrees | 🧪 | Settings > Git > Worktree setup. The first message waits for setup; Run / Stop dev server in the chat menu |
@@ -61,7 +61,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Conflict forecast: which live workspaces will really conflict, on which files, and a suggested merge order | 🧪 | Inbox All tab; uses `git merge-tree` |
 | Start a workspace after another one merges or finishes | 🧪 | New chat → Options → Start after |
 | Live preview of the worktree's app beside the chat, with a screenshot after each turn | 🧪 | Ctrl+K P; needs a run script (Settings > Repos) |
-| Search all transcripts, including archived workspaces | 🧪 | `?` in the palette or Ctrl+K Ctrl+F |
+| Search all chats, including archived ones | 🧪 | `?` in the palette or Ctrl+K Ctrl+F |
 | Paste a stack trace or screenshot to start a Debugger, with the repo guessed | 🧪 | Palette "Debug from clipboard" |
 
 ## Agents & chat
@@ -249,5 +249,5 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Outcomes: merge rate, turns and cost per merged PR by agent, model and role | 🧪 | Settings > Usage > Outcomes |
 | "Why did this run go wrong?" postmortem, with lessons saved to repo memory | 🧪 | Palette |
 | Weekly digest in the inbox: what merged, what's stuck, where tokens went | 🧪 | Off by default |
-| Share a run as one self-contained HTML file, with secrets and home paths redacted | 🧪 | Palette "Share run as HTML" |
+| Share a run as one self-contained HTML file, with secrets and home paths redacted | 🧪 | Palette "Share chat as HTML" |
 | Orbit as a local MCP server: other Claude sessions can list workspaces and send messages | 🧪 | Off by default; localhost only, token-protected |

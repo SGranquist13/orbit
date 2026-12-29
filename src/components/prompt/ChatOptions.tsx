@@ -19,7 +19,7 @@ export function ChatOptions({ ws, running, access }: { ws: Workspace; running: b
       <RoundIcon data-chat-options label="Session settings" aria-expanded={open} onClick={() => setOpen(!open)}><SlidersHorizontal className="size-4" /></RoundIcon>
       {open && <>
         <div className="fixed inset-0 z-20" onMouseDown={() => setOpen(false)} />
-        <Popover aria-label="Chat options" onDismiss={() => setOpen(false)} className="absolute bottom-full right-0 z-30 mb-2 max-h-[55vh] w-[320px] overflow-y-auto rounded-[14px] bg-raised p-2 shadow-pop">
+        <Popover aria-label="Chat options" onDismiss={() => setOpen(false)} className="absolute bottom-full right-0 z-30 mb-2 max-h-[70vh] w-[320px] overflow-y-auto rounded-[14px] bg-raised p-2 shadow-pop">
           <div className="px-2.5 pb-1 pt-1 text-[12px] text-mute">Role{none && ": none"}</div>
           <RoleList ws={ws} running={running} onPick={() => setOpen(false)} />
           <div className="mt-2 border-t border-line pt-2">

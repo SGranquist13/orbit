@@ -105,7 +105,7 @@ export function ChatNotices({ ws, blocks, running }: { ws: Workspace; blocks: Bl
       )}
       {!running && !question && !pendingApproval && finished && <FailingChecks ws={ws} />}
       {pending.some((p) => !dismissed.includes(p.id)) && (
-        <div className="flex items-center gap-3 pl-4 text-[13px] text-mute">
+        <div className="flex items-center gap-3 pl-4 pr-2 text-[13px] text-mute">
           <Brain className="size-[18px] shrink-0" />
           <span className="mr-auto">{pending.length} memory {pending.length === 1 ? "suggestion" : "suggestions"}</span>
           <Button onClick={() => { useMemory.getState().selectScope(ws.repoId); useApp.getState().setView("memory"); }}>Review</Button>

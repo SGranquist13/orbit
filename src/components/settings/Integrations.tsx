@@ -97,7 +97,7 @@ function RepoMap() {
     <div className="w-full space-y-1.5" data-linear-map>
       {Object.entries(map).map(([k, r]) => (
         <div key={k} className="flex items-center gap-2 text-[12px]">
-          <span className="w-[160px] truncate font-medium">{k}</span>
+          <span className="w-[220px] truncate font-medium">{k}</span>
           <span className="text-mute">goes to</span>
           <span className="min-w-0 flex-1 truncate font-medium">{repos.find((x) => x.id === r || x.name.toLowerCase() === r.toLowerCase())?.name ?? `${r} (not added)`}</span>
           <button
@@ -114,7 +114,7 @@ function RepoMap() {
         </div>
       ))}
       <div className="flex items-center gap-2">
-        <TextInput label="Linear team key or project" value={key} onDraft={setKey} onCommit={setKey} placeholder="Team key or project, e.g. ENG" className="w-[160px]" />
+        <TextInput label="Linear team key or project" value={key} onDraft={setKey} onCommit={setKey} placeholder="Team key or project, e.g. ENG" className="w-[220px]" />
         <Select
           label="Orbit repository"
           value={repo || repos[0]?.name || ""}
