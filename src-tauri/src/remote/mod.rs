@@ -98,7 +98,7 @@ pub fn on_approval(state: &AppState, ws: &Workspace) {
 fn push_report(state: &AppState) -> push::Report {
     let store = DeviceStore(state.clone());
     Arc::new(move |id: &str, token: &str, result| {
-        bridge().hub.mutate_devices(&store, |list| push::record(list, id, token, &result, server::now_ms()));
+        let _ = bridge().hub.mutate_devices(&store, |list| push::record(list, id, token, &result, server::now_ms()));
     })
 }
 
@@ -109,10 +109,9 @@ fn load_devices(state: &AppState) -> Vec<Device> {
     raw.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
-fn save_devices(state: &AppState, devices: &[Device]) {
-    if let Ok(s) = serde_json::to_string(devices) {
-        let _ = state.db().set_setting(DEVICES_KEY, &s);
-    }
+fn save_devices(state: &AppState, devices: &[Device]) -> Result<(), String> {
+    let s = serde_json::to_string(devices).map_err(|e| e.to_string())?;
+    state.db().set_setting(DEVICES_KEY, &s).map_err(|e| e.to_string())
 }
 
 fn orbit_keypair(state: &AppState) -> CmdResult<Keypair> {
@@ -198,8 +197,8 @@ impl Backend for OrbitBackend {
         load_devices(&self.state)
     }
 
-    fn save_devices(&self, devices: &[Device]) {
-        save_devices(&self.state, devices);
+    fn save_devices(&self, devices: &[Device]) -> Result<(), String> {
+        save_devices(&self.state, devices)
     }
 }
 
@@ -213,8 +212,8 @@ impl Backend for DeviceStore {
     fn devices(&self) -> Vec<Device> {
         load_devices(&self.0)
     }
-    fn save_devices(&self, devices: &[Device]) {
-        save_devices(&self.0, devices);
+    fn save_devices(&self, devices: &[Device]) -> Result<(), String> {
+        save_devices(&self.0, devices)
     }
 }
 
@@ -349,7 +348,8 @@ pub fn remote_devices(state: State<AppState>) -> Vec<Device> {
 pub fn remote_revoke(state: State<AppState>, id: String) -> CmdResult<()> {
     let hub = &bridge().hub;
     // Same read-modify-write path the server uses, so a concurrent auth cannot resurrect the record.
-    hub.mutate_devices(&DeviceStore(state.inner().clone()), |list| list.retain(|d| d.id != id));
+    // Checked below by reading the list back.
+    let _ = hub.mutate_devices(&DeviceStore(state.inner().clone()), |list| list.retain(|d| d.id != id));
     hub.revoke(&id);
     if load_devices(&state).iter().any(|d| d.id == id) {
         return Err("Couldn't remove the phone: the change wasn't saved, so it can reconnect. Turn off Allow phone connections, free disk space, then revoke it again.".into());

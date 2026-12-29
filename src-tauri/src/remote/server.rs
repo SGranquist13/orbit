@@ -48,7 +48,7 @@ pub trait Backend: Send + Sync + 'static {
     /// Runs one allowlisted RPC (everything except `registerPush`, which the server handles itself).
     fn rpc(&self, method: &str, params: Value) -> Result<Value, String>;
     fn devices(&self) -> Vec<Device>;
-    fn save_devices(&self, devices: &[Device]);
+    fn save_devices(&self, devices: &[Device]) -> Result<(), String>;
 }
 
 struct Pairing {
@@ -125,12 +125,13 @@ impl Hub {
     }
 
     /// Read-modify-write on the persisted device list, serialized across connections.
-    pub fn mutate_devices<R>(&self, backend: &dyn Backend, f: impl FnOnce(&mut Vec<Device>) -> R) -> R {
+    /// The second value says whether the change was saved.
+    pub fn mutate_devices<R>(&self, backend: &dyn Backend, f: impl FnOnce(&mut Vec<Device>) -> R) -> (R, Result<(), String>) {
         let _g = crate::relock(&self.devices_lock);
         let mut list = backend.devices();
         let r = f(&mut list);
-        backend.save_devices(&list);
-        r
+        let saved = backend.save_devices(&list);
+        (r, saved)
     }
 }
 
@@ -360,7 +361,7 @@ fn register_push(backend: &dyn Backend, hub: &Hub, device_id: &str, params: &Val
         Some(Value::String(_)) | Some(Value::Null) | None => None,
         _ => return Err("token must be a string or null".into()),
     };
-    let found = hub.mutate_devices(backend, |list| match list.iter_mut().find(|d| d.id == device_id) {
+    let (found, saved) = hub.mutate_devices(backend, |list| match list.iter_mut().find(|d| d.id == device_id) {
         Some(d) => {
             // A new token (or none) makes an old failure moot; the same one does not.
             if d.push_token != token {
@@ -372,7 +373,7 @@ fn register_push(backend: &dyn Backend, hub: &Hub, device_id: &str, params: &Val
         None => false,
     });
     if found {
-        Ok(Value::Null)
+        saved.map(|()| Value::Null)
     } else {
         Err("unknown device".into())
     }
@@ -415,7 +416,7 @@ async fn handshake(ws: &mut Ws, cfg: &ServerConfig, backend: &dyn Backend, hub: 
         hub.take_pairing(code).map_err(|c| (c, if c == "code_expired" { "pairing code expired" } else { "unknown pairing code" }.to_string()))?;
         let name: String = body.get("name").and_then(Value::as_str).unwrap_or("Phone").trim().chars().take(64).collect();
         let name = if name.is_empty() { "Phone".to_string() } else { name };
-        let device = hub.mutate_devices(backend, |list| {
+        let (device, saved) = hub.mutate_devices(backend, |list| {
             // Re-pairing the same phone keeps one record (and its id).
             let id = list
                 .iter()
@@ -427,9 +428,12 @@ async fn handshake(ws: &mut Ws, cfg: &ServerConfig, backend: &dyn Backend, hub: 
             list.push(device.clone());
             device
         });
+        // An unsaved phone would be unknown on its next connection, so say so now.
+        saved.map_err(|_| ("protocol", "Orbit couldn't save this pairing. Free up disk space, then pair again with a new code.".to_string()))?;
         Ok(Authed { device, peer })
     } else {
-        let device = hub.mutate_devices(backend, |list| {
+        // A failed save only loses the "last seen" time.
+        let (device, _) = hub.mutate_devices(backend, |list| {
             list.iter_mut().find(|d| d.public_key == pk_b64).map(|d| {
                 d.last_seen_at = now;
                 d.clone()
@@ -450,6 +454,7 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         devices: Mutex<Vec<Device>>,
+        full_disk: std::sync::atomic::AtomicBool,
     }
     impl Backend for Fake {
         fn rpc(&self, method: &str, params: Value) -> Result<Value, String> {
@@ -462,8 +467,12 @@ mod tests {
         fn devices(&self) -> Vec<Device> {
             self.devices.lock().unwrap().clone()
         }
-        fn save_devices(&self, d: &[Device]) {
+        fn save_devices(&self, d: &[Device]) -> Result<(), String> {
+            if self.full_disk.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err("disk full".into());
+            }
             *self.devices.lock().unwrap() = d.to_vec();
+            Ok(())
         }
     }
 
@@ -629,12 +638,22 @@ mod tests {
         let failed = Device { id: "d".into(), name: "n".into(), public_key: "pk".into(), push_token: Some("a".into()),
             paired_at: 0, last_seen_at: 0, push_error: Some(PushError { at: 1, message: "m".into() }) };
         let backend = Fake::default();
-        backend.save_devices(&[failed]);
+        backend.save_devices(&[failed]).unwrap();
         let hub = Hub::new();
         register_push(&backend, &hub, "d", &json!({ "token": "a" })).unwrap();
         assert!(backend.devices()[0].push_error.is_some());
         register_push(&backend, &hub, "d", &json!({ "token": "b" })).unwrap();
         assert!(backend.devices()[0].push_error.is_none());
+    }
+
+    #[tokio::test]
+    async fn pairing_that_cannot_be_saved_is_refused() {
+        let r = rig().await;
+        r.backend.full_disk.store(true, std::sync::atomic::Ordering::Relaxed);
+        let (code, _) = r.hub.new_pairing();
+        let e = attempt(&r, &Keypair::generate(), |d, o, c| pair_msg(d, o, &code, c)).await;
+        assert_err(&e, "protocol");
+        assert!(r.backend.devices().is_empty());
     }
 
     #[tokio::test]
@@ -808,8 +827,9 @@ mod tests {
             fn devices(&self) -> Vec<Device> {
                 self.devices.lock().unwrap().clone()
             }
-            fn save_devices(&self, d: &[Device]) {
+            fn save_devices(&self, d: &[Device]) -> Result<(), String> {
                 *self.devices.lock().unwrap() = d.to_vec();
+                Ok(())
             }
         }
         let hub = Arc::new(Hub::new());
