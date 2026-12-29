@@ -3,7 +3,7 @@ import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from "rea
 import { toolboxApi, type AgentKind, type RunState } from "../../lib/ipc";
 import { isTauri } from "../../lib/env";
 import { errorDetail } from "../../lib/actionErrors";
-import { modelLabelFor, modelsFor } from "../../lib/settings";
+import { ModelMenu } from "../ModelMenu";
 import { stateLabel, stateTone } from "../../lib/toolbox/view";
 import { useApp } from "../../stores/app";
 import { usePrReview } from "../../stores/prReview";
@@ -68,29 +68,25 @@ export function ConnectedApps({ checked, onChange }: { checked: boolean; onChang
   );
 }
 
-export function AgentModel({ label, agent, model, onChange, inherit }: { label: string; agent: AgentKind | null; model: string | null; onChange: (agent: AgentKind | null, model: string | null) => void; inherit?: string }) {
-  const settings = useApp((s) => s.settings);
-  const lists = useApp((s) => s.agentModels);
-  const models = agent ? [...new Set(["", ...modelsFor(agent, settings, lists), model ?? ""])] : [];
+export function AgentModel({ label, agent, model, effort, onChange, inherit }: { label: string; agent: AgentKind | null; model: string | null; effort?: string | null; onChange: (agent: AgentKind | null, model: string | null, effort: string | null) => void; inherit?: string }) {
   return (
     <div className="flex flex-wrap gap-2">
       <label className="min-w-[150px] flex-1 space-y-1">
         <span className="block text-[12px] font-medium text-dim">{label} agent</span>
-        <select className={input} value={agent ?? ""} onChange={(e) => onChange((e.target.value || null) as AgentKind | null, null)}>
+        <select className={input} value={agent ?? ""} onChange={(e) => onChange((e.target.value || null) as AgentKind | null, null, null)}>
           {inherit && <option value="">{inherit}</option>}
           {(["claude", "codex"] as const).map((a) => <option key={a} value={a}>{agentLabel[a]}</option>)}
         </select>
       </label>
-      <label className="min-w-[150px] flex-1 space-y-1">
+      <div className="min-w-[150px] flex-1 space-y-1">
         <span className="block text-[12px] font-medium text-dim">{label} model</span>
         {agent ? (
-          <select className={input} value={model ?? ""} onChange={(e) => onChange(agent, e.target.value || null)}>
-            {models.map((m) => <option key={m} value={m}>{m ? modelLabelFor(agent, m, lists) : "The agent's default"}</option>)}
-          </select>
+          <ModelMenu aria-label={`${label} model`} agent={agent} model={model ?? ""} effort={effort ?? ""} defaultName="The agent's default"
+            onChange={(m, e) => onChange(agent, m || null, e || null)} className={cn(input, "justify-between")} />
         ) : (
-          <input className={input} value={model ?? ""} placeholder="Default" onChange={(e) => onChange(agent, e.target.value || null)} />
+          <input aria-label={`${label} model`} className={input} value={model ?? ""} placeholder="Default" onChange={(e) => onChange(agent, e.target.value || null, effort ?? null)} />
         )}
-      </label>
+      </div>
     </div>
   );
 }

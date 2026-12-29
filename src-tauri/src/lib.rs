@@ -575,6 +575,7 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: 
         kind,
         cwd: PathBuf::from(&ws.path),
         model: ws.model.clone(),
+        effort: agent::models::effort_to_send(kind, ws.model.as_deref(), ws.effort.as_deref()),
         resume: ws.agent_session_id.clone(),
         plugin_dirs,
         add_dirs,
@@ -809,6 +810,8 @@ pub(crate) struct NewWorkspaceArgs {
     pub branch_suffix: Option<String>,
     pub branch: Option<String>,
     pub existing_branch: bool,
+    /// None takes the default in Settings; "" leaves it to the model.
+    pub effort: Option<String>,
 }
 
 /// Worktree + branch + DB row + attachments; shared by `create_workspace` and routine runs.
@@ -818,8 +821,20 @@ pub(crate) async fn create_workspace_inner(app: &AppHandle, state: &AppState, ar
 
 /// `create_workspace_inner` with an optional remote target (ssh host or sandbox container).
 pub(crate) async fn create_workspace_on(app: &AppHandle, state: &AppState, args: NewWorkspaceArgs, target_id: Option<String>) -> CmdResult<Workspace> {
-    let NewWorkspaceArgs { repo_id, name, agent, model, issue_number, profile, routine_id, branch_prefix, start_ref, attempt_group, branch_suffix, branch, existing_branch } = args;
-    AgentKind::parse(&agent).ok_or("unknown agent")?;
+    let NewWorkspaceArgs { repo_id, name, agent, model, issue_number, profile, routine_id, branch_prefix, start_ref, attempt_group, branch_suffix, branch, existing_branch, effort } = args;
+    let kind = AgentKind::parse(&agent).ok_or("unknown agent")?;
+    let model = model.filter(|m| !m.is_empty());
+    if model.as_deref().is_some_and(|m| !agent::models::valid_id(m)) {
+        return Err("Choose a valid model".into());
+    }
+    let effort = effort.unwrap_or_else(|| {
+        let s = state.settings();
+        if kind == AgentKind::Claude { s.default_effort_claude } else { s.default_effort_codex }
+    });
+    let effort = Some(effort).filter(|e| !e.is_empty());
+    if effort.as_deref().is_some_and(|e| !agent::models::valid_effort(e)) {
+        return Err("Choose a valid effort".into());
+    }
     let repo = state.db().repo(&repo_id).map_err(err)?;
     // Before any worktree exists.
     state.db().require_trusted_repo(&repo_id, "creating a workspace").map_err(err)?;
@@ -881,7 +896,8 @@ pub(crate) async fn create_workspace_on(app: &AppHandle, state: &AppState, args:
         path: remote_path.clone().unwrap_or_else(|| path.to_string_lossy().to_string()),
         target_id: target.as_ref().map(|t| t.id.clone()),
         agent,
-        model: model.filter(|m| !m.is_empty()),
+        model,
+        effort,
         status: "idle".into(),
         agent_session_id: None,
         issue_number,
@@ -942,6 +958,7 @@ async fn create_workspace(
     after_workspace_id: Option<String>,
     after_mode: Option<String>,
     target_id: Option<String>,
+    effort: Option<String>,
 ) -> CmdResult<Workspace> {
     // Before a workspace is made for it.
     toolbox::refuse_command(prompt.as_deref().unwrap_or_default()).map_err(err)?;
@@ -956,7 +973,7 @@ async fn create_workspace(
         _ => None,
     };
     let start_ref = after.as_ref().and_then(|(t, m)| deps::start_ref_for(&state, m, t));
-    let ws = create_workspace_on(&app, &state, NewWorkspaceArgs { repo_id, name, agent, model, issue_number, profile, routine_id: None, branch_prefix: None, start_ref, attempt_group: None, branch_suffix: None, branch: None, existing_branch: false }, target_id).await?;
+    let ws = create_workspace_on(&app, &state, NewWorkspaceArgs { repo_id, name, agent, model, issue_number, profile, routine_id: None, branch_prefix: None, start_ref, attempt_group: None, branch_suffix: None, branch: None, existing_branch: false, effort }, target_id).await?;
     if let (Some((target, mode)), Some(p)) = (after, prompt.as_deref()) {
         if issue_number.is_none() && is_derived_name(&ws.name, p) {
             tauri::async_runtime::spawn(name_workspace(app.clone(), state.inner().clone(), ws.id.clone(), ws.name.clone(), p.to_string()));
@@ -1037,7 +1054,7 @@ async fn start_issue(
     agent: String,
     model: Option<String>,
 ) -> CmdResult<Workspace> {
-    let ws = create_workspace(app.clone(), state.clone(), repo_id, title, agent, model, None, Some(number), profile, None, None, None).await?;
+    let ws = create_workspace(app.clone(), state.clone(), repo_id, title, agent, model, None, Some(number), profile, None, None, None, None).await?;
     // start-issue implements; a read-only role (e.g. Planner) is asked for a plan instead.
     if resolve_profile(&state, &ws).is_some_and(|p| p.readonly) {
         let text = format!(
@@ -1888,9 +1905,9 @@ fn usage_report(state: State<AppState>, since_ms: Option<i64>) -> CmdResult<usag
 
 /// Renames a workspace's display name (the branch and worktree stay as they are).
 #[tauri::command]
-fn change_workspace_model(app: AppHandle, state: State<AppState>, id: String, model: Option<String>) -> CmdResult<Workspace> {
+fn change_workspace_model(app: AppHandle, state: State<AppState>, id: String, model: Option<String>, effort: Option<String>) -> CmdResult<Workspace> {
     let _operation = rewind::operation_lock(&id);
-    let ws = state.db().change_model(&id,model.as_deref()).map_err(err)?;
+    let ws = state.db().change_model(&id,model.as_deref(),effort.as_deref()).map_err(err)?;
     state.restart_session_if_idle(&id);
     emit_workspace(&app,&ws);
     Ok(ws)

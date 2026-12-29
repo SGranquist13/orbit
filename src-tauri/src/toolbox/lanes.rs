@@ -228,7 +228,7 @@ async fn run_lane(state: AppState, path: PathBuf, lane: Lane, fallback: crate::a
     let mut tokens = 0;
     let mut problem = String::new();
     for _ in 0..2 {
-        let text = match agent::ask(&state, &path, kind, lane.model.as_deref(), &ask, &schema, &calls).await {
+        let text = match agent::ask(&state, &path, kind, lane.model.as_deref(), lane.effort.as_deref(), &ask, &schema, &calls).await {
             Ok(reply) => {
                 tokens += reply.tokens;
                 masker.mask(&reply.text)

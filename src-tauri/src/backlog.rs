@@ -388,6 +388,7 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str) -> Result<Workspace
             branch_suffix: None,
             branch: None,
             existing_branch: false,
+            effort: None,
         },
     )
     .await

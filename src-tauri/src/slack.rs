@@ -570,7 +570,7 @@ async fn process(app: AppHandle, state: AppState, bot: String, bot_user: String,
     let args = NewWorkspaceArgs {
         repo_id, name: title_of(&cmd.task), model: default_model(&state, &agent), agent, issue_number: None, profile: None,
         routine_id: None, branch_prefix: None, start_ref: None, attempt_group: None,
-        branch_suffix: None, branch: None, existing_branch: false,
+        branch_suffix: None, branch: None, existing_branch: false, effort: None,
     };
     let ws = match crate::create_workspace_inner(&app, &state, args).await {
         Ok(ws) => ws,

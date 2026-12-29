@@ -90,7 +90,7 @@ function Lanes({ draft }: { draft: Draft }) {
             {open === i && (
               <div className="mt-2 space-y-2">
                 {area("What this reviewer looks for", l.prompt, (prompt) => set(i, { prompt }))}
-                <AgentModel label="Reviewer" agent={l.agent} model={l.model} inherit="Same as the planner" onChange={(agent, model) => set(i, { agent, model })} />
+                <AgentModel label="Reviewer" agent={l.agent} model={l.model} effort={l.effort} inherit="Same as the planner" onChange={(agent, model, effort) => set(i, { agent, model, effort })} />
               </div>
             )}
           </li>
@@ -223,11 +223,11 @@ export function Editor({ draft }: { draft: Draft }) {
             {area("Files reviewers do not see, one pattern per line", draft.excludeGlobs, (excludeGlobs) => update({ excludeGlobs }), { mono: true })}
           </Section>
           <Section step={2} title="Planner" problems={of("planner")} hint="Reads only. Nothing changes until you approve the plan.">
-            <AgentModel label="Planner" agent={draft.planner.agent} model={draft.planner.model} onChange={(agent, model) => update({ planner: { ...draft.planner, agent: agent!, model } })} />
+            <AgentModel label="Planner" agent={draft.planner.agent} model={draft.planner.model} effort={draft.planner.effort} onChange={(agent, model, effort) => update({ planner: { ...draft.planner, agent: agent!, model, effort } })} />
             {area("Planner instructions", draft.planner.instructions, (instructions) => update({ planner: { ...draft.planner, instructions } }))}
           </Section>
           <Section step={3} title="Implementer" problems={of("implementer")}>
-            <AgentModel label="Implementer" agent={draft.implementer.agent} model={draft.implementer.model} onChange={(agent, model) => update({ implementer: { ...draft.implementer, agent: agent!, model } })} />
+            <AgentModel label="Implementer" agent={draft.implementer.agent} model={draft.implementer.model} effort={draft.implementer.effort} onChange={(agent, model, effort) => update({ implementer: { ...draft.implementer, agent: agent!, model, effort } })} />
             {draft.implementer.agent === "claude" && <ConnectedApps checked={draft.useConnectedApps} onChange={(useConnectedApps) => update({ useConnectedApps })} />}
             {area("Implementer instructions", draft.implementer.instructions, (instructions) => update({ implementer: { ...draft.implementer, instructions } }))}
           </Section>

@@ -75,12 +75,12 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Images from the agent (a screenshot it reads, Codex image view / generation, markdown images) shown in the chat | 🧪 | |
 | **Agent plan**: the agent's own todo list pinned above the chat with live progress (Claude TodoWrite, Codex plan updates), and a progress count in the sidebar | 🧪 | |
 | Steer Codex mid-turn; Claude queues messages sent mid-turn | ✅ | |
-| Choose a different model for the next turn | 🧪 | Use the model picker in the composer when the agent is idle. |
+| Choose a different model or effort for the next turn | 🧪 | Use the model chip in the prompt box when the agent is idle; "Other model…" takes an exact ID |
 | Prompt box | 🧪 | Model and role above the box, session settings and history beside them. **+** holds attachments, scheduling, pair mode and pinned skills; Goal and Skills sit next to it |
 | **Plan first**: one message runs read-only, so the agent plans and edits no files. With Codex, MCP servers from your own Codex settings still load and are not limited | 🧪 | The lightbulb in the prompt box |
 | Improve a draft with the utility model, with Undo | 🧪 | The wand. Choose its model, or turn it off, under Settings > Models |
 | Grey completion from your earlier prompts in the project and your templates | 🧪 | Tab or Right accepts it. No model is called |
-| Model lists from the agent CLIs | ✅ | Codex catalog, Claude aliases, custom model ids; refresh in Settings > Agents or the palette |
+| Model lists from the agent CLIs | 🧪 | Claude Code and Codex catalogs with versions and effort levels, custom model ids; refresh in Settings > Agents or the palette |
 | Workspace context in the agent's system prompt (branch, base, linked issue) | ✅ | |
 | **Memory**: personal and per-repository notes that every Claude and Codex agent reads; after a substantial turn Orbit suggests new notes for you to approve | 🧪 | Plain Markdown you can edit; suggestions can be off, approved by you, or saved automatically |
 | **Hand-off brief** on New session: the next session starts with the goal, decisions, what's done, files touched and what's left | 🧪 | Works for Claude and Codex; shown collapsed in the chat. The inbox suggests a fresh session when context is almost full (Settings > General) |

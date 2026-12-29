@@ -68,6 +68,7 @@ The one part of Orbit people touch all day, so it is the one part with presence:
 | Part | What it is |
 |---|---|
 | Header bar | Two chips on `raised`: agent and model, then the role ("No role" when none). On the right, icon buttons for session settings and history |
+| Model menu | The model chip reads "Opus 5.6 · High", or "Default (Opus 5.6)" when none is set. Its menu lists each model with a one-line description, "Other model…" for an exact ID, and an Effort row with only the levels that model takes. Picking a model keeps the menu open; picking an effort closes it. The list scrolls; the Effort row stays in view |
 | History | A popover with this chat's earlier prompts, newest first, to put one back in the box, and what is scheduled or queued for this chat, each cancellable |
 | Box | `raised`, 20px corners, 1px `line-strong` border and a 5px outer ring of `panel`. 15px text, 16 to 20px padding, at least 128px tall in a chat and 160px in New chat. It grows to 40% of the window, then scrolls. The ring turns to `line` on focus; there is no blue outline |
 | Attachments | Inside the box, above the text. Images are 56px thumbnails with a round remove button on the corner; files are chips with name and size. Progress and errors show on the item |

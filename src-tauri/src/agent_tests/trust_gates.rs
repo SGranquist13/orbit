@@ -62,7 +62,7 @@ async fn compact() {
 #[tokio::test(flavor = "multi_thread")]
 async fn create_workspace() {
     let rig = untrusted();
-    let args = NewWorkspaceArgs { repo_id: "r".into(), name: "x".into(), agent: "codex".into(), model: None, issue_number: None, profile: None, routine_id: None, branch_prefix: None, start_ref: None, attempt_group: None, branch_suffix: None, branch: None, existing_branch: false };
+    let args = NewWorkspaceArgs { repo_id: "r".into(), name: "x".into(), agent: "codex".into(), model: None, issue_number: None, profile: None, routine_id: None, branch_prefix: None, start_ref: None, attempt_group: None, branch_suffix: None, branch: None, existing_branch: false, effort: None };
     refused(crate::create_workspace_on(&rig.handle(), &rig.state, args, None).await, "creating a workspace");
     assert!(!rig.state.home.join("worktrees").exists());
     rig.assert_nothing_ran();
@@ -87,7 +87,7 @@ async fn start_run() {
 #[tokio::test(flavor = "multi_thread")]
 async fn attempts() {
     let rig = untrusted();
-    let two = || (0..2).map(|_| crate::attempts::AttemptInput { agent: "codex".into(), model: None }).collect();
+    let two = || (0..2).map(|_| crate::attempts::AttemptInput { agent: "codex".into(), model: None, effort: None }).collect();
     let result = crate::attempts::start_attempts(rig.handle(), rig.state_of(), "r".into(), "try it".into(), two(), None, None).await;
     refused(result, "starting attempts");
     rig.assert_nothing_ran();

@@ -9,7 +9,7 @@ import { planFirstNote } from "../../lib/planFirst";
 import { clearSentDraft, readDraft, writeDraft } from "../../lib/drafts";
 import { markSending, useSending } from "../../lib/sending";
 import { actionText, describeShort, formatNext } from "../../lib/routines";
-import { modelLabelFor, modelsFor } from "../../lib/settings";
+import { ModelMenu } from "../ModelMenu";
 import { appendPrompt, fill as fillTemplate, rankTemplates } from "../../lib/templates";
 import { runToolboxCommand, type Handled } from "../../lib/toolbox/actions";
 import { isToolboxCommand } from "../../lib/toolbox/slash";
@@ -25,7 +25,7 @@ import { AgentIcon, Button, Popover, agentLabel, cn } from "../ui";
 import { HandsFreeBar } from "../voice/HandsFreeBar";
 import { HandsFreeButton, MicButton, VoiceNotice } from "../voice/MicButton";
 import { PendingStrip, useAttachments } from "./Attachments";
-import { ActionToggle, ChipSelect, RoundIcon, chip } from "./HeaderChip";
+import { ActionToggle, RoundIcon, chip } from "./HeaderChip";
 import { HistoryMenu, type Waiting } from "./HistoryMenu";
 import { ImproveButton, ImproveError, useImprove } from "./ImproveButton";
 import { PairChip } from "./PairChip";
@@ -48,7 +48,6 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
   const [more, setMore] = useState(false);
   const pins = useApp(s => s.pins);
   const profile = useApp(s => activeProfile(s.profiles,ws));
-  const modelLists = useApp(s => s.agentModels);
   const project = useApp(s => s.repos.find(r => r.id === ws.repoId)?.name);
   const scheduleOpen = useApp(s => s.scheduleOpen);
   const templates = useApp((s) => s.templates);
@@ -324,11 +323,9 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
         left={<>
           <div className={cn(chip, "max-w-[55%]")}>
             <AgentIcon agent={ws.agent} />
-            <ChipSelect data-composer-model aria-label="Workspace model" title={running ? "Wait for the current turn to finish" : "Model for the next turn"} disabled={running} value={ws.model ?? ""}
-              onChange={e => void api.changeModel(ws.id,e.target.value || null).then(w => useApp.getState().upsertWorkspace(w)).catch(e => useApp.getState().setError(String(e)))}>
-              {[...new Set(["",...modelsFor(ws.agent,settings,modelLists),ws.model ?? ""])].map(model =>
-                <option key={model} value={model}>{modelLabelFor(ws.agent,model,modelLists) || agentLabel[ws.agent]}</option>)}
-            </ChipSelect>
+            <ModelMenu data-composer-model aria-label="Workspace model" title={running ? "Wait for the current turn to finish" : "Model and effort for the next turn"} disabled={running}
+              agent={ws.agent} model={ws.model ?? ""} effort={ws.effort ?? ""}
+              onChange={(model, effort) => void api.changeModel(ws.id, model || null, effort || null).then(w => useApp.getState().upsertWorkspace(w)).catch(e => useApp.getState().setError(String(e)))} />
           </div>
           <Divider />
           <ProfileMenu ws={ws} running={running} />

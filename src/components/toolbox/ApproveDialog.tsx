@@ -1,4 +1,5 @@
 // "Use this project's toolbox?": everything the project's file would make Orbit do, before it does it.
+import { EFFORT_LABELS } from "../../lib/settings";
 import type { ReactNode } from "react";
 import type { Toolbox, ToolboxResolution } from "../../lib/ipc";
 import { laneName, number } from "../../lib/toolbox/view";
@@ -20,7 +21,7 @@ const text = (value: string) => (value.trim() ? <p className="selectable whitesp
 const mono = (lines: string[]) =>
   lines.length ? <pre className="selectable whitespace-pre-wrap rounded bg-panel px-2 py-1.5 font-mono text-[12px] [overflow-wrap:anywhere]">{lines.join("\n")}</pre> : none;
 
-const stage = (s: Toolbox["planner"]) => `${agentLabel[s.agent]}${s.model ? `, ${s.model}` : ""}`;
+const stage = (s: Toolbox["planner"]) => [agentLabel[s.agent], s.model, s.effort && `${EFFORT_LABELS[s.effort] ?? s.effort} effort`].filter(Boolean).join(", ");
 const failure = { pause: "Stop and keep the changes", wipBranch: "Keep the changes and put them on a local branch", rollback: "Roll the run's workspace back" };
 
 export function ApproveDialog({ project, found, busy, error, onApprove, onClose }: {
@@ -60,7 +61,7 @@ export function ApproveDialog({ project, found, busy, error, onApprove, onClose 
               <li key={l.id} className="text-[12px] [overflow-wrap:anywhere]">
                 <span className="font-medium">{laneName(l.id)}</span>{" "}
                 <span className="selectable text-dim">{l.prompt}</span>
-                {(l.agent || l.model) && <span className="text-mute"> ({[l.agent && agentLabel[l.agent], l.model].filter(Boolean).join(", ")})</span>}
+                {(l.agent || l.model || l.effort) && <span className="text-mute"> ({[l.agent && agentLabel[l.agent], l.model, l.effort && `${EFFORT_LABELS[l.effort] ?? l.effort} effort`].filter(Boolean).join(", ")})</span>}
               </li>
             ))}
           </ul>

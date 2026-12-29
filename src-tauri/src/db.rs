@@ -62,6 +62,9 @@ pub struct Workspace {
     pub path: String,
     pub agent: String,
     pub model: Option<String>,
+    /// Reasoning effort for this chat. None = the model's own default.
+    #[serde(default)]
+    pub effort: Option<String>,
     /// idle | running | done | error
     pub status: String,
     pub agent_session_id: Option<String>,
@@ -408,6 +411,7 @@ fn workspace_from_row(r: &Row) -> rusqlite::Result<Workspace> {
         path: r.get("path")?,
         agent: r.get("agent")?,
         model: r.get("model")?,
+        effort: r.get("effort")?,
         status: r.get("status")?,
         agent_session_id: r.get("agent_session_id")?,
         issue_number: r.get("issue_number")?,
@@ -529,14 +533,33 @@ fn startup_records_each_cut_off_turn_once() -> anyhow::Result<()> {
 }
 
 #[test]
+fn effort_column_is_added_to_an_old_database() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(SCHEMA).unwrap();
+    conn.execute("INSERT INTO repos (id, name, path, base_branch, created_at) VALUES ('r', 'repo', 'dir', 'main', 0)", []).unwrap();
+    conn.execute("INSERT INTO workspaces (id, repo_id, name, branch, path, agent, created_at, updated_at) VALUES ('w', 'r', 'task', 'b', '/w', 'claude', 0, 0)", []).unwrap();
+    migrate(&conn).unwrap();
+    migrate(&conn).unwrap();
+    let transcript_fts = crate::transcript_search::initialize(&conn).unwrap();
+    let db = Db { conn, transcript_fts };
+    let ws = db.workspace("w").unwrap();
+    assert_eq!(ws.effort, None);
+    db.insert_workspace(&Workspace { id: "copy".into(), effort: Some("low".into()), ..ws }).unwrap();
+    assert_eq!(db.workspace("copy").unwrap().effort.as_deref(), Some("low"));
+}
+
+#[test]
 fn model_changes_require_an_idle_workspace() {
     let db = Db::memory();
     db.insert_repo(&Repo{id:"r".into(),name:"repo".into(),path:"dir".into(),base_branch:"main".into(), trusted: true}).unwrap();
     db.insert_workspace(&Workspace{id:"w".into(),repo_id:"r".into(),status:"idle".into(),..Default::default()}).unwrap();
-    assert!(db.change_model("w",Some("--invalid")).is_err());
-    assert_eq!(db.change_model("w",Some("sonnet")).unwrap().model.as_deref(),Some("sonnet"));
+    assert!(db.change_model("w",Some("--invalid"),None).is_err());
+    assert_eq!(db.change_model("w",Some("sonnet"),Some("high")).unwrap().model.as_deref(),Some("sonnet"));
+    assert_eq!(db.workspace("w").unwrap().effort.as_deref(),Some("high"));
+    assert!(db.change_model("w",None,Some("lots")).is_err());
+    assert!(db.change_model("w",Some("a b"),None).is_err());
     db.set_status("w","running").unwrap();
-    assert!(db.change_model("w",None).is_err());
+    assert!(db.change_model("w",None,None).is_err());
 }
 
 #[test]
@@ -666,6 +689,7 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
         ("linear_issue", "ALTER TABLE workspaces ADD COLUMN linear_issue TEXT"),
         ("linear_url", "ALTER TABLE workspaces ADD COLUMN linear_url TEXT"),
         ("target_id", "ALTER TABLE workspaces ADD COLUMN target_id TEXT"),
+        ("effort", "ALTER TABLE workspaces ADD COLUMN effort TEXT"),
     ] {
         if !cols.iter().any(|c| c == col) {
             conn.execute(ddl, [])?;
@@ -973,12 +997,12 @@ impl Db {
 
     pub fn insert_workspace(&self, ws: &Workspace) -> anyhow::Result<()> {
         self.conn.execute(
-            "INSERT INTO workspaces (id, repo_id, name, branch, path, agent, model, status, issue_number, created_at, updated_at, profile, routine_id, disabled_packs, disabled_mcp_servers, attempt_group, target_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+            "INSERT INTO workspaces (id, repo_id, name, branch, path, agent, model, status, issue_number, created_at, updated_at, profile, routine_id, disabled_packs, disabled_mcp_servers, attempt_group, target_id, effort)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
             params![
                 ws.id, ws.repo_id, ws.name, ws.branch, ws.path, ws.agent, ws.model, ws.status,
                 ws.issue_number, ws.created_at, ws.updated_at, ws.profile, ws.routine_id,
-                serde_json::to_string(&ws.disabled_packs)?, serde_json::to_string(&ws.disabled_mcp_servers)?, ws.attempt_group, ws.target_id
+                serde_json::to_string(&ws.disabled_packs)?, serde_json::to_string(&ws.disabled_mcp_servers)?, ws.attempt_group, ws.target_id, ws.effort
             ],
         )?;
         Ok(())
@@ -1061,10 +1085,10 @@ impl Db {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    pub fn change_model(&self,id: &str,model: Option<&str>) -> anyhow::Result<Workspace> {
-        anyhow::ensure!(model.is_none_or(|m| !m.starts_with('-') && !m.trim().is_empty() &&
-            m.len() <= 256 && !m.chars().any(char::is_control)), "Choose a valid model");
-        let updated = self.conn.execute("UPDATE workspaces SET model=?2 WHERE id=?1 AND status!='running'",params![id,model])?;
+    pub fn change_model(&self,id: &str,model: Option<&str>,effort: Option<&str>) -> anyhow::Result<Workspace> {
+        anyhow::ensure!(model.is_none_or(crate::agent::models::valid_id), "Choose a valid model");
+        anyhow::ensure!(effort.is_none_or(crate::agent::models::valid_effort), "Choose a valid effort");
+        let updated = self.conn.execute("UPDATE workspaces SET model=?2, effort=?3 WHERE id=?1 AND status!='running'",params![id,model,effort])?;
         anyhow::ensure!(updated == 1,"Wait until this workspace is idle to change models");
         self.workspace(id)
     }

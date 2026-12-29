@@ -79,7 +79,7 @@ async fn a_new_workspace_opens_when_its_first_message_cannot_be_delivered() {
     // A memory file that cannot be read stops the session before any agent is started.
     rig.settings(|s| s.memory_enabled = true);
     std::fs::create_dir_all(crate::memory::path(&rig.state.home, &crate::memory::Scope::User)).unwrap();
-    let ws = crate::create_workspace(rig.handle(), rig.state_of(), "r".into(), "task".into(), "codex".into(), None, Some("do it".into()), None, None, None, None, None)
+    let ws = crate::create_workspace(rig.handle(), rig.state_of(), "r".into(), "task".into(), "codex".into(), None, Some("do it".into()), None, None, None, None, None, None)
         .await
         .unwrap();
     // The window replaces its copy with this one, so it must say what sending left behind.

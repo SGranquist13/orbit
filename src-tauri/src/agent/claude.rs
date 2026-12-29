@@ -68,6 +68,10 @@ pub fn args(cfg: &SessionConfig) -> Vec<String> {
     if let Some(model) = &cfg.model {
         a.extend(["--model".into(), super::local_model(model).unwrap_or(model).to_string()]);
     }
+    // The CLAUDE_CODE_EFFORT_LEVEL variable would override this; `process` removes it.
+    if let Some(effort) = &cfg.effort {
+        a.extend(["--effort".into(), effort.clone()]);
+    }
     if let Some(id) = &cfg.resume {
         a.extend(["--resume".into(), id.clone()]);
     }
@@ -1100,7 +1104,7 @@ mod tests {
         let cfg = SessionConfig {
             kind: super::super::AgentKind::Claude,
             cwd: dir,
-            model: Some("haiku".into()),
+            model: Some("haiku".into()), effort: None,
             resume: None,
             plugin_dirs: vec![],
             add_dirs: vec![],
@@ -1144,7 +1148,7 @@ mod tests {
         let png = dir.join("red.png");
         std::fs::write(&png, base64::engine::general_purpose::STANDARD.decode(crate::images::RED_PNG_B64).unwrap()).unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let cfg = SessionConfig { kind: super::super::AgentKind::Claude, cwd: dir, model: Some("haiku".into()), resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, own_mcp_only: false, readonly: false, plan_only: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None };
+        let cfg = SessionConfig { kind: super::super::AgentKind::Claude, cwd: dir, model: Some("haiku".into()), effort: None, resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, own_mcp_only: false, readonly: false, plan_only: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None };
         let handle = super::super::spawn(cfg, 0, std::sync::Arc::new(move |ev| { let _ = tx.send(ev); })).unwrap();
         handle.send(Command::User {
             text: "What colour is this image? One word.".into(),
@@ -1278,7 +1282,7 @@ mod tests {
         SessionConfig {
             kind: super::super::AgentKind::Claude,
             cwd: ".".into(),
-            model: Some("opus".into()),
+            model: Some("opus".into()), effort: None,
             resume: Some("abc".into()),
             plugin_dirs: vec!["/packs/ecc".into()],
             add_dirs: vec!["/code/shared-ui".into()],
@@ -1305,6 +1309,9 @@ mod tests {
             "--append-system-prompt", "ctx",
         ].iter().map(|s| s.to_string()).collect();
         assert_eq!(args(&base_cfg()), expected);
+        assert!(!args(&base_cfg()).iter().any(|a| a == "--effort"));
+        let effort = SessionConfig { effort: Some("max".into()), ..base_cfg() };
+        assert!(args(&effort).join(" ").contains("--effort max"));
         let accept = SessionConfig { permission_mode: "acceptEdits".into(), ..base_cfg() };
         assert!(args(&accept).windows(2).any(|p| p == ["--permission-mode", "acceptEdits"]));
         assert!(!args(&accept).iter().any(|a| a.contains("permission-prompt")));
@@ -1418,7 +1425,7 @@ mod tests {
         let cfg = SessionConfig {
             kind: super::super::AgentKind::Claude,
             cwd: ".".into(),
-            model: Some("opus".into()),
+            model: Some("opus".into()), effort: None,
             resume: Some("abc".into()),
             plugin_dirs: vec!["/packs/ecc".into()],
             add_dirs: vec!["/code/shared-ui".into(), "/code/api".into()],

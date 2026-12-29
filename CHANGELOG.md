@@ -6,6 +6,7 @@ Track active agents in Mission control, start tasks from New chat and decide wha
 
 - Costs of Claude chats count each turn once. They added up Claude's running session total, so longer chats looked far more expensive than they were. Costs recorded before this update stay as they were.
 - The limit warning under the prompt box names the plan and window it means ("Claude weekly limit 89%") and only covers the agent this chat uses.
+- Pick the model and effort from one menu in the prompt box, New chat and Toolbox stages. Claude's list is read from Claude Code, so it shows the real versions, including Fable, and you can type any other model ID. Settings sets a default effort per agent.
 - A failed command the agent worked past is now a quiet "1 failed" in the chat; one that stopped it shows the end of its output, where the reason is.
 - New prompt box in chats and New chat: model and role above it, history of earlier prompts, grey completion, Plan first (one read-only message), and a wand that improves a draft.
 - Approvals: a force push or a write outside the worktree now asks even when an "Always allow" rule matches, unless the rule names the flag or the path. "Always allow" now proposes a rule for the command inside a shell or chain that asks, and is hidden when no rule would help. Force pushes through `git.exe` or inside `$(...)` ask, and comments or blocks no longer slip past an allow rule.

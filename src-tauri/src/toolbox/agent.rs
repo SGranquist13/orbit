@@ -76,10 +76,11 @@ impl Drop for Session {
     }
 }
 
-pub async fn ask(state: &AppState, cwd: &Path, kind: AgentKind, model: Option<&str>, prompt: &str, schema: &Value, calls: &Calls) -> Result<Reply, CallError> {
+#[allow(clippy::too_many_arguments)]
+pub async fn ask(state: &AppState, cwd: &Path, kind: AgentKind, model: Option<&str>, effort: Option<&str>, prompt: &str, schema: &Value, calls: &Calls) -> Result<Reply, CallError> {
     let result = match kind {
-        AgentKind::Claude => claude(state, cwd, model, prompt, schema, calls).await,
-        AgentKind::Codex => codex(state, cwd, model, prompt, calls).await,
+        AgentKind::Claude => claude(state, cwd, model, effort, prompt, schema, calls).await,
+        AgentKind::Codex => codex(state, cwd, model, effort, prompt, calls).await,
     };
     if model.and_then(agent::local_model).is_none() {
         crate::signin::note(&state.home, kind, result.as_ref().map(drop).map_err(|e| e.message.as_str()));
@@ -87,10 +88,12 @@ pub async fn ask(state: &AppState, cwd: &Path, kind: AgentKind, model: Option<&s
     result
 }
 
-async fn claude(state: &AppState, cwd: &Path, model: Option<&str>, prompt: &str, schema: &Value, calls: &Calls) -> Result<Reply, CallError> {
+#[allow(clippy::too_many_arguments)]
+async fn claude(state: &AppState, cwd: &Path, model: Option<&str>, effort: Option<&str>, prompt: &str, schema: &Value, calls: &Calls) -> Result<Reply, CallError> {
     let model = model.map(String::from).unwrap_or_else(|| state.settings().review_model);
+    let effort = agent::models::effort_to_send(AgentKind::Claude, Some(&model), effort);
     let hold = calls.hold().await;
-    let stdout = tokio::time::timeout(CALL_LIMIT, crate::simplify::readonly_analysis(cwd, &model, prompt, &schema.to_string(), hold))
+    let stdout = tokio::time::timeout(CALL_LIMIT, crate::simplify::readonly_analysis(cwd, &model, effort.as_deref(), prompt, &schema.to_string(), hold))
         .await
         .map_err(|_| fail("Claude took too long"))?
         .map_err(fail)?;
@@ -107,7 +110,7 @@ async fn claude(state: &AppState, cwd: &Path, model: Option<&str>, prompt: &str,
     Ok(Reply { text, tokens })
 }
 
-async fn codex(state: &AppState, cwd: &Path, model: Option<&str>, prompt: &str, calls: &Calls) -> Result<Reply, CallError> {
+async fn codex(state: &AppState, cwd: &Path, model: Option<&str>, effort: Option<&str>, prompt: &str, calls: &Calls) -> Result<Reply, CallError> {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let cfg = SessionConfig {
         approvals: None,
@@ -116,6 +119,7 @@ async fn codex(state: &AppState, cwd: &Path, model: Option<&str>, prompt: &str, 
         kind: AgentKind::Codex,
         cwd: cwd.to_path_buf(),
         model: model.map(String::from),
+        effort: agent::models::effort_to_send(AgentKind::Codex, model, effort),
         resume: None,
         plugin_dirs: vec![],
         add_dirs: vec![],

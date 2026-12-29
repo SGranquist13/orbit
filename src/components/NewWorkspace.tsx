@@ -10,7 +10,8 @@ import { clearCreatedTask, MAX_DRAFT_CHARS, newChatStart, rememberProject, start
 import { IMAGE_INTRO } from "../lib/debugPrompt";
 import { appendPrompt, fill, placeholders, unfilled } from "../lib/templates";
 import { planFirstNote } from "../lib/planFirst";
-import { defaultModelFor, modelLabelFor, modelsFor } from "../lib/settings";
+import { defaultEffortFor, defaultModelFor, modelLabelFor, modelsFor } from "../lib/settings";
+import { ModelMenu } from "./ModelMenu";
 import { useApp } from "../stores/app";
 import { useTargets } from "../stores/targets";
 import { REMOTE_NOTE } from "./TargetBadge";
@@ -51,8 +52,14 @@ export function NewWorkspace() {
   // Agent and model start from Settings; only the last repo is remembered between uses.
   const [agent, setAgent] = useState<AgentKind>(() => settings?.defaultAgent ?? "claude");
   const [model, setModel] = useState(() => defaultModelFor(settings?.defaultAgent ?? "claude", settings));
+  const [effort, setEffort] = useState(() => defaultEffortFor(settings?.defaultAgent ?? "claude", settings));
+  // Switching agent starts again from that agent's defaults in Settings.
+  const chooseAgent = (next: AgentKind) => {
+    setAgent(next);
+    setModel(defaultModelFor(next, settings));
+    setEffort(defaultEffortFor(next, settings));
+  };
   const modelLists = useApp((s) => s.agentModels);
-  const models = modelsFor(agent, settings, modelLists);
   // Experimental: installed Ollama models, offered for both agents (`local:<name>` in the workspace's model).
   const [localModels, setLocalModels] = useState<string[]>([]);
   useEffect(() => {
@@ -65,7 +72,6 @@ export function NewWorkspace() {
       live = false;
     };
   }, [settings?.localAgents]);
-  if (model && !models.includes(model) && !model.startsWith("local:")) models.push(model);
   const profiles = useApp((s) => s.profiles);
   // Roles are opt-in: no role unless Settings > General names a default, never last time's pick
   // (silently inheriting a read-only profile is a trap).
@@ -130,12 +136,12 @@ export function NewWorkspace() {
   const missing = template ? unfilled(template.body, prompt) : [];
   // Best of N: attempt A is the agent/model chosen below; each extra attempt picks its own.
   const [count, setCount] = useState(() => useApp.getState().newWorkspaceAttempts);
-  const [extras, setExtras] = useState<{ agent: AgentKind; model: string }[]>(() => {
+  const [extras, setExtras] = useState<{ agent: AgentKind; model: string; effort: string }[]>(() => {
     const first = settings?.defaultAgent ?? "claude";
     const other: AgentKind = first === "claude" ? "codex" : "claude";
-    return [other, first, other].map((a) => ({ agent: a, model: defaultModelFor(a, settings) }));
+    return [other, first, other].map((a) => ({ agent: a, model: defaultModelFor(a, settings), effort: defaultEffortFor(a, settings) }));
   });
-  const patchExtra = (i: number, patch: Partial<{ agent: AgentKind; model: string }>) =>
+  const patchExtra = (i: number, patch: Partial<{ agent: AgentKind; model: string; effort: string }>) =>
     setExtras((list) => list.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const waiting = !!after && !orchestrate && !goalMode && !!prompt.trim();
   // These send text only, so an attached image blocks the start instead of being left behind.
@@ -160,8 +166,7 @@ export function NewWorkspace() {
   const pickProfile = (p: Profile) => {
     setProfileId(p.id);
     const nextAgent = p.agent ?? agent;
-    if (p.agent) setAgent(p.agent);
-    if (p.agent && p.agent !== agent) setModel(defaultModelFor(nextAgent, settings));
+    if (p.agent && p.agent !== agent) chooseAgent(p.agent);
     if (p.model && modelsFor(nextAgent, settings, modelLists).includes(p.model)) setModel(p.model);
   };
 
@@ -172,7 +177,7 @@ export function NewWorkspace() {
     if (!t) return;
     setPrompt(fill(t.body, {}, true));
     if (t.agent) {
-      setAgent(t.agent);
+      if (t.agent !== agent) chooseAgent(t.agent);
       setModel(t.model ?? defaultModelFor(t.agent, settings));
     } else if (t.model) setModel(t.model);
     if (t.profile && profiles.some((p) => p.id === t.profile)) {
@@ -350,7 +355,7 @@ export function NewWorkspace() {
           repoId,
           prompt: prompt.trim() ? prompt : IMAGE_INTRO,
           images,
-          attempts: [{ agent, model: model || null }, ...extras.slice(0, count - 1).map((x) => ({ agent: x.agent, model: x.model || null }))],
+          attempts: [{ agent, model: model || null, effort }, ...extras.slice(0, count - 1).map((x) => ({ agent: x.agent, model: x.model || null, effort: x.effort }))],
           profile: profile?.id ?? null,
         });
         created();
@@ -365,6 +370,7 @@ export function NewWorkspace() {
         name: name.trim() || titleFrom(prompt) || "New workspace",
         agent,
         model: model || null,
+        effort,
         prompt: !goalMode && !withImage && !planning && !runSkill && prompt.trim() ? prompt : null,
         profile: profile?.id ?? null,
         ...(waiting ? { afterWorkspaceId: after, afterMode } : {}),
@@ -441,10 +447,7 @@ export function NewWorkspace() {
               {(["claude", "codex"] as const).map((a) => (
                 <button
                   key={a} aria-pressed={agent === a}
-                  onClick={() => {
-                    setAgent(a);
-                    setModel(defaultModelFor(a, settings));
-                  }}
+                  onClick={() => chooseAgent(a)}
                   className={cn(
                     "flex h-[26px] items-center gap-1.5 rounded-[8px] px-2 text-[12px] font-medium transition-colors",
                     agent === a ? "bg-fg text-bg [&_svg]:text-bg" : "text-mute hover:text-fg",
@@ -456,25 +459,8 @@ export function NewWorkspace() {
               ))}
             </div>
             <div className={chip}>
-              <ChipSelect
-                aria-label="Model" value={model}
-                onChange={(e) => setModel(e.target.value)}
-              >
-                {models.map((m) => (
-                  <option key={m} value={m}>
-                    {modelLabelFor(agent, m, modelLists) || "Default model"}
-                  </option>
-                ))}
-                {localModels.length > 0 && (
-                  <optgroup label="Local (Ollama) · Experimental">
-                    {localModels.map((m) => (
-                      <option key={m} value={`local:${m}`}>
-                        Local: {m} (experimental)
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </ChipSelect>
+              <ModelMenu aria-label="Model" agent={agent} model={model} effort={effort} local={localModels}
+                onChange={(m, e) => { setModel(m); setEffort(e); }} />
             </div>
             {profiles.length > 0 && <>
               <Divider />
@@ -747,7 +733,7 @@ export function NewWorkspace() {
                   {(["claude", "codex"] as const).map((a) => (
                     <button
                       key={a}
-                      onClick={() => patchExtra(i, { agent: a, model: defaultModelFor(a, settings) })}
+                      onClick={() => patchExtra(i, { agent: a, model: defaultModelFor(a, settings), effort: defaultEffortFor(a, settings) })}
                       className={cn("flex h-6 items-center gap-1.5 rounded-[2px] px-2 text-[12px] font-medium transition-colors", x.agent === a ? "bg-fg text-bg [&_svg]:text-bg" : "text-mute hover:text-dim")}
                     >
                       <AgentIcon agent={a} className="size-3" />
@@ -755,17 +741,9 @@ export function NewWorkspace() {
                     </button>
                   ))}
                 </div>
-                <select
-                  value={x.model}
-                  onChange={(e) => patchExtra(i, { model: e.target.value })}
-                  className="h-7 rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
-                >
-                  {[...new Set([...modelsFor(x.agent, settings, modelLists), x.model])].map((m) => (
-                    <option key={m} value={m}>
-                      {modelLabelFor(x.agent, m, modelLists) || "default model"}
-                    </option>
-                  ))}
-                </select>
+                <ModelMenu aria-label={`Model for attempt ${"BCD"[i]}`} agent={x.agent} model={x.model} effort={x.effort}
+                  onChange={(m, e) => patchExtra(i, { model: m, effort: e })}
+                  className="h-7 max-w-[260px] rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2" />
               </div>
             ))}
         </div>

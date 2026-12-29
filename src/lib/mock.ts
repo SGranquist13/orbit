@@ -14,7 +14,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { previewTimes } from "./routines";
 import { LAUNCH, applyLaunchSeed, launchIssueName, launchMerge, launchSetHero, launchChanges, launchEvents, launchPr, launchSend, launchSuggestions } from "./mock-launch";
 import { fill as fillTemplate } from "./templates";
-import type { Target, TargetInput, Approval, ApprovalDecision, ApprovalRule, BacklogInput, BacklogItem, Template, TemplateInput, Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs, LinearIssue, LinearTeam, LinearFilter, SecretKind, IntegrationsStatus, UpdateStatus } from "./ipc";
+import type { Target, TargetInput, Approval, ApprovalDecision, ApprovalRule, BacklogInput, BacklogItem, Template, TemplateInput, Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs, LinearIssue, LinearTeam, LinearFilter, SecretKind, IntegrationsStatus, UpdateStatus, ModelInfo } from "./ipc";
 
 const mockReviews = new Map<string, Review>();
 function fakeReview(workspaceId: string): Review {
@@ -36,6 +36,21 @@ const now = Date.now();
 const repos: Repo[] = [
   { id: "r1", name: "relay", path: "C:/code/relay", baseBranch: "main", trusted: true },
 ];
+
+/** Shaped like the two agents' own catalogs. */
+function mockModels(agent: "claude" | "codex"): ModelInfo[] {
+  const efforts = ["low", "medium", "high", "xhigh", "max"];
+  const claude: Record<string, [string, string]> = {
+    opus: ["Opus 5.6", "For complex work and everyday tasks"],
+    fable: ["Fable 5.2", "For your toughest challenges"],
+    sonnet: ["Sonnet 5.6", "Most efficient for simpler tasks"],
+    haiku: ["Haiku 5.5", "Fastest for quick answers"],
+  };
+  return BUILTIN_MODELS[agent].map((id, i) => ({
+    id, label: agent === "claude" ? claude[id][0] : id, description: agent === "claude" ? claude[id][1] : "Model for coding work.",
+    isDefault: i === 0, efforts: agent === "claude" ? efforts : [...efforts, "ultra"], defaultEffort: agent === "claude" ? null : "low",
+  }));
+}
 
 const ws = (id: string, repoId: string, name: string, agent: "claude" | "codex", status: Workspace["status"]): Workspace => ({
   id,
@@ -572,6 +587,8 @@ let settings: Settings = {
   defaultAgent: "claude",
   defaultModelClaude: "",
   defaultModelCodex: "",
+  defaultEffortClaude: "",
+  defaultEffortCodex: "",
   defaultProfile: "",
   notifications: true,
   notifyOnlyUnfocused: true,
@@ -1395,6 +1412,7 @@ export function installMockBackend() {
           input.attempts.forEach((a, i) => {
             const w = ws(`${group.id}-${i}`, input.repoId, `${input.prompt.slice(0, 40)} - ${"ABCD"[i]}`, a.agent, "done");
             w.model = a.model ?? null;
+            w.effort = a.effort || null;
             w.profile = input.profile ?? null;
             w.attemptGroup = group.id;
             w.branch += `-${"abcd"[i]}`;
@@ -1710,6 +1728,7 @@ export function installMockBackend() {
           if (LAUNCH && cmd === "start_issue") launchSetHero(w.id);
           w.issueNumber = n.number ?? n.issueNumber ?? null;
           w.profile = n.profile ?? null;
+          w.effort = (args as { effort?: string }).effort || null;
           const placed = (args as { targetId?: string | null }).targetId;
           if (placed) {
             w.targetId = placed;
@@ -1787,6 +1806,7 @@ export function installMockBackend() {
           const w = workspaces.find(x => x.id === a.id);
           if (!w || w.status === "running") throw new Error("Wait until this workspace is idle");
           w.model = (args as { model: string | null }).model;
+          w.effort = (args as { effort: string | null }).effort;
           return {...w};
         }
         case "pin_workspace": {
@@ -1832,10 +1852,7 @@ export function installMockBackend() {
         }
         case "agent_models": {
           const { agent } = args as { agent: "claude" | "codex" };
-          return BUILTIN_MODELS[agent].map((id) => ({
-            id, label: agent === "claude" ? id[0].toUpperCase() + id.slice(1) : id,
-            isDefault: false, efforts: [],
-          }));
+          return mockModels(agent);
         }
         case "list_editors":
           return [

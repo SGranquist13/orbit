@@ -204,6 +204,8 @@ pub struct SessionConfig {
     pub kind: AgentKind,
     pub cwd: PathBuf,
     pub model: Option<String>,
+    /// Reasoning effort, already checked against the model. None sends nothing.
+    pub effort: Option<String>,
     /// Agent-native session/thread id to resume.
     pub resume: Option<String>,
     /// Skill packs passed to Claude as `--plugin-dir`.

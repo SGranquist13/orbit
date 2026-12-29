@@ -26,7 +26,7 @@ async fn a_turn_replies_then_a_model_change_resumes_the_same_thread() {
     let thread = ws.agent_session_id.clone().expect("the thread is remembered");
     assert_eq!(rig.requests("thread/start").len(), 1);
 
-    crate::change_workspace_model(rig.handle(), rig.state_of(), rig.ws.clone(), Some("gpt-other".into())).unwrap();
+    crate::change_workspace_model(rig.handle(), rig.state_of(), rig.ws.clone(), Some("gpt-other".into()), None).unwrap();
     rig.send("again");
     assert!(!rig.turn_end(2).await.0);
     let resumed = rig.requests("thread/resume");
@@ -282,7 +282,7 @@ async fn a_replaced_sessions_late_completion_cannot_end_the_new_turn() {
     rig.send("first");
     assert!(!rig.turn_end(1).await.0);
     let old = rig.state.sessions_lock()[&rig.ws].generation;
-    crate::change_workspace_model(rig.handle(), rig.state_of(), rig.ws.clone(), Some("gpt-other".into())).unwrap();
+    crate::change_workspace_model(rig.handle(), rig.state_of(), rig.ws.clone(), Some("gpt-other".into()), None).unwrap();
     rig.send("fake:hang");
     rig.message("Working.").await;
     assert_ne!(rig.state.sessions_lock()[&rig.ws].generation, old);

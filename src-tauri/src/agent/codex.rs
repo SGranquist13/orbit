@@ -550,6 +550,15 @@ async fn send_interrupt(rpc: &mut Rpc, st: &mut State) {
     }
 }
 
+/// Codex keeps a turn's effort for the turns after it, and takes none when a thread starts.
+fn turn_params(cfg: &SessionConfig, thread: &str, input: Value) -> Value {
+    let mut params = json!({ "threadId": thread, "input": input });
+    if let Some(effort) = &cfg.effort {
+        params["effort"] = json!(effort);
+    }
+    params
+}
+
 async fn send_user(rpc: &mut Rpc, st: &mut State, text: String, images: Vec<ImageRef>) {
     let Some(thread) = st.thread_id.clone() else {
         st.queued.push((text, images));
@@ -563,7 +572,7 @@ async fn send_user(rpc: &mut Rpc, st: &mut State, text: String, images: Vec<Imag
         (None, true) => st.queued.push((text, images)),
         (None, false) => {
             st.turn_starting = true;
-            let params = json!({ "threadId": thread, "input": user_input(&text, &images) });
+            let params = turn_params(&st.cfg, &thread, user_input(&text, &images));
             rpc.request("turn/start", params, Pending::Turn).await;
         }
     }
@@ -753,9 +762,17 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn turn_start_carries_effort_only_when_set() {
+        let mut cfg = cfg_with(false, false);
+        assert!(turn_params(&cfg, "t", json!([])).get("effort").is_none());
+        cfg.effort = Some("xhigh".into());
+        assert_eq!(turn_params(&cfg, "t", json!([])), json!({ "threadId": "t", "input": [], "effort": "xhigh" }));
+    }
+
     fn cfg_with(approvals: bool, readonly: bool) -> SessionConfig {
         SessionConfig {
-            kind: super::super::AgentKind::Codex, cwd: ".".into(), model: None, resume: None,
+            kind: super::super::AgentKind::Codex, cwd: ".".into(), model: None, effort: None, resume: None,
             plugin_dirs: vec![], add_dirs: vec![], instructions: None, own_mcp_only: false, readonly, plan_only: false,
             permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), local_url: None, transport: Default::default(),
             mcp_servers: vec![], mcp_config: None,
@@ -884,7 +901,7 @@ mod tests {
             "id":"one", "name":"docs", "transport":"http", "url":"https://example.com/mcp", "enabled":true
         })).unwrap();
         let cfg = SessionConfig {
-            kind: super::super::AgentKind::Codex, cwd: ".".into(), model: None, resume: None,
+            kind: super::super::AgentKind::Codex, cwd: ".".into(), model: None, effort: None, resume: None,
             plugin_dirs: vec![], add_dirs: vec![], instructions: None, own_mcp_only: false, readonly: true, plan_only: false,
             permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), local_url: None, transport: Default::default(), approvals: None,
             mcp_servers: vec![server.clone()], mcp_config: None,
@@ -1001,7 +1018,7 @@ mod tests {
         let dir = std::env::temp_dir().join("orbit_codex_live");
         std::fs::create_dir_all(&dir).unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let cfg = SessionConfig { kind: super::super::AgentKind::Codex, cwd: dir, model: None, resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, own_mcp_only: false, readonly: false, plan_only: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None };
+        let cfg = SessionConfig { kind: super::super::AgentKind::Codex, cwd: dir, model: None, effort: None, resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, own_mcp_only: false, readonly: false, plan_only: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None };
         let handle = super::super::spawn(cfg, 0, std::sync::Arc::new(move |ev| { let _ = tx.send(ev); })).unwrap();
         handle.send(Command::User { text: "Reply with the single word: pong".into(), images: vec![] });
         let mut seen = Vec::new();
@@ -1032,7 +1049,7 @@ mod tests {
         let png = dir.join("red.png");
         std::fs::write(&png, base64::engine::general_purpose::STANDARD.decode(crate::images::RED_PNG_B64).unwrap()).unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let cfg = SessionConfig { kind: super::super::AgentKind::Codex, cwd: dir, model: None, resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, own_mcp_only: false, readonly: false, plan_only: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None };
+        let cfg = SessionConfig { kind: super::super::AgentKind::Codex, cwd: dir, model: None, effort: None, resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, own_mcp_only: false, readonly: false, plan_only: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None };
         let handle = super::super::spawn(cfg, 0, std::sync::Arc::new(move |ev| { let _ = tx.send(ev); })).unwrap();
         handle.send(Command::User {
             text: "What colour is this image? One word.".into(),

@@ -137,7 +137,7 @@ async fn plan_steps(app: &AppHandle, state: &AppState, rec: &mut Record, calls: 
     for attempt in 0..2 {
         runs::output(app, &rec.run.id, if attempt == 0 { "Planning (read-only)..." } else { "The plan could not be read; asking once more..." });
         let before = fingerprint(&path);
-        let reply = agent::ask(state, &path, toolbox.planner.agent, toolbox.planner.model.as_deref(), &ask, &schema, calls).await;
+        let reply = agent::ask(state, &path, toolbox.planner.agent, toolbox.planner.model.as_deref(), toolbox.planner.effort.as_deref(), &ask, &schema, calls).await;
         unchanged_or_discard(&path, &rec.run.id, &before).map_err(failed)?;
         let reply = match reply {
             Ok(r) => r,
@@ -190,6 +190,7 @@ pub async fn create_workspace(app: &AppHandle, state: &AppState, repo: &crate::d
             crate::agent::AgentKind::Codex => "codex".into(),
         },
         model: toolbox.implementer.model.clone(),
+        effort: toolbox.implementer.effort.clone(),
         status: "idle".into(),
         created_at: ts,
         updated_at: ts,

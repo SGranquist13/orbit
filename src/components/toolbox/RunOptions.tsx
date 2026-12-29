@@ -69,8 +69,8 @@ export function RunOptions({ toolbox, value, problems, notes, checkCommand, limi
           <option value="medium">High and critical only</option>
         </select>
       </Field>
-      <AgentModel label="Planner" agent={value.planner.agent} model={value.planner.model} onChange={(agent, model) => set({ planner: { agent: agent!, model } })} />
-      <AgentModel label="Implementer" agent={value.implementer.agent} model={value.implementer.model} onChange={(agent, model) => set({ implementer: { agent: agent!, model } })} />
+      <AgentModel label="Planner" agent={value.planner.agent} model={value.planner.model} effort={value.planner.effort} onChange={(agent, model, effort) => set({ planner: { agent: agent!, model, effort } })} />
+      <AgentModel label="Implementer" agent={value.implementer.agent} model={value.implementer.model} effort={value.implementer.effort} onChange={(agent, model, effort) => set({ implementer: { agent: agent!, model, effort } })} />
       {value.implementer.agent === "claude" && <ConnectedApps checked={value.useConnectedApps} onChange={(useConnectedApps) => set({ useConnectedApps })} />}
       <Field label="Test commands, one per line" hint={value.test.trim() ? "They run on this PC in the run's workspace after each change." : "Without one, nothing is built or tested. Only the reviewers check the change."}>
         <textarea className={cn(input, "font-mono text-[12px]")} rows={Math.min(6, Math.max(2, lines.length))} spellCheck={false} value={value.test} onChange={(e) => set({ test: e.target.value })} />

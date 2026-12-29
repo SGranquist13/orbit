@@ -576,8 +576,8 @@ const ANALYST: &str = concat!(
 /// Claude Code reads this: it keeps the user's claude.ai connectors out of a one-shot call.
 pub(crate) const NO_CONNECTORS: (&str, &str) = ("ENABLE_CLAUDEAI_MCP_SERVERS", "false");
 
-fn readonly_args(model: &str, schema: &str) -> Vec<String> {
-    [
+fn readonly_args(model: &str, effort: Option<&str>, schema: &str) -> Vec<String> {
+    let mut args: Vec<String> = [
         "-p", "--model", model, "--output-format", "json", "--no-session-persistence",
         "--setting-sources", "local", "--permission-mode", "default",
         "--tools", "Read,Grep,Glob", "--allowedTools", "Read,Grep,Glob",
@@ -590,16 +590,20 @@ fn readonly_args(model: &str, schema: &str) -> Vec<String> {
     ]
     .iter()
     .map(|s| s.to_string())
-    .collect()
+    .collect();
+    if let Some(effort) = effort {
+        args.extend(["--effort".into(), effort.into()]);
+    }
+    args
 }
 
 /// Shared one-shot analysis runner. Tool availability and permissions enforce read-only access.
 /// `hold` is dropped once the process and what it started have gone (`process::output_in_tree`).
-pub(crate) async fn readonly_analysis(wt: &Path, model: &str, prompt: &str, schema: &str, hold: impl Send + 'static) -> Result<String, String> {
+pub(crate) async fn readonly_analysis(wt: &Path, model: &str, effort: Option<&str>, prompt: &str, schema: &str, hold: impl Send + 'static) -> Result<String, String> {
     // Enforced read-only: the built-in tool set itself is limited to Read/Grep/Glob (no Edit, Write or Bash
     // exists for this process), on top of the default permission mode and an explicit allowlist. The prompt
     // goes through stdin because a big diff would not fit a Windows command line.
-    let args = readonly_args(model, schema);
+    let args = readonly_args(model, effort, schema);
     let mut cmd = crate::agent::process::command("claude", &args, wt).map_err(err)?;
     cmd.env(NO_CONNECTORS.0, NO_CONNECTORS.1).stdout(Stdio::piped()).stderr(Stdio::piped());
     let out = crate::agent::process::output_in_tree(cmd, prompt.as_bytes().to_vec(), FIND_LIMIT, hold).await.map_err(|e| match e.kind() {
@@ -627,7 +631,7 @@ async fn run_find(ws: &Workspace, base: String, kind: Scope, model: String, max:
         return Ok((vec![], 0, None));
     }
     let prompt = find_prompt(kind, &base, &scope.text, max);
-    let stdout = readonly_analysis(&wt, &model, &prompt, FIND_SCHEMA, ()).await?;
+    let stdout = readonly_analysis(&wt, &model, None, &prompt, FIND_SCHEMA, ()).await?;
     let candidates = parse_find_output(&stdout, max)?;
     let note = (scope.omitted > 0).then(|| {
         format!("The change is large: {} of {} files were too big to include whole, so the analysis read them itself.", scope.omitted, scope.files)
@@ -1072,7 +1076,7 @@ mod tests {
 
     #[test]
     fn a_read_only_call_carries_our_own_short_prompt_and_no_connectors() {
-        let args = readonly_args("sonnet", "{}");
+        let args = readonly_args("sonnet", None, "{}");
         for flag in ["--strict-mcp-config", "--disable-slash-commands"] {
             assert!(args.iter().any(|a| a == flag), "{flag}");
         }

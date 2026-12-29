@@ -63,6 +63,9 @@ pub struct Settings {
     pub default_agent: String,
     pub default_model_claude: String,
     pub default_model_codex: String,
+    /// "" = the model's own default.
+    pub default_effort_claude: String,
+    pub default_effort_codex: String,
     /// Profile id pre-selected in New workspace; empty = no role (opt-in).
     pub default_profile: String,
     pub notifications: bool,
@@ -247,6 +250,8 @@ impl Default for Settings {
             default_agent: "claude".into(),
             default_model_claude: String::new(),
             default_model_codex: String::new(),
+            default_effort_claude: String::new(),
+            default_effort_codex: String::new(),
             default_profile: String::new(),
             notifications: true,
             notify_only_unfocused: true,
@@ -598,6 +603,11 @@ impl Settings {
         self.extra_models_codex = normalize_models(&self.extra_models_codex);
         self.default_model_claude = self.default_model_claude.trim().to_string();
         self.default_model_codex = self.default_model_codex.trim().to_string();
+        for effort in [&mut self.default_effort_claude, &mut self.default_effort_codex] {
+            if !crate::agent::models::valid_effort(effort) {
+                effort.clear();
+            }
+        }
         self.local_url = self.local_url.trim().to_string();
         self.local_api_key = self.local_api_key.trim().to_string();
         self.local_default_model = self.local_default_model.trim().to_string();

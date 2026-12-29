@@ -365,7 +365,7 @@ pub async fn start_linear_issue(
         let args = NewWorkspaceArgs {
             repo_id: repo_id.clone(), name: name.clone(), agent: agent.clone(), model: model.clone(), issue_number: None,
             profile: profile.clone(), routine_id: None, branch_prefix: None, start_ref: None,
-            attempt_group: None, branch_suffix: None, branch: Some(branch), existing_branch: false,
+            attempt_group: None, branch_suffix: None, branch: Some(branch), existing_branch: false, effort: None,
         };
         match crate::create_workspace_inner(&app, &state, args).await {
             Ok(ws) => {

@@ -101,6 +101,8 @@ pub struct Context {
 pub struct Stage {
     pub agent: AgentKind,
     pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
     pub instructions: String,
 }
 
@@ -122,6 +124,8 @@ pub struct Lane {
     pub prompt: String,
     pub agent: Option<AgentKind>,
     pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -188,6 +192,8 @@ pub struct RunOptions {
 pub struct StageAgent {
     pub agent: AgentKind,
     pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
 }
 
 impl RunOptions {
@@ -202,10 +208,10 @@ impl RunOptions {
         }
         if !self.extra_check.trim().is_empty() {
             t.lanes.retain(|l| l.id != "your_check");
-            t.lanes.push(Lane { id: "your_check".into(), enabled: true, prompt: self.extra_check.trim().into(), agent: None, model: None });
+            t.lanes.push(Lane { id: "your_check".into(), enabled: true, prompt: self.extra_check.trim().into(), agent: None, model: None, effort: None });
         }
-        (t.planner.agent, t.planner.model) = (self.planner.agent, self.planner.model);
-        (t.implementer.agent, t.implementer.model) = (self.implementer.agent, self.implementer.model);
+        (t.planner.agent, t.planner.model, t.planner.effort) = (self.planner.agent, self.planner.model, self.planner.effort);
+        (t.implementer.agent, t.implementer.model, t.implementer.effort) = (self.implementer.agent, self.implementer.model, self.implementer.effort);
         t.use_connected_apps = self.use_connected_apps;
         t.environment.test = self.test;
     }
@@ -233,7 +239,7 @@ fn strings(list: &[&str]) -> Vec<String> {
 
 /// Every built-in template before stack-specific settings.
 fn base(id: &str, name: &str) -> Toolbox {
-    let stage = |instructions: &str| Stage { agent: AgentKind::Claude, model: None, instructions: instructions.into() };
+    let stage = |instructions: &str| Stage { agent: AgentKind::Claude, model: None, effort: None, instructions: instructions.into() };
     Toolbox {
         id: format!("{BUILTIN}{id}"),
         name: name.into(),
@@ -245,7 +251,7 @@ fn base(id: &str, name: &str) -> Toolbox {
         implementer: stage("Implement the approved plan cleanly, with no unrelated changes."),
         use_connected_apps: false,
         environment: Environment { setup: vec![], test: vec![], teardown: vec![], timeout_seconds: 300, retry_failed_once: true },
-        lanes: LANES.iter().map(|(id, on, prompt)| Lane { id: id.to_string(), enabled: *on, prompt: prompt.to_string(), agent: None, model: None }).collect(),
+        lanes: LANES.iter().map(|(id, on, prompt)| Lane { id: id.to_string(), enabled: *on, prompt: prompt.to_string(), agent: None, model: None, effort: None }).collect(),
         limits: Limits { stop_threshold: StopThreshold::Low, max_iterations: 3, re_review: ReReview::Targeted, max_tokens: Some(750_000), max_minutes: Some(30) },
         on_failure: OnFailure::Pause,
         handoff: Handoff {
@@ -559,6 +565,12 @@ impl Reader {
         agent
     }
 
+    fn effort(&mut self, map: &mut Map<String, Value>, at: &str, into: &mut Option<String>) {
+        self.take(map, "effort", at, "low, medium, high, xhigh or max", into, |v| {
+            v.as_str().filter(|e| crate::agent::models::valid_effort(e)).map(|e| Some(e.to_string()))
+        });
+    }
+
     fn stage(&mut self, root: &mut Map<String, Value>, key: &str, into: &mut Stage) {
         let Some(mut m) = self.section(root, key) else { return };
         let at = format!("{key}.");
@@ -570,6 +582,7 @@ impl Reader {
         if into.model.as_deref().is_some_and(|m| m == "default-reasoning" || m == "default-coder") {
             into.model = None;
         }
+        self.effort(&mut m, &at, &mut into.effort);
         self.text(&mut m, "instructions", &at, &mut into.instructions);
         self.done(m, &at);
     }
@@ -633,7 +646,7 @@ pub fn parse_yaml(text: &str) -> Result<(Toolbox, Vec<String>), String> {
                     r.errors.push(format!("review_lanes[{i}]: expected a lane with an id."));
                     continue;
                 };
-                let mut lane = Lane { id: String::new(), enabled: true, prompt: String::new(), agent: None, model: None };
+                let mut lane = Lane { id: String::new(), enabled: true, prompt: String::new(), agent: None, model: None, effort: None };
                 r.text(&mut m, "id", &at, &mut lane.id);
                 r.flag(&mut m, "enabled", &at, &mut lane.enabled);
                 r.text(&mut m, "prompt", &at, &mut lane.prompt);
@@ -642,6 +655,7 @@ pub fn parse_yaml(text: &str) -> Result<(Toolbox, Vec<String>), String> {
                 }
                 lane.agent = r.agent(&mut m, &at);
                 r.optional_text(&mut m, "model", &at, &mut lane.model);
+                r.effort(&mut m, &at, &mut lane.effort);
                 r.done(m, &at);
                 t.lanes.push(lane);
             }
@@ -715,6 +729,8 @@ struct YamlStage<'a> {
     agent: AgentKind,
     #[serde(skip_serializing_if = "Option::is_none")]
     model: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    effort: Option<&'a str>,
     instructions: &'a str,
 }
 
@@ -727,6 +743,8 @@ struct YamlLane<'a> {
     agent: Option<AgentKind>,
     #[serde(skip_serializing_if = "Option::is_none")]
     model: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    effort: Option<&'a str>,
 }
 
 /// The same toolbox in the spec's format; [`parse_yaml`] reads it back unchanged.
@@ -782,15 +800,15 @@ pub fn to_yaml(t: &Toolbox) -> Result<String, String> {
         handoff: Hand,
         security: Security<'a>,
     }
-    let stage = |s: &'_ Stage| (s.agent, s.model.clone(), s.instructions.clone());
+    let stage = |s: &'_ Stage| (s.agent, s.model.clone(), s.effort.clone(), s.instructions.clone());
     let (planner, implementer) = (stage(&t.planner), stage(&t.implementer));
     let doc = Doc {
         name: &t.name,
         version: t.version,
         global_guidance: &t.guidance,
         context: Ctx { include_files: &t.context.include_files, exclude_globs: &t.context.exclude_globs },
-        planner: YamlStage { agent: planner.0, model: planner.1.as_deref(), instructions: &planner.2 },
-        implementer: YamlStage { agent: implementer.0, model: implementer.1.as_deref(), instructions: &implementer.2 },
+        planner: YamlStage { agent: planner.0, model: planner.1.as_deref(), effort: planner.2.as_deref(), instructions: &planner.3 },
+        implementer: YamlStage { agent: implementer.0, model: implementer.1.as_deref(), effort: implementer.2.as_deref(), instructions: &implementer.3 },
         use_connected_apps: t.use_connected_apps,
         environment: Env {
             setup_commands: &t.environment.setup,
@@ -799,7 +817,7 @@ pub fn to_yaml(t: &Toolbox) -> Result<String, String> {
             timeout_seconds: t.environment.timeout_seconds,
             retry_failed_tests_once: t.environment.retry_failed_once,
         },
-        review_lanes: t.lanes.iter().map(|l| YamlLane { id: &l.id, enabled: l.enabled, prompt: &l.prompt, agent: l.agent, model: l.model.as_deref() }).collect(),
+        review_lanes: t.lanes.iter().map(|l| YamlLane { id: &l.id, enabled: l.enabled, prompt: &l.prompt, agent: l.agent, model: l.model.as_deref(), effort: l.effort.as_deref() }).collect(),
         limits: Loop {
             stop_threshold: word_of(&THRESHOLDS, &t.limits.stop_threshold),
             max_iterations: t.limits.max_iterations,
@@ -951,7 +969,7 @@ mod tests {
         (t.id, t.builtin) = (String::new(), false);
         t.name = "Strict: \"quoted\" # not a comment".into();
         t.guidance = "Line one.\n\nLine two: [with] {brackets}\n".into();
-        t.planner = Stage { agent: AgentKind::Codex, model: Some("gpt-x".into()), instructions: "true".into() };
+        t.planner = Stage { agent: AgentKind::Codex, model: Some("gpt-x".into()), effort: Some("high".into()), instructions: "true".into() };
         t.environment.teardown = vec!["docker compose down".into()];
         t.environment.retry_failed_once = false;
         t.lanes[0].agent = Some(AgentKind::Codex);
@@ -1073,7 +1091,7 @@ extra: 1
         t.name = " ".into();
         t.environment.test = vec!["echo ok && git  push  --force".into(), "".into(), "a\nb".into()];
         t.environment.timeout_seconds = 0;
-        t.lanes.push(Lane { id: "Bad Id".into(), enabled: true, prompt: "".into(), agent: None, model: None });
+        t.lanes.push(Lane { id: "Bad Id".into(), enabled: true, prompt: "".into(), agent: None, model: None, effort: None });
         t.lanes.push(t.lanes[0].clone());
         t.limits.max_iterations = 0;
         t.context.include_files = vec!["../secrets".into()];

@@ -1,6 +1,6 @@
 import { WeeklyDigestSettings } from "./WeeklyDigestSettings";
 import type { AgentKind } from "../../lib/ipc";
-import { defaultModelFor, modelLabelFor, modelsFor } from "../../lib/settings";
+import { defaultEffortFor, defaultModelFor, EFFORT_LABELS, effortsFor, modelLabelFor, modelsFor } from "../../lib/settings";
 import { NumberInput, Row, Segmented, Select, SubHeading, Toggle, save, useSettings } from "./controls";
 import { useApp } from "../../stores/app";
 
@@ -15,15 +15,30 @@ export function General() {
     const options = modelsFor(agent, s, modelLists);
     if (!options.includes(current)) options.push(current);
     const field = agent === "claude" ? "defaultModelClaude" : "defaultModelCodex";
+    const name = agent === "claude" ? "Claude" : "Codex";
+    const effortField = agent === "claude" ? "defaultEffortClaude" : "defaultEffortCodex";
+    const effort = defaultEffortFor(agent, s);
+    const efforts = effortsFor(agent, current, modelLists);
+    if (effort && !efforts.includes(effort)) efforts.push(effort);
     return (
-      <Row label={`Default ${agent === "claude" ? "Claude" : "Codex"} model`} field={field}>
-        <Select
-          label={`Default ${agent} model`}
-          value={current}
-          options={options.map((m) => ({ value: m, label: modelLabelFor(agent, m, modelLists) || "Agent default" }))}
-          onChange={(v) => void save({ [field]: v })}
-        />
-      </Row>
+      <>
+        <Row label={`Default ${name} model`} field={field}>
+          <Select
+            label={`Default ${agent} model`}
+            value={current}
+            options={options.map((m) => ({ value: m, label: modelLabelFor(agent, m, modelLists) || "Agent default" }))}
+            onChange={(v) => void save({ [field]: v })}
+          />
+        </Row>
+        <Row label={`Default ${name} effort`} field={effortField} description="How long the model thinks. Used by new chats; a model without this level uses its own default.">
+          <Select
+            label={`Default ${agent} effort`}
+            value={effort}
+            options={["", ...efforts].map((e) => ({ value: e, label: e ? (EFFORT_LABELS[e] ?? e) : "Model default" }))}
+            onChange={(v) => void save({ [effortField]: v })}
+          />
+        </Row>
+      </>
     );
   };
 

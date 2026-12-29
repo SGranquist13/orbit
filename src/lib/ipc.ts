@@ -38,6 +38,9 @@ export interface ModelInfo {
   label: string;
   isDefault: boolean;
   efforts: string[];
+  /** One line about the model; "" when the agent gives none. */
+  description: string;
+  defaultEffort: string | null;
 }
 export type WorkspaceStatus = "idle" | "running" | "done" | "error";
 
@@ -58,6 +61,8 @@ export interface Workspace {
   path: string;
   agent: AgentKind;
   model: string | null;
+  /** Reasoning effort; null or missing = the model's own default. */
+  effort?: string | null;
   status: WorkspaceStatus;
   agentSessionId: string | null;
   issueNumber: number | null;
@@ -232,7 +237,7 @@ export interface AttemptGroup {
 export interface StartAttemptsArgs {
   repoId: string;
   prompt: string;
-  attempts: { agent: AgentKind; model?: string | null }[];
+  attempts: { agent: AgentKind; model?: string | null; effort?: string }[];
   profile?: string | null;
   images?: ImageRef[];
 }
@@ -658,6 +663,8 @@ export interface CreateWorkspaceArgs {
   name: string;
   agent: AgentKind;
   model?: string | null;
+  /** Omitted takes the default in Settings; "" leaves it to the model. */
+  effort?: string;
   prompt?: string | null;
   issueNumber?: number | null;
   profile?: string | null;
@@ -675,6 +682,8 @@ export interface Settings {
   defaultAgent: AgentKind;
   defaultModelClaude: string;
   defaultModelCodex: string;
+  defaultEffortClaude: string;
+  defaultEffortCodex: string;
   defaultProfile: string;
   notifications: boolean;
   notifyOnlyUnfocused: boolean;
@@ -1065,7 +1074,7 @@ export const api = {
   /** A data: URL for an image the workspace may show. */
   readImage: (workspaceId: string, path: string) => invoke<string>("read_image", { workspaceId, path }),
   interrupt: (id: string) => invoke<void>("interrupt", { id }),
-  changeModel: (id: string, model: string | null) => invoke<Workspace>("change_workspace_model", { id, model }),
+  changeModel: (id: string, model: string | null, effort: string | null) => invoke<Workspace>("change_workspace_model", { id, model, effort }),
   pinWorkspace: (id: string, pinned: boolean) => invoke<Workspace>("pin_workspace", { id, pinned }),
   renameWorkspace: (id: string, name: string) => invoke<void>("rename_workspace", { id, name }),
   /** Summarise the conversation to free context (`/compact`). */
@@ -1762,8 +1771,8 @@ export const historyApi = {
 
 export type Severity = "critical" | "high" | "medium" | "low" | "nit";
 export type HandoffAction = "draftPr" | "commitLocal" | "fixRemaining" | "followUp";
-export interface ToolboxStage { agent: AgentKind; model: string | null; instructions: string }
-export interface ToolboxLane { id: string; enabled: boolean; prompt: string; agent: AgentKind | null; model: string | null }
+export interface ToolboxStage { agent: AgentKind; model: string | null; effort?: string | null; instructions: string }
+export interface ToolboxLane { id: string; enabled: boolean; prompt: string; agent: AgentKind | null; model: string | null; effort?: string | null }
 export interface Toolbox {
   id: string;
   name: string;
@@ -1791,8 +1800,8 @@ export interface RunOptions {
   maxMinutes: number | null;
   lanes: string[];
   extraCheck: string;
-  planner: { agent: AgentKind; model: string | null };
-  implementer: { agent: AgentKind; model: string | null };
+  planner: { agent: AgentKind; model: string | null; effort?: string | null };
+  implementer: { agent: AgentKind; model: string | null; effort?: string | null };
   useConnectedApps: boolean;
   test: string[];
 }
