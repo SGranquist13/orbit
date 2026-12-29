@@ -16,7 +16,7 @@ export async function batchA({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
   }, 120_000, 400);
   const tab = async label => {
     await ensureInbox();
-    await js(`[...document.querySelectorAll('header button')].find(b => b.innerText.trim().startsWith(${q(label)})).click()`);
+    await js(`[...document.querySelectorAll('header button')].find(b => b.innerText.trim().startsWith(${q(label)}))?.click()`);
   };
   const fill = async (selector, value) => {
     await waitFor('field ready', `return !!document.querySelector(${q(selector)})`, 10_000);

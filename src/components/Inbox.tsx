@@ -1,20 +1,22 @@
 import { sendReply } from "../lib/reply";
 import { Library } from "./Library";
 import { DigestInboxItem } from "./WeeklyDigest";
-import { Clock } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { attemptsReady, attemptLetter } from "../lib/attempts";
 import { activeProfile } from "../lib/ipc";
 import { attentionReason, formatSnooze, hasApproval, isSnoozed, reasonMeta, reviewBugCount, ruleSuggestions, snoozeOptions, timeAgo, type Reason, type Suggestion } from "../lib/attention";
-import { api, goalApi, orchestratorApi, type Summary, type Workspace } from "../lib/ipc";
+import { api, goalApi, orchestratorApi, type Approval, type Summary, type Workspace } from "../lib/ipc";
 import { diffTotals, useApp } from "../stores/app";
 import { ApprovalCard } from "./ApprovalCard";
 import { useToolbox, waitingRun } from "../stores/toolbox";
 import { Conflicts } from "./Conflicts";
 import { conflictsSoon } from "../lib/forecast";
-import { AgentIcon, Button, Popover, StatusDot, Tabs, agentLabel, cn } from "./ui";
+import { AgentIcon, Button, PageTitle, Popover, StatusDot, WorkingMark, agentLabel, cn } from "./ui";
 
 type Tab = "needs" | "all" | "library";
+/** Plain "it finished" needs no decision, so it is a quiet row under the cards. */
+const isFinished = (reason: Reason | null) => reason === "done" || reason === "commentsDone";
+const rank = (reason: Reason | null) => !reason ? 2 : isFinished(reason) ? 1 : 0;
 interface Row {
   ws: Workspace;
   summary: Summary | undefined;
@@ -99,7 +101,10 @@ export function Inbox() {
     [attemptGroups],
   );
   const needs = useMemo(() => all.filter((r) => r.reason), [all]);
-  const rows = tab === "needs" ? needs : tab === "all" ? all : [];
+  // In the order shown: what needs a decision, then what finished, then the rest.
+  const rows = useMemo(() => (tab === "needs" ? [...needs] : tab === "all" ? [...all] : []).sort((a, b) => rank(a.reason) - rank(b.reason)), [tab, needs, all]);
+  const waitingOnYou = needs.filter((r) => !isFinished(r.reason)).length + readyGroups.length;
+  const working = workspaces.filter((w) => w.status === "running").length;
   // When the focused row leaves the list (dismissed, snoozed, sent), focus the row that now sits
   // at the same index (the next one, or the previous if it was last) instead of jumping to the top.
   const lastIndex = useRef(0);
@@ -201,68 +206,111 @@ export function Inbox() {
     return () => window.removeEventListener("keydown", onKey);
   }, [move, send, dismiss, snooze, focused, chips, tab]);
 
+  const item = (r: Row) => (
+    <InboxRow
+      key={r.ws.id}
+      row={r}
+      repo={repos.find((x) => x.id === r.ws.repoId)?.name}
+      hasPr={!!prs[r.ws.id]}
+      baseBranch={repos.find((x) => x.id === r.ws.repoId)?.baseBranch}
+      focused={r.ws.id === focused?.ws.id}
+      // Opened up once it is pointed at or moved to, not just because it is first.
+      engaged={r.ws.id === focusedId}
+      chips={r.ws.id === focused?.ws.id ? chips : null}
+      onFocus={() => setFocusedId(r.ws.id)}
+      onSend={(c) => void send(r, c)}
+      onDismiss={() => dismiss(r)}
+      onSnooze={(until) => snooze(r, until)}
+    />
+  );
+  const cards = rows.filter((r) => rank(r.reason) === 0);
+  const finished = rows.filter((r) => rank(r.reason) === 1);
+  const rest = rows.filter((r) => rank(r.reason) === 2);
+  const headerButton = (label: string, name: string, to: Tab) => (
+    <Button aria-label={name} onClick={() => setTab(to)}>{label}</Button>
+  );
+
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-bg">
-      <header className="flex shrink-0 items-center gap-4 border-b border-line px-6 py-3" data-tauri-drag-region>
+      <header className="flex h-14 shrink-0 items-center gap-1 px-5" data-tauri-drag-region>
         <h1 className="mr-auto text-[15px] font-semibold">Inbox</h1>
-        <Tabs value={tab === "needs" ? "Needs you" : tab === "all" ? "All" : "Library"}
-          options={["Needs you", "Library", "All"] as const}
-          counts={{ "Needs you": needs.length + readyGroups.length }}
-          onChange={label => setTab(label === "All" ? "all" : label === "Library" ? "library" : "needs")} />
+        {tab !== "needs" && headerButton("Needs you", "Needs you", "needs")}
+        {tab !== "all" && headerButton("All chats", "All chats", "all")}
+        {tab !== "library" && headerButton("Show finished work", "Library", "library")}
       </header>
       {tab === "library" ? <Library /> : <div className="min-h-0 flex-1 overflow-y-auto">
-        <DigestInboxItem />
-        {tab === "all" && <Conflicts />}
-        {rows.length === 0 && readyGroups.length === 0 ? (
-          <div className="grid h-full place-items-center">
-            <div className="text-center">
-              <p className="text-[13px] font-medium text-fg">{tab === "all" ? "No workspaces yet" : "Nothing needs you"}</p>
-              <p className="mt-1.5 text-[13px] text-mute">Agents that finish, fail, or ask something show up here.</p>
-            </div>
-          </div>
-        ) : (
-          <>
+        <div className="mx-auto w-full max-w-[808px] px-6 pb-8 pt-6">
+          <PageTitle sub={working ? `${working === 1 ? "1 agent is" : `${working} agents are`} still working.` : "Agents that finish, fail or ask something show up here."}>
+            {waitingOnYou === 0 ? "Nothing needs you" : waitingOnYou === 1 ? "1 thing needs you" : `${waitingOnYou} things need you`}
+          </PageTitle>
+          {tab === "all" && <Conflicts />}
+          {rows.length === 0 && readyGroups.length === 0 && (
+            <Button variant="outline" className="mt-6" onClick={() => useApp.getState().setNewWorkspaceOpen(true)}>New chat</Button>
+          )}
           {readyGroups.length > 0 && (
-            <ul className="mx-auto max-w-[808px] space-y-1 px-6 pt-4" data-inbox-attempts>
+            <ul className="mt-6 space-y-2" data-inbox-attempts>
               {readyGroups.map((g) => (
-                <li key={g.id}>
-                  <button
-                    onClick={() => useApp.getState().openAttempts(g.id)}
-                    className="block w-full rounded-[5px] border-[1.5px] border-transparent px-4 py-3 text-left transition-colors hover:border-line-strong hover:bg-panel"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="truncate text-[13px] font-medium">{g.prompt.split("\n")[0]}</span>
-                      <span className="truncate text-[12px] text-mute">Best of {g.workspaceIds.length}</span>
-                      <span className="ml-auto shrink-0 text-[12px] font-medium text-ok">Attempts ready to compare</span>
-                    </div>
-                    <p className="mt-1 truncate text-[13px] text-dim">{g.attempts.map((a, i) => `${attemptLetter(i)} ${a.summary?.checks === "pass" ? "passed" : a.summary?.checks === "none" ? "no checks" : "failed"}`).join(" · ")}</p>
-                  </button>
+                <li key={g.id} className="flex items-center gap-4 rounded-2xl bg-panel p-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[15px] font-medium">{g.prompt.split("\n")[0]}</div>
+                    <p className="mt-0.5 truncate text-[14px] text-dim">{g.workspaceIds.length} attempts ready to compare. {g.attempts.map((a, i) => `${attemptLetter(i)} ${a.summary?.checks === "pass" ? "passed" : a.summary?.checks === "none" ? "has no checks" : "failed"}`).join(", ")}.</p>
+                  </div>
+                  <Button variant="primary" onClick={() => useApp.getState().openAttempts(g.id)}>Compare</Button>
                 </li>
               ))}
             </ul>
           )}
-          {rows.length > 0 && (
-          <ul className="mx-auto max-w-[808px] space-y-1 px-6 py-4">
-            {rows.map((r) => (
-              <InboxRow
-                key={r.ws.id}
-                row={r}
-                repo={repos.find((x) => x.id === r.ws.repoId)?.name}
-                focused={r.ws.id === focused?.ws.id}
-                chips={r.ws.id === focused?.ws.id ? chips : null}
-                onFocus={() => setFocusedId(r.ws.id)}
-                onSend={(c) => void send(r, c)}
-                onDismiss={() => dismiss(r)}
-                onSnooze={(until) => snooze(r, until)}
-              />
-            ))}
-          </ul>
-          )}
-          </>
-        )}
+          {cards.length > 0 && <ul className="mt-6 space-y-2">{cards.map(item)}</ul>}
+          {finished.length > 0 && <section className="mt-8">
+            <h2 className="mb-1 px-4 text-[13px] text-mute">Finished</h2>
+            <ul>{finished.map(item)}</ul>
+          </section>}
+          {rest.length > 0 && <section className="mt-8">
+            <h2 className="mb-1 px-4 text-[13px] text-mute">Everything else</h2>
+            <ul>{rest.map(item)}</ul>
+          </section>}
+          <DigestInboxItem />
+        </div>
       </div>}
     </div>
   );
+}
+
+/** An approval as a question. One function, so it can be joined with the chat's wording. */
+function approvalAsk(a: Approval): string {
+  if (a.kind === "write") return a.rule === "outsideWorktree" ? "Can I change files outside the project folder?" : "Can I change this file?";
+  if (a.kind === "tool") return `Can I use ${a.summary}?`;
+  if (a.rule === "gitForce") return "Can I run a command that can throw work away?";
+  if (a.rule === "network") return "Can I use the internet?";
+  if (a.rule === "outsideWorktree") return "Can I change something outside the project folder?";
+  return "Can I run this command?";
+}
+
+/** One plain sentence for what happened or what is asked. */
+function sentence(row: Row, approval: Approval | undefined, bugs: number | undefined): string {
+  const { ws, summary, reason } = row;
+  if (approval) return approvalAsk(approval);
+  const said = (summary?.lastAssistantText ?? "").replace(/\s+/g, " ").trim();
+  const then = (start: string, more: string) => more ? `${start} ${more}` : start;
+  switch (reason) {
+    case "checksFailed": return `${ws.checksCommand ?? "Checks"} failed: ${(ws.checksOutput ?? "").trim().split("\n").pop() ?? ""}`;
+    case "needsSync": return `Conflicts with base in ${ws.syncConflicts.join(", ")}.`;
+    case "stackRebase": return "A lower pull request merged and the rest of the stack conflicts with the new base.";
+    case "comments": return `${ws.commentsNew} unresolved thread${ws.commentsNew === 1 ? "" : "s"} from reviewers.`;
+    case "commentsDone": return then("Finished.", ws.commentsNote || "The review comments are answered.");
+    case "stale": {
+      const days = Math.floor((Date.now() - ws.createdAt) / 86_400_000);
+      return `${ws.behind} commit${ws.behind === 1 ? "" : "s"} behind base, open ${days} day${days === 1 ? "" : "s"}.`;
+    }
+    case "error": return then("Stopped with an error.", (summary?.lastTurnError ?? said).replace(/\s+/g, " "));
+    case "question":
+    case "goalBlocked": return said || "Asked you a question.";
+    case "toolbox": return "A Toolbox run is waiting for you.";
+    case "checks": return "Checks failing on the pull request.";
+    case "done": return then("Finished.", said);
+    case null: return ws.status === "running" ? "Working." : isSnoozed(ws) ? `Snoozed until ${formatSnooze(ws.snoozedUntil)}.` : said || "Idle.";
+    default: return then(`${reasonMeta(reason, bugs).label}.`, said);
+  }
 }
 
 /** Rule suggestions first, then (lazily fetched, cached) AI ones, de-duplicated and capped. */
@@ -313,7 +361,10 @@ function useChips(row: Row | null, changedFiles: number, changedLines: number, h
 function InboxRow({
   row,
   repo,
+  hasPr,
+  baseBranch,
   focused,
+  engaged,
   chips,
   onFocus,
   onSend,
@@ -322,7 +373,10 @@ function InboxRow({
 }: {
   row: Row;
   repo: string | undefined;
+  hasPr: boolean;
+  baseBranch: string | undefined;
   focused: boolean;
+  engaged: boolean;
   chips: Chips | null;
   onFocus: () => void;
   onSend: (chip: Suggestion | string) => void;
@@ -332,28 +386,30 @@ function InboxRow({
   const { ws, summary, reason } = row;
   const bugs = reviewBugCount(useApp((st) => st.reviews[ws.id]?.review));
   const routineName = useApp((s) => s.routines.find((r) => r.id === ws.routineId)?.name) ?? summary?.routineName;
-  const snoozed = isSnoozed(ws);
-  const running = ws.status === "running";
-  const days = Math.floor((Date.now() - ws.createdAt) / 86_400_000);
   const approval = useApp((st) => (reason === "approval" ? st.approvals.find((a) => a.workspaceId === ws.id) : undefined));
-  const snippet =
-    reason === "approval"
-      ? undefined // the approval card below shows the action itself
-      : reason === "checksFailed"
-      ? `${ws.checksCommand ?? "Checks"} failed: ${(ws.checksOutput ?? "").trim().split("\n").pop() ?? ""}`
-      : reason === "needsSync"
-        ? `Conflicts with base in ${ws.syncConflicts.join(", ")}`
-        : reason === "stackRebase"
-        ? "A lower PR merged and the rest of the stack conflicts with the new base"
-        : reason === "comments"
-          ? `${ws.commentsNew} unresolved thread${ws.commentsNew === 1 ? "" : "s"} from reviewers`
-          : reason === "commentsDone"
-            ? ws.commentsNote
-            : reason === "stale"
-              ? `${ws.behind} commit${ws.behind === 1 ? "" : "s"} behind base, open ${days} day${days === 1 ? "" : "s"}`
-              : reason === "error"
-                ? (summary?.lastTurnError ?? summary?.lastAssistantText)
-                : summary?.lastAssistantText;
+  const changes = useApp((st) => st.changes[ws.id]);
+  const profiles = useApp((st) => st.profiles);
+  const [more, setMore] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const card = rank(reason) === 0;
+  const text = sentence(row, approval, bugs);
+  const planner = activeProfile(profiles, ws);
+  const totals = diffTotals(changes);
+  // The likely action, from the rules alone, so every card has it before it is pointed at.
+  const primary = card && reason && !approval && reason !== "toolbox"
+    ? ruleSuggestions(reason, { hasPr, changedFiles: changes?.length ?? 0, changedLines: totals.additions + totals.deletions, planner: !!planner?.readonly && planner.id.endsWith(":planner"), ws, baseBranch })[0]
+    : undefined;
+  const decide = async (decision: "allow" | "deny") => {
+    setBusy(true);
+    await useApp.getState().decideApproval(approval!.id, decision);
+    setBusy(false);
+  };
+  const open = () => useApp.getState().select(ws.id);
+  const when = summary ? timeAgo(summary.lastActivityTs) : "";
+  const tags = [repo, (ws.routineId || summary?.routineName) && (routineName ?? "Routine")].filter(Boolean).join(" · ");
+  const title = <button className="min-w-0 truncate text-left font-medium hover:underline" onClick={open}>{ws.name}</button>;
+  const expanded = engaged && !approval && reason !== "toolbox" && chips &&
+    <Expanded row={row} chips={chips} skip={primary?.label} onSend={onSend} onDismiss={onDismiss} onSnooze={onSnooze} />;
 
   return (
     <li
@@ -361,48 +417,47 @@ function InboxRow({
       data-focused={focused}
       onMouseEnter={onFocus}
       onFocus={onFocus}
-      className={cn(
-        "relative rounded-[5px] border-[1.5px] px-4 py-3 transition-colors",
-        focused ? "border-line-strong bg-panel" : "border-transparent",
-      )}
+      className={cn("relative", card ? "rounded-2xl bg-panel p-4" : "rounded-xl px-4 py-2.5 hover:bg-panel", focused && engaged && (card ? "ring-1 ring-line-strong" : "bg-panel"))}
     >
-      <div className="flex items-center gap-2.5">
-        <StatusDot status={ws.status} />
-        <button className="min-w-0 break-words text-left text-[13px] font-medium hover:underline" onClick={() => useApp.getState().select(ws.id)}>{ws.name}</button>
-        {repo && <span title={repo} className="truncate text-[12px] text-mute">{repo}</span>}
-        {(ws.routineId || summary?.routineName) && (
-          <span className="flex shrink-0 items-center gap-1 text-[12px] text-mute">
-            <Clock className="size-3" /> {routineName ?? "Routine"}
-          </span>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <StatusDot status={ws.status} needsYou={card && ws.status !== "error"} />
+        {card ? (
+          <div className="min-w-[220px] flex-1">
+            <div className="flex items-baseline gap-2">
+              <span className="flex min-w-0 text-[15px]">{title}</span>
+              <span className="shrink-0 text-[12px] tabular-nums text-mute">{when}</span>
+              {tags && <span title={tags} className="truncate text-[12px] text-mute">{tags}</span>}
+              <AgentIcon agent={ws.agent} className="size-3 self-center" />
+            </div>
+            <p title={text} className="mt-0.5 line-clamp-2 text-[14px] text-dim [overflow-wrap:anywhere]">{text}</p>
+          </div>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-baseline gap-3 text-[14px]">
+            {title}
+            <p title={text} className="min-w-0 flex-1 truncate text-mute">{text}</p>
+            <span className="shrink-0 text-[12px] tabular-nums text-mute">{when}</span>
+          </div>
         )}
-        <span className="ml-auto flex shrink-0 items-center gap-3">
-          {reason ? (
-            <span className={cn("text-[12px] font-medium", reasonMeta(reason).tone)}>{reasonMeta(reason, bugs).label}</span>
-          ) : snoozed ? (
-            <span className="flex items-center gap-1 text-[12px] font-medium text-mute">
-              <Clock className="size-3" />
-              Snoozed until {formatSnooze(ws.snoozedUntil)}
-            </span>
-          ) : (
-            <span className={cn("text-[12px] font-medium", running ? "text-run" : "text-mute")}>
-              {running ? "Working…" : "Idle"}
-            </span>
-          )}
-          {summary && <span className="text-[12px] tabular-nums text-mute">{timeAgo(summary.lastActivityTs)}</span>}
-          <AgentIcon agent={ws.agent} className="size-3 opacity-70" />
-        </span>
+        {card && <div className="ml-auto flex shrink-0 items-center gap-2">
+          {approval ? <>
+            <Button variant="primary" disabled={busy} onClick={() => void decide("allow")}>Allow</Button>
+            <Button variant="outline" disabled={busy} onClick={() => void decide("deny")}>Don’t allow</Button>
+            <Button aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Less" : "More"}</Button>
+          </> : reason === "toolbox" ? (
+            <Button variant="primary" onClick={() => {
+              const run = waitingRun(useToolbox.getState().runs, ws.id);
+              if (run) useToolbox.getState().openRun(run.id);
+            }}>Open run</Button>
+          ) : <>
+            {primary && <Button variant="primary" title={`${primary.label} (1)`} onClick={() => onSend(primary)}>{primary.label}</Button>}
+            <Button variant="outline" title="Open (Enter)" onClick={open}>Open</Button>
+          </>}
+        </div>}
       </div>
-      {snippet && (
-        <p title={snippet} className={cn("mt-1 truncate pl-[18px] text-[13px]", reason === "error" || reason === "checksFailed" ? "text-bad" : "text-dim")}>
-          {snippet.replace(/\s+/g, " ")}
-        </p>
-      )}
-      {approval && <ApprovalCard approval={approval} className="mt-3 ml-[18px]" />}
-      {reason === "toolbox" && <Button variant="outline" className="ml-[18px] mt-2" onClick={() => {
-        const run = waitingRun(useToolbox.getState().runs, ws.id);
-        if (run) useToolbox.getState().openRun(run.id);
-      }}>Open run</Button>}
-      {!approval && reason !== "toolbox" && focused && chips && <Expanded row={row} chips={chips} onSend={onSend} onDismiss={onDismiss} onSnooze={onSnooze} />}
+      {approval && (more
+        ? <ApprovalCard approval={approval} className="ml-[26px] mt-3" />
+        : <pre data-approval={approval.id} className="selectable ml-[26px] mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-all font-mono text-[12px] text-mute">{approval.summary}</pre>)}
+      {expanded}
     </li>
   );
 }
@@ -410,12 +465,15 @@ function InboxRow({
 function Expanded({
   row,
   chips,
+  skip,
   onSend,
   onDismiss,
   onSnooze,
 }: {
   row: Row;
   chips: Chips;
+  /** Already the card's main button. */
+  skip?: string;
   onSend: (chip: Suggestion | string) => void;
   onDismiss: () => void;
   onSnooze: (until: number) => void;
@@ -425,21 +483,21 @@ function Expanded({
   const [menu, setMenu] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   return (
-    <div className="mt-3 space-y-3 pl-[18px]">
+    <div className="mt-3 space-y-3 pl-[26px]">
       <div className="flex flex-wrap items-center gap-1.5">
-        {chips.items.map((c, i) => (
+        {chips.items.map((c, i) => c.label !== skip && (
           <button
             key={c.label}
             title={c.label + " (" + (i + 1) + ")"}
             onClick={() => onSend(c)}
-            className="min-h-7 rounded bg-hover px-2.5 text-[13px] text-fg hover:bg-fg hover:text-bg"
+            className="min-h-8 rounded-lg bg-hover px-3 text-[13px] text-fg hover:bg-line"
           >
             {c.label}
           </button>
         ))}
         {chips.loading && (
           <span className="flex items-center gap-2 pl-1 text-[12px] text-mute">
-            <span className="dither-march h-2 w-10 bg-run" />
+            <WorkingMark />
             Thinking of suggestions
           </span>
         )}
@@ -457,11 +515,11 @@ function Expanded({
             }
           }}
           placeholder={`Reply to ${agentLabel[ws.agent]}…`}
-          className="h-8 min-w-0 flex-1 rounded-lg border-[1.5px] border-line bg-bg px-2.5 text-[13px] placeholder:text-mute focus:border-line-strong focus:outline-none"
+          className="h-8 min-w-0 flex-1 rounded-lg bg-bg px-3 text-[13px] placeholder:text-mute"
         />
-        <Button title="Open (Enter)" onClick={() => useApp.getState().select(ws.id)}>
+        {rank(row.reason) !== 0 && <Button title="Open (Enter)" onClick={() => useApp.getState().select(ws.id)}>
           Open
-        </Button>
+        </Button>}
         <Button title="Dismiss (E)" onClick={onDismiss}>
           Dismiss
         </Button>
@@ -473,7 +531,7 @@ function Expanded({
             <>
               <div className="fixed inset-0 z-10" onMouseDown={() => setMenu(false)} />
               <Popover onDismiss={() => setMenu(false)}
-                className="absolute bottom-full right-0 z-20 mb-1 w-[176px] rounded-lg border-[1.5px] border-line-strong bg-raised p-1 shadow-hard-sm"
+                className="absolute bottom-full right-0 z-20 mb-1 w-[176px] rounded-[14px] bg-raised p-1 shadow-pop"
                 onKeyDown={(e) => e.key === "Escape" && setMenu(false)}
               >
                 {snoozeOptions().map((o) => (

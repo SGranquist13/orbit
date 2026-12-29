@@ -4,7 +4,7 @@ import { timeAgo } from "../lib/attention";
 import { api, type Workspace } from "../lib/ipc";
 import { libraryItems } from "../lib/library";
 import { useApp } from "../stores/app";
-import { agentLabel, Button, EmptyState, ErrorState, Skeleton } from "./ui";
+import { agentLabel, Button, EmptyState, ErrorState, PageTitle, Skeleton } from "./ui";
 
 export function Library() {
   const workspaces = useApp(s => s.workspaces);
@@ -59,8 +59,9 @@ export function Library() {
     }
   }
 
-  return <section aria-label="Library" className="mx-auto flex min-h-0 w-full max-w-[808px] flex-1 flex-col px-6 py-4">
-    <label className="mb-3 flex shrink-0 items-center gap-2 rounded-md border border-line bg-raised px-3 focus-within:border-dim">
+  return <section aria-label="Library" className="mx-auto flex min-h-0 w-full max-w-[808px] flex-1 flex-col px-6 pb-4 pt-6">
+    <div className="mb-5"><PageTitle sub="Chats that are done or archived. Archived ones can be brought back.">Finished work</PageTitle></div>
+    <label className="mb-3 flex shrink-0 items-center gap-2 rounded-[10px] bg-panel px-3">
       <Search className="size-4 text-mute" />
       <input autoFocus aria-label="Search Library" placeholder="Find finished or archived work" type="search" value={query}
         onChange={e => setQuery(e.target.value)} className="h-9 min-w-0 flex-1 bg-transparent text-[13px]" />
@@ -70,7 +71,7 @@ export function Library() {
     {!archived && !error && <Skeleton label="Loading archives" />}
     {!!archived && !rows.length && <EmptyState>{query ? "No matching workspaces." : "Finished and archived workspaces will appear here."}</EmptyState>}
     <ul className="min-h-0 flex-1 overflow-y-auto">
-      {rows.map(({ ws, project, kind, at }) => <li key={ws.id} data-library-id={ws.id} className="flex items-center gap-3 rounded-md px-3 py-3 hover:bg-panel focus-within:bg-panel">
+      {rows.map(({ ws, project, kind, at }) => <li key={ws.id} data-library-id={ws.id} className="flex items-center gap-3 rounded-xl px-3 py-3 hover:bg-panel focus-within:bg-panel">
         <div className="min-w-0 flex-1">
           <div className="break-words text-[13px] font-medium">{ws.name}</div>
           <p className="mt-1 break-all text-[12px] text-dim">{project} / {ws.branch} · {agentLabel[ws.agent]}</p>

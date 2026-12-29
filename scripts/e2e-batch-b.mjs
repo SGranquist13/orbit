@@ -64,7 +64,7 @@ export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
   const inboxTab = async text => {
     await ensureInbox();
     // Needs you includes a live count in its button text.
-    await js(`[...document.querySelectorAll('header button')].find(b => b.textContent.trim().startsWith(${q(text)})).click()`);
+    await js(`[...document.querySelectorAll('header button')].find(b => b.textContent.trim().startsWith(${q(text)}))?.click()`);
   };
   const goalCard = objective => `[...document.querySelectorAll('button')].find(b => b.textContent === ${q(objective)})?.parentElement.parentElement`;
   const goalStatus = async (objective, status) => until('goal card ' + status, async () => {
