@@ -271,7 +271,7 @@ export function Git() {
       ))}
 
       <SubHeading>Merging</SubHeading>
-      <Row label="Merge method" field="mergeMethod" description="Used by the Merge button in the Ship panel.">
+      <Row label="Merge method" field="mergeMethod" description="Used by the merge button in the Ship panel and command palette. Preselected in Review.">
         <Segmented<Settings["mergeMethod"]>
           label="Merge method"
           value={s.mergeMethod}

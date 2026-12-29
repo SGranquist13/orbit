@@ -23,6 +23,7 @@ import {
 import { useEffect, useState } from "react";
 import { reviewBugCount } from "../lib/attention";
 import { archiveWithWorktree } from "../lib/archive";
+import { mergeLabel, mergeQuestion } from "../lib/merge";
 import { confirmAction } from "../lib/confirm";
 import type { AutoAddressMode, PrStatus, ReviewFinding, Workspace } from "../lib/ipc";
 import { api } from "../lib/ipc";
@@ -225,6 +226,7 @@ function PrCard({ ws, pr, running, shipping, run }: { ws: Workspace; pr: PrStatu
   const { passed, failed, pending, failing } = pr.checks;
   const conflicting = pr.mergeable === "CONFLICTING";
   const canMerge = open && !pr.isDraft && !conflicting && failed === 0 && pending === 0;
+  const mergeMethod = useApp((s) => s.settings?.mergeMethod);
 
   const act = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);
@@ -301,12 +303,12 @@ function PrCard({ ws, pr, running, shipping, run }: { ws: Workspace; pr: PrStatu
           <Action
             primary
             icon={<GitMerge className="size-3.5" />}
-            label="Squash & merge"
+            label={mergeLabel(mergeMethod)}
             disabled={!canMerge}
             busy={busy === "merge"}
             title={canMerge ? undefined : "Needs: ready for review, green checks, no conflicts"}
             onClick={async () => {
-              if (await confirmAction(`Squash-merge #${pr.number} into the base branch?`, "Merge")) {
+              if (await confirmAction(mergeQuestion(mergeMethod, pr.number), "Merge")) {
                 void act("merge", async () => {
                   const out = await api.mergePr(ws.id, pr.number);
                   // Orbit archived the workspace and removed its worktree.

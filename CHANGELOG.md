@@ -5,6 +5,7 @@
 Track active agents in Mission control, start tasks from New chat and decide what agents can do before the first run.
 
 - Fixed: archiving no longer deletes a worktree when git can't say whether it has unsaved work, for example with a damaged index or an unreachable remote target. Orbit says why and asks first. Untracked files now count even when git is set to hide them.
+- Fixed: the Ship panel and command palette now name the merge method set in Settings, instead of always saying "Squash & merge".
 - Fixed: a new chat whose first reply is still running no longer shows as idle, a one-off scheduled message waits for a busy chat instead of being dropped, Best of N no longer picks an attempt that changed nothing, and finished chats hidden behind New chat stay unread.
 - Fixed: failed saves, a disconnected microphone, undelivered messages and refused integration sign-ins now say what happened and what to do next. A full disk no longer truncates notes, attachments or exported runs.
 - Fixed: a phone notification that doesn't arrive now says why in Settings > Mobile, until the next one gets through.

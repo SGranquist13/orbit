@@ -32,6 +32,7 @@ import { cancelWaiting } from "../lib/waiting";
 import { debugFromClipboard } from "../lib/debugPaste";
 import { reportProblem } from "../lib/reportProblem";
 import { AgentIcon, StatusDot } from "./ui";
+import { mergeLabel, mergeQuestion } from "../lib/merge";
 export function Palette() {
   const keyLabel = useKeybindingLabels();
   const codeView = useApp((s) => s.view === "code");
@@ -63,6 +64,7 @@ export function Palette() {
       .catch((e) => useApp.getState().setError(String(e)))
       .finally(() => selectedId && void useApp.getState().refreshPr(selectedId));
   const openPr = pr && pr.state === "OPEN" ? pr : null;
+  const mergeMethod = useApp((s) => s.settings?.mergeMethod);
   const hasStack = useStacks((s) => !!(selectedId && s.stacks[selectedId]));
   const canMerge = !!openPr && !openPr.isDraft && openPr.mergeable !== "CONFLICTING" && openPr.checks.failed === 0 && openPr.checks.pending === 0;
   const run = (fn: () => void) => () => {
@@ -390,9 +392,9 @@ export function Palette() {
                 {openPr && canMerge && (
                   <Command.Item
                     className={item}
-                    value="Squash and merge PR"
+                    value={`${mergeLabel(mergeMethod)} PR`}
                     onSelect={run(() => {
-                      void confirmAction(`Squash-merge #${openPr.number} into the base branch?`, "Merge").then((ok) => {
+                      void confirmAction(mergeQuestion(mergeMethod, openPr.number), "Merge").then((ok) => {
                         if (!ok) return;
                         prAct(async () => {
                           const out = await api.mergePr(selectedId, openPr.number);
@@ -401,7 +403,7 @@ export function Palette() {
                       });
                     })}
                   >
-                    <GitMerge className="size-3.5" /> Squash & merge PR
+                    <GitMerge className="size-3.5" /> {mergeLabel(mergeMethod)} PR
                   </Command.Item>
                 )}
                 <Command.Item
