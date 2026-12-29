@@ -9,6 +9,8 @@ Track active agents in Mission control, start tasks from New chat and decide wha
 - Fixed: merging from Review now archives and syncs a local workspace, as merging from the Ship panel does.
 - Voice model downloads can be cancelled.
 - A scheduled message or routine whose chat was archived now says it runs in a new chat.
+- New chat can attach any image, dictate and run a skill. With Best of N the image goes to every attempt, and Goal, Split and Start after now say they cannot send it.
+- Fixed: a message still being sent can no longer be sent a second time after switching chats.
 - Auto-address now stops after 5 automatic rounds on one PR and only suggests, so a review bot cannot keep an agent running.
 - Fixed: while Simplify applies changes, messages from you, automations and review comments are held off, so a failed step can no longer undo their work.
 - Fixed: when posting an AI review to the PR fails, the finished review is still shown.

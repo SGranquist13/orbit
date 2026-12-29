@@ -157,3 +157,14 @@ async fn a_linear_issue_is_not_listed_as_the_users_own_prompt() {
     assert!(rig.state.db().recent_prompts("r", 10).unwrap().is_empty());
     rig.close().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_chat_can_dictate_before_there_is_a_workspace() {
+    let rig = Rig::new(true);
+    let model = crate::voice::models::lookup(&rig.state.settings().voice_model).unwrap();
+    let path = crate::voice::models::path(&rig.state.home, model);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, "model").unwrap();
+    assert!(crate::voice::context(&rig.state, "new:r").is_ok());
+    assert!(crate::voice::context(&rig.state, "new:gone").is_err());
+}

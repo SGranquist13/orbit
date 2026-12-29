@@ -134,6 +134,13 @@ export function writeNewChatDraft(repoId: string, prompt: string): boolean {
   }) ?? false;
 }
 
+/** Dictation that finishes after New chat was closed lands in its saved task. */
+export function appendNewChatDraft(repoId: string, text: string): boolean {
+  const saved = readNewChatDraft();
+  const draft = saved?.repoId === repoId ? saved.prompt : "";
+  return writeNewChatDraft(repoId, draft && !/\s$/.test(draft) ? `${draft} ${text}` : draft + text);
+}
+
 export function clearCreatedTask(repoId: string, sent: string): boolean {
   const saved = readNewChatDraft();
   return !saved || saved.repoId !== repoId || saved.prompt !== sent || writeNewChatDraft(repoId, "");

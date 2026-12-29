@@ -8,7 +8,8 @@ import { LevelBar } from "./LevelBar";
 const box = "grid size-8 shrink-0 place-items-center rounded-full transition-colors";
 
 /** Dictation button for the composer: tap to toggle, hold to talk. Level bar and progress sit to its left. */
-export function MicButton({ wsId }: { wsId: string }) {
+/** `shortcut`: whether the dictation key works where this button is. */
+export function MicButton({ wsId, shortcut = true }: { wsId: string; shortcut?: boolean }) {
   const keyLabel = useKeybindingLabels();
   const status = useVoice((s) => s.status);
   const voiceWs = useVoice((s) => s.workspaceId);
@@ -29,7 +30,7 @@ export function MicButton({ wsId }: { wsId: string }) {
       <button
         onClick={() => void useVoice.getState().toggleDictation(wsId)}
         disabled={busyHandsFree || working || (status !== "idle" && status !== "error" && !listening)}
-        title={listening ? "Stop and insert (Esc cancels)" : `Dictate (${keyLabel("voice.dictate")}, hold to talk)`}
+        title={listening ? "Stop and insert (Esc cancels)" : shortcut ? `Dictate (${keyLabel("voice.dictate")}, hold to talk)` : "Dictate"}
         aria-label={listening ? "Stop dictation" : "Dictate"}
         aria-pressed={listening}
         className={cn(box, listening ? "bg-run/10 text-run" : "text-dim hover:bg-hover hover:text-fg disabled:opacity-30")}

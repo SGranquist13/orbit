@@ -35,6 +35,7 @@ import { ReviewChip } from "./ReviewChip";
 import { ScheduleButton } from "./ScheduleButton";
 import { SendButton, StopButton } from "./SendButton";
 import { SkillChips, rankSkills, resolveSkill } from "./SkillChips";
+import { SlashMenu } from "./SlashMenu";
 import { Suggestions } from "./Suggestions";
 import { WorkingTray } from "./WorkingTray";
 
@@ -335,34 +336,7 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
           <RoundIcon label="Session settings" onClick={() => useApp.getState().openPlugins("Installed packs")}><SlidersHorizontal className="size-4" /></RoundIcon>
           <HistoryMenu prompts={earlier} waiting={waiting} onPick={(p) => { setText(current => current.trim() ? appendPrompt(current, p) : p); ref.current?.focus(); }} />
         </>}
-        menu={matches.length > 0 && (
-          <ul className="absolute inset-x-[5px] bottom-full z-30 mb-2 max-h-[32vh] overflow-auto rounded-[14px] border border-line-strong bg-raised p-1.5 shadow-hard">
-            {matches.map((s, i) => (
-              <li key={s.key}>
-                <button
-                  // The list scrolls at small sizes; arrow keys must not move the highlight out of view.
-                  ref={i === highlight ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
-                  aria-current={i === highlight || undefined}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    insertMenuItem(s.insert);
-                  }}
-                  onMouseEnter={() => setHighlight(i)}
-                  title={`${s.label}\n${s.desc}`}
-                  className={cn(
-                    "flex w-full items-baseline gap-3 rounded-[8px] px-2.5 py-1.5 text-left",
-                    i === highlight && "bg-accent [&_span]:text-accent-fg",
-                  )}
-                >
-                  <span className="min-w-0 max-w-[75%] shrink-0 truncate text-[12px] font-semibold text-fg">{s.label}</span>
-                  {s.hint && <span className="shrink-0 text-[11px] text-mute">{s.hint}</span>}
-                  <span className="min-w-0 flex-1 truncate text-[11.5px] text-mute">{s.desc}</span>
-                  <span className="shrink-0 text-[10px] uppercase text-mute">{s.tag}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        menu={matches.length > 0 && <SlashMenu items={matches} highlight={highlight} onHighlight={setHighlight} onPick={insertMenuItem} />}
         above={<>
           {pending.length > 0 && <PendingStrip items={pending} onRemove={removePending} />}
           {failedUpload && <p role="alert" className="break-words px-4 pt-2 text-xs text-bad">

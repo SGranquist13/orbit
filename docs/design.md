@@ -41,7 +41,7 @@ Keep one quiet detail per row. Right-click for pinning and other actions. Inbox 
 
 ## New chat
 
-The prompt box is the page: the brand mark, one line of heading, the box, suggestions under it. The header bar holds project, agent and model, and role; the settings icon opens the options. Paper uses a sharp vector disk, ring and circular satellite. Void retains the original stippled artwork. Respect reduced motion. The role chip opens the options at the roles. Options holds Split into parts, Start from issue, name, template, role, execution target, start after, attempts and goal. New chat's first action attaches a screenshot, and it has Plan first and Goal; Skills and voice need a chat. Keep Start reachable at 960×600. Show selected overrides when Options closes.
+The prompt box is the page: the brand mark, one line of heading, the box, suggestions under it. The header bar holds project, agent and model, and role; the settings icon opens the options. Paper uses a sharp vector disk, ring and circular satellite. Void retains the original stippled artwork. Respect reduced motion. The role chip opens the options at the roles. Options holds Split into parts, Start from issue, name, template, role, execution target, start after, attempts and goal. New chat's first action attaches an image, and it has Plan first, Goal, Skills and dictation; hands-free needs a chat, because it talks with an agent. Keep Start reachable at 960×600. Show selected overrides when Options closes.
 
 Split into parts proposes two to six editable parts with agents and dependencies. After Start, they appear under their parent in Projects.
 

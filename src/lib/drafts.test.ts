@@ -156,3 +156,11 @@ test("a first task that fails to start waits in the new workspace's chat box", a
   expect(unsent).toEqual({ failed: "no" });
   expect(readDraft("new-bad")).toBe("task");
 });
+
+test("dictation after New chat closed is added to its saved task", async () => {
+  const { appendNewChatDraft, readNewChatDraft, writeNewChatDraft } = await import("./drafts");
+  writeNewChatDraft("dictated", "fix");
+  appendNewChatDraft("dictated", "the test");
+  expect(readNewChatDraft()).toEqual({ repoId: "dictated", prompt: "fix the test" });
+  writeNewChatDraft("dictated", "");
+});

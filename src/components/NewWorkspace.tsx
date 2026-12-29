@@ -1,11 +1,11 @@
 import { FirstProject } from "./FirstProject";
 import { OrbitHero } from "./OrbitHero";
-import { CircleDot, CircleUserRound, ChevronDown, Folder as FolderIcon, GitFork, ImagePlus, Lightbulb, SlidersHorizontal, Target } from "lucide-react";
+import { CircleDot, CircleUserRound, ChevronDown, Folder as FolderIcon, GitFork, ImagePlus, Lightbulb, SlidersHorizontal, Target, Zap } from "lucide-react";
 import { GoalFields, goalChecks } from "./Goal";
 import { goalApi, orchestratorApi } from "../lib/ipc";
 import { FolderPlus, Lock, LoaderCircle, ShieldAlert, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type AgentKind, type Profile, type Template } from "../lib/ipc";
+import { api, workspacePackItems, type AgentKind, type Profile, type Template } from "../lib/ipc";
 import { clearCreatedTask, MAX_DRAFT_CHARS, newChatStart, rememberProject, startOrKeep, writeNewChatDraft } from "../lib/drafts";
 import { IMAGE_INTRO } from "../lib/debugPrompt";
 import { appendPrompt, fill, placeholders, unfilled } from "../lib/templates";
@@ -25,6 +25,11 @@ import { ActionToggle, ChipSelect, RoundIcon, chip, chipChevron } from "./prompt
 import { HistoryMenu } from "./prompt/HistoryMenu";
 import { ImproveButton, ImproveError, useImprove } from "./prompt/ImproveButton";
 import { Divider, PromptBox } from "./prompt/PromptBox";
+import { rankSkills, resolveSkill } from "./prompt/SkillChips";
+import { SlashMenu } from "./prompt/SlashMenu";
+import { useVoice, type VoiceTextDetail } from "../stores/voice";
+import { insertAtCursor } from "../lib/voice";
+import { MicButton, VoiceNotice } from "./voice/MicButton";
 import { PromptField } from "./prompt/PromptField";
 import { Suggestions } from "./prompt/Suggestions";
 
@@ -211,12 +216,60 @@ export function NewWorkspace() {
     }
   }), [repoId]);
 
+  // Skills: the same `/` list as in a chat. A picked skill runs once the workspace exists.
+  const skills = useApp((s) => s.skills);
+  const pins = useApp((s) => s.pins);
+  const [skillsOpen, setSkillsOpen] = useState(false);
+  const [highlight, setHighlight] = useState(0);
+  const slash = /^\/(\S+)\s*([\s\S]*)$/.exec(prompt.trim());
+  const skill = slash && !isToolboxCommand(prompt) ? resolveSkill(skills, slash[1]) : undefined;
+  // Skills need one plain start; these send their text some other way.
+  const skillsBlocker = textOnly ? `Turn off ${textOnly} first` : count > 1 ? "Use a single attempt first" : remote ? "Skills run on this PC only" : "";
+  const typedQuery = /^\/(\S*)$/.exec(prompt)?.[1];
+  const slashQuery = skillsBlocker ? undefined : skillsOpen ? "" : typedQuery;
+  const order = profile?.skills.length ? profile.skills : pins;
+  const matches = slashQuery === undefined ? [] : rankSkills(workspacePackItems(skills), slashQuery)
+    .sort((a, b) => Number(order.includes(b.id)) - Number(order.includes(a.id))).slice(0, 8)
+    .map((s) => ({ key: s.id, label: `/${s.id}`, hint: s.argumentHint, desc: s.description, tag: s.kind, insert: `/${s.id} ` }));
+  useEffect(() => setHighlight(0), [slashQuery, skillsOpen]);
+  const pickSkill = (insert: string) => {
+    setSkillsOpen(false);
+    setPrompt(skillsOpen ? insert + prompt : insert);
+    ref.current?.focus();
+  };
+
+  // There is no workspace yet, so dictation is filed under the project.
+  const voiceId = `new:${repoId}`;
+  const promptRef = useRef(prompt);
+  promptRef.current = prompt;
+  useEffect(() => {
+    const onVoice = (e: Event) => {
+      const d = (e as CustomEvent<VoiceTextDetail>).detail;
+      if (!d.workspaceId.startsWith("new:") || d.handled) return;
+      d.handled = true;
+      const cur = promptRef.current;
+      setPrompt(insertAtCursor(cur, ref.current?.selectionStart ?? cur.length, ref.current?.selectionEnd ?? cur.length, d.text).value);
+      ref.current?.focus();
+    };
+    window.addEventListener("orbit-voice-text", onVoice);
+    return () => {
+      window.removeEventListener("orbit-voice-text", onVoice);
+      // A recording has no button left to stop it once this view or project is gone.
+      const v = useVoice.getState();
+      if (v.status === "listening" && v.workspaceId === voiceId) void v.cancel();
+    };
+  }, [repoId]);
+
   // "Plan first": the first message runs read-only. Off wherever it could not be honoured.
   const [planFirst, setPlanFirst] = useState(false);
   const planBlocker = orchestrate ? "Split into parts has its own plan" : goalMode ? "Turn off the goal first" :
     after ? "Turn off Start after first" : count > 1 ? "Use a single attempt first" :
-    profile?.readonly ? "This role already only reads" : isToolboxCommand(prompt) ? "Toolbox commands plan by themselves" : "";
+    profile?.readonly ? "This role already only reads" : isToolboxCommand(prompt) ? "Toolbox commands plan by themselves" :
+    skill ? "Plan first works with a plain message, not a skill" : "";
   const planning = planFirst && !planBlocker;
+  const runSkill = skillsBlocker ? undefined : skill;
+  const skillProblem = runSkill && image ? "Skills can't take attachments. Remove the image or send a plain message." : "";
+  const blocked = imageBlocker || skillProblem;
   const [recent, setRecent] = useState<string[]>([]);
   useEffect(() => {
     let live = true;
@@ -268,9 +321,13 @@ export function NewWorkspace() {
 
   const create = async () => {
     if (isToolboxCommand(prompt)) return toolboxCommand();
-    if (!repoId || untrusted || busy || imageBlocker || missing.length > 0 || (orchestrate && !prompt.trim()) || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || (!!after && !goalMode && !orchestrate && !prompt.trim())) return;
+    if (!repoId || untrusted || busy || blocked || missing.length > 0 || (orchestrate && !prompt.trim()) || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || (!!after && !goalMode && !orchestrate && !prompt.trim())) return;
     if (remote && (orchestrate || goalMode || count > 1 || !!image || !!after)) {
       useApp.getState().setError(`${REMOTE_NOTE}: goals, orchestration, several attempts, screenshots and "start after" run on this PC only`);
+      return;
+    }
+    if (skill && remote) {
+      useApp.getState().setError(`${REMOTE_NOTE}: skills run on this PC only`);
       return;
     }
     setBusy(true);
@@ -307,7 +364,7 @@ export function NewWorkspace() {
         name: name.trim() || titleFrom(prompt) || "New workspace",
         agent,
         model: model || null,
-        prompt: !goalMode && !withImage && !planning && prompt.trim() ? prompt : null,
+        prompt: !goalMode && !withImage && !planning && !runSkill && prompt.trim() ? prompt : null,
         profile: profile?.id ?? null,
         ...(waiting ? { afterWorkspaceId: after, afterMode } : {}),
         ...(remote ? { targetId: remote } : {}),
@@ -317,7 +374,8 @@ export function NewWorkspace() {
         if (withImage && image) {
           const ref = await api.saveImage(ws.id, image.data, image.mediaType);
           await api.sendMessage(ws.id, prompt.trim() || IMAGE_INTRO, [ref], undefined, planning);
-        } else if (planning && prompt.trim()) await api.sendMessage(ws.id, prompt.trim(), undefined, undefined, true);
+        } else if (runSkill && slash) await api.runSkill(ws.id, runSkill.id, slash[2]);
+        else if (planning && prompt.trim()) await api.sendMessage(ws.id, prompt.trim(), undefined, undefined, true);
         if (goalMode) await goalApi.start(ws.id, prompt.trim(), goalChecks(checks), turns, undefined, minutes, testFirst);
       });
       // A message or goal sent above has already changed the status; don't put the old row back over it.
@@ -326,7 +384,7 @@ export function NewWorkspace() {
       close();
       created();
       if (unsent) useApp.getState().setError(actionFailure("Workspace created, but the task didn’t start.", unsent.failed,
-        "Your task is in the chat box." + (withImage ? " Attach the screenshot again before sending." : " Check the conversation before sending it.") + (planning ? " Turn on Plan first again if you only want a plan." : "")));
+        "Your task is in the chat box." + (withImage ? " Attach the image again before sending." : " Check the conversation before sending it.") + (planning ? " Turn on Plan first again if you only want a plan." : "")));
     } catch (e) {
       useApp.getState().setError(String(e));
       setBusy(false);
@@ -355,6 +413,7 @@ export function NewWorkspace() {
           <OrbitHero size={132} />
           <h1 className="-mt-3 text-[20px] font-semibold tracking-tight">What would you like to work on?</h1>
         </div>}
+        <VoiceNotice wsId={voiceId} />
         <PromptBox
           className="shrink-0"
           left={<>
@@ -431,12 +490,13 @@ export function NewWorkspace() {
             </RoundIcon>
             <HistoryMenu prompts={recent.slice(0, 30)} onPick={addText} />
           </>}
+          menu={matches.length > 0 && <SlashMenu items={matches} highlight={highlight} onHighlight={setHighlight} onPick={pickSkill} below={options} />}
           above={<>
             {image && (
               <div data-testid="pasted-image" className="flex items-center gap-3 pl-4 pr-14 pt-4 text-[12px] text-dim">
                 <span className="relative inline-flex">
-                  <img src={`data:${image.mediaType};base64,${image.data}`} alt="Pasted screenshot" className="size-14 rounded-[12px] border border-line-strong object-cover" />
-                  <button type="button" onClick={() => setImage(null)} aria-label="Remove the screenshot" title="Remove the screenshot"
+                  <img src={`data:${image.mediaType};base64,${image.data}`} alt="Attached image" className="size-14 rounded-[12px] border border-line-strong object-cover" />
+                  <button type="button" onClick={() => setImage(null)} aria-label="Remove the image" title="Remove the image"
                     className="absolute -right-2 -top-2 grid size-5 place-items-center rounded-full border border-line-strong bg-raised text-dim hover:text-fg">
                     <X className="size-3" />
                   </button>
@@ -445,14 +505,30 @@ export function NewWorkspace() {
               </div>
             )}
             {draftWarning && <p role="status" className="px-4 pr-14 pt-3 text-[12px] text-warn">{draftWarning}</p>}
-            {imageBlocker && <p role="status" className="px-4 pr-14 pt-3 text-[12px] font-medium text-warn">{imageBlocker}</p>}
+            {blocked && <p role="status" className="px-4 pr-14 pt-3 text-[12px] font-medium text-warn">{blocked}</p>}
             <ImproveError error={improve.error} />
           </>}
           field={
             <PromptField
               data-composer-input aria-label="Task" ref={ref}
               value={prompt}
-              onValue={(value) => setPrompt(value)}
+              onValue={(value) => { setSkillsOpen(false); setPrompt(value); }}
+              quiet={matches.length > 0}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && skillsOpen) { e.preventDefault(); e.stopPropagation(); setSkillsOpen(false); return; }
+                if (matches.length === 0 || e.ctrlKey || e.metaKey) return;
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setHighlight((h) => (h + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length);
+                } else if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+                  e.preventDefault();
+                  pickSkill(matches[highlight].insert);
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setPrompt("");
+                }
+              }}
               candidates={offers}
               onPaste={(e) => {
                 const file = [...e.clipboardData.files].find(isImageFile);
@@ -467,7 +543,7 @@ export function NewWorkspace() {
           }
           corner={<ImproveButton improve={improve} />}
           actions={<>
-            <RoundIcon label="Attach a screenshot" onClick={() => fileInput.current?.click()}><ImagePlus className="size-[18px]" /></RoundIcon>
+            <RoundIcon label="Attach an image" onClick={() => fileInput.current?.click()}><ImagePlus className="size-[18px]" /></RoundIcon>
             <input ref={fileInput} type="file" accept="image/*" hidden
               onChange={(e) => { const file = e.target.files?.[0]; if (file) void attachImage(file); e.target.value = ""; }} />
             <Divider />
@@ -477,13 +553,17 @@ export function NewWorkspace() {
               onClick={() => { setPlanFirst(!planFirst); ref.current?.focus(); }} />
             <ActionToggle label="Goal" on={goalMode} icon={<Target className="size-[18px]" />} title="Goal: keep working until checks pass"
               onClick={() => { if (!goalMode) { setOrchestrate(false); setOptions(true); } setGoalMode(!goalMode); }} />
+            <ActionToggle label="Skills" on={skillsOpen && !skillsBlocker} disabled={!!skillsBlocker} icon={<Zap className="size-[18px]" />}
+              title={skillsBlocker || "Skills (or type /)"}
+              onMouseDown={(e) => e.preventDefault()} onClick={() => { setSkillsOpen(!skillsOpen); ref.current?.focus(); }} />
           </>}
-          submit={
-            <Button variant="primary" className="h-9 rounded-full px-4" title={untrusted ? UNTRUSTED_NOTE : prompt.trim() || withImage ? "Ctrl+Enter" : "Create the workspace now. The agent starts with your first message (Ctrl+Enter)"} onClick={() => void create()} disabled={untrusted || !!imageBlocker || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || !repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (!!after && !goalMode && !orchestrate && !prompt.trim())}>
+          submit={<div className="flex shrink-0 items-center gap-1">
+            <MicButton wsId={voiceId} shortcut={false} />
+            <Button variant="primary" className="h-9 rounded-full px-4" title={untrusted ? UNTRUSTED_NOTE : prompt.trim() || withImage ? "Ctrl+Enter" : "Create the workspace now. The agent starts with your first message (Ctrl+Enter)"} onClick={() => void create()} disabled={untrusted || !!blocked || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || !repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (!!after && !goalMode && !orchestrate && !prompt.trim())}>
               {busy && <LoaderCircle className="size-3.5 animate-spin" />}
               {orchestrate ? "Plan parts" : waiting ? "Queue" : attempts ? `Start ${count} attempts` : prompt.trim() || withImage ? "Start" : "Create"}
             </Button>
-          }
+          </div>}
         />
         {!options && <Suggestions templates={templates} onPick={(text, templateId) => { if (templateId && !prompt.trim()) { pickTemplate(templateId); ref.current?.focus(); } else addText(text); }} />}
         {untrusted && (

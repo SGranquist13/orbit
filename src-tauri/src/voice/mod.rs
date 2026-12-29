@@ -80,30 +80,37 @@ pub async fn voice_transcribe(state: State<'_, AppState>, workspace_id: String, 
     let ctx = context(&state, &workspace_id)?;
     process(&state, ctx, audio).await
 }
-struct Context {
+pub(crate) struct Context {
     model: String,
     path: PathBuf,
     prompt: String,
     vocabulary: serde_json::Value,
     workspace: String,
 }
-fn context(state: &Inner, workspace: &str) -> CmdResult<Context> {
+pub(crate) fn context(state: &Inner, workspace: &str) -> CmdResult<Context> {
     let settings = state.settings();
     let model = models::lookup(&settings.voice_model)?;
     let path = models::path(&state.home, model);
     if !path.is_file() {
         return Err(format!("no model: download {} in Settings > Voice", model.id));
     }
-    let ws = state.db().workspace(workspace).map_err(crate::err)?;
-    let root = PathBuf::from(&ws.path);
-    let repo = state.db().repo(&ws.repo_id).map_err(crate::err)?;
+    // New chat has no workspace yet and dictates under "new:<project id>".
+    let ws = match workspace.strip_prefix("new:") {
+        Some(_) => None,
+        None => Some(state.db().workspace(workspace).map_err(crate::err)?),
+    };
+    let repo_id = ws.as_ref().map_or_else(|| workspace.trim_start_matches("new:"), |w| w.repo_id.as_str());
+    let repo = state.db().repo(repo_id).map_err(crate::err)?;
     let repo_root = PathBuf::from(&repo.path);
+    let root = ws.as_ref().map_or_else(|| repo_root.clone(), |w| PathBuf::from(&w.path));
+    let branch = ws.as_ref().map(|w| w.branch.clone()).unwrap_or_default();
+    let disabled = ws.map(|w| w.disabled_packs).unwrap_or_default();
     let repo_name = repo_root.file_name().unwrap_or_default().to_string_lossy();
-    let packs = skills::effective_packs(&state.packs().map_err(crate::err)?, &ws.disabled_packs);
+    let packs = skills::effective_packs(&state.packs().map_err(crate::err)?, &disabled);
     let ids = skills::list_skills(&packs).into_iter().map(|s| s.id).collect::<Vec<_>>();
     let files = stt::file_names(&root);
-    let prompt = stt::initial_prompt(&repo_name, &ws.branch, &files, &ids);
-    let vocabulary = json!({"repository": repo_name, "branch": ws.branch, "files": files, "skills": ids});
+    let prompt = stt::initial_prompt(&repo_name, &branch, &files, &ids);
+    let vocabulary = json!({"repository": repo_name, "branch": branch, "files": files, "skills": ids});
     Ok(Context {
         model: model.id.into(),
         path,
