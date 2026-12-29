@@ -6,6 +6,7 @@ import { actionFailure, afterSuccess, errorDetail, recoveryHint } from "../../li
 import { confirmAction } from "../../lib/confirm";
 import { earlierPrompts } from "../../lib/completion";
 import { clearSentDraft, readDraft, writeDraft } from "../../lib/drafts";
+import { markSending, useSending } from "../../lib/sending";
 import { actionText, describeShort, formatNext } from "../../lib/routines";
 import { modelLabelFor, modelsFor } from "../../lib/settings";
 import { appendPrompt, fill as fillTemplate, rankTemplates } from "../../lib/templates";
@@ -65,7 +66,14 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
   const [turns, setTurns] = useState(() => useApp.getState().settings?.goalDefaultTurns ?? 20);
   const [minutes, setMinutes] = useState(() => useApp.getState().settings?.goalDefaultMinutes ?? 120);
   useEffect(() => { const start = () => { setGoalMode(true); setPlanFirst(false); ref.current?.focus(); }; window.addEventListener("orbit-start-goal", start); return () => window.removeEventListener("orbit-start-goal", start); }, []);
-  const [sending, setSending] = useState(false);
+  const sending = useSending((s) => !!s.chats[ws.id]);
+  // A send started before this box opened clears the saved draft, not what is shown here.
+  const wasSending = useRef({ id: ws.id, sending });
+  useEffect(() => {
+    const before = wasSending.current;
+    wasSending.current = { id: ws.id, sending };
+    if (before.id === ws.id && before.sending && !sending) setText(readDraft(ws.id));
+  }, [ws.id, sending]);
   const { pending, setPending, fileInput, addFiles, removePending } = useAttachments(ws.id);
   const [highlight, setHighlight] = useState(0);
   const skills = useApp((s) => s.skills);
@@ -189,6 +197,7 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
     const t = text.trim();
     if (!canSend) return;
     const sent = pending;
+    const setSending = (on: boolean) => markSending(ws.id, on);
     setSending(true);
     const shown = useApp.getState().error;
     // Toolbox commands are the app's: they never reach the agent.
