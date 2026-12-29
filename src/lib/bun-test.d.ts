@@ -5,6 +5,7 @@ declare module "bun:test" {
     toHaveLength(expected: number): void;
     toThrow(expected?: unknown): void;
     toEqual(expected: unknown): void;
+    toMatchObject(expected: unknown): void;
     toContain(expected: unknown): void;
     toContainEqual(expected: unknown): void;
     toBeGreaterThan(expected: number): void;

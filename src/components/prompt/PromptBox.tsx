@@ -1,8 +1,8 @@
 // The one prompt box, used by a chat and by New chat: a header bar above, a large soft box with the
-// text and a row of actions, and, while the agent works, a tray whose lower edge says what it is doing.
+// text and a row of actions. While the agent works the box glows.
 import { cn } from "../ui";
 
-export function PromptBox({ left, right, menu, above, field, corner, actions, submit, tray, className }: {
+export function PromptBox({ left, right, menu, above, field, corner, actions, submit, working, className }: {
   /** Header bar: chips on the left, icon buttons on the right. */
   left: React.ReactNode;
   right: React.ReactNode;
@@ -16,19 +16,17 @@ export function PromptBox({ left, right, menu, above, field, corner, actions, su
   /** The row inside the box: actions on the left, voice and send on the right. */
   actions: React.ReactNode;
   submit: React.ReactNode;
-  tray?: React.ReactNode;
+  working?: boolean;
   className?: string;
 }) {
   return (
     <div data-prompt-box className={cn("@container relative mx-auto w-full max-w-[760px]", className)}>
       {menu}
-      <div className="mb-1.5 flex min-w-0 items-center gap-2 px-[5px]">
+      <div className="mb-2 flex min-w-0 items-center gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">{left}</div>
         <div className="flex shrink-0 items-center gap-0.5">{right}</div>
       </div>
-      {/* The outer 5px is the ring; while working it grows into the tray. */}
-      <div className="prompt-ring rounded-[26px] p-[5px]">
-        <div className="relative rounded-[20px] border border-line-strong bg-raised">
+        <div className={cn("relative rounded-[20px] border border-line-strong bg-raised focus-within:border-mute", working && "working-glow")}>
           {above}
           <div className="relative">
             {field}
@@ -40,8 +38,6 @@ export function PromptBox({ left, right, menu, above, field, corner, actions, su
             {submit}
           </div>
         </div>
-        {tray}
-      </div>
     </div>
   );
 }

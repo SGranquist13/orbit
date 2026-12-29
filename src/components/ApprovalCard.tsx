@@ -1,70 +1,65 @@
 import { useMemo, useState } from "react";
+import { Terminal } from "lucide-react";
 import type { Approval } from "../lib/ipc";
+import { approvalText } from "../lib/chatText";
+import { useRemote } from "../lib/useRemote";
 import { useApp } from "../stores/app";
-import { Button, cn } from "./ui";
+import { Button, Notice, cn } from "./ui";
 
-/** What an agent is waiting to do, with Allow / Deny / Always allow. Used in the inbox and above the composer. */
+const field = "h-8 w-full rounded-lg border border-line bg-bg px-2.5 text-[13px] text-fg placeholder:text-mute focus:border-line-strong focus:outline-none";
+
+/** What an agent is waiting to do, asked as a plain question. Used in the inbox and above the composer. */
 export function ApprovalCard({ approval, className }: { approval: Approval; className?: string }) {
   const [note, setNote] = useState("");
-  const [always, setAlways] = useState(false);
+  const [step, setStep] = useState<"ask" | "deny" | "always">("ask");
   const [pattern, setPattern] = useState(approval.detail.suggestedPattern ?? "");
   const [busy, setBusy] = useState(false);
+  const remote = useRemote(approval.workspaceId, approval.rule === "gitForce");
+  const text = approvalText(approval, !!remote?.startsWith("github.com/"));
+  const [shown, setShown] = useState(false);
+  const showCommand = shown || text.showCommand;
   const decide = async (decision: "allow" | "deny" | "always") => {
     setBusy(true);
-    await useApp.getState().decideApproval(approval.id, decision, note.trim() || undefined, decision === "always" ? pattern.trim() || undefined : undefined);
+    await useApp.getState().decideApproval(approval.id, decision, decision === "deny" ? note.trim() || undefined : undefined,
+      decision === "always" ? pattern.trim() || undefined : undefined);
     setBusy(false);
   };
   const isCommand = approval.kind === "command";
+  const noun = isCommand ? "command" : approval.kind === "write" ? "files" : "tool";
+  const quiet = "bg-hover text-fg hover:bg-line";
   return (
-    <div data-approval={approval.id} className={cn("space-y-2.5 rounded-[5px] border-[1.5px] border-warn/60 bg-panel p-3", className)}>
-      <div className="flex items-center gap-2 text-[11.5px] font-medium">
-        <span className="text-warn">Needs approval</span>
-        <span className="truncate text-mute">{approval.rule}</span>
-      </div>
-      <pre className="selectable max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-md border border-line bg-bg px-2.5 py-1.5 font-mono text-[12px] text-fg">{approval.summary}</pre>
-      {approval.detail.why && <p className="text-[11.5px] text-mute">{approval.detail.why}</p>}
-      {always && (
-        <label className="block space-y-1 text-[11.5px] text-mute">
-          {isCommand ? "Allow commands matching (regex)" : "Allow writes to (glob)"}
-          <input
-            value={pattern}
-            onChange={(e) => setPattern(e.target.value)}
-            aria-label="Always allow pattern"
-            className="block h-8 w-full rounded-lg border-[1.5px] border-line bg-bg px-2.5 font-mono text-[12px] text-fg focus:border-line-strong focus:outline-none"
-          />
-        </label>
-      )}
-      <input
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-        placeholder="Optional note for the agent if you deny…"
-        aria-label="Note to the agent"
-        className="h-8 w-full rounded-lg border-[1.5px] border-line bg-bg px-2.5 text-[12.5px] placeholder:text-mute focus:border-line-strong focus:outline-none"
-      />
-      <div className="flex items-center gap-2">
+    <Notice data-approval={approval.id} className={className} title={text.title}
+      actions={step === "ask" ? <>
         <Button variant="primary" disabled={busy} onClick={() => void decide("allow")}>Allow</Button>
-        <Button variant="outline" disabled={busy} onClick={() => void decide("deny")}>Deny</Button>
-        {always ? (
-          <Button variant="ghost" disabled={busy || !pattern.trim()} onClick={() => void decide("always")}>Always allow this</Button>
-        ) : approval.detail.suggestedPattern && (
-          // No suggestion means no single rule would stop this being asked again.
-          <Button variant="ghost" disabled={busy} onClick={() => setAlways(true)}>Always allow…</Button>
-        )}
-      </div>
-    </div>
+        <Button className={quiet} disabled={busy} onClick={() => setStep("deny")}>Don't allow</Button>
+        {/* No suggestion means no single rule would stop this being asked again. */}
+        {approval.detail.suggestedPattern && <Button disabled={busy} onClick={() => setStep("always")}>Always allow</Button>}
+        {!text.showCommand && <Button className="ml-auto text-mute" aria-expanded={shown} onClick={() => setShown(!shown)}>
+          <Terminal className="size-3.5" />{shown ? "Hide" : "Show"} {noun}
+        </Button>}
+      </> : <>
+        {step === "deny" ? <Button variant="primary" disabled={busy} onClick={() => void decide("deny")}>Don't allow</Button>
+          : <Button variant="primary" disabled={busy || !pattern.trim()} onClick={() => void decide("always")}>Always allow</Button>}
+        <Button disabled={busy} onClick={() => setStep("ask")}>Back</Button>
+      </>}>
+      <p>{text.consequence}</p>
+      {showCommand && <>
+        <pre data-approval-command className="selectable mt-2 max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-bg px-3 py-2 font-mono text-[12px] text-fg">{approval.summary}</pre>
+        {approval.detail.why && <p className="mt-1 text-[12px]">{approval.detail.why}</p>}
+      </>}
+      {step === "deny" && <input autoFocus value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !busy) void decide("deny"); }}
+        placeholder="Tell the agent why, or what to do instead (optional)" aria-label="Note to the agent" className={cn(field, "mt-2")} />}
+      {step === "always" && <label className="mt-2 block text-[12px]">
+        {isCommand ? "Commands that match this (regular expression)" : "Files that match this (glob)"}
+        <input autoFocus value={pattern} onChange={(e) => setPattern(e.target.value)} aria-label="Always allow pattern" className={cn(field, "mt-1 font-mono text-[12px]")} />
+      </label>}
+    </Notice>
   );
 }
 
-/** The oldest pending approval of a workspace, as a pinned card above its composer. */
+/** A workspace's pending approvals, oldest first, above its composer. */
 export function PendingApprovals({ workspaceId }: { workspaceId: string }) {
   const all = useApp((s) => s.approvals);
   const list = useMemo(() => all.filter((a) => a.workspaceId === workspaceId), [all, workspaceId]);
-  if (!list.length) return null;
-  return (
-    <div className="space-y-2 border-t-[1.5px] border-line px-6 pt-3">
-      {list.map((a) => (
-        <ApprovalCard key={a.id} approval={a} />
-      ))}
-    </div>
-  );
+  return <>{list.map((a) => <ApprovalCard key={a.id} approval={a} />)}</>;
 }

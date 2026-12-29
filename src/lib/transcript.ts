@@ -21,6 +21,7 @@ export type Block =
   | { kind: "checks"; key: string; event: Extract<AgentEvent, { type: "checks" }>; sentFix?: boolean }
   | { kind: "user"; origin?: "mcp" | "slack" | "linear"; key: string; text: string; skill?: string; images?: ImageRef[]; files?: FileRef[]; rewindSeq?: number }
   | { kind: "assistant"; key: string; text: string }
+  | { kind: "thinking"; key: string; text: string }
   | { kind: "tools"; key: string; calls: ToolCallView[] }
   | {
       kind: "turnEnd";
@@ -39,7 +40,8 @@ export type Block =
   | { kind: "sessionReset"; key: string }
   | { kind: "error"; key: string; message: string };
 
-export function fold(events: StoredEvent[]): Block[] {
+/** `thinking` keeps the agent's reasoning; left out otherwise, so it never splits a run of steps. */
+export function fold(events: StoredEvent[], thinking = false): Block[] {
   const blocks: Block[] = [];
   const calls = new Map<string, ToolCallView>();
   let turnTokens: number | null = null;
@@ -92,6 +94,9 @@ export function fold(events: StoredEvent[]): Block[] {
         break;
       case "message":
         if (ev.text.trim()) blocks.push({ kind: "assistant", key, text: ev.text });
+        break;
+      case "thinking":
+        if (thinking) blocks.push({ kind: "thinking", key, text: ev.text });
         break;
       case "toolCall": {
         const call: ToolCallView = { id: ev.id, name: ev.name, input: ev.input };
@@ -244,7 +249,7 @@ export function nearest_sha_for_turn(turns: SavedTurn[], turn: number): string |
 export function carriedOn(blocks: Block[], index: number): boolean {
   for (let i = index + 1; i < blocks.length; i++) {
     const b = blocks[i];
-    if (b.kind === "assistant" || b.kind === "tools") return true;
+    if (b.kind === "assistant" || b.kind === "tools" || b.kind === "thinking") return true;
     if (b.kind === "user" || b.kind === "turnEnd") return false;
   }
   return false;

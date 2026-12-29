@@ -41,19 +41,19 @@ export function Conflicts() {
 
   return (
     <section data-testid="conflicts" className="mx-auto max-w-[880px] px-6 pt-4">
-      <h2 className="label px-4 pb-1.5 text-mute">Conflicts</h2>
+      <h2 className="px-4 pb-1.5 text-[12px] font-normal text-mute">Conflicts</h2>
       <ul className="space-y-1">
         {forecast.map((p) => {
           const real = p.conflict && p.exact;
           const files = real ? p.conflictFiles : p.files;
           return (
-            <li key={`${p.a}:${p.b}`} data-conflict={real ? "yes" : "no"} className="rounded-[5px] px-4 py-2.5 hover:bg-panel">
+            <li key={`${p.a}:${p.b}`} data-conflict={real ? "yes" : "no"} className="rounded-[14px] px-4 py-2.5 hover:bg-panel">
               <div className="flex items-center gap-2.5 text-[13px] font-medium">
-                <span className={cn("size-1.5 shrink-0 rounded-full", real ? "bg-bad" : p.conflict ? "bg-warn" : "bg-line-strong")} />
+                <span className={cn("size-1.5 shrink-0 rounded-full", real ? "bg-bad" : p.conflict ? "bg-fg" : "bg-line-strong")} />
                 <span className="truncate">{name(p.a)}</span>
                 <span className="text-mute">and</span>
                 <span className="truncate">{name(p.b)}</span>
-                <span className={cn("ml-auto shrink-0 text-[11.5px]", real ? "text-bad" : p.conflict ? "text-warn" : "text-mute")}>
+                <span className={cn("ml-auto shrink-0 text-[11.5px]", real ? "text-bad" : p.conflict ? "text-fg" : "text-mute")}>
                   {real ? "Will conflict" : p.conflict ? "May conflict" : "Same files, merge cleanly"}
                 </span>
               </div>
@@ -67,7 +67,7 @@ export function Conflicts() {
       </ul>
       {groups.map((g) => (
         <div key={g.repoId} className="mt-3 px-4" data-testid="merge-order">
-          <p className="label pb-1 text-mute">Suggested merge order{groups.length > 1 ? ` · ${repos.find((r) => r.id === g.repoId)?.name ?? ""}` : ""}</p>
+          <p className="pb-1 text-[12px] text-mute">Suggested merge order{groups.length > 1 ? ` · ${repos.find((r) => r.id === g.repoId)?.name ?? ""}` : ""}</p>
           <ol className="space-y-0.5 text-[12.5px]">
             {g.order.map((o, i) => (
               <li key={o.workspaceId} className="flex gap-2">

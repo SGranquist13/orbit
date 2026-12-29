@@ -14,13 +14,11 @@ type Props = Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "
   candidates: readonly string[];
   /** A menu is open over the box, so nothing is offered. */
   quiet?: boolean;
-  /** Shimmers over the empty box while the agent works. */
-  busyText?: string;
   "data-composer-input"?: boolean;
 };
 
 export const PromptField = forwardRef<HTMLTextAreaElement, Props>(function PromptField(
-  { value, onValue, candidates, quiet, busyText, className, onKeyDown, ...props }, outer) {
+  { value, onValue, candidates, quiet, className, onKeyDown, ...props }, outer) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(outer, () => ref.current!, []);
   const mirror = useRef<HTMLDivElement>(null);
@@ -78,10 +76,8 @@ export const PromptField = forwardRef<HTMLTextAreaElement, Props>(function Promp
           }
           onKeyDown?.(e);
         }}
-        className={cn(text, "block w-full resize-none overflow-y-auto bg-transparent text-fg focus:outline-none",
-          busyText && !value ? "placeholder:text-transparent" : "placeholder:text-mute", className)}
+        className={cn(text, "block w-full resize-none overflow-y-auto bg-transparent text-fg placeholder:text-mute focus:outline-none", className)}
       />
-      {busyText && !value && <span aria-hidden className={cn(text, "pointer-events-none absolute inset-x-0 top-0 truncate")}><span className="prompt-shimmer">{busyText}</span></span>}
       {offer && (
         <div aria-hidden ref={mirror} data-completion className={cn("pointer-events-none absolute left-0 top-0 overflow-hidden")}>
           <div className={text}><span className="invisible">{value}</span><span className="text-mute" data-ghost>{offer}</span></div>

@@ -1,6 +1,6 @@
 // The chat's prompt box: drafts, the `/` and `#` lists, attachments, voice, goals and what Send does.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { CalendarClock, Check, Folder, ImagePlus, Lightbulb, Plus, SlidersHorizontal, Target, X, Zap } from "lucide-react";
+import { CalendarClock, Check, Container, Folder, GitBranch, ImagePlus, Lightbulb, Monitor, Plus, Server, Target, X, Zap } from "lucide-react";
 import { api, goalApi, activeProfile, workspacePackItems, type Workspace } from "../../lib/ipc";
 import { actionFailure, afterSuccess, errorDetail, recoveryHint } from "../../lib/actionErrors";
 import { confirmAction } from "../../lib/confirm";
@@ -20,9 +20,13 @@ import { useApp } from "../../stores/app";
 import { confirmTakeover } from "../../stores/toolbox";
 import { useVoice, type VoiceTextDetail } from "../../stores/voice";
 import { ContextMeter } from "../ContextMeter";
-import { GoalFields, goalChecks } from "../Goal";
+import { GoalCard, GoalDraft, goalChecks } from "../Goal";
+import { hasApproval } from "../../lib/attention";
+import { menuRow } from "../../lib/menuRow";
+import { useTargets } from "../../stores/targets";
+import { ChatOptions } from "./ChatOptions";
 import { LimitsBadge } from "../LimitsBadge";
-import { AgentIcon, Button, Popover, agentLabel, cn } from "../ui";
+import { AgentIcon, Popover, agentLabel, cn } from "../ui";
 import { HandsFreeBar } from "../voice/HandsFreeBar";
 import { HandsFreeButton, MicButton, VoiceNotice } from "../voice/MicButton";
 import { PendingStrip, useAttachments } from "./Attachments";
@@ -39,7 +43,6 @@ import { SendButton, StopButton } from "./SendButton";
 import { SkillChips, rankSkills, resolveSkill } from "./SkillChips";
 import { SlashMenu } from "./SlashMenu";
 import { Suggestions } from "./Suggestions";
-import { WorkingTray } from "./WorkingTray";
 
 export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
   const context = useApp((s) => s.usage[ws.id]?.contextTokens ?? 0);
@@ -51,6 +54,9 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
   const pins = useApp(s => s.pins);
   const profile = useApp(s => activeProfile(s.profiles,ws));
   const project = useApp(s => s.repos.find(r => r.id === ws.repoId)?.name);
+  const target = useTargets(s => s.targets.find(t => t.id === ws.targetId));
+  useEffect(() => { if (ws.targetId) void useTargets.getState().load(); }, [ws.targetId]);
+  const waitingForYou = useApp(s => hasApproval(s.approvals, ws.id));
   const scheduleOpen = useApp(s => s.scheduleOpen);
   const templates = useApp((s) => s.templates);
   const events = useApp((s) => s.transcripts[ws.id]);
@@ -304,24 +310,32 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
   };
   const hasContent = !!text.trim() || pending.length > 0;
   const agent = agentLabel[ws.agent];
+  const access = profile?.readonly || planFirst ? "Read-only" : settings?.approvalsMode === "rules" ? "Asks before risky actions" :
+    (ws.agent === "claude" ? settings?.claudePermissionMode === "acceptEdits" : settings?.codexSandbox === "workspace-write") ? "Accept edits" : "Full access";
+  const Place = target?.kind === "docker" ? Container : ws.targetId ? Server : Monitor;
+  const placeholder = waitingForYou ? "Or tell it what to do instead" : running ? "Add something, or change direction" : "Ask for a change, or type / for more";
 
   return (
     <div className="shrink-0 px-4 pb-3">
-
+      <div className="mx-auto max-w-[760px]">
+        {goalMode ? <GoalDraft testFirst={testFirst} setTestFirst={setTestFirst} checks={checks} setChecks={setChecks} turns={turns} setTurns={setTurns} minutes={minutes} setMinutes={setMinutes} repoId={ws.repoId} />
+          : <GoalCard wsId={ws.id} />}
+      </div>
       <HandsFreeBar wsId={ws.id} />
       <VoiceNotice wsId={ws.id} />
       {toolboxNote && (
-        <div role={toolboxNote.ok ? "status" : "alert"} data-toolbox-note className="mx-auto mb-2 flex max-w-[760px] items-start gap-2 text-[12px] font-medium">
-          <p className={cn("selectable min-w-0 flex-1 [overflow-wrap:anywhere]", toolboxNote.ok ? "text-mute" : "text-warn")}>{toolboxNote.message}</p>
-          <button aria-label="Dismiss message" className="shrink-0 rounded text-mute hover:text-fg" onClick={() => setToolboxNote(null)}><X className="size-3.5" /></button>
+        <div role={toolboxNote.ok ? "status" : "alert"} data-toolbox-note className="mx-auto mb-3 flex max-w-[760px] items-start gap-2 rounded-[14px] bg-panel px-4 py-2.5 text-[13px]">
+          <p className={cn("selectable min-w-0 flex-1 [overflow-wrap:anywhere]", toolboxNote.ok ? "text-mute" : "text-fg")}>{toolboxNote.message}</p>
+          <button aria-label="Dismiss message" className="shrink-0 rounded text-mute hover:text-fg" onClick={() => setToolboxNote(null)}><X className="size-4" /></button>
         </div>
       )}
       {notice && (
-        <p role="status" className="mx-auto mb-2 flex max-w-[760px] items-center gap-1.5 text-[12px] font-medium text-mute">
-          <Check className="size-3" strokeWidth={3} /> {notice}
+        <p role="status" className="mx-auto mb-3 flex max-w-[760px] items-center gap-1.5 px-2 text-[13px] text-mute">
+          <Check className="size-3.5" /> {notice}
         </p>
       )}
       <PromptBox
+        working={running}
         left={<>
           <div className={cn(chip, "max-w-[55%]")}>
             <AgentIcon agent={ws.agent} />
@@ -330,23 +344,22 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
               note={context >= 20_000 ? `Each model keeps its own cache: changing it sends this whole chat again, about ${formatTokens(context)} tokens.` : undefined}
               onChange={(model, effort) => void api.changeModel(ws.id, model || null, effort || null).then(w => useApp.getState().upsertWorkspace(w)).catch(e => useApp.getState().setError(String(e)))} />
           </div>
-          <Divider />
           <ProfileMenu ws={ws} running={running} />
         </>}
         right={<>
-          <RoundIcon label="Session settings" onClick={() => useApp.getState().openPlugins("Installed packs")}><SlidersHorizontal className="size-4" /></RoundIcon>
+          <ChatOptions ws={ws} running={running} access={access} />
           <HistoryMenu prompts={earlier} waiting={waiting} onPick={(p) => { setText(current => current.trim() ? appendPrompt(current, p) : p); ref.current?.focus(); }} />
         </>}
         menu={matches.length > 0 && <SlashMenu items={matches} highlight={highlight} onHighlight={setHighlight} onPick={insertMenuItem} />}
         above={<>
           {pending.length > 0 && <PendingStrip items={pending} onRemove={removePending} />}
-          {failedUpload && <p role="alert" className="break-words px-4 pt-2 text-xs text-bad">
+          {failedUpload && <p role="alert" className="break-words px-4 pt-2 text-[12px] text-bad">
             Couldn’t attach {failedUpload.name}. {failedUpload.error!.replace(/\.$/, "")}. {/space|denied|read.only/i.test(failedUpload.error!) && recoveryHint(failedUpload.error!)} Remove it to send, then attach it again.
           </p>}
-          {draftUnsaved && <p role="alert" className="px-4 pt-3 pr-14 text-[12px] font-medium text-warn">This draft couldn’t be saved to disk. Send or copy it before closing Orbit.</p>}
-          {isSkill && ready.length > 0 && <p className="px-4 pt-2 text-[12px] font-medium text-mute">Skills can't take attachments. Remove them or send as a plain message.</p>}
-          {planProblem && <p role="status" className="px-4 pt-3 pr-14 text-[12px] font-medium text-warn">{planProblem}</p>}
-          {planFirst && !planProblem && planFirstNote(ws.agent) && <p role="status" className="px-4 pt-3 pr-14 text-[12px] font-medium text-mute">{planFirstNote(ws.agent)}</p>}
+          {draftUnsaved && <p role="alert" className="px-4 pt-3 pr-14 text-[12px] font-medium text-fg">This draft couldn’t be saved to disk. Send or copy it before closing Orbit.</p>}
+          {isSkill && ready.length > 0 && <p className="px-4 pt-2 text-[12px] text-mute">Skills can't take attachments. Remove them or send as a plain message.</p>}
+          {planProblem && <p role="status" className="px-4 pt-3 pr-14 text-[12px] font-medium text-fg">{planProblem}</p>}
+          {planFirst && !planProblem && planFirstNote(ws.agent) && <p role="status" className="px-4 pt-3 pr-14 text-[12px] text-mute">{planFirstNote(ws.agent)}</p>}
           <ImproveError error={improve.error} />
           <input
             ref={fileInput}
@@ -359,7 +372,6 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
               e.target.value = "";
             }}
           />
-          {goalMode && <GoalFields testFirst={testFirst} setTestFirst={setTestFirst} checks={checks} setChecks={setChecks} turns={turns} setTurns={setTurns} minutes={minutes} setMinutes={setMinutes} repoId={ws.repoId} />}
         </>}
         field={
           <PromptField
@@ -375,12 +387,11 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
             }}
             candidates={candidates}
             quiet={matches.length > 0}
-            busyText={running ? "Working on it. Type to steer." : undefined}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
             rows={1}
-            placeholder={running ? "Working on it. Type to steer." : `Ask ${agent} anything, / for skills, # for templates`}
-            className="min-h-[76px]"
+            placeholder={placeholder}
+            className="min-h-[56px]"
           />
         }
         corner={<ImproveButton improve={improve} />}
@@ -389,12 +400,14 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
             <RoundIcon data-composer-more label="More actions" aria-expanded={more} onClick={() => setMore(!more)}><Plus className="size-[18px]"/></RoundIcon>
             {more && <>
               <div className="fixed inset-0 z-20" onMouseDown={() => setMore(false)} />
-              <Popover aria-label="Composer actions" onDismiss={() => setMore(false)} className="absolute bottom-full left-0 z-30 mb-2 grid w-[320px] gap-1 p-2">
-                <Button disabled={isSkill} aria-label="Attach file" onClick={() => {setMore(false);fileInput.current?.click();}}><ImagePlus className="size-4"/>Attach files or images</Button>
-                <Button onClick={() => {setMore(false);void useApp.getState().pickAttachFolder(ws.id).catch(e=>useApp.getState().setError(String(e)));}}><Folder className="size-4"/>Attach folder</Button>
-                <Button disabled={isToolboxCommand(text) || planFirst} title={planFirst ? "A scheduled message can’t be plan only" : undefined} onClick={() => {setMore(false);useApp.getState().setScheduleOpen(true);}}><CalendarClock className="size-4"/>Schedule this message</Button>
-                <PairChip ws={ws} />
-                <div className="mt-1 border-t border-line pt-2">
+              <Popover aria-label="Composer actions" onDismiss={() => setMore(false)} className="absolute bottom-full left-0 z-30 mb-2 flex max-h-[55vh] w-[300px] flex-col overflow-y-auto rounded-[14px] bg-raised p-2 shadow-pop">
+                <button type="button" className={menuRow} disabled={isSkill} aria-label="Attach file" onClick={() => {setMore(false);fileInput.current?.click();}}><ImagePlus className="size-4 text-mute"/>Attach files or images</button>
+                <button type="button" className={menuRow} onClick={() => {setMore(false);void useApp.getState().pickAttachFolder(ws.id).catch(e=>useApp.getState().setError(String(e)));}}><Folder className="size-4 text-mute"/>Attach folder</button>
+                <button type="button" className={menuRow} disabled={isToolboxCommand(text) || planFirst} title={planFirst ? "A scheduled message can’t be plan only" : undefined} onClick={() => {setMore(false);useApp.getState().setScheduleOpen(true);}}><CalendarClock className="size-4 text-mute"/>Schedule this message</button>
+                <button type="button" className={menuRow} data-skills-open onClick={() => {setMore(false);setSkillsOpen(true);ref.current?.focus();}}><Zap className="size-4 text-mute"/><span className="flex-1">Skills</span><span className="text-[12px] text-mute">or type /</span></button>
+                <HandsFreeButton wsId={ws.id} row onPick={() => setMore(false)} />
+                <PairChip ws={ws} row />
+                <div className="mt-1 border-t border-line pt-1">
                   <SkillChips ws={ws} text={text} onRun={() => { setText(current => current === text ? "" : current); setMore(false); }} />
                 </div>
               </Popover>
@@ -419,30 +432,32 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
             onClick={() => { setPlanFirst(!planFirst); ref.current?.focus(); }} />
           <ActionToggle label="Goal" on={goalMode} icon={<Target className="size-[18px]" />}
             title={goalMode ? "Turn off goal (Esc)" : "Goal: keep working until checks pass"} onClick={toggleGoal} />
-          <ActionToggle label="Skills" on={skillsOpen} icon={<Zap className="size-[18px]" />} title="Skills (or type /)"
-            onMouseDown={(e) => e.preventDefault()} onClick={() => { setSkillsOpen(!skillsOpen); ref.current?.focus(); }} />
+          {skillsOpen && <ActionToggle label="Skills" on icon={<Zap className="size-4" />} title="Close the skill list (Esc)"
+            onMouseDown={(e) => e.preventDefault()} onClick={() => { setSkillsOpen(false); ref.current?.focus(); }} />}
+          <HandsFreeButton wsId={ws.id} />
+          <PairChip ws={ws} />
         </>}
         submit={<div className="flex shrink-0 items-center gap-1">
-          <HandsFreeButton wsId={ws.id} />
           <MicButton wsId={ws.id} />
-          {running && !text.trim() && pending.length === 0
-            ? <StopButton onClick={() => void useApp.getState().interrupt(ws.id)} />
-            : hasContent && <SendButton label={running ? "Steer" : "Send"} disabled={!canSend} onClick={() => void send()} />}
+          {hasContent && <SendButton label={running ? "Steer" : "Send"} disabled={!canSend} onClick={() => void send()} />}
+          {running && <StopButton onClick={() => void useApp.getState().interrupt(ws.id)} />}
+          {!running && !hasContent && <SendButton label="Send" disabled onClick={() => {}} />}
         </div>}
-        tray={running && <WorkingTray wsId={ws.id} />}
       />
       {fresh && !running && !ws.queuedPrompt && !goalMode && (
         <Suggestions templates={templates} onPick={(value) => { setText(current => current.trim() ? appendPrompt(current, value) : value); ref.current?.focus(); }} />
       )}
-      <div className="mx-auto mt-1.5 flex max-w-[760px] flex-wrap items-center gap-x-2 px-2 text-[12px] text-dim">
+      <div className="mx-auto mt-2 flex max-w-[760px] items-center gap-x-1.5 px-2 text-[12px] text-mute">
+        <GitBranch className="size-3.5 shrink-0" />
+        <span className="min-w-0 truncate" title={`${project} / ${ws.branch}\n${ws.path}`}>{ws.branch}</span>
+        <span>·</span>
+        <Place className="size-3.5 shrink-0" />
+        <span className="max-w-40 shrink-0 truncate">{ws.targetId ? target?.name ?? "Remote" : "This PC"}</span>
+        <span className="flex-1" />
         <ContextMeter ws={ws} running={running} />
         <LimitsBadge agent={ws.agent} />
-        <span className="min-w-0 flex-1 truncate" title={ws.path}>{project} / {ws.branch}</span>
         <ReviewChip wsId={ws.id} />
-        {settings && <button className="shrink-0 hover:text-fg" onClick={() => useApp.getState().openSettingsAt("agents")}>
-          {profile?.readonly || planFirst ? "Read-only" : settings.approvalsMode === "rules" ? "Ask before risky actions" :
-          (ws.agent === "claude" ? settings.claudePermissionMode === "acceptEdits" : settings.codexSandbox === "workspace-write") ? "Accept edits" : "Full access"}
-        </button>}
+        {settings && <button className="shrink-0 pl-1.5 hover:text-fg" onClick={() => useApp.getState().openSettingsAt("agents")}>{access}</button>}
       </div>
     </div>
   );

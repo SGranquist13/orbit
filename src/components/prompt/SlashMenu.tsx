@@ -9,7 +9,7 @@ export function SlashMenu({ items, highlight, onHighlight, onPick, below }: {
   below?: boolean;
 }) {
   return (
-    <ul className={cn("absolute inset-x-[5px] z-30 max-h-[32vh] overflow-auto rounded-[14px] border border-line-strong bg-raised p-1.5 shadow-hard", below ? "top-full mt-2" : "bottom-full mb-2")}>
+    <ul className={cn("absolute inset-x-[5px] z-30 max-h-[32vh] overflow-auto rounded-[14px] bg-raised p-2 shadow-pop", below ? "top-full mt-2" : "bottom-full mb-2")}>
       {items.map((s, i) => (
         <li key={s.key}>
           <button
@@ -30,7 +30,7 @@ export function SlashMenu({ items, highlight, onHighlight, onPick, below }: {
             <span className="min-w-0 max-w-[75%] shrink-0 truncate text-[12px] font-semibold text-fg">{s.label}</span>
             {s.hint && <span className="shrink-0 text-[11px] text-mute">{s.hint}</span>}
             <span className="min-w-0 flex-1 truncate text-[11.5px] text-mute">{s.desc}</span>
-            <span className="shrink-0 text-[10px] uppercase text-mute">{s.tag}</span>
+            <span className="shrink-0 text-[12px] text-mute">{s.tag}</span>
           </button>
         </li>
       ))}

@@ -4,6 +4,7 @@ import { useApp } from "../../stores/app";
 import { useVoice } from "../../stores/voice";
 import { Button, cn } from "../ui";
 import { LevelBar } from "./LevelBar";
+import { menuRow } from "../../lib/menuRow";
 
 const box = "grid size-8 shrink-0 place-items-center rounded-full transition-colors";
 
@@ -41,24 +42,29 @@ export function MicButton({ wsId, shortcut = true }: { wsId: string; shortcut?: 
   );
 }
 
-/** Starts or stops hands-free talking with the agent in this workspace. */
-export function HandsFreeButton({ wsId }: { wsId: string }) {
+/** Starts or stops hands-free talking with the agent in this workspace: a row in the plus menu, and
+ *  a named chip in the action row while it is on. */
+export function HandsFreeButton({ wsId, row, onPick }: { wsId: string; row?: boolean; onPick?: () => void }) {
   const keyLabel = useKeybindingLabels();
   const phase = useVoice((s) => s.handsFree.phase);
   const hfWs = useVoice((s) => s.handsFree.workspaceId);
   const status = useVoice((s) => s.status);
   const on = phase !== "off" && hfWs === wsId;
   const blocked = (phase !== "off" && hfWs !== wsId) || (phase === "off" && status !== "idle" && status !== "error");
+  // The row is how it starts, the chip how it stops.
+  if (!!row === on) return null;
   return (
     <button
-      onClick={() => void useVoice.getState().toggleHandsFree(wsId)}
+      type="button"
+      onClick={() => { onPick?.(); void useVoice.getState().toggleHandsFree(wsId); }}
       disabled={blocked}
       title={on ? "Stop hands-free" : `Hands-free: talk, the agent replies out loud${keyLabel("voice.handsFree") ? ` (${keyLabel("voice.handsFree")})` : ""}`}
       aria-label="Hands-free"
       aria-pressed={on}
-      className={cn(box, on ? "bg-run/10 text-run" : "text-dim hover:bg-hover hover:text-fg disabled:opacity-30")}
+      className={on ? "flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-fg px-2.5 text-[13px] font-medium text-bg" : menuRow}
     >
-      <Headphones className="size-4" />
+      <Headphones className={on ? "size-4" : "size-4 shrink-0 text-mute"} />
+      <span className={on ? "@max-[560px]:sr-only" : ""}>Hands-free</span>
     </button>
   );
 }
@@ -68,7 +74,7 @@ export function VoiceNotice({ wsId }: { wsId: string }) {
   const error = useVoice((s) => s.error);
   if (!error || error.kind === "noModel" || (error.workspaceId !== wsId && error.workspaceId !== null)) return null;
   return (
-    <p role="alert" className="mx-auto mb-2 flex max-w-[880px] flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-medium text-bad">
+    <p role="alert" className="mx-auto mb-3 flex max-w-[760px] flex-wrap items-center gap-x-2 gap-y-1 rounded-[14px] bg-panel px-4 py-2.5 text-[13px] text-bad">
       <CircleAlert className="size-3.5 shrink-0" />
       <span className="selectable">
         {error.kind === "blocked"
@@ -78,7 +84,7 @@ export function VoiceNotice({ wsId }: { wsId: string }) {
             : error.message}
       </span>
       {(error.kind === "noMic" || error.kind === "blocked") && (
-        <Button variant="outline" className="h-6" onClick={() => useApp.getState().openSettingsAt("voice")}>
+        <Button variant="outline" className="h-7" onClick={() => useApp.getState().openSettingsAt("voice")}>
           Open Settings &gt; Voice
         </Button>
       )}

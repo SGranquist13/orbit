@@ -20,11 +20,11 @@ export function LimitsBadge({ agent }: { agent: AgentKind }) {
       onClick={() => useApp.getState().openSettingsAt("usage")}
       title={`${tip}\nOpen plan limits`}
       className={cn(
-        "flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] whitespace-nowrap font-medium tabular-nums hover:bg-hover",
-        tight.level === "bad" ? "text-bad" : "text-warn",
+        "flex h-6 items-center gap-1 rounded-md px-1.5 text-[12px] whitespace-nowrap tabular-nums hover:bg-hover",
+        tight.level === "bad" ? "text-bad" : "text-fg",
       )}
     >
-      <Gauge className="size-3" /> {agentLabel[agent]} {tight.kind ? `${windowLabel(tight.kind).toLowerCase()} ` : ""}limit {tight.pct}%
+      <Gauge className="size-3" /> {agentLabel[agent]} {tight.kind ? `${windowLabel(tight.kind).toLowerCase()} ` : ""}limit {tight.pct}% used
     </button>
   );
 }

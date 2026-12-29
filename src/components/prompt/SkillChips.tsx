@@ -49,19 +49,19 @@ export function SkillChips({ ws, text, onRun }: { ws: Workspace; text: string; o
     setStarting(false);
   };
   return (
-    <div className="relative mx-auto mb-2.5 max-w-[880px]" onKeyDown={(e) => e.key === "Escape" && setPreview(null)}>
+    <div className="relative px-3 py-1" onKeyDown={(e) => e.key === "Escape" && setPreview(null)}>
       {preview && (
         <>
 
-          <Popover onDismiss={() => setPreview(null)} className="relative z-20 mb-2 w-full space-y-2.5 rounded-[10px] border-[1.5px] border-line-strong bg-raised p-3.5 shadow-hard" data-skill-preview={preview.id}>
+          <Popover onDismiss={() => setPreview(null)} className="relative z-20 mb-2 w-full space-y-2.5 rounded-[10px] bg-panel p-3" data-skill-preview={preview.id}>
             <div className="flex items-center gap-2">
               <Zap className="size-3.5 text-accent" strokeWidth={2.75} />
               <span className="text-[13px] font-semibold">{preview.name}</span>
-              <span className="text-[11px] uppercase text-mute/70">{preview.kind}</span>
+              <span className="text-[12px] text-mute">{preview.kind}</span>
             </div>
             <p className="text-[12.5px] leading-relaxed text-dim">{preview.description || "No description."}</p>
             <div>
-              <div className="label mb-1 text-mute">Will send to {agentLabel[ws.agent]}</div>
+              <div className="mb-1 text-[12px] text-mute">Will send to {agentLabel[ws.agent]}</div>
               <code className="selectable block whitespace-pre-wrap break-words rounded-lg border border-line bg-bg px-2.5 py-2 text-[12px] leading-relaxed">
                 /{preview.id}
                 {args ? ` ${args}` : ""}
@@ -80,7 +80,7 @@ export function SkillChips({ ws, text, onRun }: { ws: Workspace; text: string; o
         </>
       )}
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="label mr-0.5 text-mute">Skills</span>
+        <span className="mr-1 text-[12px] text-mute">Pinned</span>
         {pinned.map((s) => (
           <button
             key={s.id}
@@ -90,11 +90,10 @@ Click to preview what it will do before it runs.`}
             onClick={() => setPreview(preview?.id === s.id ? null : s)}
             aria-expanded={preview?.id === s.id}
             className={cn(
-              "group flex h-6 items-center gap-1.5 rounded-md border-[1.5px] px-2 text-[11px] font-semibold uppercase tracking-wide transition-colors hover:border-accent hover:bg-accent hover:text-accent-fg",
-              preview?.id === s.id ? "border-accent bg-accent text-accent-fg" : "border-line-strong text-dim",
+              "flex h-7 items-center rounded-full px-2.5 text-[12px] font-medium transition-colors",
+              preview?.id === s.id ? "bg-accent text-accent-fg" : "bg-hover text-fg hover:bg-line",
             )}
           >
-            <Zap className={cn("size-3 group-hover:text-accent-fg", preview?.id === s.id ? "text-accent-fg" : "text-accent")} strokeWidth={2.75} />
             {s.name}
           </button>
         ))}

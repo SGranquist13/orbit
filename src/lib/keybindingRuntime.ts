@@ -1,4 +1,5 @@
 import { workspaceShortcutOrder } from "./recents";
+import { useDetail } from "../stores/detail";
 import { openTranscriptSearch } from "../stores/transcriptNavigation";
 import { shareRun } from "../components/ShareRun";
 import { usePreview } from "../stores/preview";
@@ -77,6 +78,10 @@ export function installKeybindings(hint: (message: string) => void) {
     useApp.setState({ settingsSection: "shortcuts" });
   });
   add("workbench.theme", () => useTheme.getState().toggle());
+  add("chat.detail", () => {
+    if (useApp.getState().view !== "workspace") return false;
+    useDetail.getState().cycle();
+  });
   add("workbench.focusMode", () => {
     const s = useApp.getState();
     s.setFocusMode(!s.focusMode);

@@ -5,12 +5,12 @@ export function ReviewChip({ wsId }: { wsId: string }) {
   const drafts = useReviewComments(wsId);
   if (!drafts.length) return null;
   return (
-    <span data-review-chip className="flex items-center gap-1.5 text-[11px] text-mute">
+    <span data-review-chip className="flex items-center gap-1 text-[12px] text-mute">
       <span className="font-medium text-dim">Review ({drafts.length})</span>
-      <button type="button" onClick={() => void sendReview(wsId)} className="rounded-md border border-line px-1.5 py-0.5 text-fg hover:bg-hover">
+      <button type="button" onClick={() => void sendReview(wsId)} className="rounded-lg bg-hover px-2 py-0.5 text-fg hover:bg-line">
         Send
       </button>
-      <button type="button" onClick={() => void discardReview(wsId)} className="rounded-md border border-line px-1.5 py-0.5 hover:bg-hover hover:text-fg">
+      <button type="button" onClick={() => void discardReview(wsId)} className="rounded-lg px-2 py-0.5 hover:bg-hover hover:text-fg">
         Discard
       </button>
     </span>

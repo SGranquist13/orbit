@@ -39,6 +39,7 @@ export const commands: Command[] = [
   command("workbench.keyboardShortcuts", "Keyboard shortcuts", "General", "global", "ctrl+k ctrl+s"),
   command("workbench.theme", "Switch theme", "General", "global", "ctrl+k ctrl+t"),
   command("workbench.focusMode", "Focus mode", "General", "global", "ctrl+k z"),
+  command("chat.detail", "Change how much a chat shows", "General", "notEditor", "ctrl+o"),
   command("agent.openChat", "Open workspace chat", "Agent", "global", "ctrl+alt+i"),
   command("voice.dictate", "Dictate (tap to toggle, hold to talk)", "Agent", "global", "ctrl+shift+space"),
   command("voice.handsFree", "Toggle hands-free", "Agent", "global"),

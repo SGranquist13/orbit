@@ -390,6 +390,7 @@ export type AgentEvent =
   | { type: "plan"; items: PlanItem[]; explanation: string | null }
   | { type: "textDelta"; text: string }
   | { type: "message"; text: string }
+  | { type: "thinking"; text: string }
   | { type: "toolCall"; id: string; name: string; input: unknown }
   // Live input preview; never persisted or rendered in the chat transcript.
   | { type: "toolDraft"; id: string; name: string; input: Record<string, unknown> }
@@ -1180,6 +1181,8 @@ export const api = {
   /** Rejects with "No GitHub remote…" when the repo isn't on GitHub. */
   listIssues: (repoId: string) => invoke<Issue[]>("list_issues", { repoId }),
   startIssue: (args: StartIssueArgs) => invoke<Workspace>("start_issue", { ...args }),
+  /** `host/owner/repo` the branch is pushed to, or null without a hosted `origin`. */
+  repoRemote: (workspaceId: string) => invoke<string | null>("repo_remote", { workspaceId }),
   issueUrl: (workspaceId: string) => invoke<string>("issue_url", { workspaceId }),
   integrationsStatus: () => invoke<IntegrationsStatus>("integrations_status"),
   /** Empty value clears the token. The UI never receives a token back, only set / last four. */

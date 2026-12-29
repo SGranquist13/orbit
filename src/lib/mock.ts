@@ -394,6 +394,8 @@ for (const s of summaries) {
   if (s.workspaceId === "w4") Object.assign(s, { lastSeq: 8, lastTurnSeq: 8, lastTurnError: "Invite expiry regression: expected 7 days, received 1 hour", lastAssistantText: "Slack mention from Maya Chen in #relay-support: invited teammates are locked out after one hour. Reproduced the expiry regression; the failing test is ready." });
   if (s.workspaceId === "w6") Object.assign(s, { lastAssistantText: "Covering refresh-token rotation and legacy cookie sessions; 18 of 21 cases pass." });
 }
+// Running chats say how long their turn has been going.
+for (const s of summaries) if (workspaces.find(w => w.id === s.workspaceId)?.status === "running") s.turnStartedAt = now - (s.workspaceId === "w6" ? 72_000 : 6 * 60_000);
 const syncSummary = sum("w7", 2, { lastSeq: 32, lastTurnSeq: 32, lastAssistantText: "Reduced sync-worker p95 from 840 ms to 310 ms by batching cursor reads. Should I keep the benchmark report?", lastUserText: "Profile the sync worker on relay-dev" });
 const syncSummaryIndex = summaries.findIndex(s => s.workspaceId === "w7");
 if (syncSummaryIndex < 0) summaries.push(syncSummary);
@@ -421,6 +423,15 @@ function demoEvents(id: string): StoredEvent[] {
       ];
     });
     rows.splice(1, 0, ...samples.flat());
+  }
+  if (id === "w6") {
+    const plan = { ...mockPlan(2), items: ["Read the session code", "Cover expired sessions and old cookies", "Cover concurrent refresh", "Run the tests"].map((text, index) => ({ text, status: index < 2 ? "done" as const : index === 2 ? "inProgress" as const : "pending" as const })) };
+    latestPlans.set(id, plan);
+    // Still working: no end of turn, and one edit in progress.
+    rows.splice(1, 2, e(plan), e({ type: "thinking", text: "A refresh token that was already rotated must be refused. I should send two refreshes at once and expect exactly one to win." }),
+      e({ type: "toolCall", id: "w6-read", name: "Read", input: { file_path: "src/session/token.ts" } }), e({ type: "toolResult", id: "w6-read", output: "export function rotate(token: string) {", isError: false }),
+      e({ type: "toolCall", id: "w6-test", name: "Bash", input: { command: "bun run test auth" } }), e({ type: "toolResult", id: "w6-test", output: "18 pass\n3 fail", isError: true }),
+      e({ type: "message", text: story![1] }), e({ type: "toolCall", id: "w6-edit", name: "Edit", input: { file_path: "src/session/token.test.ts", old_string: "", new_string: "it('refuses a rotated token')" } }));
   }
   if (id === "w2") rows.push(e({ type: "commentsAddressed", total: 3, resolved: 3, repliedOnly: 0, prNumber: 829 }), e({ type: "info", message: "Addressed 3 of 3 comments: event-id uniqueness, out-of-order delivery, and capped retry delays. All threads resolved." }));
   demoTranscripts.set(id, rows);
@@ -1723,6 +1734,8 @@ export function installMockBackend() {
           const hit = Object.entries(files).find(([, list]) => list.some((f) => text.split(String.fromCharCode(92)).join("/").includes(f) || text.includes(f.split("/").pop()!)));
           return { isTrace, repoId: isTrace ? hit?.[0] ?? null : null };
         }
+        case "repo_remote":
+          return "github.com/acme/relay";
         case "issue_url":
           return `https://github.com/acme/${LAUNCH ? "relay" : "relay"}/issues/${workspaces.find((x) => x.id === a.workspaceId)?.issueNumber ?? 0}`;
         case "create_workspace":

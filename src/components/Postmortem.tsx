@@ -50,8 +50,8 @@ function PostmortemDialog({ id }: { id: string }) {
 
   return createPortal(
     <Dialog aria-label="Run postmortem" onDismiss={close} className="fixed inset-0 z-[70] grid place-items-center bg-overlay">
-      <article className="flex max-h-[88vh] w-[min(620px,92vw)] flex-col rounded-md border border-line-strong bg-raised text-[13px] shadow-pop">
-        <h2 className="border-b border-line px-5 py-3 text-[15px] font-semibold">Why did this run go wrong?</h2>
+      <article className="flex max-h-[88vh] w-[min(620px,92vw)] flex-col rounded-2xl bg-raised text-[13px] shadow-pop">
+        <h2 className="px-5 pt-5 text-[15px] font-semibold">Why did this run go wrong?</h2>
         <div className="min-h-0 space-y-3 overflow-y-auto p-5 [overflow-wrap:anywhere]">
           <p className="text-[12px] text-mute">Based on the request, turn summaries and failure details. Only lessons you save enter project memory.</p>
           {busy && <Skeleton label="Reviewing the run" />}
@@ -65,7 +65,7 @@ function PostmortemDialog({ id }: { id: string }) {
             </>}
             {!!result.next_time.length && <h3 className="font-medium">Next time</h3>}
             {result.next_time.map((text, i) => (
-              <div key={i} className="space-y-1 border-t border-line pt-3">
+              <div key={i} className="space-y-2 rounded-[14px] bg-panel p-3">
                 <p>{text}</p>
                 <Button disabled={saved.includes(i) || saving !== null} onClick={() => void saveLesson(i)}>
                   {saved.includes(i) ? "Saved to repo memory" : saving === i ? "Saving…" : "Save to repo memory"}
@@ -75,7 +75,7 @@ function PostmortemDialog({ id }: { id: string }) {
           </>}
         </div>
         {error && <ErrorState>{error}</ErrorState>}
-        <div className="flex justify-end border-t border-line px-5 py-3">
+        <div className="flex justify-end px-5 pb-4">
           <Button autoFocus variant="primary" onClick={close}>Close</Button>
         </div>
       </article>

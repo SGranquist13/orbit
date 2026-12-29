@@ -1,6 +1,7 @@
 import { togglePin } from "./Sidebar";
 import { ToolboxCommands } from "./toolbox/PaletteItems";
 import { openPostmortem } from "./Postmortem";
+import { useDetail } from "../stores/detail";
 import { TranscriptSearch } from "./TranscriptSearch";
 import { shareRun } from "./ShareRun";
 import { useTranscriptNavigation } from "../stores/transcriptNavigation";
@@ -140,6 +141,7 @@ export function Palette() {
               window.setTimeout(() => document.querySelector<HTMLButtonElement>("[data-composer-model]:not(:disabled)")?.click(), 0);
             })}>Change workspace model</Command.Item>}
             {selected && <Command.Item className={item} value={selected.pinned ? "Unpin workspace" : "Pin workspace"} onSelect={run(() => void togglePin(selected))}>{selected.pinned ? "Unpin workspace" : "Pin workspace"}</Command.Item>}
+            {selected && <Command.Item className={item} value="How much to show in a chat (just the answers, steps, everything, thinking)" onSelect={run(() => { useApp.getState().select(selected.id); useDetail.getState().cycle(); })}>Change how much a chat shows</Command.Item>}
             <Command.Item className={item} value="Copy diagnostics" onSelect={run(() => void api.diagnostics().then(text => navigator.clipboard.writeText(text)).catch(e => useApp.getState().setError(String(e))))}>Copy diagnostics</Command.Item>
             <Command.Item className={item} value="Show welcome (tour and setup again)" onSelect={run(() => useApp.setState({ welcomeOpen: true }))}>Show welcome</Command.Item>
             <Command.Item className={item} value="Report a problem (bug, feedback, issue)" onSelect={run(() => reportProblem())}>Report a problem</Command.Item>

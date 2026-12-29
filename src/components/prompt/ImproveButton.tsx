@@ -47,7 +47,7 @@ export function ImproveButton({ improve }: { improve: ReturnType<typeof useImpro
   return (
     <>
       {improve.undo && (
-        <button type="button" onClick={improve.undo} className="flex h-7 items-center gap-1 rounded-full border border-line-strong bg-raised px-2 text-[12px] font-medium text-fg hover:bg-hover">
+        <button type="button" onClick={improve.undo} className="flex h-7 items-center gap-1 rounded-full bg-hover px-2.5 text-[12px] font-medium text-fg hover:bg-line">
           <Undo2 className="size-3" /> Undo
         </button>
       )}

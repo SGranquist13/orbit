@@ -4,7 +4,7 @@ import { useState } from "react";
 import { api } from "../lib/ipc";
 import { errorDetail } from "../lib/actionErrors";
 import { agentTitle, type AgentName } from "../lib/signin";
-import { Button } from "./ui";
+import { Button, Notice } from "./ui";
 
 export function SignInNotice({ agent, message, onRetry, onAnyway }: {
   agent: AgentName;
@@ -46,22 +46,21 @@ export function SignInNotice({ agent, message, onRetry, onAnyway }: {
   };
   const copy = (command: string) => void navigator.clipboard.writeText(command).then(() => setCopied(true), () => setError("Couldn't copy. Select the command and copy it yourself."));
   return (
-    <div data-sign-in={agent} className="space-y-2 rounded-md bg-panel p-3 text-[13px]">
-      {message && <p className="text-warn">{message}</p>}
-      <div className="flex flex-wrap items-center gap-2">
+    <Notice data-sign-in={agent} title={message ?? `You're signed out of ${agentTitle[agent]}`}
+      actions={<>
         <Button variant="primary" type="button" onClick={() => void signIn()}>Sign in to {agentTitle[agent]}</Button>
-        {onRetry && <Button variant="outline" type="button" onClick={() => void retry()}>Try again</Button>}
-        {onAnyway && <Button variant="outline" type="button" onClick={() => void anyway()}>Run anyway</Button>}
-      </div>
-      {started?.opened && <p role="status" className="text-[12px] text-mute">Finish signing in in the terminal window that opened{onRetry ? ", then try again." : ", then send your message again."}</p>}
+        {onRetry && <Button className="bg-hover text-fg hover:bg-line" type="button" onClick={() => void retry()}>Try again</Button>}
+        {onAnyway && <Button type="button" onClick={() => void anyway()}>Run anyway</Button>}
+      </>}>
+      {started?.opened && <p role="status">Finish signing in in the terminal window that opened{onRetry ? ", then try again." : ", then send your message again."}</p>}
       {started && !started.opened && (
-        <div role="status" className="flex flex-wrap items-center gap-2 text-[12px] text-mute">
+        <div role="status" className="flex flex-wrap items-center gap-2">
           <span>Run this in a terminal:</span>
           <code className="selectable font-mono text-fg">{started.command}</code>
           <Button type="button" onClick={() => copy(started.command)}>{copied ? "Copied" : "Copy"}</Button>
         </div>
       )}
-      {error && <p role="alert" className="selectable text-[12px] text-bad">{error}</p>}
-    </div>
+      {error && <p role="alert" className="selectable text-bad">{error}</p>}
+    </Notice>
   );
 }
