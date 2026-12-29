@@ -1163,7 +1163,7 @@ mod tests {
 
     #[test]
     fn agent_housekeeping_does_not_count_as_changes() {
-        let fc = |path: &str, untracked: bool| git::FileChange { path: path.into(), additions: 1, deletions: 0, untracked };
+        let fc = |path: &str, untracked: bool| git::FileChange { path: path.into(), additions: 1, deletions: 0, untracked, stamp: None };
         let files = significant_files(vec![
             fc(".claude/settings.local.json", true),
             fc(".codex/state", true),

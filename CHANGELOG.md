@@ -4,6 +4,7 @@
 
 Track active agents in Mission control, start tasks from New chat and decide what agents can do before the first run.
 
+- Fixed: a file marked viewed in Review is shown as unviewed again after any edit, including one that keeps the line counts.
 - Fixed: archiving no longer deletes a worktree when git can't say whether it has unsaved work, for example with a damaged index or an unreachable remote target. Orbit says why and asks first. Untracked files now count even when git is set to hide them.
 - Fixed: the Ship panel and command palette now name the merge method set in Settings, instead of always saying "Squash & merge".
 - Fixed: when an "Always allow" rule can't be saved, for example at the 100 rule limit, Orbit allows that one call and tells you the rule was not saved and where to remove old ones.

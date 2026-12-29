@@ -550,6 +550,22 @@ pub struct FileChange {
     pub additions: u32,
     pub deletions: u32,
     pub untracked: bool,
+    /// Fingerprint of the file's text on disk, so an edit that keeps the line counts still shows.
+    /// None for a deleted file and for remote worktrees.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stamp: Option<String>,
+}
+
+fn file_stamp(path: &Path) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    // The list is refreshed often: a huge file is told apart by its size and time instead of being read.
+    let meta = std::fs::metadata(path).ok()?;
+    if meta.len() > 4 * 1024 * 1024 {
+        let time = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+        return Some(format!("{}-{}", meta.len(), time.as_nanos()));
+    }
+    let bytes = std::fs::read(path).ok()?;
+    Some(Sha256::digest(&bytes)[..8].iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// Merge base used for workspace changes, falling back to HEAD for a new base.
@@ -577,7 +593,12 @@ pub fn changes(worktree: &Path, base: &str) -> anyhow::Result<Vec<FileChange>> {
         } else {
             std::fs::read_to_string(worktree.join(path)).map(|s| s.lines().count() as u32).unwrap_or(0)
         };
-        out.push(FileChange { path: path.to_string(), additions, deletions: 0, untracked: true });
+        out.push(FileChange { path: path.to_string(), additions, deletions: 0, untracked: true, stamp: None });
+    }
+    if !remote {
+        for file in &mut out {
+            file.stamp = file_stamp(&worktree.join(&file.path));
+        }
     }
     Ok(out)
 }
@@ -622,6 +643,7 @@ fn parse_numstat(line: &str) -> Option<FileChange> {
         additions: add.parse().unwrap_or(0),
         deletions: del.parse().unwrap_or(0),
         untracked: false,
+        stamp: None,
     })
 }
 
@@ -670,6 +692,25 @@ mod tests {
         run(&repo, &["branch", "kept"]).unwrap();
         assert!(create_worktree(&repo, &repo.join(".git/wt"), "kept", "main").is_err());
         assert!(branch_exists(&repo, "kept"));
+    }
+
+    #[test]
+    fn a_rewritten_line_changes_the_stamp_although_the_counts_stay() {
+        let repo = tmp_repo("stamp");
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        commit_all(&repo);
+        run(&repo, &["branch", "-M", "main"]).unwrap();
+        let change = |text: &str| {
+            std::fs::write(repo.join("a.txt"), text).unwrap();
+            std::fs::write(repo.join("new.txt"), text).unwrap();
+            changes(&repo, "main").unwrap()
+        };
+        let (first, second) = (change("two\n"), change("six\n"));
+        assert_eq!(first.len(), 2);
+        for (a, b) in first.iter().zip(&second) {
+            assert_eq!((a.additions, a.deletions), (b.additions, b.deletions));
+            assert!(a.stamp.is_some() && a.stamp != b.stamp, "{}", a.path);
+        }
     }
 
     #[test]

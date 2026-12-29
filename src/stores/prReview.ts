@@ -64,8 +64,8 @@ function write(k: string, v: unknown) {
   }
 }
 
-/** A local file counts as viewed until its diff stat changes. */
-const fileSig = (f: Pick<FileChange, "additions" | "deletions">) => `${f.additions}/${f.deletions}`;
+/** A local file counts as viewed until its line counts or its text change. */
+const fileSig = (f: Pick<FileChange, "additions" | "deletions" | "stamp">) => `${f.additions}/${f.deletions}${f.stamp ? `/${f.stamp}` : ""}`;
 /** The whole local review's state, for "new since your review". */
 export const localSig = (files: FileChange[]) =>
   files

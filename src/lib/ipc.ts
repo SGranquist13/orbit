@@ -447,6 +447,8 @@ export interface FileChange {
   additions: number;
   deletions: number;
   untracked: boolean;
+  /** Changes when the file's text does; absent for a deleted file and remote worktrees. */
+  stamp?: string;
 }
 
 export interface Pack {
