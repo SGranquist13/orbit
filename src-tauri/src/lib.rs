@@ -1315,7 +1315,7 @@ fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: 
     // Refused before the message is recorded, and before a setup wait.
     state.db().require_trusted_repo(&ws.repo_id, "sending to the agent")?;
     if plan_only && ws.status == "running" && !state.sessions_lock().get(id).is_some_and(|h| h.plan_only) {
-        anyhow::bail!("Plan first needs the current turn to finish");
+        anyhow::bail!(PLAN_BUSY);
     }
     let split_or_goal = matches!(skill.as_deref(), Some(orchestrator::ORBIT_SKILL | goals::ORBIT_SKILL));
     let payload = if origin.as_deref() == Some("slack") { external_data("Slack", &payload) } else { payload };
@@ -1380,7 +1380,7 @@ fn send_slack(app: &AppHandle, state: &AppState, id: &str, text: String) -> anyh
 /// callers waiting for TurnCompleted (Simplify, routines) would hang. Report each failure once.
 fn report_send_failure(app: &AppHandle, state: &AppState, id: &str, e: &anyhow::Error) {
     // Nothing was recorded or sent, and ending a turn here would end the toolbox run's own.
-    if [toolbox::BUSY, toolbox::STOPPING, toolbox::COMMAND_REFUSED, simplify::BUSY].contains(&e.to_string().as_str()) { return; }
+    if [toolbox::BUSY, toolbox::STOPPING, toolbox::COMMAND_REFUSED, simplify::BUSY, PLAN_BUSY].contains(&e.to_string().as_str()) { return; }
     on_agent_event(app, state, id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: true, error: Some(e.to_string()), interrupted: false });
 }
 
@@ -1474,6 +1474,8 @@ fn record_delivery(app: &AppHandle, state: &AppState, ws: &Workspace) {
 }
 
 /// Goes to the agent ahead of a plan-only message. The session is read-only as well; this says why.
+/// A refusal that leaves the running turn alone (see `report_send_failure`).
+const PLAN_BUSY: &str = "Plan first needs the current turn to finish";
 const PLAN_ONLY_NOTE: &str = "[Orbit: plan first. For this message only you have read-only access: do not try to create, edit or delete files or run commands. Reply with a plan and stop.]\n\n";
 
 /// Async so agent processes are spawned inside the Tokio runtime.

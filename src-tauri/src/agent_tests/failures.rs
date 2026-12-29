@@ -134,3 +134,13 @@ async fn always_allow_says_when_the_rule_could_not_be_saved() {
     assert_eq!(held.await.unwrap(), ApprovalDecision::Allow);
     assert!(rig.state.db().pending_approvals().unwrap().is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_plan_first_leaves_the_working_turn_alone() {
+    let rig = Rig::new(true);
+    rig.state.db().set_status(&rig.ws, "running").unwrap();
+    let refused = crate::send_message(rig.handle(), rig.state_of(), rig.ws.clone(), "plan it".into(), None, None, Some(true)).await;
+    assert_eq!(refused.unwrap_err(), crate::PLAN_BUSY);
+    assert_eq!(rig.workspace().status, "running");
+    assert!(rig.state.db().events(&rig.ws).unwrap().is_empty());
+}
