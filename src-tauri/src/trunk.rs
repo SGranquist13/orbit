@@ -552,6 +552,10 @@ async fn archive_merged(state: &AppState, ws: &Workspace, repo: &crate::db::Repo
         return false;
     }
     let delete_branch = delete_branch && branch_is_elsewhere == Some(true);
+    // Nothing may hold the folder that is about to go.
+    crate::setup::cancel(&ws.id).await;
+    crate::setup::kill_run(&ws.id);
+    crate::code::pty::close_under(&wt);
     let taken = state.sessions_lock().remove(&ws.id);
     if let Some(h) = taken {
         h.send(Command::Shutdown);

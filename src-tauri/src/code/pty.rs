@@ -199,6 +199,14 @@ pub fn pty_close(id: String) -> Result<()> {
     }
     Ok(())
 }
+/// Ends shells opened inside `dir`, before it is deleted (Windows won't delete a shell's folder).
+pub(crate) fn close_under(dir: &Path) {
+    let dir = crate::related::canonical(dir);
+    let open: Vec<String> = crate::relock(terminals()).iter().filter(|(_, t)| crate::related::canonical(&t.cwd).starts_with(&dir)).map(|(id, _)| id.clone()).collect();
+    for id in open {
+        let _ = pty_close(id);
+    }
+}
 /// Ends shells whose folder belongs to a project that is no longer trusted.
 pub(crate) fn close_untrusted(state: &crate::AppState) {
     let open: Vec<(String, std::path::PathBuf)> = crate::relock(terminals()).iter().map(|(id, t)| (id.clone(), t.cwd.clone())).collect();

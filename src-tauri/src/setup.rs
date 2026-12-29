@@ -376,16 +376,24 @@ pub async fn start_run(app: AppHandle, state: State<'_, AppState>, workspace_id:
 
 #[tauri::command]
 pub fn stop_run(app: AppHandle, workspace_id: String) {
-    let map = relock(runs());
-    if let Some(run) = map.get(&workspace_id) {
-        let mut status = relock(&run.status);
-        if status.status == Status::Running {
-            status.status = Status::Stopped;
-            relock(&run.output).finished = true;
-            checks::kill_tree(run.pid);
-            event(&app, "workspace-run", &workspace_id, Status::Stopped, None);
-        }
+    if kill_run(&workspace_id) {
+        event(&app, "workspace-run", &workspace_id, Status::Stopped, None);
     }
+}
+
+/// Kills a workspace's run script, if it is running. A dev server left behind would keep its port
+/// and, on Windows, keep the worktree folder from being removed.
+pub(crate) fn kill_run(id: &str) -> bool {
+    let map = relock(runs());
+    let Some(run) = map.get(id) else { return false };
+    let mut status = relock(&run.status);
+    if status.status != Status::Running {
+        return false;
+    }
+    status.status = Status::Stopped;
+    relock(&run.output).finished = true;
+    checks::kill_tree(run.pid);
+    true
 }
 
 pub fn close_all() {
@@ -398,6 +406,22 @@ pub fn close_all() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_running_dev_server_is_stopped_with_its_workspace() {
+        let root = tempfile::tempdir().unwrap();
+        #[cfg(windows)]
+        let script = "ping -n 60 127.0.0.1";
+        #[cfg(not(windows))]
+        let script = "sleep 60";
+        let (mut child, _file) = spawn_script(root.path(), script, None).unwrap();
+        let id = format!("run-{}", uuid::Uuid::new_v4().simple());
+        let status = Arc::new(Mutex::new(RunStatus { status: Status::Running, port: None }));
+        relock(runs()).insert(id.clone(), Run { pid: child.id(), status, output: Default::default() });
+        assert!(kill_run(&id));
+        assert!(!child.wait().unwrap().success());
+        assert!(!kill_run(&id), "already stopped");
+        relock(runs()).remove(&id);
+    }
     #[test]
     fn scripts_support_multiple_lines_and_port_environment() {
         let root = tempfile::tempdir().unwrap();

@@ -1989,6 +1989,10 @@ pub(crate) async fn archive_inner(state: &AppState, id: &str, remove_worktree: b
     toolbox::stop_and_wait(&id).await;
     // The folder is about to go: nothing may still be writing in it.
     setup::cancel(&id).await;
+    setup::kill_run(&id);
+    if remove_worktree && !remote {
+        code::pty::close_under(Path::new(&ws.path));
+    }
     let taken = state.sessions_lock().remove(&id);
     if let Some(h) = taken {
         h.shutdown().await;
