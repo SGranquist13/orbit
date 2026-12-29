@@ -46,7 +46,8 @@ export function ModelMenu({ agent, model, effort, onChange, local = [], classNam
 
   // Drawn over the page so no scrolling panel or dialog can clip it: above a chip low in the window.
   const open = () => {
-    const r = button.current!.getBoundingClientRect();
+    // Line up with the chip around the button, not the text inside it.
+    const r = (button.current!.closest("[data-chip]") ?? button.current!).getBoundingClientRect();
     const below = window.innerHeight - r.bottom;
     setAt(r.top > below
       ? { left: r.left, bottom: below + r.height + 6, maxHeight: r.top - 14 }
@@ -79,7 +80,7 @@ export function ModelMenu({ agent, model, effort, onChange, local = [], classNam
       </button>
       {at && !trigger.disabled && createPortal(
         <Menu ref={menu} onDismiss={close} aria-label="Model and effort" data-model-menu style={at}
-          className="fixed z-[70] flex w-[320px] flex-col overflow-hidden rounded-[10px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard">
+          className="fixed z-[70] flex w-[344px] flex-col overflow-hidden rounded-[10px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard">
           {onAgent && (
             <div role="group" aria-label="Agent" className="mb-1 flex shrink-0 gap-1 border-b border-line pb-1">
               {(["claude", "codex"] as const).map((a) => (
@@ -122,11 +123,11 @@ export function ModelMenu({ agent, model, effort, onChange, local = [], classNam
           {efforts.length > 0 && (
             <div role="group" aria-label="Effort" className="mt-1 shrink-0 border-t border-line px-2.5 pb-1.5 pt-2">
               <p className="mb-1 text-[11px] font-medium text-mute">Effort</p>
-              <div className="flex flex-wrap gap-1">
+              <div className="flex gap-1">
                 {["", ...efforts].map((level) => (
                   <button type="button" key={level} role="menuitemradio" aria-checked={level === shown} data-effort={level}
                     onClick={() => { onChange(model, level); close(); }}
-                    className={cn("h-6 rounded-lg px-2 text-[12px] font-medium", level === shown ? "bg-fg text-bg" : "text-dim hover:bg-hover hover:text-fg")}>
+                    className={cn("h-6 flex-auto whitespace-nowrap rounded-lg px-1.5 text-[12px] font-medium", level === shown ? "bg-fg text-bg" : "text-dim hover:bg-hover hover:text-fg")}>
                     {level ? (EFFORT_LABELS[level] ?? level) : "Default"}
                   </button>
                 ))}

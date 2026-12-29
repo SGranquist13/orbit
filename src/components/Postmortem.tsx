@@ -68,7 +68,7 @@ function PostmortemDialog({ id }: { id: string }) {
               <div key={i} className="space-y-2 rounded-[14px] bg-panel p-3">
                 <p>{text}</p>
                 <Button disabled={saved.includes(i) || saving !== null} onClick={() => void saveLesson(i)}>
-                  {saved.includes(i) ? "Saved to repo memory" : saving === i ? "Saving…" : "Save to repo memory"}
+                  {saved.includes(i) ? "Saved to project memory" : saving === i ? "Saving…" : "Save to project memory"}
                 </Button>
               </div>
             ))}

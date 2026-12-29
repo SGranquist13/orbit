@@ -46,7 +46,7 @@ export function RoleList({ ws, running, onPick }: { ws: Workspace; running: bool
                   {p.name}
                   {p.readonly && <Lock className="size-3 text-mute" />}
                 </span>
-                <span className="truncate text-[12px] font-normal text-mute">{p.description}</span>
+                <span className="line-clamp-2 text-[12px] font-normal text-mute">{p.description}</span>
               </button>
             </li>
           ))}

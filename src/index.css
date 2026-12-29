@@ -398,3 +398,10 @@ textarea[data-composer-input]:focus-visible { outline: none !important; }
   *, *::before, *::after { transition-duration: 0s !important; animation: none !important; scroll-behavior: auto !important; }
 }
 
+
+/* Every text field outside the prompt box: filled, padded, with a border only while typing in it. */
+@layer components {
+.orbit-field { border: 1px solid transparent; border-radius: 8px; background: var(--raised); padding: 6px 10px; color: var(--fg); }
+.orbit-field:focus { border-color: var(--line-strong); }
+.orbit-dialog .orbit-field, .orbit-popover .orbit-field { background: var(--panel); }
+}

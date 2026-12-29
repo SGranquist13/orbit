@@ -14,7 +14,7 @@ export function ReportProblem() {
   return useReportProblem((s) => s.open) ? <ReportDialog /> : null;
 }
 
-const field = "selectable mt-1 w-full resize-none rounded-lg bg-panel px-2.5 py-1.5 text-[13px] placeholder:text-mute";
+const field = "orbit-field selectable mt-1 block w-full resize-none text-[13px]";
 
 function ReportDialog() {
   const happened = useReportProblem((s) => s.happened);
@@ -61,7 +61,7 @@ function ReportDialog() {
 
   return (
     <Dialog aria-label="Report a problem" className="fixed inset-0 z-[110] grid place-items-center bg-overlay p-4" onDismiss={close}>
-      <section className="flex max-h-[calc(100vh-32px)] w-full max-w-[640px] flex-col gap-3 overflow-y-auto rounded-xl bg-raised p-5 text-[13px] shadow-pop">
+      <section className="flex max-h-[calc(100vh-32px)] w-full max-w-[640px] flex-col gap-3 overflow-y-auto rounded-2xl bg-raised p-5 text-[13px] shadow-pop">
         <div>
           <h2 className="text-[15px] font-semibold">Report a problem</h2>
           <p className="mt-1 text-dim">Orbit sends nothing. Read the report, then copy or save it and give it to the maintainer.</p>
@@ -83,7 +83,7 @@ function ReportDialog() {
         {error && <ErrorState>{error}{details === null && <Button variant="outline" className="ml-2" onClick={gather}>Retry</Button>}</ErrorState>}
         <p className="text-[12px] text-mute">GitHub issues are public. Anyone can read what you paste there.</p>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button className="mr-auto" onClick={close}>Close</Button>
+          <Button onClick={close}>Close</Button>
           <Button variant="outline" onClick={() => void openLink(issueUrl(pkg.homepage, pkg.version))}>Open a GitHub issue</Button>
           <Button variant="outline" disabled={!ready} onClick={() => void saveText("orbit-report.md", report.text).catch((e) => setError(`Couldn’t save the report. Choose another folder. ${errorDetail(e)}`))}>Save as file</Button>
           <Button variant="primary" disabled={!ready} onClick={() => void copy()}>{ready && copied === report.text ? "Copied" : "Copy report"}</Button>

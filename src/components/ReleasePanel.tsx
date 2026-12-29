@@ -30,7 +30,7 @@ export function ReleasePanel() {
         className="flex w-[640px] flex-col max-h-[90vh] rounded-2xl bg-raised shadow-pop [overflow-wrap:anywhere]"
       >
         <div className="flex shrink-0 items-center gap-2 px-5 pt-4">
-          <h2 className="text-[18px] font-semibold">Release{info ? ` ${info.repoName}` : ""}</h2>
+          <h2 className="text-[15px] font-semibold">Release{info ? ` ${info.repoName}` : ""}</h2>
           <span className="flex-1" />
           <button className="text-mute hover:text-fg disabled:opacity-30" title="Close" disabled={busy} onClick={() => useRelease.getState().close()}>
             <X className="size-4" />
@@ -126,7 +126,7 @@ function ReleaseForm({ info }: { info: ReleaseInfo }) {
               disabled={locked}
               value={version}
               onChange={(e) => setVersion(e.target.value.trim())}
-              className="h-7 w-28 rounded-lg border border-line bg-bg px-2 text-[12px] tabular-nums"
+              className="orbit-field h-7 w-28 !py-0 text-[12px] tabular-nums"
             />
           </div>
           <p className="text-[11.5px] text-mute">
@@ -152,7 +152,7 @@ function ReleaseForm({ info }: { info: ReleaseInfo }) {
             onChange={(e) => setNotes(e.target.value)}
             rows={7}
             spellCheck={false}
-            className="w-full resize-y rounded-lg border border-line bg-bg p-2.5 font-mono text-[11.5px] leading-relaxed disabled:opacity-60"
+            className="orbit-field w-full resize-y font-mono text-[11.5px] leading-relaxed disabled:opacity-60"
           />
           <p className="text-[11.5px] text-mute">{SOURCE[info.source]} Added to CHANGELOG.md under "## {version} - date".</p>
         </section>

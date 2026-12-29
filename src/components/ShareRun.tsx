@@ -31,7 +31,7 @@ function ExportDialog({ id }: { id: string }) {
     setError("");
     try {
       const destination = isTauri() ? await save({
-        title: "Share run as HTML",
+        title: "Share chat as HTML",
         defaultPath: "orbit-run.html",
         filters: [{ name: "HTML", extensions: ["html"] }],
       }) : undefined;
@@ -46,7 +46,7 @@ function ExportDialog({ id }: { id: string }) {
   return (
     <Dialog aria-label="Share run as HTML" className="fixed inset-0 z-50 grid place-items-center bg-overlay" onDismiss={close}>
       <section className="w-[440px] space-y-4 rounded-2xl bg-raised p-5 text-[13px] shadow-pop">
-        <h2 className="text-[18px] font-semibold">Share run as HTML</h2>
+        <h2 className="text-[15px] font-semibold">Share chat as HTML</h2>
         {!path ? (
           <>
             <p className="text-dim">Save an offline transcript. Orbit redacts common secret patterns. Review the file before sharing it.</p>

@@ -332,7 +332,7 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
         {start > 0 && <Button onClick={earlier}>Show earlier messages</Button>}
         {blocks.slice(start, end).map((b, i) => (
           <div key={b.key} data-event-seq={b.key} className="empty:hidden">
-            <BlockView block={b} wsId={wsId} carriedOn={b.kind === "tools" && wentOn(blocks, start + i)} level={revealed === b.key && level === "answers" ? "steps" : level} latestFailure={failure?.key === b.key} />
+            <BlockView block={b} wsId={wsId} carriedOn={b.kind === "tools" && wentOn(blocks, start + i)} level={revealed === b.key && level === "answers" ? "steps" : level} latestFailure={failure?.key === b.key} running={running && b.kind === "tools"} />
             {rewound && b.key === String(rewound.seq) && (
               <div data-rewind-divider className="flex items-center gap-3 text-[11px] font-medium text-mute">
                 <span className="h-px flex-1 bg-line" />
@@ -366,7 +366,7 @@ async function openPairNote(wsId: string, path: string, line: number) {
   useApp.getState().setView("code");
 }
 
-const BlockView = memo(function BlockView({ block, wsId, carriedOn, level, latestFailure }: { block: Block; wsId: string; carriedOn: boolean; level: Detail; latestFailure: boolean }) {
+const BlockView = memo(function BlockView({ block, wsId, carriedOn, level, latestFailure, running }: { block: Block; wsId: string; carriedOn: boolean; level: Detail; latestFailure: boolean; running: boolean }) {
   const quietLine = "text-[13px] text-mute";
   // Its notice sits above the prompt box.
   if (latestFailure) return null;
@@ -414,6 +414,8 @@ const BlockView = memo(function BlockView({ block, wsId, carriedOn, level, lates
     case "tools":
       // "Just the answers" keeps only a failure it stopped on.
       if (level === "answers" && (carriedOn || !block.calls.some((c) => c.isError))) return null;
+      // At Steps the live card already says what is happening now.
+      if (level !== "all" && running && block.calls.every((c) => c.output === undefined)) return null;
       return <ToolGroup key={level} calls={block.calls} wsId={wsId} carriedOn={carriedOn} everything={level === "all"} />;
     case "turnEnd":
       if (block.interrupted) return <div data-turn-end className={cn(quietLine, "flex items-center gap-1.5")}><Square className="size-2.5 fill-current" /> {block.note ?? "Interrupted"}</div>;
@@ -425,7 +427,7 @@ const BlockView = memo(function BlockView({ block, wsId, carriedOn, level, lates
       );
       // Time, tokens and cost are there when asked for: on hover, on focus, or in Everything.
       return (
-        <div data-turn-end className={cn("!mt-2 text-[12px] tabular-nums text-mute", level !== "all" && "opacity-0 focus-within:opacity-100 hover:opacity-100 has-[[open]]:opacity-100")}>
+        <div data-turn-end className={cn("-mb-2 !mt-1 text-[12px] tabular-nums text-mute", level !== "all" && "opacity-0 focus-within:opacity-100 hover:opacity-100 has-[[open]]:opacity-100")}>
           <details><summary className="w-fit cursor-pointer">Turn details</summary><div className="mt-1 flex gap-3">
             {block.durationMs !== null && <span>{formatDuration(block.durationMs)}</span>}
             {block.tokens !== null && <span>{formatTokens(block.tokens)} tokens</span>}
@@ -468,7 +470,7 @@ const BlockView = memo(function BlockView({ block, wsId, carriedOn, level, lates
     }
     case "plan":
       return (
-        level === "answers" ? null : <div className={cn(quietLine, "tabular-nums")}>
+        level !== "all" ? null : <div className={cn(quietLine, "tabular-nums")}>
           Updated plan ({block.done}/{block.total})
         </div>
       );

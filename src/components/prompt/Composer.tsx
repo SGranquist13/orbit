@@ -337,7 +337,7 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
       <PromptBox
         working={running}
         left={<>
-          <div className={cn(chip, "max-w-[55%]")}>
+          <div data-chip className={cn(chip, "max-w-[55%]")}>
             <AgentIcon agent={ws.agent} />
             <ModelMenu data-composer-model aria-label="Workspace model" title={running ? "Wait for the current turn to finish" : "Model and effort for the next turn"} disabled={running}
               agent={ws.agent} model={ws.model ?? ""} effort={ws.effort ?? ""}

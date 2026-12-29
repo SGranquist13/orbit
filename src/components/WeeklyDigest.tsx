@@ -83,12 +83,12 @@ function DigestView({ digest, close, dismissed }: { digest: WeeklyDigest; close:
   }
   return createPortal(
     <Dialog onDismiss={() => { if (!busy) close(); }} aria-label="Weekly digest" className="fixed inset-0 z-[60] grid place-items-center bg-overlay">
-      <article className="flex max-h-[88vh] w-[min(650px,92vw)] flex-col rounded-xl bg-raised text-[13px] shadow-pop">
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3">
+      <article className="flex max-h-[88vh] w-[min(650px,92vw)] flex-col rounded-2xl bg-raised text-[13px] shadow-pop">
+        <header className="flex flex-wrap items-center justify-between gap-2 px-5 pt-5">
           <h2 className="text-[15px] font-semibold">Weekly digest</h2>
           <p className="text-[12px] text-mute">Seven days through {new Date(digest.generatedAt).toLocaleDateString()}</p>
         </header>
-        <div className="min-h-0 space-y-3 overflow-y-auto p-5 [overflow-wrap:anywhere]">
+        <div className="min-h-0 space-y-3 overflow-y-auto px-5 py-4 [overflow-wrap:anywhere]">
           {digest.summary && <p className="whitespace-pre-wrap">{digest.summary}</p>}
           <h3 className="font-medium">Merged</h3>
           <RunList rows={digest.merged} />
@@ -127,7 +127,7 @@ function DigestView({ digest, close, dismissed }: { digest: WeeklyDigest; close:
           ) : <p className="text-mute">No active chats.</p>}
         </div>
         {error && <ErrorState>{error}</ErrorState>}
-        <div className="flex justify-end gap-2 border-t border-line px-5 py-3">
+        <div className="flex justify-end gap-2 px-5 pb-5">
           <Button disabled={busy} onClick={() => void dismiss()}>Dismiss digest</Button>
           <Button autoFocus disabled={busy} variant="primary" onClick={close}>Close</Button>
         </div>

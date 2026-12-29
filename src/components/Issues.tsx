@@ -366,9 +366,9 @@ export function NewTicket() {
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void submit();
         }}
       >
-        <div className="px-4 pt-4">
+        <div className="px-5 pt-5 text-[13px]">
           <span className="block text-[15px] font-semibold">New ticket</span>
-          <span className="text-[12px] text-mute">A read-only agent checks the code and files the issue.</span>
+          <span className="mt-1 block text-dim">A read-only agent checks the code and files the issue.</span>
         </div>
         <textarea
           ref={ref} aria-label="Ticket notes"
@@ -376,9 +376,9 @@ export function NewTicket() {
           onChange={(e) => setNotes(e.target.value)}
           rows={6}
           placeholder="Describe the bug or feature roughly…"
-          className="block w-full resize-none bg-transparent px-4 py-3 text-[14px] leading-relaxed placeholder:text-mute focus:outline-none"
+          className="orbit-field mx-5 my-3 block w-[calc(100%-2.5rem)] resize-none text-[13px] leading-relaxed"
         />
-        <div className="flex flex-wrap items-center gap-2 px-3 pb-3">
+        <div className="flex flex-wrap items-center gap-2 px-5 pb-5">
           {repos.length > 1 && (
             <select aria-label="Ticket project"
               value={repoId}

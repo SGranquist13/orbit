@@ -74,7 +74,7 @@ export function RightPanel({ ws }: { ws: Workspace }) {
         <Button disabled={!!ws.targetId} onClick={() => void showInFolder(ws.path)} title={ws.targetId ? REMOTE_NOTE : "Open worktree folder"} className="px-1.5">
           <FolderOpen className="size-3.5" />
         </Button>
-        <Button onClick={() => void archive()} title="Archive workspace" className="px-1.5">
+        <Button onClick={() => void archive()} title="Archive chat" className="px-1.5">
           <Archive className="size-3.5" />
         </Button>
         <Button onClick={() => useApp.getState().setShipOpen(false)} title={"Close" + (keyLabel("workbench.toggleShip") ? ` (${keyLabel("workbench.toggleShip")})` : "")} className="px-1.5">

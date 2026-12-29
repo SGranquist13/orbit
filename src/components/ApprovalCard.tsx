@@ -1,14 +1,14 @@
 import { useMemo, useState } from "react";
-import { Terminal } from "lucide-react";
+import { Hand, Terminal } from "lucide-react";
 import type { Approval } from "../lib/ipc";
 import { approvalText, readable } from "../lib/chatText";
 import { useRemote } from "../lib/useRemote";
 import { useApp } from "../stores/app";
 import { Button, Notice, cn } from "./ui";
 
-const field = "h-8 w-full rounded-lg border border-line bg-bg px-2.5 text-[13px] text-fg placeholder:text-mute focus:border-line-strong focus:outline-none";
+const field = "orbit-field h-8 w-full text-[13px]";
 
-/** What an agent is waiting to do, asked as a plain question. Used in the inbox and above the composer. */
+/** What an agent is waiting to do, asked as a plain question. Used in the inbox and above the message box. */
 export function ApprovalCard({ approval, className }: { approval: Approval; className?: string }) {
   const [note, setNote] = useState("");
   const [step, setStep] = useState<"ask" | "deny" | "always">("ask");
@@ -28,7 +28,7 @@ export function ApprovalCard({ approval, className }: { approval: Approval; clas
   const noun = isCommand ? "command" : approval.kind === "write" ? "files" : "tool";
   const quiet = "bg-hover text-fg hover:bg-line";
   return (
-    <Notice data-approval={approval.id} className={className} title={text.title}
+    <Notice data-approval={approval.id} className={className} title={text.title} icon={<Hand className="size-[18px] text-mute" />}
       actions={step === "ask" ? <>
         <Button variant="primary" disabled={busy} onClick={() => void decide("allow")}>Allow</Button>
         <Button className={quiet} disabled={busy} onClick={() => setStep("deny")}>Don't allow</Button>

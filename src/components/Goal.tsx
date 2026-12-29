@@ -5,7 +5,7 @@ import { formatMinutes, goalSentence } from "../lib/goalText";
 import { useApp } from "../stores/app";
 import { Button, Popover, cn } from "./ui";
 
-/** The repo's own check command, said when a goal names none. */
+/** The project's own check command, said when a goal names none. */
 function useRepoCheck(repoId: string) {
   const [check, setCheck] = useState<string | null>(null);
   useEffect(() => {
@@ -15,7 +15,7 @@ function useRepoCheck(repoId: string) {
     api.getCheckCommand(repoId).then(info => {
       if (live) setCheck(info.override ?? info.detected);
     }, e => {
-      if (live) useApp.getState().setError("Couldn’t detect repository checks. Enter the check commands manually. " + String(e));
+      if (live) useApp.getState().setError("Couldn’t detect the project’s checks. Enter the check commands manually. " + String(e));
     });
     return () => { live = false; };
   }, [repoId]);
@@ -26,9 +26,9 @@ interface FieldProps { checks: string; setChecks: (v: string) => void; turns: nu
 
 export function GoalFields({ checks, setChecks, turns, setTurns, minutes, setMinutes, repoId, testFirst, setTestFirst, className = "border-t border-line px-4 py-3" }: FieldProps) {
   const placeholder = useRepoCheck(repoId);
-  const input = "rounded-lg border border-line bg-bg px-2.5 py-1.5 text-[13px] text-fg focus:border-line-strong focus:outline-none";
+  const input = "orbit-field text-[13px]";
   return <div className={cn("grid grid-cols-2 gap-3 text-[13px] text-mute", className)}>
-    <label className="col-span-2">Acceptance checks (one per line)<textarea value={checks} onChange={e => setChecks(e.target.value)} placeholder={`${placeholder || "Repo checks"} (empty = repo checks)`} rows={2} className={`${input} mt-1 block w-full resize-y font-mono text-[12px]`} /></label>
+    <label className="col-span-2">Acceptance checks (one per line)<textarea value={checks} onChange={e => setChecks(e.target.value)} placeholder={placeholder ? `${placeholder} (empty = project checks)` : "Empty = project checks"} rows={2} className={`${input} mt-1 block w-full resize-y font-mono text-[12px]`} /></label>
     <label>Max turns<input type="number" min={1} value={turns} onChange={e => setTurns(Number(e.target.value))} className={`${input} mt-1 block w-full tabular-nums`} /></label>
     <label>Time limit (minutes)<input type="number" min={1} value={minutes} onChange={e => setMinutes(Number(e.target.value))} className={`${input} mt-1 block w-full tabular-nums`} /></label>
     <label className="col-span-2 flex items-center gap-2 text-dim"><input type="checkbox" checked={testFirst} onChange={e => setTestFirst(e.target.checked)} />Test first: write a failing test before the change</label>
@@ -44,8 +44,8 @@ export function GoalDraft(props: FieldProps) {
   const repoCheck = useRepoCheck(props.repoId);
   const named = goalChecks(props.checks);
   const s = goalSentence(named.length ? named : repoCheck ? [repoCheck] : [], props.turns, props.minutes);
-  return <div data-goal-draft className={cn(strip, "relative mb-3 flex items-center gap-2.5")}>
-    <Target className="size-4 shrink-0 text-dim" />
+  return <div data-goal-draft className={cn(strip, "relative mb-3 flex items-center gap-3")}>
+    <Target className="size-[18px] shrink-0 text-dim" />
     <span className="min-w-0 flex-1">{s.before}{s.check && <b className="font-medium [overflow-wrap:anywhere]">{s.check}</b>}{s.after}{props.testFirst && ", writing a failing test first"}</span>
     <Button aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)}>Change</Button>
     {open && <>
@@ -73,8 +73,8 @@ export function GoalCard({ wsId }: { wsId: string }) {
   const quiet = "bg-hover text-fg hover:bg-line";
   const tone = goal.status === "running" ? "text-run" : goal.status === "done" ? "text-ok" : ["stuck", "failed"].includes(goal.status) ? "text-bad" : "text-fg";
   return <div data-goal-strip={goal.status} className={cn(strip, "mb-3 max-h-[40vh] overflow-y-auto")}>
-    <div className="flex flex-wrap items-center gap-2.5">
-      <Target className={cn("size-4 shrink-0", tone)} />
+    <div className="flex flex-wrap items-center gap-3">
+      <Target className={cn("size-[18px] shrink-0", tone)} />
       <span className={cn("shrink-0 font-medium capitalize", tone)}>{goal.status}</span>
       <button title={goal.objective} className="min-w-24 flex-1 truncate text-left" aria-expanded={expanded} onClick={() => setOpen(!open)}>{goal.objective}</button>
       <span className="shrink-0 tabular-nums text-mute">Turn {goal.turnsUsed} of {goal.maxTurns}</span>
@@ -83,11 +83,11 @@ export function GoalCard({ wsId }: { wsId: string }) {
       {goal.status === "budget" && <Button className={quiet} onClick={() => act(() => goalApi.resume(goal.id, 5))}>{more}</Button>}
       {goal.status !== "blocked" && <Button aria-expanded={expanded} onClick={() => setOpen(!open)}>{expanded ? "Hide" : "Details"}</Button>}
     </div>
-    {expanded && <div className="mt-2 space-y-2 pl-[26px] text-dim">
+    {expanded && <div className="mt-2 space-y-2 pl-[30px] text-dim">
       <p>{s.before}{s.check && <b className="font-medium">{s.check}</b>}{s.after}{goal.testFirst && ", writing a failing test first"}.</p>
       <p className="tabular-nums text-mute">{goal.phase === "test" ? "Writing a failing test" : "Making the change"} {"\u00b7"} {formatMinutes(minutes)} {"\u00b7"} {Math.round(goal.tokensUsed / 1000)}k tokens{goal.redSha && <span className="text-ok"> {"\u00b7"} Test failed first</span>}</p>
       {goal.lastCheck?.map((check, i) => <div key={i}><span className={cn("mr-2 inline-block size-1.5 rounded-full", check.ok ? "bg-ok" : "bg-bad")} /><code className="font-mono text-[12px]">{check.command}</code>{!check.ok && check.tail && <details className="ml-4"><summary className="cursor-pointer text-mute">Output</summary><pre className="max-h-40 overflow-auto whitespace-pre-wrap font-mono text-[12px]">{check.tail}</pre></details>}</div>)}
-      {goal.status === "blocked" ? <div><p>{goal.reason}</p><div className="mt-2 flex gap-2"><input value={answer} onChange={e => setAnswer(e.target.value)} onKeyDown={e => { if (e.key === "Enter") void reply(); }} placeholder="Reply to the agent" className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-bg px-2.5 focus:border-line-strong focus:outline-none" /><Button variant="primary" disabled={replying || !answer.trim()} onClick={() => void reply()}>Reply and resume</Button></div></div> : goal.reason && goal.status !== "running" && <p className="text-mute">{goal.reason}</p>}
+      {goal.status === "blocked" ? <div><p>{goal.reason}</p><div className="mt-2 flex gap-2"><input value={answer} onChange={e => setAnswer(e.target.value)} onKeyDown={e => { if (e.key === "Enter") void reply(); }} placeholder="Reply to the agent" className="orbit-field h-8 min-w-0 flex-1" /><Button variant="primary" disabled={replying || !answer.trim()} onClick={() => void reply()}>Reply and resume</Button></div></div> : goal.reason && goal.status !== "running" && <p className="text-mute">{goal.reason}</p>}
       {!["done", "failed", "stopped"].includes(goal.status) && <Button className={quiet} onClick={() => act(() => goalApi.stop(goal.id))}>Stop</Button>}
     </div>}
   </div>;

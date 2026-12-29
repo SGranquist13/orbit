@@ -24,7 +24,7 @@ export function SlashMenu({ items, highlight, onHighlight, onPick, below }: {
             title={`${s.label}\n${s.desc}`}
             className={cn(
               "flex w-full items-baseline gap-3 rounded-[8px] px-2.5 py-1.5 text-left",
-              i === highlight && "bg-accent [&_span]:text-accent-fg",
+              i === highlight && "bg-hover",
             )}
           >
             <span className="min-w-0 max-w-[75%] shrink-0 truncate text-[12px] font-semibold text-fg">{s.label}</span>

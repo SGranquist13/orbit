@@ -511,7 +511,7 @@ export function NewWorkspace() {
                 <FolderPlus className="size-3.5" /> Add project
               </Button>
             )}
-            <div className={chip}>
+            <div data-chip className={chip}>
               <ModelMenu aria-label="Model" agent={agent} model={model} effort={effort} local={localModels} onAgent={chooseAgent}
                 onChange={(m, e) => { setModel(m); setEffort(e); }} />
             </div>

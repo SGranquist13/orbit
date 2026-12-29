@@ -1,4 +1,4 @@
-// Everything a chat needs you for, in one calm column above the prompt box: an approval, a failure,
+// Everything a chat needs you for, in one calm column above the message box: an approval, a failure,
 // a question, a failing check, or a held task.
 import { useState } from "react";
 import { Brain, CircleAlert, Clock, MessageCircleQuestion } from "lucide-react";
@@ -105,8 +105,8 @@ export function ChatNotices({ ws, blocks, running }: { ws: Workspace; blocks: Bl
       )}
       {!running && !question && !pendingApproval && finished && <FailingChecks ws={ws} />}
       {pending.some((p) => !dismissed.includes(p.id)) && (
-        <div className="flex items-center gap-2 px-1 text-[13px] text-mute">
-          <Brain className="size-4" />
+        <div className="flex items-center gap-3 pl-4 text-[13px] text-mute">
+          <Brain className="size-[18px] shrink-0" />
           <span className="mr-auto">{pending.length} memory {pending.length === 1 ? "suggestion" : "suggestions"}</span>
           <Button onClick={() => { useMemory.getState().selectScope(ws.repoId); useApp.getState().setView("memory"); }}>Review</Button>
           <Button aria-label="Dismiss memory suggestions" onClick={() => setDismissed(pending.map((p) => p.id))}>Dismiss</Button>

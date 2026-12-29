@@ -61,15 +61,15 @@ function SplitCard({ o }: { o: OrchestrationView }) {
   };
 
   return <div data-orchestration-card={o.status} className="rounded-2xl bg-panel p-2 text-[13px] [overflow-wrap:anywhere]">
-    <button className="flex w-full items-center gap-2 rounded-[10px] px-3 py-2 text-left" aria-expanded={!folded} onClick={fold}>
+    <button className="flex w-full items-center gap-2 rounded-[10px] px-2 py-2 text-left" aria-expanded={!folded} onClick={fold}>
       <span className="text-[14px] font-medium">{merged} of {o.parts.length} parts done</span>
       <span className="ml-auto text-mute">{o.status === "running" ? "" : splitWords[o.status]}</span>
       {folded && working && <WorkingMark size={15} />}
       <ChevronDown className={cn("size-4 shrink-0 text-mute transition-transform", !folded && "rotate-180")} />
     </button>
     {!folded && <>
-      {o.summary && proposed && <p className="px-3 pb-2 text-dim">{o.summary}</p>}
-      {o.error && <p role="status" className={cn("px-3 pb-2", paused ? "text-fg" : "text-bad")}>{o.error}</p>}
+      {o.summary && proposed && <p className="px-2 pb-2 text-dim">{o.summary}</p>}
+      {o.error && <p role="status" className={cn("px-2 pb-2", paused ? "text-fg" : "text-bad")}>{o.error}</p>}
       {o.parts.map(p => {
         const goal = p.workspaceId ? goals[p.workspaceId] : undefined;
         const reviewer = workspaces.find(w => w.id === p.reviewerWorkspaceId);
@@ -79,13 +79,13 @@ function SplitCard({ o }: { o: OrchestrationView }) {
         const dot = interrupted ? "bg-fg" : p.status === "merged" || p.status === "review" ? "bg-ok" : p.status === "failed" ? "bg-bad" : "bg-line-strong";
         const mayOpen = p.workspaceId && workspaces.some(w => w.id === p.workspaceId);
         return <div key={p.id} title={p.reason ?? undefined}>
-          <button className="flex min-h-11 w-full items-center gap-2.5 rounded-[10px] px-3 text-left text-[14px] hover:bg-hover" aria-expanded={open} onClick={() => setOpened({ ...opened, [p.id]: !open })}>
+          <button className="flex min-h-11 w-full items-center gap-2.5 rounded-[10px] px-2 text-left text-[14px] hover:bg-hover" aria-expanded={open} onClick={() => setOpened({ ...opened, [p.id]: !open })}>
             {!paused && (p.status === "running" || p.status === "reviewing" || p.status === "merging") ? <WorkingMark /> : <span className={cn("mx-[3px] size-2 shrink-0 rounded-full", dot)} />}
             <span className="min-w-0 flex-1 truncate">{p.title}</span>
             <span className="max-w-[45%] shrink-0 truncate text-[13px] text-mute">{state(p, interrupted)}</span>
             <ChevronRight className={cn("size-4 shrink-0 text-mute transition-transform", open && "rotate-90")} />
           </button>
-          {open && <div className="space-y-2 px-3 pb-3 pl-[34px] pt-1 text-mute">
+          {open && <div className="space-y-2 px-2 pb-3 pl-[30px] pt-1 text-mute">
             {p.status === "failed" && p.reason && <p className="text-bad">{p.reason}</p>}
             {!proposed && <p className="flex items-center gap-1.5"><AgentIcon agent={p.agent} className="size-3.5" />{agentLabel[p.agent]}{p.model && ` · ${modelLabelFor(p.agent, p.model, lists) || p.model}`}</p>}
             {p.dependsOn.length > 0 && <p>After {p.dependsOn.map(name).join(" and ")}</p>}
@@ -103,7 +103,7 @@ function SplitCard({ o }: { o: OrchestrationView }) {
           </div>}
         </div>;
       })}
-      {o.overlaps.length > 0 && <p className="px-3 py-1 text-fg">Parts that touch the same file: {o.overlaps.map(([a, b, file]) => `${name(a)} and ${name(b)} (${file})`).join("; ")}</p>}
+      {o.overlaps.length > 0 && <p className="px-2 py-1 text-fg">Parts that touch the same file: {o.overlaps.map(([a, b, file]) => `${name(a)} and ${name(b)} (${file})`).join("; ")}</p>}
       {(proposed || paused || o.status === "running") && (
         <div className="flex items-center justify-end gap-2 px-1 pt-1">
           <Button disabled={busy} onClick={() => void act(() => orchestratorApi.cancel(o.id))}>
