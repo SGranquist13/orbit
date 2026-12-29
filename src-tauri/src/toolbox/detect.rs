@@ -16,6 +16,8 @@ const SKIPPED: [&str; 7] = ["node_modules", "dist", "target", "build", "vendor",
 const COMPILED_SECONDS: u64 = 900;
 /// A Tauri app's first build in a new worktree is far slower than a plain crate's.
 const TAURI_SECONDS: u64 = 1800;
+/// So that such a build leaves the built-in toolbox's run time to do the work in.
+const TAURI_MINUTES: u32 = 60;
 const NOTHING: &str = "No tests were found. Type the command that tests this project, one per line.";
 
 #[derive(Debug, Default)]
@@ -391,6 +393,9 @@ fn combine(parts: impl IntoIterator<Item = Part>) -> Detected {
         all.notes.extend(part.found.notes);
         all.timeout_seconds = all.timeout_seconds.max(part.found.timeout_seconds);
     }
+    if all.timeout_seconds == TAURI_SECONDS {
+        all.notes.push(format!("A Tauri app's first build is slow, so a run may take {TAURI_MINUTES} minutes."));
+    }
     if all.test.is_empty() {
         all.notes.push(NOTHING.into());
     }
@@ -414,6 +419,10 @@ pub fn apply(t: &mut Toolbox, stack: Stack, repo: &Path) {
     let e = &mut t.environment;
     (e.setup, e.test) = (found.setup, found.test);
     e.timeout_seconds = e.timeout_seconds.max(found.timeout_seconds);
+    // Only ever a built-in's default: what the user chooses for a run or saves is applied over it.
+    if found.timeout_seconds == TAURI_SECONDS {
+        t.limits.max_minutes = t.limits.max_minutes.map(|m| m.max(TAURI_MINUTES));
+    }
 }
 
 /// Why a built-in toolbox has the test commands it has. Empty for the user's own and the project's.
@@ -547,6 +556,7 @@ mod tests {
         assert_eq!(t.environment.setup, ["bun install"]);
         assert_eq!(t.environment.test, ["bunx tsc --noEmit", "bun test", "cargo test --manifest-path src-tauri/Cargo.toml"]);
         assert_eq!(t.environment.timeout_seconds, TAURI_SECONDS);
+        assert_eq!(t.limits.max_minutes, Some(TAURI_MINUTES));
         assert!(!notes(&t, repo, false).is_empty());
     }
 
