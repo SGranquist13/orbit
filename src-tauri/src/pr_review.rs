@@ -197,34 +197,11 @@ fn avatar(v: &Value) -> String {
     s(&v["author"], "avatarUrl")
 }
 
-fn gh_error(e: impl std::fmt::Display) -> String {
-    let message = e.to_string();
-    let lower = message.to_lowercase();
-    if [
-        "gh auth login",
-        "not logged",
-        "authentication",
-        "http 401",
-        "bad credentials",
-    ]
-    .iter()
-    .any(|s| lower.contains(s))
-    {
-        "gh is not logged in. Run `gh auth login` in a terminal.".into()
-    } else if lower.contains("could not resolve to a repository")
-        || lower.contains("could not resolve to a pullrequest")
-    {
-        "Repository or PR not found (or you do not have access)".into()
-    } else {
-        message
-    }
-}
-
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> CmdResult<T> {
     tauri::async_runtime::spawn_blocking(f)
         .await
         .map_err(crate::err)?
-        .map_err(gh_error)
+        .map_err(crate::err)
 }
 fn gh(args: &[&str]) -> Result<String> {
     crate::git::exec("gh", &std::env::temp_dir(), args)
@@ -246,7 +223,7 @@ fn graphql(query: &str, variables: &[(&str, String)]) -> Result<Value> {
     }
     let v = gh_json(&args.iter().map(String::as_str).collect::<Vec<_>>())?;
     if let Some(errors) = v["errors"].as_array().filter(|a| !a.is_empty()) {
-        bail!("{}", Value::Array(errors.clone()));
+        bail!(crate::gh::graphql_problem(errors));
     }
     Ok(v)
 }
@@ -308,7 +285,7 @@ pub async fn pr_review_parse_ref(
 ) -> CmdResult<PrRef> {
     match parse_ref(&input, None) {
         Ok(reference) => return Ok(reference),
-        Err(error) if !error.to_string().starts_with("Pick a repository") => return Err(gh_error(error)),
+        Err(error) if !error.to_string().starts_with("Pick a repository") => return Err(crate::err(error)),
         Err(_) => {}
     }
     let repo = repo_id.map(|id| state.db().repo(&id)).transpose().map_err(crate::err)?;
@@ -597,7 +574,7 @@ fn input_request(args: &[&str], payload: Value) -> Result<Vec<u8>> {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000);
     }
-    let mut child = crate::agent::process::spawn_std(&mut cmd)?;
+    let mut child = crate::gh::spawn(&mut cmd)?;
     let written = child
         .stdin
         .take()
@@ -608,7 +585,7 @@ fn input_request(args: &[&str], payload: Value) -> Result<Vec<u8>> {
     ensure!(
         out.status.success(),
         "GitHub request failed: {}",
-        String::from_utf8_lossy(&out.stderr).trim()
+        crate::gh::problem(&String::from_utf8_lossy(&out.stderr))
     );
     Ok(out.stdout)
 }
@@ -623,7 +600,7 @@ fn graphql_input(query: &str, variables: Value) -> Result<Value> {
     let output = input_request(&["api", "graphql", "--input", "-"], graphql_payload(query, variables))?;
     let value: Value = serde_json::from_slice(&output)?;
     if let Some(errors) = value["errors"].as_array().filter(|e| !e.is_empty()) {
-        bail!("{}", Value::Array(errors.clone()));
+        bail!(crate::gh::graphql_problem(errors));
     }
     Ok(value)
 }
@@ -764,7 +741,7 @@ pub async fn pr_review_file(repo: String, sha: String, path: String) -> CmdResul
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x0800_0000);
         }
-        let out = crate::agent::process::spawn_std(&mut cmd)?.wait_with_output()?;
+        let out = crate::gh::spawn(&mut cmd)?.wait_with_output()?;
         let value = if out.status.success() {
             file_text(out.stdout)
         } else {
@@ -772,7 +749,7 @@ pub async fn pr_review_file(repo: String, sha: String, path: String) -> CmdResul
             if error.contains("404") || error.contains("Not Found") || error.contains("too large") {
                 None
             } else {
-                bail!("{error}");
+                bail!(crate::gh::problem(&error));
             }
         };
         FILE_CACHE
@@ -901,7 +878,8 @@ fn raw_output(program: &str, cwd: &Path, args: &[&str]) -> Result<std::process::
     crate::git::harden_if_untrusted(&mut cmd, cwd)?;
     #[cfg(windows)]
     { use std::os::windows::process::CommandExt; cmd.creation_flags(0x0800_0000); }
-    Ok(crate::agent::process::spawn_std(&mut cmd)?.wait_with_output()?)
+    let child = if program == "gh" { crate::gh::spawn(&mut cmd)? } else { crate::agent::process::spawn_std(&mut cmd)? };
+    Ok(child.wait_with_output()?)
 }
 #[tauri::command]
 pub async fn pr_review_blob(repo: String, sha: String, path: String) -> CmdResult<Option<String>> {
@@ -911,7 +889,7 @@ pub async fn pr_review_blob(repo: String, sha: String, path: String) -> CmdResul
         let out = raw_output("gh", &std::env::temp_dir(), &["api", "-H", "Accept: application/vnd.github.raw", &endpoint])?;
         if out.status.success() { return Ok(blob_bytes(out.stdout)); }
         let error = String::from_utf8_lossy(&out.stderr);
-        if error.contains("404") || error.contains("Not Found") || error.to_lowercase().contains("too large") { Ok(None) } else { bail!("{error}") }
+        if error.contains("404") || error.contains("Not Found") || error.to_lowercase().contains("too large") { Ok(None) } else { bail!(crate::gh::problem(&error)) }
     }).await
 }
 #[tauri::command]
@@ -1282,13 +1260,5 @@ mod tests {
         }
         assert_eq!(cache.values.len(), 300);
         assert!(!cache.values.contains_key(&("o/r".into(), "0".into(), "a".into())));
-    }
-    #[test]
-    fn friendly_errors() {
-        assert!(gh_error("HTTP 401: Bad credentials").starts_with("gh is not logged in."));
-        assert_eq!(
-            gh_error("Could not resolve to a PullRequest"),
-            "Repository or PR not found (or you do not have access)"
-        );
     }
 }

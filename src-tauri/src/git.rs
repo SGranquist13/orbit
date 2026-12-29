@@ -24,7 +24,10 @@ fn exec_raw(program: &str, cwd: &Path, args: &[&str]) -> anyhow::Result<String> 
     if let Some(t) = crate::agent::transport::lookup(cwd) {
         let owned: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         let (wrapper, wrapped) = t.exec_argv(Some(&cwd.to_string_lossy()), program, &owned).expect("registered paths are remote");
-        return crate::agent::transport::run_argv(&wrapper, &wrapped).map_err(|e| anyhow!("{program} {} failed: {e:#}", args.join(" ")));
+        return crate::agent::transport::run_argv(&wrapper, &wrapped).map_err(|e| match program {
+            "gh" => anyhow!(crate::gh::problem(&format!("{e:#}"))),
+            _ => anyhow!("{program} {} failed: {e:#}", args.join(" ")),
+        });
     }
     // Test hook (ORBIT_TEST_GH_SHIM): `gh` runs a local fake; unchanged for everything else.
     let (shimmed, mut shimmed_args) = crate::agent::transport::test_shim(program, args.iter().map(|a| a.to_string()).collect());
@@ -59,9 +62,13 @@ fn exec_raw(program: &str, cwd: &Path, args: &[&str]) -> anyhow::Result<String> 
         // Starting in a folder that is gone also reports NotFound.
         Err(_) if !cwd.is_dir() => return Err(anyhow!(missing_folder(cwd))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(anyhow!(not_installed(program))),
+        Err(e) if program == "gh" => return Err(anyhow!("Couldn't start GitHub CLI: {e}")),
         Err(e) => return Err(anyhow::Error::new(e).context(format!("{program} {}", args.join(" ")))),
     };
     if !out.status.success() {
+        if program == "gh" {
+            return Err(anyhow!(crate::gh::problem(&String::from_utf8_lossy(&out.stderr))));
+        }
         return Err(anyhow!(
             "{program} {} failed: {}",
             args.join(" "),

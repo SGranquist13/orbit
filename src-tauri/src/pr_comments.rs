@@ -160,7 +160,7 @@ fn fetch(cwd: &Path, repo: &str, number: u64) -> Result<(String, Vec<ThreadRef>)
     )?;
     let v: Value = serde_json::from_str(&out)?;
     if let Some(errors) = v["errors"].as_array().filter(|a| !a.is_empty()) {
-        bail!("{}", Value::Array(errors.clone()));
+        bail!(crate::gh::graphql_problem(errors));
     }
     Ok(parse_threads(&v))
 }

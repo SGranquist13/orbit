@@ -1388,7 +1388,7 @@ export interface LocalReview {
 }
 
 export const reviewApi = {
-  /** Open PRs from the configured searches, newest first; rejects with "gh is not logged in…" when gh can't reach GitHub. */
+  /** Open PRs from the configured searches, newest first; rejects with a short plain reason when gh can't answer. */
   queue: () => invoke<ReviewQueueItem[]>("pr_review_queue"),
   /** Parses a PR URL, `owner/repo#12` or `#12` / `12` (the latter need `repoId`, resolved through its GitHub remote). */
   parseRef: (input: string, repoId: string | null) => invoke<PrRef>("pr_review_parse_ref", { input, repoId }),
