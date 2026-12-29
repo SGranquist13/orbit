@@ -41,8 +41,8 @@ type Mark = "needs" | "failed" | null;
 
 /** Whether this chat waits on you, and if so whether something broke. */
 function markOf(s: AppState, runs: Runs, ws: Workspace): Mark {
-  // Attempts are compared together once all have finished; until then none of them waits alone.
-  if (ws.attemptGroup && s.attemptGroups[ws.attemptGroup]?.status === "running") return null;
+  // Attempts are compared together once all have finished; until then one waits alone only for an approval.
+  if (ws.attemptGroup && s.attemptGroups[ws.attemptGroup]?.status === "running" && !hasApproval(s.approvals, ws.id)) return null;
   const usage = s.usage[ws.id];
   const reason = attentionReason(ws, s.summaries[ws.id], s.prs[ws.id], undefined, s.reviews[ws.id]?.review,
     { contextTokens: usage?.contextTokens ?? null, contextWindow: usage?.contextWindow ?? null, suggestAt: s.settings?.handoffSuggestAt ?? 80 },

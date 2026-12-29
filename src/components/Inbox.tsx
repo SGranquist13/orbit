@@ -1,5 +1,5 @@
 import { sendReply } from "../lib/reply";
-import { approvalText } from "../lib/chatText";
+import { approvalText, readable } from "../lib/chatText";
 import { Library } from "./Library";
 import { DigestInboxItem } from "./WeeklyDigest";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -94,7 +94,7 @@ export function Inbox() {
   const all: Row[] = useMemo(
     () =>
       workspaces
-        .filter((ws) => !(ws.attemptGroup && attemptGroups[ws.attemptGroup]?.status === "running"))
+        .filter((ws) => !(ws.attemptGroup && attemptGroups[ws.attemptGroup]?.status === "running") || hasApproval(approvals, ws.id))
         .map((ws) => ({ ws, summary: summaries[ws.id], reason: attentionReason(ws, summaries[ws.id], prs[ws.id], staleLimits, reviews[ws.id]?.review, { contextTokens: usage[ws.id]?.contextTokens ?? null, contextWindow: usage[ws.id]?.contextWindow ?? null, suggestAt: settings?.handoffSuggestAt ?? 80 }, goals[ws.id], Object.values(orchestrations).find(o => o.leadWorkspaceId === ws.id), conflictsSoon(ws, forecast, prs), hasApproval(approvals, ws.id), waitingRun(toolboxRuns, ws.id)?.updatedAt) }))
         .sort((a, b) => (b.summary?.lastActivityTs ?? 0) - (a.summary?.lastActivityTs ?? 0)),
     [workspaces, summaries, prs, staleLimits, reviews, attemptGroups, usage, goals, orchestrations, settings?.handoffSuggestAt, forecast, approvals, toolboxRuns],
@@ -450,8 +450,8 @@ function InboxRow({
         </div>}
       </div>
       {approval && (more
-        ? <ApprovalCard approval={approval} className="ml-[26px] mt-3" />
-        : <pre data-approval={approval.id} className="selectable ml-[26px] mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-all font-mono text-[12px] text-mute">{approval.summary}</pre>)}
+        ? <ApprovalCard key={approval.id} approval={approval} className="ml-[26px] mt-3" />
+        : <pre data-approval={approval.id} className="selectable ml-[26px] mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-all font-mono text-[12px] text-mute">{readable(approval.summary)}{approval.detail.why && `\n${approval.detail.why}`}</pre>)}
       {expanded}
     </li>
   );

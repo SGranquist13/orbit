@@ -146,7 +146,7 @@ export function ProjectButtons({ gitMissing, before, onAdded, label = "Choose a 
       <Button disabled={!!busy || gitMissing} onClick={() => void add("sample")}>
         {busy === "sample" ? "Making the sample…" : "Try it on a sample project"}
       </Button>
-      {gitMissing && <p role="status" className="w-full text-[13px] text-mute">Install Git, then check again.</p>}
+      {gitMissing && <p role="status" className="w-full text-[13px] text-mute">Install Git, then close and reopen Orbit.</p>}
     </div>
   );
 }

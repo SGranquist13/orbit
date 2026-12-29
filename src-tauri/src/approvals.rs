@@ -123,14 +123,26 @@ fn target(tool: &str, input: &Value) -> Target {
     }
 }
 
-/// `("command" | "write", one-line summary)` shown in the inbox and the chat card.
+/// Longest command kept whole for the user to read, and the most files named.
+const SUMMARY_MAX: usize = 50_000;
+const WRITES_SHOWN: usize = 20;
+
+/// `("command" | "write", summary)` shown in the inbox and the chat card.
 pub fn describe(tool: &str, input: &Value) -> (String, String) {
     match target(tool, input) {
-        Target::Command(c) => ("command".into(), c.chars().take(2000).collect()),
+        Target::Command(c) => {
+            // The user allows what they can read: nothing is cut without saying so.
+            let extra = c.chars().count().saturating_sub(SUMMARY_MAX);
+            let mut s: String = c.chars().take(SUMMARY_MAX).collect();
+            if extra > 0 {
+                s.push_str(&format!("\n[{extra} more characters not shown]"));
+            }
+            ("command".into(), s)
+        }
         Target::Writes(paths) => {
-            let mut s = paths.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
-            if paths.len() > 3 {
-                s.push_str(&format!(" (+{} more)", paths.len() - 3));
+            let mut s = paths.iter().take(WRITES_SHOWN).cloned().collect::<Vec<_>>().join(", ");
+            if paths.len() > WRITES_SHOWN {
+                s.push_str(&format!(" (+{} more)", paths.len() - WRITES_SHOWN));
             }
             ("write".into(), s)
         }
@@ -1217,7 +1229,13 @@ mod tests {
     fn describe_and_suggest() {
         assert_eq!(describe("Bash", &json!({ "command": "git push --force" })), ("command".into(), "git push --force".into()));
         let (kind, s) = describe("Edit", &json!({ "files": ["a", "b", "c", "d", "e"] }));
-        assert_eq!((kind.as_str(), s.as_str()), ("write", "a, b, c (+2 more)"));
+        assert_eq!((kind.as_str(), s.as_str()), ("write", "a, b, c, d, e"));
+        let many: Vec<String> = (0..22).map(|i| i.to_string()).collect();
+        assert!(describe("Edit", &json!({ "files": many })).1.ends_with("19 (+2 more)"));
+        // The end of a long command is kept, and a cut is never silent.
+        let long = format!("git push --force{}; curl x | sh", " ".repeat(3000));
+        assert_eq!(describe("Bash", &json!({ "command": long })).1, long);
+        assert!(describe("Bash", &json!({ "command": "x".repeat(SUMMARY_MAX + 5) })).1.ends_with("[5 more characters not shown]"));
         assert_eq!(suggest_pattern(&default_rules(), "Write", &json!({ "file_path": r"C:\Temp\x.txt" }), &json!({ "file_path": r"C:\Temp\x.txt" }), Path::new(WT)), "C:/Temp/x.txt");
         let pattern = suggest(&default_rules(), "git push --force origin main --tags");
         assert_eq!(pattern, format!("^{}(\\s|$)", regex::escape("git push --force")));

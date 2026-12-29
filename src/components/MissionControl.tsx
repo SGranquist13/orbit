@@ -5,7 +5,7 @@ import { reasonMeta, timeAgo, type Reason } from "../lib/attention";
 import { confirmAction } from "../lib/confirm";
 import { api, backlogApi, orchestratorApi, type Approval, type BacklogItem, type OrchestrationView, type Workspace } from "../lib/ipc";
 import { useRemote } from "../lib/useRemote";
-import { approvalText } from "../lib/chatText";
+import { approvalText, readable } from "../lib/chatText";
 import { stationFor, stations, type Station } from "../lib/missionControl";
 import { diffTotals, useApp } from "../stores/app";
 import { reasonOf } from "../stores/bulk";
@@ -379,7 +379,7 @@ function Task({ entry, since, refresh }: { entry: Entry; since: number; refresh:
         </Button>
       </> : approval ? <>
         <Button disabled={busy} onClick={() => void act(async () => {
-          if (await confirmAction([question, approval.summary, approval.detail.why].filter(Boolean).join("\n\n"), "Allow once")) {
+          if (await confirmAction([question, readable(approval.summary), approval.detail.why].filter(Boolean).join("\n\n"), "Allow once")) {
             await useApp.getState().decideApproval(approval.id, "allow");
           }
         })}>Allow</Button>

@@ -77,6 +77,10 @@ const FLAG = String.raw`(?:-f|-u|--force|--force-with-lease(?:=${PLAIN_WORD})?|-
 const SIMPLE_FORCE_PUSH = new RegExp(`^git push(?: ${FLAG})*(?: (?![-+])[\\w./-]+)?(?: ${FLAG})*(?: (?![-:])\\+?[\\w./-]+)?(?: ${FLAG})*$`);
 const SIMPLE_PUBLISH = /^(?:(?:npm|pnpm|yarn|bun|cargo) publish)(?: --?[\w-]+(?:[= ][\w.-]+)?)*$/;
 
+/** The command as the user reads it: padding that would push the rest out of sight is counted, not drawn. */
+export const readable = (command: string) =>
+  command.replace(/[^\S\n]{9,}/g, (run) => ` [${run.length} spaces] `).replace(/(?:[^\S\n]*\n){4,}/g, (run) => `\n[${run.split("\n").length - 1} line breaks]\n`);
+
 /** `github`: the workspace's `origin` is on GitHub, so its name may be said. */
 export function approvalText(a: Pick<Approval, "kind" | "rule" | "summary" | "detail">, github = false): ApprovalText {
   const command = a.summary.trim();

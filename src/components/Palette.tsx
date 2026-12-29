@@ -48,7 +48,7 @@ export function Palette() {
   const orchestration = Object.values(orchestrations).find(o => o.leadWorkspaceId === useApp.getState().selectedId);
   const attemptGroups = useApp((s) => s.attemptGroups);
   const bulkCount = useApp((s) => s.bulk.length);
-  // The pending approval "Allow / Deny pending action" answers: the open workspace's, else the oldest.
+  // The approval "Answer the pending approval" opens: the open workspace's, else the oldest.
   const pendingApproval = useApp((s) => s.approvals.find((a) => a.workspaceId === s.selectedId) ?? s.approvals[0]);
   const [search, setSearch] = useState(() => useTranscriptNavigation.getState().searchRequested ? "?" : "");
   const searchRequested = useTranscriptNavigation(s => s.searchRequested);
@@ -76,6 +76,11 @@ export function Palette() {
     "flex min-h-9 cursor-default items-center gap-2.5 rounded px-3 py-1 text-[13px] text-dim data-[selected=true]:bg-hover data-[selected=true]:text-fg";
   const heading =
     "[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-[12px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-mute";
+  // Opens the chat rather than answering: nothing is allowed before the command has been seen.
+  const answer = pendingApproval && (
+    <Command.Item className={item} value={`Answer the pending approval (allow or deny pending action: ${pendingApproval.summary.slice(0, 200)})`}
+      onSelect={run(() => useApp.getState().select(pendingApproval.workspaceId))}>Answer the pending approval</Command.Item>
+  );
   return (
     <TranscriptSearch search={search} setSearch={setSearch} close={close}>
           {workspaces.length > 0 && (
@@ -98,10 +103,7 @@ export function Palette() {
           {/* Before anything is typed, only the likely commands; typing searches all of them. */}
           {!search && (
             <Command.Group heading="Suggested" className={heading}>
-              {pendingApproval && <>
-                <Command.Item className={item} value="Allow pending action" onSelect={run(() => void useApp.getState().decideApproval(pendingApproval.id, "allow"))}>Allow pending action</Command.Item>
-                <Command.Item className={item} value="Deny pending action" onSelect={run(() => void useApp.getState().decideApproval(pendingApproval.id, "deny"))}>Deny pending action</Command.Item>
-              </>}
+              {answer}
               {commands.filter((c) => ["workbench.newWorkspace", "views.inbox", "views.control", "workbench.settings"].includes(c.id)).map((c) => (
                 <Command.Item key={c.id} value={c.title} className={item} onSelect={run(() => { window.setTimeout(() => executeCommand(c.id), 0); })}>
                   <span className="min-w-0 flex-1">{c.title}</span><span className="text-[11px] text-mute">{keyLabel(c.id)}</span>
@@ -165,8 +167,7 @@ export function Palette() {
           </Command.Group>
           {pendingApproval && (
             <Command.Group heading="Approvals" className={heading}>
-              <Command.Item className={item} value={`Allow pending action (${pendingApproval.summary})`} onSelect={run(() => void useApp.getState().decideApproval(pendingApproval.id, "allow"))}>Allow pending action</Command.Item>
-              <Command.Item className={item} value={`Deny pending action (${pendingApproval.summary})`} onSelect={run(() => void useApp.getState().decideApproval(pendingApproval.id, "deny"))}>Deny pending action</Command.Item>
+              {answer}
             </Command.Group>
           )}
           {bulkCount > 0 && (
