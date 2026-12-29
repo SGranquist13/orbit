@@ -216,7 +216,7 @@ export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
         await leaveCode(); await key('n', { ctrl: true });
         await fill('textarea[placeholder^="Describe the task"]', 'Create x.txt containing X and y.txt containing Y as two separate parts');
         await js(`document.querySelector('[data-testid=workspace-options][aria-expanded=false]')?.click()`);
-        await js(`const b = [...document.querySelectorAll('[data-testid=new-workspace] button')].find(b => b.innerText.includes('Split into parts')); if (b.getAttribute('aria-pressed') !== 'true') b.click()`);
+        await js(`document.querySelector('[data-testid=new-workspace] [data-run=parts]').click()`);
         await click('[data-testid=new-workspace]', 'Plan parts');
         orchestration = await until('new proposed plan', async () => (await invoke('orchestrations_list')).find(o => !known.has(o.id) && o.status !== 'planning'), 150_000, 250);
         if (orchestration.status !== 'proposed' || orchestration.parts.length !== 2 || orchestration.parts.some(p => p.agent !== 'claude')) throw new Error('Expected two proposed Claude parts: ' + JSON.stringify(orchestration));

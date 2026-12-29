@@ -807,8 +807,8 @@ await step("roles-opt-in", async () => {
     await waitFor("new workspace dialog closed", `return !document.querySelector('[data-testid=new-workspace][data-explicit=true]')`, 5000);
   };
   await openNew();
-  if (!(await js(`return !!document.querySelector('[data-testid=profile-change]') && !document.querySelector('button[data-profile]')`))) {
-    throw new Error("New workspace does not start with no role behind + Add role");
+  if (!(await js(`return document.querySelector('[data-testid=role-select]')?.value === ''`))) {
+    throw new Error("New workspace does not start with no role");
   }
   await closeNew();
 
@@ -824,7 +824,7 @@ await step("roles-opt-in", async () => {
     await until("default role saved", async () => (await invoke("get_settings")).defaultProfile === "shipkit:planner", 5000, 250);
     await closeSettingsView();
     await openNew();
-    await waitFor("Planner pre-selected", `return !document.querySelector('[data-testid=profile-change]') && document.body.innerText.includes(${JSON.stringify(planner.description)})`, 5000);
+    await waitFor("Planner pre-selected", `return document.querySelector('[data-testid=role-select]')?.value === 'shipkit:planner' && document.body.innerText.includes(${JSON.stringify(planner.description)})`, 5000);
     await closeNew();
   } finally {
     await invoke("update_settings", { patch: { defaultProfile: before.defaultProfile } });

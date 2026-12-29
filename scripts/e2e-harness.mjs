@@ -485,9 +485,18 @@ export function uiHelpers(h) {
       await h.js(`document.querySelector('input[placeholder="Name (optional)"]').focus()`);
       await h.type(name);
     }
-    await h.js(`[...document.querySelectorAll('button')].find(b => b.innerText.trim() === ${JSON.stringify(agent === "codex" ? "Codex" : "Claude")})?.click()`);
-    if (profile) await h.js(`document.querySelector('[data-testid=profile-change]')?.click()`);
-    if (profile) await h.js(`document.querySelector('button[data-profile=${JSON.stringify(profile)}]')?.click()`);
+    // The agent is picked in the model menu; Escape closes only the menu.
+    await h.js(`document.querySelector('[data-testid=new-workspace] button[aria-label^="Model:"]').click()`);
+    await h.waitFor("agent choice", `return !!document.querySelector('[data-model-menu] [data-agent]')`, 5000);
+    await h.js(`document.querySelector('[data-model-menu] [data-agent=${agent === "codex" ? "codex" : "claude"}]').click()`);
+    await h.key("Escape");
+    if (profile) {
+      await h.js(`document.querySelector('[data-testid=workspace-options][aria-expanded=false]')?.click()`);
+      await h.js(`
+        const sel = document.querySelector('[data-testid=role-select]');
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, ${JSON.stringify(profile)});
+        sel.dispatchEvent(new Event('change', { bubbles: true }));`);
+    }
     if (model) {
       await h.js(`
         const sel = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.value === ${JSON.stringify(model)}));

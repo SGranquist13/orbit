@@ -5,12 +5,12 @@ import { Check, ChevronDown } from "lucide-react";
 import type { AgentKind } from "../lib/ipc";
 import { chipLabel, EFFORT_LABELS, effortsFor, modelLabelFor, modelsFor, validModelId } from "../lib/settings";
 import { useApp } from "../stores/app";
-import { Menu, cn } from "./ui";
+import { AgentIcon, Menu, agentLabel, cn } from "./ui";
 import { chipChevron } from "./prompt/HeaderChip";
 
 const row = "flex w-full items-start gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-hover";
 
-export function ModelMenu({ agent, model, effort, onChange, local = [], className, defaultName, note, ...trigger }: {
+export function ModelMenu({ agent, model, effort, onChange, local = [], className, defaultName, note, onAgent, ...trigger }: {
   agent: AgentKind;
   /** "" = the agent's default model. */
   model: string;
@@ -21,6 +21,8 @@ export function ModelMenu({ agent, model, effort, onChange, local = [], classNam
   local?: string[];
   /** What "" is called where it doesn't mean the agent's default model. */
   defaultName?: string;
+  /** Offers the other agent in the same menu; the button then carries the agent's logo. */
+  onAgent?: (agent: AgentKind) => void;
   /** Said under the list, before a model is picked. */
   note?: string;
 } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "onChange">) {
@@ -71,12 +73,23 @@ export function ModelMenu({ agent, model, effort, onChange, local = [], classNam
     <>
       <button type="button" {...trigger} aria-label={`${trigger["aria-label"]}: ${label}`} ref={button} aria-haspopup="menu" aria-expanded={!!at} onClick={() => (at ? close() : open())}
         className={cn("flex min-w-0 items-center gap-1.5 text-[12.5px] font-medium text-fg disabled:text-dim", className)}>
+        {onAgent && <AgentIcon agent={agent} className="size-3.5" />}
         <span className="min-w-0 truncate">{label}</span>
         <ChevronDown aria-hidden className={cn(chipChevron, trigger.disabled && "opacity-50")} />
       </button>
       {at && !trigger.disabled && createPortal(
         <Menu ref={menu} onDismiss={close} aria-label="Model and effort" data-model-menu style={at}
           className="fixed z-[70] flex w-[320px] flex-col overflow-hidden rounded-[10px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard">
+          {onAgent && (
+            <div role="group" aria-label="Agent" className="mb-1 flex shrink-0 gap-1 border-b border-line pb-1">
+              {(["claude", "codex"] as const).map((a) => (
+                <button type="button" key={a} role="menuitemradio" aria-checked={a === agent} data-agent={a} onClick={() => { if (a !== agent) { setOther(null); onAgent(a); } }}
+                  className={cn("flex h-8 flex-1 items-center justify-center gap-2 rounded-lg text-[12.5px] font-medium", a === agent ? "bg-hover text-fg" : "text-mute hover:text-fg")}>
+                  <AgentIcon agent={a} className="size-3.5" />{agentLabel[a]}
+                </button>
+              ))}
+            </div>
+          )}
           {/* The list scrolls; the effort row under it stays in view. */}
           <div className="min-h-[72px] overflow-y-auto">
             {ids.map((id) => {

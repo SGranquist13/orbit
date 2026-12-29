@@ -45,9 +45,17 @@ export function fill(body: string, values: Record<string, string>, loose = false
     .join("");
 }
 
+/** How a blank with nothing to fill it reads in a prompt: words to type over, not template syntax. */
+export const blankMark = (name: string) => `[${name.replace(/[_-]+/g, " ")}]`;
+
+/** A template as text to edit in the prompt box. */
+export function draftText(body: string, values: Record<string, string> = {}): string {
+  return placeholders(body).reduce((text, p) => text.replaceAll(`{{${p.name}}}`, blankMark(p.name)), fill(body, values, true));
+}
+
 /** Required blanks still standing in `prompt`. Text typed over a blank no longer needs its value. */
 export function unfilled(body: string, prompt: string): string[] {
-  return placeholders(body).filter((p) => p.def === null && prompt.includes(`{{${p.name}}}`)).map((p) => p.name);
+  return placeholders(body).filter((p) => p.def === null && (prompt.includes(`{{${p.name}}}`) || prompt.includes(blankMark(p.name)))).map((p) => p.name);
 }
 
 /** Templates matching what was typed after `#`, best first: prefix of the name, then a word prefix, then anywhere. */
