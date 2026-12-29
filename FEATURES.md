@@ -77,7 +77,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Steer Codex mid-turn; Claude queues messages sent mid-turn | ✅ | |
 | Choose a different model for the next turn | 🧪 | Use the model picker in the composer when the agent is idle. |
 | Prompt box | 🧪 | Model and role above the box, session settings and history beside them. **+** holds attachments, scheduling, pair mode and pinned skills; Goal and Skills sit next to it |
-| **Plan first**: one message runs read-only, so the agent plans and edits nothing | 🧪 | The lightbulb in the prompt box |
+| **Plan first**: one message runs read-only, so the agent plans and edits no files. With Codex, MCP servers from your own Codex settings still load and are not limited | 🧪 | The lightbulb in the prompt box |
 | Improve a draft with the utility model, with Undo | 🧪 | The wand. Choose its model, or turn it off, under Settings > Models |
 | Grey completion from your earlier prompts in the project and your templates | 🧪 | Tab or Right accepts it. No model is called |
 | Model lists from the agent CLIs | ✅ | Codex catalog, Claude aliases, custom model ids; refresh in Settings > Agents or the palette |

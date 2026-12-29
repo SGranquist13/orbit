@@ -9,6 +9,7 @@ import { api, workspacePackItems, type AgentKind, type Profile, type Template } 
 import { clearCreatedTask, MAX_DRAFT_CHARS, newChatStart, rememberProject, startOrKeep, writeNewChatDraft } from "../lib/drafts";
 import { IMAGE_INTRO } from "../lib/debugPrompt";
 import { appendPrompt, fill, placeholders, unfilled } from "../lib/templates";
+import { planFirstNote } from "../lib/planFirst";
 import { defaultModelFor, modelLabelFor, modelsFor } from "../lib/settings";
 import { useApp } from "../stores/app";
 import { useTargets } from "../stores/targets";
@@ -506,6 +507,7 @@ export function NewWorkspace() {
             )}
             {draftWarning && <p role="status" className="px-4 pr-14 pt-3 text-[12px] text-warn">{draftWarning}</p>}
             {blocked && <p role="status" className="px-4 pr-14 pt-3 text-[12px] font-medium text-warn">{blocked}</p>}
+            {planning && planFirstNote(agent) && <p role="status" className="px-4 pr-14 pt-3 text-[12px] font-medium text-mute">{planFirstNote(agent)}</p>}
             <ImproveError error={improve.error} />
           </>}
           field={
@@ -549,7 +551,7 @@ export function NewWorkspace() {
             <Divider />
             <ActionToggle data-plan-first label="Plan first" on={planning} disabled={!!planBlocker}
               icon={<Lightbulb className="size-[18px]" />}
-              title={planBlocker || "Plan first: the first message runs read-only, so the agent plans and edits nothing"}
+              title={planBlocker || planFirstNote(agent) || "Plan first: the first message runs read-only, so the agent plans and edits nothing"}
               onClick={() => { setPlanFirst(!planFirst); ref.current?.focus(); }} />
             <ActionToggle label="Goal" on={goalMode} icon={<Target className="size-[18px]" />} title="Goal: keep working until checks pass"
               onClick={() => { if (!goalMode) { setOrchestrate(false); setOptions(true); } setGoalMode(!goalMode); }} />

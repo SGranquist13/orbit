@@ -5,6 +5,7 @@ import { api, goalApi, activeProfile, workspacePackItems, type Workspace } from 
 import { actionFailure, afterSuccess, errorDetail, recoveryHint } from "../../lib/actionErrors";
 import { confirmAction } from "../../lib/confirm";
 import { earlierPrompts } from "../../lib/completion";
+import { planFirstNote } from "../../lib/planFirst";
 import { clearSentDraft, readDraft, writeDraft } from "../../lib/drafts";
 import { markSending, useSending } from "../../lib/sending";
 import { actionText, describeShort, formatNext } from "../../lib/routines";
@@ -345,6 +346,7 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
           {draftUnsaved && <p role="alert" className="px-4 pt-3 pr-14 text-[12px] font-medium text-warn">This draft couldn’t be saved to disk. Send or copy it before closing Orbit.</p>}
           {isSkill && ready.length > 0 && <p className="px-4 pt-2 text-[12px] font-medium text-mute">Skills can't take attachments. Remove them or send as a plain message.</p>}
           {planProblem && <p role="status" className="px-4 pt-3 pr-14 text-[12px] font-medium text-warn">{planProblem}</p>}
+          {planFirst && !planProblem && planFirstNote(ws.agent) && <p role="status" className="px-4 pt-3 pr-14 text-[12px] font-medium text-mute">{planFirstNote(ws.agent)}</p>}
           <ImproveError error={improve.error} />
           <input
             ref={fileInput}
@@ -413,7 +415,7 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
           <ActionToggle data-plan-first label="Plan first" on={planFirst} disabled={planBlocked && !planFirst}
             icon={<Lightbulb className="size-[18px]" />}
             title={profileReadonly ? "This role already only reads" : running ? "Wait for the current turn to finish" : handsFreeOn ? "Turn off hands-free first" : goalMode ? "Turn off the goal first" :
-              "Plan first: this message runs read-only, so the agent plans and edits nothing"}
+              planFirstNote(ws.agent) || "Plan first: this message runs read-only, so the agent plans and edits nothing"}
             onClick={() => { setPlanFirst(!planFirst); ref.current?.focus(); }} />
           <ActionToggle label="Goal" on={goalMode} icon={<Target className="size-[18px]" />}
             title={goalMode ? "Turn off goal (Esc)" : "Goal: keep working until checks pass"} onClick={toggleGoal} />
