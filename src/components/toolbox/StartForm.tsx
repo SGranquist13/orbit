@@ -3,9 +3,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, toolboxApi, type ToolboxResolution } from "../../lib/ipc";
 import { errorDetail } from "../../lib/actionErrors";
 import { copyOf } from "../../lib/toolbox/draft";
-import { basis, estimate, limitNote, range } from "../../lib/toolbox/estimate";
-import { optionsOf, toOptions, withOptions } from "../../lib/toolbox/options";
-import { sourceLabel, worstCase } from "../../lib/toolbox/view";
+import { basis, estimate, limitNote, range, rough } from "../../lib/toolbox/estimate";
+import { optionsOf, preset, presetOf, toOptions, withOptions, type OptionsDraft, type Preset } from "../../lib/toolbox/options";
+import { number, sourceLabel, worstCase } from "../../lib/toolbox/view";
 import { agentTitle, signedOutAgent, toolboxAgents, type AgentName } from "../../lib/signin";
 import { UNTRUSTED_NOTE } from "../../lib/trust";
 import { useApp } from "../../stores/app";
@@ -13,13 +13,16 @@ import { useToolbox } from "../../stores/toolbox";
 import { askToTrust } from "../ProjectTrust";
 import { pickRepo } from "../Sidebar";
 import { SignInNotice } from "../SignIn";
-import { Button, Skeleton, cn } from "../ui";
+import { ChevronRight } from "lucide-react";
+import { Cards } from "../settings/controls";
+import { Button, Notice, PageTitle, Skeleton, cn } from "../ui";
 import { ApproveDialog } from "./ApproveDialog";
 import { RunOptions } from "./RunOptions";
 import { ActionButton, Field, Problem, input, quiet, useAction } from "./shared";
 
 /** The engine's limit on the task text, in bytes. */
 const TASK_BYTES = 20_000;
+const presetName = { quick: "Quick", standard: "Standard", thorough: "Thorough" } as const;
 
 export function StartForm() {
   const repos = useApp((s) => s.repos);
@@ -94,6 +97,23 @@ export function StartForm() {
   const worst = effective && worstCase(effective);
   const usual = effective && estimate(effective, repo!.id, Object.values(runs));
   const changed = !!usable && !!effective && JSON.stringify(effective) !== JSON.stringify(withOptions(usable, toOptions(optionsOf(usable)).options));
+  const note = usual && limitNote(usual, effective!.loop.maxTokens);
+  const presetHint = (kind: Preset, options: OptionsDraft) => {
+    const made = toOptions(options);
+    const lanes = options.lanes.length;
+    const what = kind === "quick" ? "One pass, one reviewer." : kind === "standard" ? `${lanes} ${lanes === 1 ? "reviewer" : "reviewers"}, up to ${options.passes} passes.` : `Every reviewer, up to ${options.passes} passes.`;
+    if (made.problems.length) return what;
+    const cost = estimate(withOptions(usable!, made.options), repo!.id, Object.values(runs));
+    return `${what} About ${number(rough(cost.low))} to ${number(rough(cost.high))} tokens.`;
+  };
+  const summary = !effective || !draft ? found?.toolbox.name ?? "" : [
+    effective.name,
+    draft.lanes.length ? `${draft.lanes.length} ${draft.lanes.length === 1 ? "reviewer" : "reviewers"}` : "no reviewers",
+    `up to ${draft.passes} ${draft.passes === "1" ? "pass" : "passes"}`,
+    effective.loop.maxTokens != null ? `${number(effective.loop.maxTokens)} token limit` : "no token limit",
+    draft.minutes.trim() ? `${draft.minutes} minutes` : "no time limit",
+    draft.test.trim() ? "runs your tests" : "no tests",
+  ].join(" · ");
   const canPlan = !!repo?.trusted && !!effective && !!found?.commandsApproved && !!task && !tooLong;
 
   const start = (anyway?: boolean) => {
@@ -119,11 +139,8 @@ export function StartForm() {
 
   return (
     <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-      <form aria-label="Start a run" className="mx-auto max-w-[640px] space-y-3 px-4 pt-4" onSubmit={(e) => { e.preventDefault(); start(); }}>
-        <div>
-          <h2 className="text-[15px] font-semibold">New run</h2>
-          <p className="text-[13px] text-mute">Orbit plans first and waits for your approval. Then it writes, tests and reviews in a workspace of its own.</p>
-        </div>
+      <form aria-label="Start a run" className="mx-auto max-w-[760px] space-y-5 px-6 pt-8" onSubmit={(e) => { e.preventDefault(); start(); }}>
+        <PageTitle sub="You read the plan before anything is changed.">New run</PageTitle>
         {signIn && (
           <div ref={notice}>
             <SignInNotice key={signIn} agent={signIn} message={signedOutAgent(planError) ? planError : `${agentTitle[signIn]} is signed out.`} onRetry={signedIn}
@@ -136,59 +153,73 @@ export function StartForm() {
           </select>
         </Field>
         <Field label="Task">
-          <textarea className={input} rows={5} autoFocus value={form.task} onChange={(e) => set({ task: e.target.value })} placeholder="Describe the change, or paste the ticket"
+          <textarea className={cn(input, "rounded-2xl px-4 py-3 text-[15px]")} rows={4} autoFocus value={form.task} onChange={(e) => set({ task: e.target.value })} placeholder="Describe the change, or paste the ticket"
             onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); start(); } }} />
         </Field>
         {tooLong && <p role="alert" className="text-[12px] text-bad">The task is too long. Keep it under 20,000 characters, or point to a file in the project.</p>}
         {!repo?.trusted ? (
-          <div className="space-y-2 rounded-md bg-panel p-3 text-[13px]">
-            <p className="text-warn">{UNTRUSTED_NOTE}</p>
-            <Button className={quiet} onClick={() => askToTrust(repo!.id)}>Trust project…</Button>
-          </div>
+          <Notice title={UNTRUSTED_NOTE} actions={<Button variant="outline" onClick={() => askToTrust(repo!.id)}>Trust project…</Button>} />
         ) : (
           <>
-            <Field label="Toolbox" hint={found ? sourceLabel(found.source) : undefined}>
-              <select className={input} value={toolboxId} onChange={(e) => set({ toolboxId: e.target.value, options: null })}>
-                <option value="">{!toolboxId && found ? `Automatic: ${found.toolbox.name}` : "Automatic"}</option>
-                {hasProjectFile && <option value="project">The project's own file</option>}
-                {toolboxes?.map((t) => <option key={t.id} value={t.id}>{t.name}{t.builtin ? " (template)" : ""}</option>)}
-              </select>
-            </Field>
             {!found && !resolveError && <Skeleton label="Reading the project's toolbox" />}
             {resolveError && <Problem>{resolveError}{"\n"}<Button className={cn(quiet, "mt-2")} onClick={() => void resolve()}>Retry</Button></Problem>}
             {found?.problem && <Problem>{found.problem}</Problem>}
             {!!found?.warnings.length && <Problem tone="warn">{found.warnings.join("\n")}</Problem>}
             {approval && (
-              <div className="space-y-2 rounded-md bg-panel p-3 text-[13px]">
-                <p className="text-warn">This project brings its own toolbox. Read and approve it before planning.</p>
-                <Button variant="primary" onClick={() => setApproving(true)}>Review project toolbox…</Button>
-              </div>
+              <Notice title="This project brings its own toolbox. Read and approve it before planning."
+                actions={<Button variant="primary" onClick={() => setApproving(true)}>Review project toolbox…</Button>} />
             )}
-            {usable && draft && !approval && <RunOptions toolbox={usable} value={draft} problems={chosen!.problems} notes={found!.testNotes} checkCommand={found!.checkCommand} limit={usual && limitNote(usual, effective!.loop.maxTokens)} onChange={(options) => set({ options })} />}
-            {changed && !approval && (
-              <div className="flex flex-wrap items-center gap-2 text-[12px] text-mute">
-                <span>Changed for this run only.</span>
-                <ActionButton className={quiet} busy={!!saving.busy} busyLabel="Saving…" onClick={keep}>Save as a toolbox</ActionButton>
-                <Button onClick={() => set({ options: null })}>Reset</Button>
-              </div>
+            {usable && draft && !approval && (
+              <Cards<Preset | "own">
+                label="Preset"
+                value={presetOf(usable, draft) ?? "own"}
+                options={(["quick", "standard", "thorough"] as const).map((kind) => ({ value: kind, label: presetName[kind], hint: presetHint(kind, preset(usable, kind, draft)) }))}
+                onChange={(kind) => kind !== "own" && set({ options: preset(usable, kind, draft) })}
+              />
             )}
-            {saving.error && <Problem>{saving.error}</Problem>}
-            {worst && (
-              <div className="rounded-md bg-panel px-3 py-2 text-[12px] text-dim" data-testid="estimate">
-                <p className="font-medium text-fg">Worst case</p>
-                <p className="tabular-nums">{worst.text}</p>
-                <p className="tabular-nums text-mute">{worst.limits}</p>
-              </div>
+            {usual && !approval && note?.warn && <p className="text-[13px]">{note.text}</p>}
+            {!approval && (
+              <details className="group/custom" open={!!chosen?.problems.length || !!saving.error || undefined}>
+                <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg text-[13px] [&::-webkit-details-marker]:hidden">
+                  <ChevronRight aria-hidden className="size-4 shrink-0 text-mute transition-transform duration-150 motion-reduce:transition-none group-open/custom:rotate-90" />
+                  <span className="shrink-0 font-medium">Customize</span>
+                  <span className="min-w-0 truncate text-mute" title={summary}>{summary}</span>
+                </summary>
+                <div className="space-y-4 rounded-2xl bg-panel p-4">
+                  <Field label="Toolbox" hint={found ? sourceLabel(found.source) : undefined}>
+                    <select className={input} value={toolboxId} onChange={(e) => set({ toolboxId: e.target.value, options: null })}>
+                      <option value="">{!toolboxId && found ? `Automatic: ${found.toolbox.name}` : "Automatic"}</option>
+                      {hasProjectFile && <option value="project">The project's own file</option>}
+                      {toolboxes?.map((t) => <option key={t.id} value={t.id}>{t.name}{t.builtin ? " (template)" : ""}</option>)}
+                    </select>
+                  </Field>
+                  {usable && draft && <RunOptions toolbox={usable} value={draft} problems={chosen!.problems} notes={found!.testNotes} checkCommand={found!.checkCommand} limit={note} onChange={(options) => set({ options })} />}
+                  {changed && (
+                    <div className="flex flex-wrap items-center gap-2 text-[12px] text-mute">
+                      <span>Changed for this run only.</span>
+                      <ActionButton className={quiet} busy={!!saving.busy} busyLabel="Saving…" onClick={keep}>Save as a toolbox</ActionButton>
+                      <Button onClick={() => set({ options: null })}>Reset</Button>
+                    </div>
+                  )}
+                  {saving.error && <Problem>{saving.error}</Problem>}
+                  {worst && (
+                    <div className="text-[12px] text-mute" data-testid="estimate">
+                      <p className="font-medium text-fg">Worst case</p>
+                      <p className="tabular-nums">{worst.text}</p>
+                      <p className="tabular-nums">{worst.limits}</p>
+                    </div>
+                  )}
+                </div>
+              </details>
             )}
           </>
         )}
         {planError && !signedOutAgent(planError) && <Problem>{planError}</Problem>}
-        <div className="sticky bottom-0 -mx-4 flex items-center gap-3 border-t border-line bg-bg px-4 py-3">
-          <ActionButton type="submit" variant={approval ? "outline" : "primary"} busy={planning} busyLabel="Creating the workspace…" disabled={!canPlan || planning}>Plan</ActionButton>
-          <span className="shrink-0 text-[12px] text-mute">Ctrl+Enter</span>
+        <div className="sticky bottom-0 -mx-6 flex items-center gap-4 bg-bg px-6 py-3">
+          <ActionButton type="submit" title="Plan (Ctrl+Enter)" variant={approval ? "outline" : "primary"} className="h-10 px-6" busy={planning} busyLabel="Creating the workspace…" disabled={!canPlan || planning}>Plan</ActionButton>
           {usual && !approval && (
-            <span className="min-w-0 text-[12px] tabular-nums text-dim" data-testid="usual-tokens">
-              This run: {range(usual, effective!.loop.maxIterations)}. <span className="text-mute">{basis(usual)}</span>
+            <span className="min-w-0 text-[12px] tabular-nums text-mute" data-testid="usual-tokens">
+              This run: {range(usual, effective!.loop.maxIterations)}. {basis(usual)}
             </span>
           )}
         </div>

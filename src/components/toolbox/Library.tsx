@@ -1,10 +1,10 @@
 // The toolboxes: yours and the built-in templates, beside the editor.
 import { useEffect, useState } from "react";
-import { Plus } from "lucide-react";
+import { Ellipsis, Plus } from "lucide-react";
 import type { Toolbox } from "../../lib/ipc";
 import { copyOf } from "../../lib/toolbox/draft";
 import { useToolbox } from "../../stores/toolbox";
-import { Button, Skeleton, cn } from "../ui";
+import { Button, Skeleton, cn, IconButton, Menu } from "../ui";
 import { Editor } from "./Editor";
 import { ImportDialog } from "./ImportDialog";
 import { Problem, input, quiet } from "./shared";
@@ -15,6 +15,7 @@ export function LibraryTab() {
   const editor = useToolbox((s) => s.editor);
   const [query, setQuery] = useState("");
   const [importing, setImporting] = useState(false);
+  const [menu, setMenu] = useState(false);
   const ask = useToolbox((s) => s.ask);
   useEffect(() => void useToolbox.getState().loadToolboxes(), []);
 
@@ -36,7 +37,7 @@ export function LibraryTab() {
         {list.map((t) => (
           <li key={t.id}>
             <button type="button" data-toolbox={t.id} title={t.name} aria-current={editor?.base.id === t.id || undefined} onClick={() => void useToolbox.getState().edit(t)}
-              className={cn("flex min-h-8 w-full items-center rounded px-2 py-1 text-left text-[13px] hover:bg-hover", editor?.base.id === t.id && "bg-raised font-medium")}>
+              className={cn("flex min-h-8 w-full items-center rounded-lg px-2 py-1 text-left text-[13px] hover:bg-hover", editor?.base.id === t.id && "bg-hover font-medium")}>
               <span className="line-clamp-2 [overflow-wrap:anywhere]">{t.name}</span>
             </button>
           </li>
@@ -47,11 +48,18 @@ export function LibraryTab() {
 
   return (
     <div className="@container/library flex min-h-0 flex-1">
-      <aside aria-label="Toolbox library" className="flex w-[200px] shrink-0 flex-col border-r border-line @min-[1000px]/library:w-[260px]">
+      <aside aria-label="Toolbox library" className="flex w-[200px] shrink-0 flex-col @min-[1000px]/library:w-[260px]">
         <div className="shrink-0 space-y-2 p-2">
           <div className="flex gap-1">
             <Button className={cn(quiet, "flex-1 justify-center")} disabled={!toolboxes} onClick={create}><Plus className="size-3.5" />New toolbox</Button>
-            <Button className={quiet} onClick={() => setImporting(true)}>Import</Button>
+            <div className="relative">
+              <IconButton label="Library actions" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}><Ellipsis className="size-4" /></IconButton>
+              {menu && (
+                <Menu aria-label="Library actions" onDismiss={() => setMenu(false)} className="absolute left-0 top-full z-20 mt-1 w-44 rounded-[14px] bg-raised p-1.5 shadow-pop">
+                  <Button role="menuitem" className="w-full justify-start" onClick={() => { setMenu(false); setImporting(true); }}>Import YAML…</Button>
+                </Menu>
+              )}
+            </div>
           </div>
           <input type="search" aria-label="Search toolboxes" placeholder="Search toolboxes" className={input} value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>

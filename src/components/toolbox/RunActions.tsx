@@ -135,9 +135,9 @@ export function RunCard({ run, detail }: { run: ToolboxRun; detail?: boolean }) 
   const signIn = refused ?? run.signIn;
   const resume = (anyway?: boolean) => useToolbox.getState().act(run.id, "resume", () => toolboxApi.resume(run.id, anyway));
   return (
-    <section aria-label="Run result" data-run-card={run.state} className="space-y-2.5 rounded-md border border-line-strong bg-panel p-3 text-[13px]">
+    <section aria-label="Run result" data-run-card={run.state} className="space-y-3 rounded-2xl bg-panel p-4 text-[13px]">
       <div className="flex flex-wrap items-baseline gap-x-3">
-        <h3 className="font-semibold">{run.shipping ? "Opening a draft PR" : headline[run.state] ?? stateLabel[run.state]}</h3>
+        <h3 data-run-state={run.state} className="text-[15px] font-semibold">{run.shipping ? "Opening a draft PR" : headline[run.state] ?? stateLabel[run.state]}</h3>
         <DiffStat additions={run.additions} deletions={run.deletions} />
         {run.files > 0 && <span className="text-[12px] tabular-nums text-mute">{run.files} {run.files === 1 ? "file" : "files"}</span>}
       </div>
@@ -162,7 +162,7 @@ export function RunCard({ run, detail }: { run: ToolboxRun; detail?: boolean }) 
         </ul>
       )}
       {next[run.state] && <p className="text-[12px] text-mute">{run.state === "escaped" && !run.canResume ? ROLLED_BACK : next[run.state]}</p>}
-      {!hasWorkspace && run.state !== "complete" && <p className="text-[12px] text-warn">The run's workspace was archived or removed, so it cannot be resumed or finished here.</p>}
+      {!hasWorkspace && run.state !== "complete" && <p className="text-[12px] text-fg">The run's workspace was archived or removed, so it cannot be resumed or finished here.</p>}
       {error && <Problem>{error}</Problem>}
       {signIn && run.canResume && <SignInNotice agent={signIn} onRetry={() => resume()} onAnyway={refused ? () => resume(true) : undefined} />}
       {/* An unfinished run already has this in the bar above the chat. */}

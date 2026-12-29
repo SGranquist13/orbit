@@ -6,11 +6,11 @@ import { number } from "../../lib/toolbox/view";
 import { planDraft, planFrom, type PlanDraft } from "../../lib/toolbox/plan";
 import { reportFailure, useToolbox } from "../../stores/toolbox";
 import { hasHidden, visible } from "../../lib/toolbox/visible";
-import { Trash2 } from "lucide-react";
-import { Button, IconButton, cn } from "../ui";
+import { Ellipsis, Trash2 } from "lucide-react";
+import { Button, IconButton, cn, Menu } from "../ui";
 import { signedOutAgent } from "../../lib/signin";
 import { SignInNotice } from "../SignIn";
-import { ActionButton, CopyButton, Field, Heading, Problem, input, saveText } from "./shared";
+import { ActionButton, CopyButton, Field, Problem, input, saveText } from "./shared";
 
 function Items({ title, one, items, onChange }: { title: string; one: string; items: string[]; onChange: (items: string[]) => void }) {
   return (
@@ -51,8 +51,8 @@ function PlanText({ run }: { run: ToolboxRun }) {
       {run.markdownDiffers && (
         <section className="space-y-1">
           <h3 className="font-semibold">Full text the implementer reads</h3>
-          <p className="text-[12px] text-warn">It differs from the plan above. Read it before you approve.</p>
-          <pre className={cn(wrap, "max-h-[320px] overflow-y-auto rounded bg-bg px-2 py-1.5 font-mono text-[12px]")} tabIndex={0}>{visible(plan.markdown)}</pre>
+          <p className="text-[12px] font-medium">It differs from the plan above. Read it before you approve.</p>
+          <pre className={cn(wrap, "max-h-[320px] overflow-y-auto rounded-lg bg-bg px-2 py-1.5 font-mono text-[12px]")} tabIndex={0}>{visible(plan.markdown)}</pre>
         </section>
       )}
     </div>
@@ -77,7 +77,7 @@ function StillToCome({ run }: { run: ToolboxRun }) {
   return (
     <div className="text-[12px] tabular-nums text-dim" data-testid="still-to-come">
       <p>Used so far: {number(run.tokensUsed)} tokens. Still to come: {range(rest, size.toolbox.loop.maxIterations)}. <span className="text-mute">{basis(rest)}</span></p>
-      {note && <p className={note.warn ? "text-warn" : "text-mute"}>{note.text}</p>}
+      {note && <p className={note.warn ? "text-fg" : "text-mute"}>{note.text}</p>}
     </div>
   );
 }
@@ -100,12 +100,18 @@ export function PlanPanel({ run }: { run: ToolboxRun }) {
   const implement = (anyway?: boolean) => void useToolbox.getState().act(run.id, "implement", () => toolboxApi.implement(run.id, anyway));
   const signIn = signedOutAgent(error);
   const editing = waiting && !!draft;
+  const [menu, setMenu] = useState(false);
 
+  const pick = (act: () => void) => () => { setMenu(false); act(); };
   const tools = (
-    <div className="flex flex-wrap items-center gap-1">
-      {waiting && !editing && <Button onClick={() => setDraft(planDraft(plan))}>Edit</Button>}
-      <CopyButton label="Copy" aria-label="Copy plan" text={() => plan.markdown} />
-      <Button aria-label="Save plan.md" onClick={() => void saveText("plan.md", plan.markdown).catch((e) => reportFailure("Couldn’t save the plan.", e, "Choose another folder and try again."))}>Save plan.md</Button>
+    <div className="relative ml-auto">
+      <IconButton label="Plan actions" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}><Ellipsis className="size-4" /></IconButton>
+      {menu && (
+        <Menu aria-label="Plan actions" onDismiss={() => setMenu(false)} className="absolute right-0 top-full z-20 mt-1 w-44 rounded-[14px] bg-raised p-1.5 shadow-pop">
+          <CopyButton role="menuitem" className="w-full justify-start" label="Copy plan" aria-label="Copy plan" text={() => plan.markdown} />
+          <Button role="menuitem" className="w-full justify-start" aria-label="Save plan.md" onClick={pick(() => void saveText("plan.md", plan.markdown).catch((e) => reportFailure("Couldn’t save the plan.", e, "Choose another folder and try again.")))}>Save plan.md</Button>
+        </Menu>
+      )}
     </div>
   );
 
@@ -122,22 +128,15 @@ export function PlanPanel({ run }: { run: ToolboxRun }) {
 
   if (!waiting) {
     return (
-      <details className="rounded-md bg-panel px-3 py-2">
-        <summary className="cursor-pointer text-[13px] font-semibold">Plan</summary>
-        <div className="mt-2 space-y-2">{tools}{body}</div>
+      <details data-fold="plan">
+        <summary className="cursor-pointer text-[13px] font-medium">Plan</summary>
+        <div className="mt-2 space-y-2 rounded-2xl bg-panel p-4"><div className="flex">{tools}</div>{body}</div>
       </details>
     );
   }
   return (
-    <section aria-label="Plan" className="space-y-3 rounded-md border border-line-strong bg-panel p-3">
-      <Heading>Review the plan</Heading>
-      <p className="text-[13px] text-dim">Nothing has been changed yet. No file is written and no command is run until you choose Implement plan.</p>
-      {tools}
-      {body}
-      {error && <Problem>{error}</Problem>}
-      <StillToCome run={run} />
-      {signIn && <SignInNotice agent={signIn} onRetry={() => implement()} onAnyway={() => implement(true)} />}
-      <div className="sticky bottom-0 -mx-3 -mb-3 flex flex-wrap items-center gap-2 rounded-b-md border-t border-line bg-panel px-3 py-2">
+    <section aria-label="Plan" className="space-y-4 rounded-2xl bg-panel p-4">
+      <div className="flex flex-wrap items-center gap-1.5">
         {editing ? (
           <>
             <ActionButton variant="primary" busy={busy === "savePlan"} busyLabel="Saving…" disabled={!changed || !!busy} onClick={() => void save()}>Save plan</ActionButton>
@@ -145,9 +144,18 @@ export function PlanPanel({ run }: { run: ToolboxRun }) {
             {changed && <span className="text-[12px] text-mute">Save before you implement.</span>}
           </>
         ) : (
-          <ActionButton variant="primary" busy={busy === "implement"} busyLabel="Starting…" disabled={!!busy} onClick={() => implement()}>Implement plan</ActionButton>
+          <>
+            <ActionButton variant="primary" busy={busy === "implement"} busyLabel="Starting…" disabled={!!busy} onClick={() => implement()}>Implement plan</ActionButton>
+            <Button variant="outline" onClick={() => setDraft(planDraft(plan))}>Edit</Button>
+          </>
         )}
+        {tools}
       </div>
+      <p className="text-[12px] text-mute">Nothing has been changed or run yet.</p>
+      {error && <Problem>{error}</Problem>}
+      {signIn && <SignInNotice agent={signIn} onRetry={() => implement()} onAnyway={() => implement(true)} />}
+      {body}
+      <StillToCome run={run} />
     </section>
   );
 }

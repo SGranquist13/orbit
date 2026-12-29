@@ -12,7 +12,7 @@ import { Button, Dialog, agentLabel, cn } from "../ui";
 const MarkdownText = lazy(() => import("../MarkdownText"));
 
 export const input =
-  "w-full min-w-0 rounded-lg border border-line-strong bg-raised px-2 py-1.5 text-[13px] text-fg placeholder:text-mute focus:border-fg focus:outline-none disabled:opacity-50";
+  "w-full min-w-0 rounded-lg border border-transparent bg-raised px-2.5 py-1.5 text-[13px] text-fg placeholder:text-mute focus:border-line-strong disabled:opacity-50";
 export const code = "font-mono text-[12px]";
 export const quiet = "bg-hover text-fg hover:bg-line";
 
@@ -131,8 +131,9 @@ export function useAction() {
 
 export function Problem({ children, tone = "bad" }: { children: ReactNode; tone?: "bad" | "warn" }) {
   return (
-    <div role="alert" className={cn("selectable whitespace-pre-wrap rounded-md bg-panel px-3 py-2 text-[13px] [overflow-wrap:anywhere]", tone === "bad" ? "text-bad" : "text-warn")}>
-      {children}
+    <div role="alert" className="flex items-start gap-2.5 rounded-2xl bg-panel px-4 py-3 text-[13px]">
+      <span aria-hidden className={cn("mt-1.5 size-2 shrink-0 rounded-full", tone === "bad" ? "bg-bad" : "bg-fg")} />
+      <div className="selectable min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{children}</div>
     </div>
   );
 }
@@ -140,10 +141,10 @@ export function Problem({ children, tone = "bad" }: { children: ReactNode; tone?
 export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode; wide?: boolean }) {
   return (
     <Dialog aria-label={title} className="fixed inset-0 z-[80] grid place-items-center bg-overlay p-6" onDismiss={onClose}>
-      <section className={cn("flex max-h-full w-full flex-col rounded-md border border-line-strong bg-raised text-[13px] shadow-pop", wide ? "max-w-[680px]" : "max-w-[520px]")}>
+      <section className={cn("flex max-h-full w-full flex-col rounded-2xl bg-raised text-[13px] shadow-pop", wide ? "max-w-[680px]" : "max-w-[520px]")}>
         <h2 className="shrink-0 px-5 pb-2 pt-4 text-[15px] font-semibold">{title}</h2>
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 pb-3">{children}</div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 px-5 py-3">{footer}</div>
       </section>
     </Dialog>
   );

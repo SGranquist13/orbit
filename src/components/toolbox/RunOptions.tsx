@@ -2,8 +2,7 @@
 import type { Toolbox } from "../../lib/ipc";
 import type { limitNote } from "../../lib/toolbox/estimate";
 import { laneName } from "../../lib/toolbox/view";
-import { preset, presetOf, type OptionsDraft, type Preset } from "../../lib/toolbox/options";
-import { Segmented } from "../settings/controls";
+import { type OptionsDraft } from "../../lib/toolbox/options";
 import { Button, cn } from "../ui";
 import { AgentModel, ConnectedApps, Field, Problem, input, quiet } from "./shared";
 
@@ -30,27 +29,21 @@ export function RunOptions({ toolbox, value, problems, notes, checkCommand, limi
     </label>
   );
   return (
-    <section aria-label="Options for this run" className="space-y-3 rounded-md border border-line p-3" data-testid="run-options">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-[13px] font-semibold">Options for this run</h3>
-        <Segmented<Preset | "own"> label="Preset" value={presetOf(toolbox, value) ?? "own"}
-          options={[{ value: "quick", label: "Quick" }, { value: "standard", label: "Standard" }, { value: "thorough", label: "Thorough" }]}
-          onChange={(kind) => kind !== "own" && onChange(preset(toolbox, kind, value))} />
-      </div>
+    <section aria-label="Options for this run" className="space-y-3" data-testid="run-options">
       <fieldset className="space-y-1.5">
         <legend className="mb-1.5 text-[12px] font-medium text-dim">Reviewers</legend>
         <div className="flex flex-wrap gap-1.5">
           {toolbox.lanes.map((l) => {
             const on = value.lanes.includes(l.id);
             return (
-              <label key={l.id} title={l.prompt} className={cn("flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-[12px]", on ? "border-line-strong bg-hover text-fg" : "border-line text-mute hover:text-dim")}>
+              <label key={l.id} title={l.prompt} className={cn("flex cursor-pointer items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-[13px]", on ? "bg-raised text-fg" : "text-mute hover:bg-hover")}>
                 <input type="checkbox" className="size-3.5 accent-[var(--accent)]" checked={on} onChange={() => toggle(l.id)} />
                 {laneName(l.id)}
               </label>
             );
           })}
         </div>
-        {!value.lanes.length && !value.extraCheck.trim() && <p className="text-[12px] text-warn">No reviewer is chosen, so nobody checks the change.</p>}
+        {!value.lanes.length && !value.extraCheck.trim() && <p className="text-[12px] text-fg">No reviewer is chosen, so nobody checks the change.</p>}
       </fieldset>
       <Field label="Also check (optional)">
         <input className={input} value={value.extraCheck} placeholder="For example: error messages stay in plain English" onChange={(e) => set({ extraCheck: e.target.value })} />
@@ -60,7 +53,7 @@ export function RunOptions({ toolbox, value, problems, notes, checkCommand, limi
         {number("Token limit", "tokens", "No limit")}
         {number("Minutes, at most", "minutes", "No limit")}
       </div>
-      {limit && <p className={cn("text-[12px]", limit.warn ? "text-warn" : "text-mute")}>{limit.text}</p>}
+      {limit && <p className={cn("text-[12px]", limit.warn ? "text-fg" : "text-mute")}>{limit.text}</p>}
       <Field label="Findings to fix">
         <select className={input} value={value.stopThreshold} onChange={(e) => set({ stopThreshold: e.target.value as OptionsDraft["stopThreshold"] })}>
           <option value="none">All of them, nits included</option>

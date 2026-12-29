@@ -28,7 +28,7 @@ export function RunsTab() {
 
   return (
     <div className="@container/runs flex min-h-0 flex-1">
-      <aside aria-label="Runs" className="flex w-[232px] shrink-0 flex-col border-r border-line @max-[600px]/runs:w-[180px] @min-[1000px]/runs:w-[300px]">
+      <aside aria-label="Runs" className="flex w-[232px] shrink-0 flex-col @max-[600px]/runs:w-[180px] @min-[1000px]/runs:w-[300px]">
         <div className="shrink-0 space-y-2 p-2">
           <Button className={cn(quiet, "w-full justify-center")} aria-pressed={!selected} onClick={() => useToolbox.getState().openRun(null)}><Plus className="size-3.5" />New run</Button>
           {all.length > 5 && <input type="search" aria-label="Search runs" placeholder="Search runs" className={input} value={query} onChange={(e) => setQuery(e.target.value)} />}
@@ -43,7 +43,7 @@ export function RunsTab() {
               <li key={r.id}>
                 <button type="button" data-run={r.id} aria-current={selected?.id === r.id || undefined} title={runTitle(r, 300)}
                   onClick={() => useToolbox.getState().openRun(r.id)}
-                  className={cn("w-full rounded px-2 py-1.5 text-left hover:bg-hover", selected?.id === r.id && "bg-raised")}>
+                  className={cn("w-full rounded-lg px-2 py-2 text-left hover:bg-hover", selected?.id === r.id && "bg-hover")}>
                   <span className={cn("line-clamp-2 text-[13px] [overflow-wrap:anywhere]", needsUser(r.state) && "font-medium")}>{runTitle(r)}</span>
                   <span className="mt-0.5 flex items-center gap-2">
                     <StateText state={r.state} shipping={r.shipping} />

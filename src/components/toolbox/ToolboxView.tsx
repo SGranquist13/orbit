@@ -14,7 +14,7 @@ export function ToolboxView() {
   }, []);
   return (
     <main className="flex min-w-0 flex-1 flex-col bg-bg">
-      <header className="flex h-12 shrink-0 items-center gap-4 border-b border-line px-4" data-tauri-drag-region>
+      <header className="flex h-12 shrink-0 items-center gap-4 px-4" data-tauri-drag-region>
         <h1 className="mr-auto truncate text-[15px] font-semibold">Agent Toolbox <span className="ml-1 align-middle text-[11px] font-medium text-mute">Preview</span></h1>
         <Tabs value={tab} options={["Runs", "Toolboxes"] as const} onChange={(next) => useToolbox.setState({ tab: next })} />
       </header>
