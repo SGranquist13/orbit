@@ -1388,7 +1388,7 @@ fn report_send_failure(app: &AppHandle, state: &AppState, id: &str, e: &anyhow::
 pub(crate) fn send_simplify(app: &AppHandle, state: &AppState, id: &str, display: String, payload: String) -> anyhow::Result<()> {
     let result = {
         let _operation = rewind::operation_lock(id);
-        send_with_images_inner(app, state, id, display, None, payload, vec![], vec![], Some(simplify::ORIGIN.into()))
+        send_with_images_inner(app, state, id, display, None, payload, vec![], vec![], Some(simplify::ORIGIN.into()), false)
     };
     if let Err(e) = &result {
         report_send_failure(app, state, id, e);
