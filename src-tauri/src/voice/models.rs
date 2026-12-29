@@ -260,6 +260,11 @@ fn network(e: reqwest::Error) -> String {
 fn disk(e: std::io::Error) -> String {
     format!("Couldn't write the model file: {e}. Free disk space or check the folder's permissions, then retry.")
 }
+/// No limit on the whole download, only on silence: a dead connection must end in an error, or the
+/// pack shows "Downloading" until Orbit is restarted.
+fn downloader(silence: Duration) -> Result<reqwest::Client, String> {
+    reqwest::Client::builder().connect_timeout(silence).read_timeout(silence).build().map_err(network)
+}
 pub async fn download(home: &Path, app: &AppHandle, id: &str) -> Result<(), String> {
     let files = download_files(home, id)?;
     let partials: Vec<_> = files.iter().map(|f| f.target.with_added_extension("partial")).collect();
@@ -273,7 +278,7 @@ pub async fn download(home: &Path, app: &AppHandle, id: &str) -> Result<(), Stri
     };
     let _ = app.emit("voice-download", &progress);
     let result = async {
-        let client = reqwest::Client::new();
+        let client = downloader(Duration::from_secs(60))?;
         let mut last = Instant::now();
         for (file_spec, partial) in files.iter().zip(&partials) {
             if file_spec.target.is_file() {
@@ -341,6 +346,14 @@ pub fn delete(home: &Path, id: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn a_silent_server_ends_the_download() {
+        // Accepted by the system, never answered.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let reply = tokio::time::timeout(Duration::from_secs(10), downloader(Duration::from_millis(200)).unwrap().get(url).send()).await;
+        assert!(reply.expect("the client gave up by itself").is_err());
+    }
     #[test]
     fn kokoro_catalog_and_allowlist() {
         let tmp = tempfile::tempdir().unwrap();
