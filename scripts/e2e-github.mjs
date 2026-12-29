@@ -460,8 +460,13 @@ await h.step("review-pr", async () => {
     await h.shot("gh-05-review-pr");
 
     // Check the PR out into a workspace on its own branch, then open the file in Orbit's Code view.
+    await h.js(`document.querySelector('[data-testid="review-menu"]').click()`);
+    await h.waitFor("check out item", `return !!document.querySelector('[data-testid="review-checkout"]')`, 5000);
     await h.js(`document.querySelector('[data-testid="review-checkout"]').click()`);
-    await h.waitFor("workspace button", `return [...document.querySelectorAll('header button')].some(b => b.innerText.trim() === 'Workspace')`, 120_000);
+    // The workspace item replaces the check out item once the worktree exists.
+    await h.js(`document.querySelector('[data-testid="review-menu"]').click()`);
+    await h.waitFor("workspace button", `return [...document.querySelectorAll('[role=menuitem]')].some(b => b.innerText.trim() === 'Workspace')`, 120_000);
+    await h.js(`document.querySelector('[data-testid="review-menu"]').click()`);
     const ws = (await h.invoke("list_workspaces")).find((w) => w.branch === branch);
     if (!ws) throw new Error(`no workspace on ${branch}`);
     await h.js(`document.querySelector('button[title="Open in Code (O)"]').click()`);

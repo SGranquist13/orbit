@@ -15,7 +15,7 @@ const SECTIONS: { source: ReviewQueueSource; title: string }[] = [
 
 function decision(d: string) {
   if (d === "APPROVED") return <span className="text-[12px] font-medium text-ok">Approved</span>;
-  if (d === "CHANGES_REQUESTED") return <span className="text-[12px] font-medium text-warn">Changes requested</span>;
+  if (d === "CHANGES_REQUESTED") return <span className="text-[12px] font-medium text-fg">Changes requested</span>;
   return null;
 }
 
@@ -52,7 +52,7 @@ export function ReviewQueue() {
   };
 
   return (
-    <aside className="flex min-h-0 w-[280px] flex-1 flex-col border-r border-line bg-bg @max-[1060px]/review:w-full">
+    <aside className="flex min-h-0 w-[280px] flex-1 flex-col bg-panel @max-[1060px]/review:w-full">
       <div className="flex h-12 shrink-0 items-center justify-between px-4">
         <h1 className="text-[15px] font-semibold">Review</h1>
         <Refresh loading={queueLoading} />
@@ -68,7 +68,7 @@ export function ReviewQueue() {
           }}
           placeholder="Open a PR: link, owner/repo#12, #12"
           aria-label="Open a pull request"
-          className="h-7 w-full rounded-lg border-[1.5px] border-line bg-bg px-2.5 text-[12px] placeholder:text-mute focus:border-line-strong focus:outline-none"
+          className="h-8 w-full rounded-lg border border-transparent bg-raised px-2.5 text-[13px] placeholder:text-mute focus:border-line-strong"
         />
         {error && !opened && <p className="selectable text-[12px] text-bad">{error}</p>}
       </div>
@@ -96,7 +96,7 @@ export function ReviewQueue() {
                       <span className="min-w-0 truncate">{repo}</span>
                       <span className="shrink-0">·</span>
                       <span className="shrink-0 tabular-nums">{files.length} file{files.length === 1 ? "" : "s"}</span>
-                      {pending > 0 && <span className="shrink-0 text-warn">· {pending} pending</span>}
+                      {pending > 0 && <span className="shrink-0 text-fg">· {pending} pending</span>}
                       {w.status === "running" && <span className="shrink-0 text-run">· working</span>}
                     </div>
                   </div>
@@ -154,7 +154,7 @@ function PrItem({ q, active, pending }: { q: ReviewQueueItem; active: boolean; p
           <span>·</span>
           <span>{ago(q.updatedAt)}</span>
           {q.isDraft && <span>· draft</span>}
-          {pending > 0 && <span className="text-warn">· {pending} pending</span>}
+          {pending > 0 && <span className="text-fg">· {pending} pending</span>}
           {decision(q.reviewDecision)}
         </div>
       </div>
@@ -164,7 +164,7 @@ function PrItem({ q, active, pending }: { q: ReviewQueueItem; active: boolean; p
 
 function Section({ title, count, action, children }: { title: string; count?: number; action?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="mt-2">
+    <section className="mt-4">
       <div className="flex h-6 items-center gap-1.5 px-3">
         <span className="text-[12px] font-medium text-dim">{title}</span>
         {count !== undefined && <span className="text-[12px] tabular-nums text-mute">{count}</span>}

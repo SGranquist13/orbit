@@ -47,7 +47,7 @@ export function Conversation({ pr }: { pr: PrDetail }) {
         </Card>
       ))}
       {pr.state === "OPEN" && (
-        <div className="mt-5 rounded-[5px] border-[1.5px] border-line-strong bg-panel p-2.5">
+        <div className="mt-5 rounded-2xl bg-panel p-3">
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -57,7 +57,7 @@ export function Conversation({ pr }: { pr: PrDetail }) {
             }}
             rows={4}
             placeholder="Add a comment (Markdown; Ctrl+Enter to send)"
-            className="selectable w-full resize-y rounded-lg border-[1.5px] border-line bg-bg px-2.5 py-1.5 text-[12.5px] focus:border-line-strong focus:outline-none"
+            className="selectable w-full resize-y rounded-lg border border-transparent bg-raised px-2.5 py-1.5 text-[13px] focus:border-line-strong"
           />
           <div className="mt-1.5 flex justify-end">
             <Button variant="primary" disabled={!text.trim() || sending} onClick={() => void send()}>
@@ -74,8 +74,8 @@ function Card({ author, avatarUrl, at, verb, children }: { author: string; avata
   return (
     <div className="relative flex gap-3 pb-5 before:absolute before:bottom-0 before:left-[13px] before:top-8 before:w-[1.5px] before:bg-line last:before:hidden">
       <Avatar login={author} url={avatarUrl} size={28} />
-      <div className="min-w-0 flex-1 rounded-[5px] border-[1.5px] border-line bg-panel">
-        <div className="flex items-baseline gap-1.5 border-b border-line px-3 py-1.5 text-[12px]">
+      <div className="min-w-0 flex-1 rounded-2xl bg-panel">
+        <div className="flex items-baseline gap-1.5 px-3 pt-2 text-[12px]">
           <span className="font-semibold">{author}</span>
           {verb && <span className={cn(verb[1])}>{verb[0]}</span>}
           <span className="ml-auto text-[11px] text-mute">{ago(at)}</span>
