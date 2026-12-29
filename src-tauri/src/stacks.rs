@@ -569,8 +569,9 @@ fn create(app: &AppHandle, state: &AppState, id: &str, layers: Vec<PlanLayer>, c
             created_at: crate::db::now(),
         }
     };
-    if let Err(e) = publish(wt, &mut stack) {
-        cleanup(wt, &stack);
+    let mut pushed = Vec::new();
+    if let Err(e) = publish(wt, &mut stack, &mut pushed) {
+        cleanup(wt, &stack, &pushed);
         return Err(e);
     }
     state.db().save_stack(&stack)?;
@@ -585,9 +586,16 @@ fn create(app: &AppHandle, state: &AppState, id: &str, layers: Vec<PlanLayer>, c
 
 /// Pushes every layer and opens its PR against the layer below (layer 1 against the repo base), then
 /// rewrites each body with links to the whole stack.
-fn publish(wt: &Path, stack: &mut Stack) -> Result<()> {
+fn publish(wt: &Path, stack: &mut Stack, pushed: &mut Vec<String>) -> Result<()> {
+    // A branch that is already on the remote is someone's work: never push over it (or clean it up).
+    for l in &stack.layers {
+        if !git::run(wt, &["ls-remote", "--heads", "origin", &format!("refs/heads/{}", l.branch)])?.trim().is_empty() {
+            bail!("The branch {} is already on the remote. Delete it there or rename that layer, then try again.", l.branch);
+        }
+    }
     for l in &stack.layers {
         git::run(wt, &["push", "-q", "origin", &format!("{b}:{b}", b = l.branch)])?;
+        pushed.push(l.branch.clone());
     }
     let n = stack.layers.len();
     for k in 0..n {
@@ -610,13 +618,16 @@ fn publish(wt: &Path, stack: &mut Stack) -> Result<()> {
     Ok(())
 }
 
-/// Best effort after a failed `publish`: close what was opened and drop the layer branches.
-fn cleanup(wt: &Path, stack: &Stack) {
+/// Best effort after a failed `publish`: close what was opened and drop the layer branches. Only the
+/// remote branches this publish `pushed` are deleted.
+fn cleanup(wt: &Path, stack: &Stack, pushed: &[String]) {
     for l in &stack.layers {
         if let Some(n) = l.pr_number {
             let _ = crate::gh::pr_close(wt, n);
         }
-        let _ = git::run(wt, &["push", "-q", "origin", "--delete", &l.branch]);
+    }
+    for branch in pushed {
+        let _ = git::run(wt, &["push", "-q", "origin", "--delete", branch]);
     }
     let _git = crate::trunk::lock();
     for l in &stack.layers {
@@ -763,6 +774,30 @@ mod tests {
 
     fn layer(title: &str, files: &[&str]) -> PlanLayer {
         PlanLayer { title: title.into(), body: String::new(), files: names(files) }
+    }
+
+    #[test]
+    fn a_failed_publish_leaves_a_branch_that_was_already_on_the_remote() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (origin, wt) = (tmp.path().join("origin.git"), tmp.path().join("wt"));
+        std::fs::create_dir_all(&wt).unwrap();
+        git::run(tmp.path(), &["init", "-q", "--bare", &origin.to_string_lossy()]).unwrap();
+        git::run(&wt, &["init", "-q", "-b", "main"]).unwrap();
+        git::run(&wt, &["-c", "user.name=t", "-c", "user.email=t@e.x", "commit", "-q", "--allow-empty", "-m", "init"]).unwrap();
+        git::run(&wt, &["remote", "add", "origin", &origin.to_string_lossy()]).unwrap();
+        git::run(&wt, &["branch", "mine-1"]).unwrap();
+        git::run(&wt, &["branch", "theirs-2"]).unwrap();
+        git::run(&wt, &["push", "-q", "origin", "theirs-2"]).unwrap();
+        let mut stack = Stack {
+            workspace_id: "w".into(), base: "main".into(), state: "ok".into(), note: None, created_at: 0,
+            layers: ["mine-1", "theirs-2"].map(|b| StackLayer { branch: b.into(), ..Default::default() }).to_vec(),
+        };
+        let mut pushed = Vec::new();
+        let error = publish(&wt, &mut stack, &mut pushed).unwrap_err().to_string();
+        assert!(error.contains("theirs-2"), "{error}");
+        cleanup(&wt, &stack, &pushed);
+        let remote = git::run(&wt, &["ls-remote", "--heads", "origin"]).unwrap();
+        assert!(remote.contains("refs/heads/theirs-2") && !remote.contains("mine-1"), "{remote}");
     }
 
     #[test]

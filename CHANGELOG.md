@@ -5,6 +5,7 @@
 Track active agents in Mission control, start tasks from New chat and decide what agents can do before the first run.
 
 - New prompt box in chats and New chat: model and role above it, history of earlier prompts, grey completion, Plan first (one read-only message), and a wand that improves a draft.
+- Fixed: splitting into a stack now refuses a branch name that already exists on the remote, and a failed split no longer deletes remote branches it did not push.
 - Fixed: the Ship panel no longer lets a second click merge or send review comments again while the first is still running.
 - Fixed: a workspace on an unreachable SSH machine can be archived with "Delete anyway", and a stopped Docker sandbox is started before Orbit checks it for unsaved work.
 - Fixed: a comment being typed in Review now survives switching file or tab, follows its text when a refresh moves it and says when that text changed, and Ctrl+Enter pressed twice no longer posts twice.
