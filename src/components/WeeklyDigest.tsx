@@ -5,7 +5,7 @@ import { insightsApi, type WeeklyDigest, type InsightRun } from "../lib/insights
 import { formatCost, formatTokens } from "../lib/transcript";
 import { isTauri } from "../lib/env";
 import { useApp } from "../stores/app";
-import { Button, Dialog, ErrorState, ListRow } from "./ui";
+import { agentLabel, Button, Dialog, ErrorState, ListRow } from "./ui";
 import { openPostmortem } from "./Postmortem";
 import { openLink } from "../lib/openExternal";
 
@@ -45,18 +45,25 @@ export function DigestInboxItem() {
   );
 }
 
+/** "repo: orbit" reads as "orbit", "agent: claude" as "Claude". */
+const plainName = (label: string) => {
+  const name = label.replace(/^(repo|agent): /, "");
+  return label.startsWith("agent: ") ? agentLabel[name as keyof typeof agentLabel] ?? name : name;
+};
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
 function RunList({ rows, postmortem = false }: { rows: InsightRun[]; postmortem?: boolean }) {
   if (!rows.length) return <p className="text-mute">None this week.</p>;
   return (
     <ul className="divide-y divide-line">
       {rows.map((r) => (
         <li key={r.id} className="space-y-1 py-2">
-          <p>{r.name} <span className="text-mute">{r.repo} / {r.agent}</span></p>
+          <p>{r.name} <span className="text-mute">{r.repo} · {plainName(`agent: ${r.agent}`)}</span></p>
           {r.pr?.url && /^https:\/\//.test(r.pr.url) && (
             <a href={r.pr.url} onClick={(e) => { e.preventDefault(); void openLink(r.pr!.url!); }} className="text-info underline">PR #{r.pr.number}</a>
           )}
           {r.attention && <p className="text-dim">{r.attention}</p>}
-          {postmortem && <Button onClick={() => openPostmortem(r.id)}>Why did this run go wrong?</Button>}
+          {postmortem && <Button className="-ml-3" onClick={() => openPostmortem(r.id)}>Why did this run go wrong?</Button>}
         </li>
       ))}
     </ul>
@@ -94,7 +101,7 @@ function DigestView({ digest, close, dismissed }: { digest: WeeklyDigest; close:
           <h3 className="font-medium">Tokens and cost this week</h3>
           {digest.usage.length ? (
             <table className="w-full text-left tabular-nums">
-              <caption className="sr-only">Weekly usage by repository and agent</caption>
+              <caption className="sr-only">Weekly usage by project and agent</caption>
               <thead className="text-[12px] text-mute"><tr>
                 <th className="font-medium">Group</th>
                 <th className="text-right font-medium">Tokens</th>
@@ -102,21 +109,21 @@ function DigestView({ digest, close, dismissed }: { digest: WeeklyDigest; close:
               </tr></thead>
               <tbody>{digest.usage.map((r) => (
                 <tr key={r.label} className="border-t border-line">
-                  <td className="py-1">{r.label}</td>
+                  <td className="py-1">{plainName(r.label)}</td>
                   <td className="text-right">{formatTokens(r.tokens)}</td>
                   <td className="text-right">{formatCost(r.cost)}</td>
                 </tr>
               ))}</tbody>
             </table>
           ) : <p className="text-mute">No usage this week.</p>}
-          <h3 className="font-medium">Longest-running workspaces</h3>
+          <h3 className="font-medium">Longest-running chats</h3>
           {digest.longest.length ? (
             <ul className="space-y-2">{digest.longest.map((r) => (
               <li key={r.id}>{r.name} <span className="text-mute">
-                {r.repo} / {Math.max(0, Math.floor((digest.generatedAt - r.createdAt) / 86_400_000))} days
+                {r.repo} · {plural(Math.max(0, Math.floor((digest.generatedAt - r.createdAt) / 86_400_000)), "day")}
               </span></li>
             ))}</ul>
-          ) : <p className="text-mute">No active workspaces.</p>}
+          ) : <p className="text-mute">No active chats.</p>}
         </div>
         {error && <ErrorState>{error}</ErrorState>}
         <div className="flex justify-end gap-2 border-t border-line px-5 py-3">

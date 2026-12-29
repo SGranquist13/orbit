@@ -102,10 +102,10 @@ export function Tooltip({ label, children }: { label: string; children: React.Re
 export function IconButton({ label, children, className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
   return <Tooltip label={label}><Button type="button" {...props} aria-label={label} className={cn("size-8 justify-center p-0", className)}>{children ?? <X className="size-4" />}</Button></Tooltip>;
 }
-export function Tabs<T extends string>({ value, options, counts, onChange }: { value: T; options: readonly T[]; counts?: Partial<Record<T, number>>; onChange: (next: T) => void }) {
+export function Tabs<T extends string>({ value, options, labels, counts, onChange }: { value: T; options: readonly T[]; labels?: Partial<Record<T, string>>; counts?: Partial<Record<T, number>>; onChange: (next: T) => void }) {
   return <div className="inline-flex gap-1 rounded-[10px] bg-panel p-1">{options.map(option =>
     <Button key={option} aria-pressed={value === option} className={value === option ? "bg-raised text-fg shadow-hard-sm" : ""} onClick={() => onChange(option)} aria-label={option}>
-      {option}{counts?.[option] != null && <span className="tabular-nums text-mute">{counts[option]}</span>}
+      {labels?.[option] ?? option}{counts?.[option] != null && <span className="tabular-nums text-mute">{counts[option]}</span>}
     </Button>)}</div>;
 }
 export function ListRow({ className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -182,16 +182,18 @@ export function PageTitle({ children, sub }: { children: React.ReactNode; sub?: 
 export function PageHeader({ title, note, tabs, children }: { title: React.ReactNode; note?: React.ReactNode; tabs?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2" data-tauri-drag-region>
-      <h1 className="shrink-0 text-[15px] font-semibold">{title}{note && <span className="ml-2 text-[12px] font-normal text-mute">{note}</span>}</h1>
+      <h1 className="min-w-0 truncate text-[15px] font-semibold">{title}{note && <span className="ml-2 text-[12px] font-normal text-mute">{note}</span>}</h1>
       {tabs}
-      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">{children}</div>
+      <div className="ml-auto flex min-w-0 grow flex-wrap items-center justify-end gap-2">{children}</div>
     </header>
   );
 }
 
-/** The column under it: 760px of content, centred in the space that is left, starting at the same height on every page. */
-export function PageColumn({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn("mx-auto w-full max-w-[808px] px-6 pb-10 pt-6", className)}>{children}</div>;
+/** The column under it: 760px of content, centred in the space that is left, starting at the same height on every page.
+ * With `scroll` it is also the pane that scrolls; the gutter on both sides keeps it centred either way. */
+export function PageColumn({ children, className, scroll }: { children: React.ReactNode; className?: string; scroll?: boolean }) {
+  const column = <div className={cn("mx-auto w-full max-w-[808px] px-6 pb-10 pt-6", className)}>{children}</div>;
+  return scroll ? <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]">{column}</div> : column;
 }
 
 export const agentLabel: Record<AgentKind, string> = { claude: "Claude", codex: "Codex" };

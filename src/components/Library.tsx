@@ -4,7 +4,7 @@ import { timeAgo } from "../lib/attention";
 import { api, type Workspace } from "../lib/ipc";
 import { libraryItems } from "../lib/library";
 import { useApp } from "../stores/app";
-import { agentLabel, Button, EmptyState, ErrorState, PageTitle, Skeleton } from "./ui";
+import { agentLabel, Button, EmptyState, ErrorState, PageColumn, PageTitle, Skeleton } from "./ui";
 
 export function Library() {
   const workspaces = useApp(s => s.workspaces);
@@ -25,7 +25,7 @@ export function Library() {
     api.listArchivedWorkspaces().then(items => {
       if (active) setArchived(items);
     }, e => {
-      if (active) setError("Could not load archived workspaces. " + String(e));
+      if (active) setError("Could not load archived chats. " + String(e));
     });
     return () => { active = false; };
   }, [attempt, workspaces.length]);
@@ -59,19 +59,19 @@ export function Library() {
     }
   }
 
-  return <section aria-label="Library" className="mx-auto flex min-h-0 w-full max-w-[808px] flex-1 flex-col px-6 pb-4 pt-6">
-    <div className="mb-5"><PageTitle sub="Chats that are done or archived. Archived ones can be brought back.">Finished work</PageTitle></div>
-    <label className="mb-3 flex shrink-0 items-center gap-2 rounded-[10px] bg-panel px-3">
+  return <PageColumn scroll><section aria-label="Library">
+    <div className="mb-6"><PageTitle sub="Chats that are done or archived. Archived ones can be brought back.">Finished work</PageTitle></div>
+    <label className="mb-3 flex items-center gap-2 rounded-[10px] bg-panel px-3 focus-within:outline-1 focus-within:outline-dim">
       <Search className="size-4 text-mute" />
       <input autoFocus aria-label="Search Library" placeholder="Find finished or archived work" type="search" value={query}
-        onChange={e => setQuery(e.target.value)} className="h-9 min-w-0 flex-1 bg-transparent text-[13px]" />
+        onChange={e => setQuery(e.target.value)} className="h-9 min-w-0 flex-1 bg-transparent text-[13px] outline-none focus-visible:!outline-none" />
       <span role="status" className="text-[12px] tabular-nums text-dim">{rows.length}</span>
     </label>
     {error && <ErrorState>{error} <Button onClick={() => retry(i => i + 1)}>Retry</Button></ErrorState>}
     {!archived && !error && <Skeleton label="Loading archives" />}
-    {!!archived && !rows.length && <EmptyState>{query ? "No matching workspaces." : "Finished and archived workspaces will appear here."}</EmptyState>}
-    <ul className="min-h-0 flex-1 overflow-y-auto">
-      {rows.map(({ ws, project, kind, at }) => <li key={ws.id} data-library-id={ws.id} className="flex items-center gap-3 rounded-xl px-3 py-3 hover:bg-panel focus-within:bg-panel">
+    {!!archived && !rows.length && <EmptyState>{query ? "No matching chats." : "Finished and archived chats will appear here."}</EmptyState>}
+    <ul>
+      {rows.map(({ ws, project, kind, at }) => <li key={ws.id} data-library-id={ws.id} className="flex items-center gap-3 rounded-xl px-4 py-3 hover:bg-panel focus-within:bg-panel">
         <div className="min-w-0 flex-1">
           <div className="break-words text-[13px] font-medium">{ws.name}</div>
           <p className="mt-1 break-all text-[12px] text-dim">{project} / {ws.branch} · {agentLabel[ws.agent]}</p>
@@ -79,9 +79,9 @@ export function Library() {
         <span className="text-[12px] text-dim">{kind} <time title={new Date(at).toLocaleString()}>{timeAgo(at)}</time></span>
         {kind === "Archived" ? ws.targetId
           ? <span className="max-w-36 text-[12px] text-dim">Remote restore unavailable</span>
-          : <Button className="bg-hover" aria-label={"Restore " + ws.name} disabled={!!restoring} onClick={() => void restore(ws)}>{restoring === ws.id ? "Restoring…" : "Restore"}</Button>
-          : <Button aria-label={"Open " + ws.name} onClick={() => useApp.getState().select(ws.id)}>Open</Button>}
+          : <Button variant="outline" aria-label={"Restore " + ws.name} disabled={!!restoring} onClick={() => void restore(ws)}>{restoring === ws.id ? "Restoring…" : "Restore"}</Button>
+          : <Button variant="outline" aria-label={"Open " + ws.name} onClick={() => useApp.getState().select(ws.id)}>Open</Button>}
       </li>)}
     </ul>
-  </section>;
+  </section></PageColumn>;
 }

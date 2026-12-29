@@ -15,7 +15,7 @@ import { ApprovalCard } from "./ApprovalCard";
 import { useToolbox, waitingRun } from "../stores/toolbox";
 import { Conflicts } from "./Conflicts";
 import { conflictsSoon } from "../lib/forecast";
-import { AgentIcon, Button, PageTitle, Popover, StatusDot, WorkingMark, agentLabel, cn } from "./ui";
+import { AgentIcon, Button, PageColumn, PageHeader, PageTitle, Popover, StatusDot, Tabs, WorkingMark, agentLabel, cn } from "./ui";
 
 type Tab = "needs" | "all" | "library";
 /** Plain "it finished" needs no decision, so it is a quiet row under the cards. */
@@ -233,20 +233,12 @@ export function Inbox() {
   const cards = rows.filter((r) => rank(r.reason) === 0);
   const finished = rows.filter((r) => rank(r.reason) === 1);
   const rest = rows.filter((r) => rank(r.reason) === 2);
-  const headerButton = (label: string, name: string, to: Tab) => (
-    <Button aria-label={name} onClick={() => setTab(to)}>{label}</Button>
-  );
-
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-bg">
-      <header className="flex h-14 shrink-0 items-center gap-1 px-5" data-tauri-drag-region>
-        <h1 className="mr-auto text-[15px] font-semibold">Inbox</h1>
-        {tab !== "needs" && headerButton("Needs you", "Needs you", "needs")}
-        {tab !== "all" && headerButton("All chats", "All chats", "all")}
-        {tab !== "library" && headerButton("Show finished work", "Library", "library")}
-      </header>
-      {tab === "library" ? <Library /> : <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[808px] px-6 pb-8 pt-6">
+      <PageHeader title="Inbox" tabs={<Tabs value={tab === "needs" ? "Needs you" : tab === "all" ? "All chats" : "Library"}
+        options={["Needs you", "All chats", "Library"] as const} labels={{ Library: "Finished" }}
+        onChange={next => setTab(next === "Needs you" ? "needs" : next === "All chats" ? "all" : "library")} />} />
+      {tab === "library" ? <Library /> : <PageColumn scroll>
           <PageTitle sub={working ? `${working === 1 ? "1 agent is" : `${working} agents are`} still working.` : "Agents that finish, fail or ask something show up here."}>
             {waitingOnYou === 0 ? "Nothing needs you" : waitingOnYou === 1 ? "1 thing needs you" : `${waitingOnYou} things need you`}
           </PageTitle>
@@ -277,8 +269,7 @@ export function Inbox() {
             <ul>{rest.map(item)}</ul>
           </section>}
           <DigestInboxItem />
-        </div>
-      </div>}
+      </PageColumn>}
     </div>
   );
 }

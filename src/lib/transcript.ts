@@ -185,7 +185,7 @@ export function formatTokens(n: number): string {
 }
 
 export function formatCost(usd: number): string {
-  return usd < 0.1 ? `$${usd.toFixed(3)}` : `$${usd.toFixed(2)}`;
+  return usd > 0 && usd < 0.1 ? `$${usd.toFixed(3)}` : `$${usd.toFixed(2)}`;
 }
 
 /** One-line summary of a tool call's input, e.g. the command or file it touched. */
