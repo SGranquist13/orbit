@@ -8,7 +8,6 @@ import { Button } from "../ui";
 import { Dot, Row, Toggle, save, useSettings } from "./controls";
 import { useEnvironment } from "./env";
 import { Updates } from "./Updates";
-import { useApp } from "../../stores/app";
 
 export function GitHub() {
   const s = useSettings();
