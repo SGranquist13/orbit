@@ -217,6 +217,9 @@ pub struct SessionConfig {
     pub own_mcp_only: bool,
     /// Read-only role: Claude may edit only scratch files; Codex uses a read-only sandbox.
     pub readonly: bool,
+    /// One plan-only message (with `readonly`): no tool that edits files or runs commands, and no
+    /// MCP servers, so allow rules in the user's own settings cannot let a change through.
+    pub plan_only: bool,
     /// Claude permission mode for non-readonly sessions (`bypassPermissions` | `acceptEdits`).
     pub permission_mode: String,
     /// Codex sandbox for non-readonly sessions (`danger-full-access` | `workspace-write`).
@@ -251,6 +254,8 @@ pub struct SessionHandle {
     pub capped: bool,
     /// Started without the user's own connectors (`SessionConfig::own_mcp_only`).
     pub own_mcp_only: bool,
+    /// Started for one plan-only message (`SessionConfig::plan_only`).
+    pub plan_only: bool,
     tx: mpsc::UnboundedSender<Command>,
     /// Distinguishes successive sessions of one workspace, so a late exit from an old process
     /// can't evict the session that replaced it.
@@ -268,8 +273,10 @@ impl SessionHandle {
     /// Whether the next message can go to this session. A toolbox run's session has no connected apps,
     /// so the chat gets a new one (resuming the conversation) once the run lets go. A turn still going
     /// keeps the session it has.
-    pub fn fits(&self, capped: bool, own_mcp_only: bool, running: bool) -> bool {
-        self.capped == capped && (self.own_mcp_only == own_mcp_only || running)
+    pub fn fits(&self, capped: bool, own_mcp_only: bool, running: bool, plan_only: bool) -> bool {
+        // A message into a running plan-only turn stays read-only, so it may go there. The other
+        // way round would let a plan-only message reach an agent that can edit.
+        self.capped == capped && (self.own_mcp_only == own_mcp_only || running) && (self.plan_only == plan_only || (running && self.plan_only))
     }
 
     /// Returns false if the session task has already exited.
@@ -290,7 +297,7 @@ pub fn spawn(cfg: SessionConfig, generation: u64, sink: EventSink) -> anyhow::Re
         AgentKind::Claude => claude::spawn(cfg, sink, rx)?,
         AgentKind::Codex => codex::spawn(cfg, sink, rx)?,
     }
-    Ok(SessionHandle { tx, generation, capped: false, own_mcp_only: false })
+    Ok(SessionHandle { tx, generation, capped: false, own_mcp_only: false, plan_only: false })
 }
 
 /// Runs a session's task. If it fails with an internal error the session counts as exited, so its turn
@@ -334,12 +341,16 @@ mod tests {
 
     #[test]
     fn a_session_without_connected_apps_is_not_reused_once_the_run_lets_go() {
-        let handle = |own_mcp_only| SessionHandle { tx: mpsc::unbounded_channel().0, generation: 0, capped: false, own_mcp_only };
+        let handle = |own_mcp_only| SessionHandle { tx: mpsc::unbounded_channel().0, generation: 0, capped: false, own_mcp_only, plan_only: false };
         let (run, chat) = (handle(true), handle(false));
-        assert!(run.fits(false, true, false) && chat.fits(false, false, false));
-        assert!(!run.fits(false, false, false), "the user's own chat gets its connected apps back");
-        assert!(!chat.fits(false, true, false));
-        assert!(run.fits(false, false, true), "a message into a running turn goes to it");
-        assert!(!chat.fits(true, false, true), "an access change never reuses");
+        assert!(run.fits(false, true, false, false) && chat.fits(false, false, false, false));
+        assert!(!run.fits(false, false, false, false), "the user's own chat gets its connected apps back");
+        assert!(!chat.fits(false, true, false, false));
+        assert!(run.fits(false, false, true, false), "a message into a running turn goes to it");
+        assert!(!chat.fits(true, false, true, false), "an access change never reuses");
+        assert!(!chat.fits(false, false, true, true), "a plan-only message never joins a turn that can edit");
+        let plan = SessionHandle { plan_only: true, ..handle(false) };
+        assert!(plan.fits(false, false, true, false), "steering a plan-only turn keeps it read-only");
+        assert!(!plan.fits(false, false, false, false), "the next message gets its usual access back");
     }
 }

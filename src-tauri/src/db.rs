@@ -1689,6 +1689,28 @@ impl Db {
         Ok(None)
     }
 
+    /// What the user typed themselves in this project's chats, newest first, without repeats.
+    pub fn recent_prompts(&self, repo_id: &str, limit: usize) -> anyhow::Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT e.payload FROM events e JOIN workspaces w ON w.id = e.workspace_id \
+             WHERE w.repo_id = ?1 AND e.rewound = 0 AND e.payload LIKE '{\"type\":\"userMessage\"%' ORDER BY e.seq DESC LIMIT 1000",
+        )?;
+        let mut rows = stmt.query([repo_id])?;
+        let mut out: Vec<String> = Vec::new();
+        while let Some(row) = rows.next()? {
+            let payload: String = row.get(0)?;
+            // Messages sent by Orbit, Slack or a skill carry a mark; only plain ones are the user's words.
+            if let Ok(AgentEvent::UserMessage { text, origin: None, skill: None, .. }) = serde_json::from_str(&payload) {
+                let text = text.trim();
+                if !text.is_empty() && text.chars().count() <= 4000 && !out.iter().any(|t| t == text) {
+                    out.push(text.to_string());
+                    if out.len() == limit { break; }
+                }
+            }
+        }
+        Ok(out)
+    }
+
     pub fn events(&self, workspace_id: &str) -> anyhow::Result<Vec<StoredEvent>> {
         let mut stmt = self
             .conn
@@ -1787,6 +1809,27 @@ mod tests {
         conn.execute("UPDATE routines SET enabled = 1 WHERE id = 'owned'", []).unwrap();
         migrate(&conn).unwrap();
         assert!(row("owned").0);
+    }
+
+    #[test]
+    fn recent_prompts_are_the_users_own_words_in_this_project() {
+        let db = Db::memory();
+        for id in ["r", "other"] {
+            db.insert_repo(&Repo { id: id.into(), name: id.into(), path: format!("/{id}"), base_branch: "main".into(), trusted: true }).unwrap();
+            db.insert_workspace(&Workspace { id: format!("w-{id}"), repo_id: id.into(), ..Default::default() }).unwrap();
+        }
+        let said = |ws: &str, text: &str, origin: Option<&str>, skill: Option<&str>| {
+            let ev = AgentEvent::UserMessage { text: text.into(), origin: origin.map(Into::into), skill: skill.map(Into::into), images: vec![], files: vec![] };
+            db.append_event(ws, &ev).unwrap();
+        };
+        said("w-r", "first", None, None);
+        said("w-r", "from slack", Some("slack"), None);
+        said("w-r", "args", None, Some("shipkit:ship"));
+        said("w-r", "second", None, None);
+        said("w-r", " first ", None, None);
+        said("w-other", "elsewhere", None, None);
+        assert_eq!(db.recent_prompts("r", 10).unwrap(), ["first", "second"]);
+        assert_eq!(db.recent_prompts("r", 1).unwrap(), ["first"]);
     }
 
     #[test]

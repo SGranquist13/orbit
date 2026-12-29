@@ -7,6 +7,7 @@ mod approvals;
 mod checks;
 mod turn_checks;
 mod goals;
+mod improve;
 mod code;
 mod db;
 mod diagnostics;
@@ -498,7 +499,7 @@ fn automation_defaults_to_limited_access_and_quotes_external_data() {
     }
 }
 
-fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: bool) -> anyhow::Result<SessionHandle> {
+fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: bool, plan_only: bool) -> anyhow::Result<SessionHandle> {
     state.db().require_access()?;
     state.db().require_trusted_repo(&ws.repo_id, "starting an agent")?;
     let mut settings = state.settings();
@@ -507,7 +508,7 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: 
     {
         let mut sessions = state.sessions_lock();
         if let Some(h) = sessions.get(&ws.id) {
-            if h.fits(capped, own_mcp_only, ws.status == "running") { return Ok(h.clone()); }
+            if h.fits(capped, own_mcp_only, ws.status == "running", plan_only) { return Ok(h.clone()); }
             anyhow::ensure!(ws.status != "running", "Wait for this turn to finish before switching access");
             h.send(Command::Shutdown);
             sessions.remove(&ws.id);
@@ -551,7 +552,7 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: 
         AgentKind::Codex => vec![],
     };
     let profile = resolve_profile(state, ws);
-    let readonly = profile.as_ref().is_some_and(|p| p.readonly);
+    let readonly = plan_only || profile.as_ref().is_some_and(|p| p.readonly);
     let mut add_dirs = add_dirs;
     // Attached files live here; always granted so the agent can Read them (also for read-only roles).
     if kind == AgentKind::Claude {
@@ -579,6 +580,7 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: 
         instructions: Some(workspace_context(ws, &repo, &attachments, profile.as_ref(), readonly, &memory)),
         own_mcp_only,
         readonly,
+        plan_only,
         permission_mode: settings.claude_permission_mode,
         sandbox: settings.codex_sandbox,
         local_url: Some(settings_local_ollama_url),
@@ -602,6 +604,10 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: 
     }
     // Written last, after anything that can refuse the session. The event sink owns the file, so it
     // goes when the session exits, or when the sink is dropped because the spawn failed.
+    // A plan-only message gets no MCP servers: any of them might change something.
+    if plan_only {
+        cfg.mcp_servers.clear();
+    }
     let config_file = match kind {
         AgentKind::Claude => mcp::write_claude_config(&state.home, &ws.id, &cfg.mcp_servers)?,
         AgentKind::Codex => None,
@@ -663,6 +669,7 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: 
     .inspect_err(|_| diagnostics::note(&state.home, "agent session failed to start"))?;
     handle.capped = capped;
     handle.own_mcp_only = own_mcp_only;
+    handle.plan_only = plan_only;
     state.sessions_lock().insert(ws.id.clone(), handle.clone());
     Ok(handle)
 }
@@ -1285,7 +1292,7 @@ fn send(app: &AppHandle, state: &AppState, id: &str, display: String, skill: Opt
 fn send_with_images(app: &AppHandle, state: &AppState, id: &str, display: String, skill: Option<String>, payload: String, images: Vec<ImageRef>, files: Vec<FileRef>) -> anyhow::Result<()> {
     let result = {
         let _operation = rewind::operation_lock(id);
-        send_with_images_inner(app, state, id, display, skill, payload, images, files, None)
+        send_with_images_inner(app, state, id, display, skill, payload, images, files, None, false)
     };
     if let Err(e) = &result {
         report_send_failure(app, state, id, e);
@@ -1294,7 +1301,7 @@ fn send_with_images(app: &AppHandle, state: &AppState, id: &str, display: String
 }
 
 #[allow(clippy::too_many_arguments)]
-fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: String, skill: Option<String>, payload: String, images: Vec<ImageRef>, files: Vec<FileRef>, origin: Option<String>) -> anyhow::Result<()> {
+fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: String, skill: Option<String>, payload: String, images: Vec<ImageRef>, files: Vec<FileRef>, origin: Option<String>, plan_only: bool) -> anyhow::Result<()> {
     state.db().require_access()?;
     toolbox::admit(id)?;
     if skill.is_none() { toolbox::refuse_command(&display)?; }
@@ -1305,11 +1312,15 @@ fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: 
     let ws = state.db().workspace(id)?;
     // Refused before the message is recorded, and before a setup wait.
     state.db().require_trusted_repo(&ws.repo_id, "sending to the agent")?;
+    if plan_only && ws.status == "running" && !state.sessions_lock().get(id).is_some_and(|h| h.plan_only) {
+        anyhow::bail!("Plan first needs the current turn to finish");
+    }
     let split_or_goal = matches!(skill.as_deref(), Some(orchestrator::ORBIT_SKILL | goals::ORBIT_SKILL));
     let payload = if origin.as_deref() == Some("slack") { external_data("Slack", &payload) } else { payload };
     on_agent_event(app, state, id, AgentEvent::UserMessage { text: display, skill, images: images.clone(), files: files.clone(), origin });
     // Attached files are read by the agent with its own tools, so it gets their paths.
     let payload = format!("{payload}{}", images::files_block(&files));
+    let payload = if plan_only { format!("{PLAN_ONLY_NOTE}{payload}") } else { payload };
     // Pending role hand-over note from a profile switch goes to the agent, not the transcript.
     let note = state.notices_lock().remove(id);
     let rewind_note = state.db().setting(&format!("rewind_note:{id}"))?.unwrap_or_default();
@@ -1343,19 +1354,19 @@ fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: 
                     return;
                 }
             }
-            if let Err(e) = deliver_message(&app, &state, &ws, format!("{note}{payload}"), images, automated) {
+            if let Err(e) = deliver_message(&app, &state, &ws, format!("{note}{payload}"), images, automated, plan_only) {
                 report_send_failure(&app, &state, &ws.id, &e);
             }
         });
         return Ok(());
     }
-    deliver_message(app, state, &ws, payload, images, automated)
+    deliver_message(app, state, &ws, payload, images, automated, plan_only)
 }
 
 fn send_slack(app: &AppHandle, state: &AppState, id: &str, text: String) -> anyhow::Result<()> {
     let result = {
         let _operation = rewind::operation_lock(id);
-        send_with_images_inner(app, state, id, text.clone(), None, text, vec![], vec![], Some("slack".into()))
+        send_with_images_inner(app, state, id, text.clone(), None, text, vec![], vec![], Some("slack".into()), false)
     };
     if let Err(e) = &result {
         report_send_failure(app, state, id, e);
@@ -1375,7 +1386,7 @@ fn report_send_failure(app: &AppHandle, state: &AppState, id: &str, e: &anyhow::
 fn send_mcp(app: &AppHandle, state: &AppState, id: &str, text: String) -> anyhow::Result<()> {
     let result = {
         let _operation = rewind::operation_lock(id);
-        send_with_images_inner(app, state, id, text.clone(), None, text, vec![], vec![], Some("mcp".into()))
+        send_with_images_inner(app, state, id, text.clone(), None, text, vec![], vec![], Some("mcp".into()), false)
     };
     if let Err(e) = &result {
         report_send_failure(app, state, id, e);
@@ -1400,7 +1411,7 @@ fn fail_spec_match(spec: &str, ws_name: &str) -> Option<String> {
     (!needle.is_empty() && !message.is_empty() && ws_name.to_lowercase().contains(&needle.to_lowercase())).then(|| message.to_string())
 }
 
-fn deliver_message(app: &AppHandle, state: &AppState, ws: &Workspace, payload: String, images: Vec<ImageRef>, automated: bool) -> anyhow::Result<()> {
+fn deliver_message(app: &AppHandle, state: &AppState, ws: &Workspace, payload: String, images: Vec<ImageRef>, automated: bool, plan_only: bool) -> anyhow::Result<()> {
     let id = &ws.id;
     // The turn "runs" and then ends as an error from the agent's side, the way a real usage-limit error arrives
     // (asynchronously, after the send succeeded), so callers' failure handling sees the same sequence.
@@ -1415,11 +1426,11 @@ fn deliver_message(app: &AppHandle, state: &AppState, ws: &Workspace, payload: S
         return Ok(());
     }
     // Callers report a failure here (binary missing, bad cwd) with `report_send_failure`.
-    let handle = ensure_session(app, state, ws, automated)?;
+    let handle = ensure_session(app, state, ws, automated, plan_only)?;
     if !handle.send(Command::User { text: payload.clone(), images: images.clone() }) {
         // Session died between lookup and send: drop it and retry once with a fresh process.
         state.sessions_lock().remove(id);
-        if !ensure_session(app, state, ws, automated)?.send(Command::User { text: payload, images }) {
+        if !ensure_session(app, state, ws, automated, plan_only)?.send(Command::User { text: payload, images }) {
             anyhow::bail!("The agent stopped before it got your message. Send it again.");
         }
     }
@@ -1448,9 +1459,12 @@ fn record_delivery(app: &AppHandle, state: &AppState, ws: &Workspace) {
     }
 }
 
+/// Goes to the agent ahead of a plan-only message. The session is read-only as well; this says why.
+const PLAN_ONLY_NOTE: &str = "[Orbit: plan first. For this message only you have read-only access: do not try to create, edit or delete files or run commands. Reply with a plan and stop.]\n\n";
+
 /// Async so agent processes are spawned inside the Tokio runtime.
 #[tauri::command]
-async fn send_message(app: AppHandle, state: State<'_, AppState>, id: String, text: String, images: Option<Vec<ImageRef>>, files: Option<Vec<FileRef>>) -> CmdResult<()> {
+async fn send_message(app: AppHandle, state: State<'_, AppState>, id: String, text: String, images: Option<Vec<ImageRef>>, files: Option<Vec<FileRef>>, plan_only: Option<bool>) -> CmdResult<()> {
     let files: Vec<FileRef> = files.unwrap_or_default();
     if !files.is_empty() {
         images::check_file_paths(&state.home, &files)?;
@@ -1459,7 +1473,17 @@ async fn send_message(app: AppHandle, state: State<'_, AppState>, id: String, te
     if !images.is_empty() {
         images::check_send_paths(&state.home, &images)?;
     }
-    send_with_images(&app, &state, &id, text.clone(), None, text, images, files).map_err(err)
+    if plan_only != Some(true) {
+        return send_with_images(&app, &state, &id, text.clone(), None, text, images, files).map_err(err);
+    }
+    let result = {
+        let _operation = rewind::operation_lock(&id);
+        send_with_images_inner(&app, &state, &id, text.clone(), None, text, images, files, None, true)
+    };
+    if let Err(e) = &result {
+        report_send_failure(&app, &state, &id, e);
+    }
+    result.map_err(err)
 }
 
 /// Stores a pasted/dropped image (base64, no `data:` prefix) for this workspace.
@@ -1697,10 +1721,10 @@ async fn compact_session(app: AppHandle, state: State<'_, AppState>, id: String)
     state.db().require_trusted_repo(&ws.repo_id, "compacting the session").map_err(err)?;
     toolbox::admit(&id).map_err(err)?;
     on_agent_event(&app, &state, &id, AgentEvent::UserMessage { text: "/compact".into(), skill: None, images: vec![], files: vec![], origin: None });
-    let handle = ensure_session(&app, &state, &ws, false).map_err(err)?;
+    let handle = ensure_session(&app, &state, &ws, false, false).map_err(err)?;
     if !handle.send(Command::Compact) {
         state.sessions_lock().remove(&id);
-        ensure_session(&app, &state, &ws, false).map_err(err)?.send(Command::Compact);
+        ensure_session(&app, &state, &ws, false, false).map_err(err)?.send(Command::Compact);
     }
     // Claude runs `/compact` as a turn (status follows its events); Codex's compaction has no
     // turn/started, so only mark Claude as running.
@@ -2482,6 +2506,8 @@ pub fn run() {
             list_workspaces,
             create_workspace,
             send_message,
+            improve::improve_prompt,
+            improve::recent_prompts,
             save_image,
             save_file,
             read_image,

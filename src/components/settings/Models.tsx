@@ -10,7 +10,7 @@ import { useApp } from "../../stores/app";
 /** Small instruct model that returned valid JSON in our tests, ~2 GB. */
 const SUGGESTED_MODEL = "llama3.2:3b";
 
-type TaskField = "modelPostmortem" | "modelDigest" | "modelPairReview" | "modelOrchestratePlan" | "modelGoalJudge" | "modelStackPlan" | "modelReleaseNotes" | "modelHandoffBrief" | "modelMemorySuggest" | "modelSuggestions" | "modelWorkspaceName" | "modelCommitMessage" | "modelRoutineSummary" | "modelPrDescription" | "modelTurnReport" | "modelVoiceTidy";
+type TaskField = "modelPostmortem" | "modelDigest" | "modelPairReview" | "modelOrchestratePlan" | "modelGoalJudge" | "modelStackPlan" | "modelReleaseNotes" | "modelHandoffBrief" | "modelMemorySuggest" | "modelSuggestions" | "modelWorkspaceName" | "modelImprovePrompt" | "modelCommitMessage" | "modelRoutineSummary" | "modelPrDescription" | "modelTurnReport" | "modelVoiceTidy";
 
 const TASKS: { field: TaskField; label: string; description: string; optional: boolean }[] = [
   { field: "modelOrchestratePlan", label: "Orchestrator plans", description: "Splits one request into independent parts for Claude and Codex, with dependencies and acceptance checks.", optional: false },
@@ -24,6 +24,7 @@ const TASKS: { field: TaskField; label: string; description: string; optional: b
   { field: "modelMemorySuggest", label: "Memory suggestions", description: "Durable notes proposed after substantial agent turns.", optional: true },
   { field: "modelSuggestions", label: "Inbox suggestions", description: "Next-prompt ideas on each inbox item.", optional: true },
   { field: "modelWorkspaceName", label: "Workspace names", description: "A short name from your first prompt. Off keeps the first line of the prompt.", optional: true },
+  { field: "modelImprovePrompt", label: "Improve a prompt", description: "The wand in the prompt box, which rewrites your draft when you press it.", optional: true },
   { field: "modelCommitMessage", label: "Commit messages", description: "Save-point messages, when Settings > Git > Save-point messages is Written by a model.", optional: false },
   { field: "modelRoutineSummary", label: "Routine summaries", description: "The one-line summary of each routine run, and whether it had nothing to do.", optional: false },
   { field: "modelPrDescription", label: "PR description drafts", description: "Only used with a local model: on Ship, Orbit drafts the PR title and body from the diff and hands it to the agent as a starting point. At Default the agent writes the PR itself.", optional: false },
@@ -186,7 +187,7 @@ export function Models() {
   const useLocalForAll = () => {
     if (!defaultLocal) return;
     const value = `local:${defaultLocal}`;
-    void save({ localDefaultModel: defaultLocal, modelPairReview: value, modelSuggestions: value, modelWorkspaceName: value, modelCommitMessage: value, modelRoutineSummary: value, modelPrDescription: value, modelTurnReport: value, modelVoiceTidy: value, modelMemorySuggest: value, modelHandoffBrief: value });
+    void save({ localDefaultModel: defaultLocal, modelPairReview: value, modelSuggestions: value, modelWorkspaceName: value, modelImprovePrompt: value, modelCommitMessage: value, modelRoutineSummary: value, modelPrDescription: value, modelTurnReport: value, modelVoiceTidy: value, modelMemorySuggest: value, modelHandoffBrief: value });
   };
 
   return (

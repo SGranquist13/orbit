@@ -33,6 +33,9 @@ const SESSION_TOOLS: &str = "Task,Bash,PowerShell,Edit,Write,Read,Glob,Grep,Note
 /// change anything outside the worktree, so they never need asking.
 const APPROVAL_ALLOW: &str = "Read,Grep,Glob,LS,WebSearch,WebFetch,TodoWrite,Task,TaskCreate,TaskUpdate,TaskList,TaskGet,TaskStop,Skill,ToolSearch";
 
+/// The only tools a plan-only message gets.
+const PLAN_TOOLS: &str = "Task,Read,Glob,Grep,WebFetch,WebSearch,ToolSearch,TaskStop,TaskCreate,TaskUpdate,TaskList,TaskGet";
+
 /// Must match the fixed home-relative permission rule, even when ORBIT_HOME is customized.
 pub fn scratch_dir() -> anyhow::Result<std::path::PathBuf> {
     let home = dirs::home_dir().ok_or_else(|| anyhow::anyhow!("could not find your home folder for Claude scratch files"))?;
@@ -49,7 +52,7 @@ pub fn args(cfg: &SessionConfig) -> Vec<String> {
         "--verbose",
         "--include-partial-messages",
         "--tools",
-        SESSION_TOOLS,
+        if cfg.plan_only { PLAN_TOOLS } else { SESSION_TOOLS },
         "--permission-mode",
         if cfg.readonly || cfg.approvals.is_some() { "default" } else { cfg.permission_mode.as_str() },
     ]
@@ -59,7 +62,7 @@ pub fn args(cfg: &SessionConfig) -> Vec<String> {
     if let Some(path) = &cfg.mcp_config {
         a.extend(["--mcp-config".into(), path.display().to_string()]);
     }
-    if cfg.own_mcp_only {
+    if cfg.own_mcp_only || cfg.plan_only {
         a.push("--strict-mcp-config".into());
     }
     if let Some(model) = &cfg.model {
@@ -624,7 +627,7 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
     for (k, v) in local_env(&cfg) {
         cmd.env(k, v);
     }
-    if cfg.own_mcp_only {
+    if cfg.own_mcp_only || cfg.plan_only {
         cmd.env(crate::simplify::NO_CONNECTORS.0, crate::simplify::NO_CONNECTORS.1);
     }
     let (mut child, tree) = process::spawn_tree(&mut cmd)?;
@@ -1079,7 +1082,7 @@ mod tests {
             add_dirs: vec![],
             instructions: None,
             own_mcp_only: false,
-            readonly: false,
+            readonly: false, plan_only: false,
             permission_mode: "bypassPermissions".into(),
             sandbox: "danger-full-access".into(),
             mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None,
@@ -1117,7 +1120,7 @@ mod tests {
         let png = dir.join("red.png");
         std::fs::write(&png, base64::engine::general_purpose::STANDARD.decode(crate::images::RED_PNG_B64).unwrap()).unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let cfg = SessionConfig { kind: super::super::AgentKind::Claude, cwd: dir, model: Some("haiku".into()), resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, own_mcp_only: false, readonly: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None };
+        let cfg = SessionConfig { kind: super::super::AgentKind::Claude, cwd: dir, model: Some("haiku".into()), resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, own_mcp_only: false, readonly: false, plan_only: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None };
         let handle = super::super::spawn(cfg, 0, std::sync::Arc::new(move |ev| { let _ = tx.send(ev); })).unwrap();
         handle.send(Command::User {
             text: "What colour is this image? One word.".into(),
@@ -1237,7 +1240,7 @@ mod tests {
             add_dirs: vec!["/code/shared-ui".into()],
             instructions: Some("ctx".into()),
             own_mcp_only: false,
-            readonly: false,
+            readonly: false, plan_only: false,
             permission_mode: "bypassPermissions".into(),
             sandbox: "danger-full-access".into(),
             mcp_servers: vec![], mcp_config: Some("/mcp/workspace.json".into()), local_url: None, transport: Default::default(), approvals: None,
@@ -1294,6 +1297,17 @@ mod tests {
         without.drain(at..at + 4);
         let default_mode = SessionConfig { permission_mode: "default".into(), ..base_cfg() };
         assert_eq!(without, args(&default_mode));
+    }
+
+    #[test]
+    fn a_plan_only_message_has_no_tool_that_can_change_anything() {
+        let a = args(&SessionConfig { readonly: true, plan_only: true, ..base_cfg() });
+        let tools = &a[a.iter().position(|x| x == "--tools").unwrap() + 1];
+        for tool in ["Edit", "Write", "NotebookEdit", "Bash", "PowerShell", "Skill"] {
+            assert!(!tools.split(',').any(|t| t == tool), "{tool} in {tools}");
+        }
+        assert!(a.windows(2).any(|p| p == ["--permission-mode", "default"]));
+        assert!(a.iter().any(|x| x == "--strict-mcp-config"));
     }
 
     #[test]
@@ -1366,7 +1380,7 @@ mod tests {
             add_dirs: vec!["/code/shared-ui".into(), "/code/api".into()],
             instructions: Some("ctx".into()),
             own_mcp_only: false,
-            readonly: false,
+            readonly: false, plan_only: false,
             permission_mode: "bypassPermissions".into(),
             sandbox: "danger-full-access".into(),
             mcp_servers: vec![], mcp_config: Some("/mcp/workspace.json".into()), local_url: None, transport: Default::default(), approvals: None,

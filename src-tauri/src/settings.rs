@@ -133,6 +133,7 @@ pub struct Settings {
     pub local_default_model: String,
     pub model_suggestions: String,
     pub model_workspace_name: String,
+    pub model_improve_prompt: String,
     pub model_commit_message: String,
     pub model_routine_summary: String,
     pub model_pr_description: String,
@@ -292,6 +293,7 @@ impl Default for Settings {
             model_suggestions: "default".into(),
             // Names were never model-generated before, so this stays off until the user opts in.
             model_workspace_name: "off".into(),
+            model_improve_prompt: "default".into(),
             model_commit_message: "default".into(),
             model_routine_summary: "default".into(),
             model_pr_description: "default".into(),
@@ -505,6 +507,7 @@ impl Settings {
         // Suggestions, workspace names and voice tidy are optional; required tasks fall back to Claude.
         check_task_model("modelSuggestions", &self.model_suggestions, true)?;
         check_task_model("modelWorkspaceName", &self.model_workspace_name, true)?;
+        check_task_model("modelImprovePrompt", &self.model_improve_prompt, true)?;
         check_task_model("modelCommitMessage", &self.model_commit_message, false)?;
         check_task_model("modelRoutineSummary", &self.model_routine_summary, false)?;
         check_task_model("modelPrDescription", &self.model_pr_description, false)?;

@@ -15,7 +15,7 @@ fn untrusted() -> Rig {
 #[tokio::test(flavor = "multi_thread")]
 async fn ensure_session() {
     let rig = untrusted();
-    refused(crate::ensure_session(&rig.handle(), &rig.state, &rig.workspace(), false), "starting an agent");
+    refused(crate::ensure_session(&rig.handle(), &rig.state, &rig.workspace(), false, false), "starting an agent");
     rig.assert_nothing_ran();
 }
 
@@ -209,6 +209,6 @@ async fn trusting_the_project_opens_the_gates() {
     }
     let rig = untrusted();
     rig.state.db().set_repo_trusted("r", true).unwrap();
-    crate::ensure_session(&rig.handle(), &rig.state, &rig.workspace(), false).unwrap();
+    crate::ensure_session(&rig.handle(), &rig.state, &rig.workspace(), false, false).unwrap();
     rig.close().await;
 }

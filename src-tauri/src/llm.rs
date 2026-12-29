@@ -1,5 +1,5 @@
 //! Utility model calls: the short, structured, behind-the-scenes prompts around the coding agents
-//! (inbox suggestions, workspace names, commit messages, routine summaries, PR drafts).
+//! (inbox suggestions, workspace names, prompt rewrites, commit messages, routine summaries, PR drafts).
 //! Every one goes through [`complete_json`], so each task can be pointed at Claude (the default),
 //! a local Ollama model, or any OpenAI-compatible server (LM Studio, llama.cpp, vLLM) in Settings.
 //! Never call `claude -p` directly for utility work. Coding turns do not come through here.
@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 pub enum Task {
     Suggestions,
     WorkspaceName,
+    ImprovePrompt,
     CommitMessage,
     RoutineSummary,
     PrDescription,
@@ -38,7 +39,7 @@ pub enum Task {
 impl Task {
     /// Optional tasks are simply skipped when their backend fails; required ones fall back to Claude.
     pub fn optional(self) -> bool {
-        matches!(self, Task::Postmortem | Task::Digest | Task::PairReview | Task::ReleaseNotes | Task::Suggestions | Task::WorkspaceName | Task::VoiceTidy | Task::MemorySuggest | Task::GoalJudge)
+        matches!(self, Task::Postmortem | Task::Digest | Task::PairReview | Task::ReleaseNotes | Task::Suggestions | Task::WorkspaceName | Task::ImprovePrompt | Task::VoiceTidy | Task::MemorySuggest | Task::GoalJudge)
     }
 
     /// The task's setting: "default" | "off" | "local:<model>".
@@ -48,6 +49,7 @@ impl Task {
             Task::Digest => &s.model_digest,
             Task::Suggestions => &s.model_suggestions,
             Task::WorkspaceName => &s.model_workspace_name,
+            Task::ImprovePrompt => &s.model_improve_prompt,
             Task::CommitMessage => &s.model_commit_message,
             Task::RoutineSummary => &s.model_routine_summary,
             Task::PrDescription => &s.model_pr_description,
@@ -133,6 +135,7 @@ pub fn last_errors() -> HashMap<String, String> {
 /// - `CommitMessage`: `{"subject": string, "body": string}`; required, so `Ok(Some(_))` always (or `Err`).
 /// - `RoutineSummary`: `{"summary": string, "nothingToDo": boolean}`; required.
 /// - `TurnReport`: `{"summary": string, "needsYou": boolean, "question"?: string}`; required (`report.rs`, used by `slack`).
+/// - `ImprovePrompt`: `{"text": string}`; optional (`improve`).
 /// - `ReleaseNotes`: `{"notes": string}`; optional, off by default (`release::release_polish`).
 /// - `PrDescription`: `{"title": string, "body": string}`; required. Only called when this task is
 ///   set to a local model (see `trunk::pr_draft_enabled`).

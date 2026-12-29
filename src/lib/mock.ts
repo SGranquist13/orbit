@@ -635,6 +635,7 @@ let settings: Settings = {
   localDefaultModel: "",
   modelSuggestions: "default",
   modelWorkspaceName: "off",
+  modelImprovePrompt: "default",
   modelCommitMessage: "default",
   modelRoutineSummary: "default",
   modelPrDescription: "default",
@@ -1094,6 +1095,12 @@ function mockGoalRun(g: Goal) {
   }, 1000));
 }
 
+const recentPrompts = [
+  "Fix the failing login test and explain the cause",
+  "Write tests for the settings migration",
+  "Review my changes for anything risky before I ship",
+  "Explain how the session restart works",
+];
 const mockOrchestrator = createOrchestratorMock(workspaces, () => settings, (id, event) => emitAgentEvent(id, event), (name, payload) => { void emit(name, payload); }, archived, { lead: "w3", tests: "w6" }, new URLSearchParams(location.search).has("pausedSplit"));
 for (const w of workspaces.filter(w => w.id.startsWith("orch-mock-"))) {
   summaries.push(sum(w.id, 1, { lastSeq: 18, lastTurnSeq: 18, lastAssistantText: "Session restore and expiry checks are extracted. All 21 auth tests pass; ready for the Codex cross-review." }));
@@ -1537,8 +1544,16 @@ export function installMockBackend() {
           if (!src) throw new Error("image not found");
           return src;
         }
+        case "recent_prompts":
+          return recentPrompts.slice();
+        case "improve_prompt": {
+          await new Promise((done) => setTimeout(done, 700));
+          const draft = (args as { text: string }).text.trim().replace(/[.]+$/, "");
+          return `${draft.charAt(0).toUpperCase()}${draft.slice(1)}. Say what you changed and how you checked it.`;
+        }
         case "send_message":
           mockCheckPending.add(id);
+          recentPrompts.unshift((args as { text: string }).text);
           if (LAUNCH) launchSend(id, (args as { text: string }).text, emitAgentEvent, setLaunchStatus);
           else {
             const m = args as { text: string; images?: ImageRef[]; files?: FileRef[] };

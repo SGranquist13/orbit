@@ -733,6 +733,7 @@ export interface Settings {
   /** Per-task model: "default" | "off" | "local:<model>". */
   modelSuggestions: string;
   modelWorkspaceName: string;
+  modelImprovePrompt: string;
   modelCommitMessage: string;
   modelRoutineSummary: string;
   modelPrDescription: string;
@@ -1043,14 +1044,20 @@ export const api = {
   setRepoTrusted: (repoId: string, trusted: boolean) => invoke<Repo>("set_repo_trusted", { repoId, trusted }),
   listWorkspaces: () => invoke<Workspace[]>("list_workspaces"),
   createWorkspace: (args: CreateWorkspaceArgs) => invoke<Workspace>("create_workspace", { ...args }),
-  sendMessage: (id: string, text: string, images?: ImageRef[], files?: FileRef[]) =>
+  /** `planOnly`: this one message runs read-only, so the agent can only plan. */
+  sendMessage: (id: string, text: string, images?: ImageRef[], files?: FileRef[], planOnly?: boolean) =>
     // Toolbox commands belong to the app, whichever box they were typed in.
     isToolboxCommand(text) ? Promise.reject(new Error("Type /toolbox commands in a workspace's chat box.")) : orTakeOver(id, () => invoke<void>("send_message", {
       id,
       text,
       ...(images && images.length > 0 ? { images } : {}),
       ...(files && files.length > 0 ? { files } : {}),
+      ...(planOnly ? { planOnly } : {}),
     })),
+  /** A clearer version of the draft from the utility model. Sends nothing. */
+  improvePrompt: (repoId: string, text: string) => invoke<string>("improve_prompt", { repoId, text }),
+  /** What the user typed earlier in this project's chats, newest first. */
+  recentPrompts: (repoId: string) => invoke<string[]>("recent_prompts", { repoId }),
   /** Stores an attached non-image file (base64) and returns the reference to send. */
   saveFile: (workspaceId: string, name: string, data: string, mediaType: string) => invoke<FileRef>("save_file", { workspaceId, name, data, mediaType }),
   /** Stores a pasted/dropped image (base64, no data: prefix) and returns the reference to send. */
