@@ -14,9 +14,14 @@ const VERB: Record<PrReviewSummary["state"], [string, string]> = {
 
 type Entry = { at: string; author: string; avatarUrl: string; body: string; verb?: [string, string]; id: string };
 
+/** Comments typed but not sent, so switching to Files and back keeps them. */
+const unsent = new Map<string, string>();
+
 /** Description, reviews and timeline comments in time order, with a box to add a comment. */
 export function Conversation({ pr }: { pr: PrDetail }) {
-  const [text, setText] = useState("");
+  const key = `${pr.repo}#${pr.number}`;
+  const [text, setTyped] = useState(() => unsent.get(key) ?? "");
+  const setText = (t: string) => (unsent.set(key, t), setTyped(t));
   const [sending, setSending] = useState(false);
   const entries = useMemo<Entry[]>(() => {
     const list: Entry[] = [
@@ -26,7 +31,7 @@ export function Conversation({ pr }: { pr: PrDetail }) {
     return list.sort((a, b) => a.at.localeCompare(b.at));
   }, [pr]);
   const send = async () => {
-    if (!text.trim()) return;
+    if (!text.trim() || sending) return;
     setSending(true);
     if (await usePrReview.getState().converse(text.trim())) setText("");
     setSending(false);

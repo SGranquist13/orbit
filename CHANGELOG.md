@@ -5,6 +5,7 @@
 Track active agents in Mission control, start tasks from New chat and decide what agents can do before the first run.
 
 - New prompt box in chats and New chat: model and role above it, history of earlier prompts, grey completion, Plan first (one read-only message), and a wand that improves a draft.
+- Fixed: a comment being typed in Review now survives switching file or tab, follows its text when a refresh moves it and says when that text changed, and Ctrl+Enter pressed twice no longer posts twice.
 - Fixed: when the GitHub CLI fails, Orbit shows a short reason, such as not signed in or no network, instead of the command it ran.
 - Fixed: an open review of local changes now says when the files changed under it, and Refresh reloads it without losing the comment you are typing. "Mark reviewed" no longer records a state you haven't seen.
 - Fixed: Agent Toolbox can implement a project's own toolbox when you change options for one run.

@@ -117,6 +117,15 @@ export function inlineChanges(a: string, b: string): { a: Ranges; b: Ranges } {
   };
 }
 
+/** Where `quoted` (the lines a comment was started on, at line `start`) sits now: the nearest exact match,
+ *  or the same line number with `changed` set when the text is no longer in the file. */
+export function relocate(lines: string[], quoted: string[], start: number): { start: number; changed: boolean } {
+  let best: number | null = null;
+  for (let i = 0; quoted.length && i + quoted.length <= lines.length; i++)
+    if (quoted.every((q, k) => lines[i + k] === q) && (best === null || Math.abs(i + 1 - start) < Math.abs(best - start))) best = i + 1;
+  return best === null ? { start, changed: true } : { start: best, changed: false };
+}
+
 export function stats(rows: Row[]) {
   let additions = 0,
     deletions = 0;

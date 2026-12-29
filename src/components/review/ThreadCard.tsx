@@ -102,7 +102,7 @@ export function ThreadCard({ thread, original }: { thread: PrThread; original?: 
       </button>
     );
   const submit = async () => {
-    if (!reply?.trim() || !first) return;
+    if (!reply?.trim() || !first || sending) return;
     setSending(true);
     if (await send(first.id, reply.trim())) setReply(null);
     setSending(false);
@@ -228,7 +228,7 @@ export function Composer({
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === "Escape") onCancel();
-          if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && text.trim()) onDraft(text.trim());
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && text.trim() && !saving && !posting) onDraft(text.trim());
         }}
         rows={4}
         placeholder={github ? "Leave a comment (Markdown; Ctrl+Enter adds it to your review)" : "Comment for the agent (Ctrl+Enter to add)"}

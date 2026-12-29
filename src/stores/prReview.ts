@@ -366,7 +366,8 @@ export const usePrReview = create<PrReviewState>((set, get) => {
 
     submit: async (event, body) => {
       const o = get().opened;
-      if (!o?.pr) return false;
+      // Ctrl+Enter can arrive again while the first submit is on its way.
+      if (!o?.pr || get().busy === "submit") return false;
       const pr = o.pr;
       set({ busy: "submit", error: null });
       try {
