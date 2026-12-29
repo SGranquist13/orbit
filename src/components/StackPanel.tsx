@@ -95,7 +95,7 @@ function StackView({ ws, layers, base, note, busy, summary }: { ws: Workspace; l
           </div>
         ) : (
           <div className="flex items-center gap-2 text-[11px] text-mute">
-            <span className="min-w-0 flex-1 truncate">Kept on {base} as lower PRs merge.</span>
+            <span title={`Kept on ${base} as lower PRs merge.`} className="min-w-0 flex-1 truncate">Kept on {base} as lower PRs merge.</span>
             <Button variant="outline" disabled={ws.status === "running" || !!busy} onClick={() => void useStacks.getState().restack(ws.id)}>
               {busy === "restack" && <LoaderCircle className="size-3.5 animate-spin" />} Restack now
             </Button>
