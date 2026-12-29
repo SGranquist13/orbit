@@ -5,6 +5,7 @@
 Track active agents in Mission control, start tasks from New chat and decide what agents can do before the first run.
 
 - New prompt box in chats and New chat: model and role above it, history of earlier prompts, grey completion, Plan first (one read-only message), and a wand that improves a draft.
+- Approvals: a force push or a write outside the worktree now asks even when an "Always allow" rule matches, unless the rule names the flag or the path.
 - Auto-address now stops after 5 automatic rounds on one PR and only suggests, so a review bot cannot keep an agent running.
 - Fixed: while Simplify applies changes, messages from you, automations and review comments are held off, so a failed step can no longer undo their work.
 - Fixed: when posting an AI review to the PR fails, the finished review is still shown.

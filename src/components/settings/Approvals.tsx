@@ -68,7 +68,7 @@ export function Approvals() {
             <div className="flex items-center justify-between gap-3">
               <div>
                 <div className="text-[12.5px] font-medium">Rules</div>
-                <p className="mt-0.5 text-[11.5px] leading-relaxed text-mute">A deny rule wins over everything; an allow rule (what "Always allow" adds) wins over ask.</p>
+                <p className="mt-0.5 text-[11.5px] leading-relaxed text-mute">A deny rule wins over everything; an allow rule (what "Always allow" adds) wins over ask. A force push or a write outside the worktree still asks unless the allow rule names the flag or the path.</p>
               </div>
               <Button
                 variant="ghost"

@@ -139,12 +139,17 @@ pub fn describe(tool: &str, input: &Value) -> (String, String) {
 }
 
 /// The pattern "Always allow" proposes (the user can edit it): the first three words of a command,
-/// or the exact file path.
+/// or the exact file path. A destructive command whose first words don't name the danger gets the
+/// whole line, so that the rule it proposes really applies.
 pub fn suggest_pattern(tool: &str, input: &Value) -> String {
     match target(tool, input) {
         Target::Command(c) => {
             let prefix = c.split_whitespace().take(3).collect::<Vec<_>>().join(" ");
-            format!("^{}(\\s|$)", regex::escape(&prefix))
+            let pattern = format!("^{}(\\s|$)", regex::escape(&prefix));
+            let line = c.trim();
+            // No worktree is known here, so any absolute path counts as outside.
+            let covers = ["gitForce", "outsideWorktree"].iter().all(|k| names_danger(&pattern, k, line, "/no-worktree"));
+            if covers { pattern } else { format!("^{}$", regex::escape(line)) }
         }
         Target::Writes(paths) => paths.first().map(|p| p.replace('\\', "/")).unwrap_or_default(),
         Target::Other => String::new(),
@@ -295,31 +300,31 @@ fn segments(cmd: &str) -> impl Iterator<Item = &str> {
     SEGMENT.split(cmd).map(str::trim).filter(|s| !s.is_empty())
 }
 
-/// `git push --force`, `-f`, `--force-with-lease`, `+refspec`, and `git reset --hard <ref>` where the
-/// ref is not HEAD-relative (resetting to HEAD, HEAD~1 or HEAD^ only touches the worktree's own branch).
-fn git_force(cmd: &str) -> Option<String> {
+/// What makes a git command destructive: `git push --force`, `-f`, `--force-with-lease`, `+refspec`, and
+/// `git reset --hard <ref>` where the ref is not HEAD-relative (resetting to HEAD, HEAD~1 or HEAD^ only
+/// touches the worktree's own branch). Each entry is the reason and the argument that causes it.
+fn forced_args(cmd: &str) -> Vec<(&'static str, String)> {
+    let mut out = vec![];
     for seg in segments(cmd) {
         let Some(caps) = GIT_SUB.captures(seg) else { continue };
         let args = words(caps.get(2).map_or("", |m| m.as_str()));
         if caps[1].eq_ignore_ascii_case("push") {
-            let forced = args.iter().any(|a| {
+            out.extend(args.into_iter().filter(|a| {
                 a == "--force"
                     || a.starts_with("--force-with-lease")
                     || a.starts_with("--force=")
                     || (a.starts_with('-') && !a.starts_with("--") && a.contains('f'))
                     || (a.starts_with('+') && a.len() > 1)
-            });
-            if forced {
-                return Some("git push --force".into());
-            }
-        } else if args.iter().any(|a| a == "--hard") {
-            let refs: Vec<&String> = args.iter().filter(|a| !a.starts_with('-')).collect();
-            if refs.iter().any(|r| !HEAD_RELATIVE.is_match(r)) {
-                return Some("git reset --hard to another ref".into());
-            }
+            }).map(|a| ("git push --force", a)));
+        } else if args.iter().any(|a| a == "--hard") && args.iter().any(|a| !a.starts_with('-') && !HEAD_RELATIVE.is_match(a)) {
+            out.push(("git reset --hard to another ref", "--hard".to_string()));
         }
     }
-    None
+    out
+}
+
+fn git_force(cmd: &str) -> Option<String> {
+    forced_args(cmd).first().map(|f| f.0.to_string())
 }
 
 /// Verbs that write to every path argument, and those that write only to the last one (the destination).
@@ -409,6 +414,44 @@ fn command_escapes(cmd: &str, worktree: &str, depth: u8) -> Option<String> {
 
 // ------------------------------------------------------------------ what an allow rule covers
 
+static FORCE_FLAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:^|[^\w-])(?:--force(?:-with-lease|-if-includes)?|-[a-z]*f[a-z]*)(?:$|[^\w-])").unwrap());
+
+/// The plain text of a pattern: `\-` is `-`, a class such as `\s` is a space, paths use `/`.
+fn literal(pattern: &str) -> String {
+    let mut out = String::new();
+    let mut chars = pattern.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => out.extend(chars.next().map(|n| if n.is_alphanumeric() { ' ' } else { n })),
+            c => out.push(c),
+        }
+    }
+    out.replace('\\', "/").to_lowercase()
+}
+
+/// Whether an allow rule's own text names what makes `cmd` destructive under a built-in guard of this
+/// `kind`: the force flag or refspec, or each path written outside the worktree. Without this,
+/// `^git push origin` would also let `git push origin --force` through. Other kinds need nothing.
+fn names_danger(pattern: &str, kind: &str, cmd: &str, worktree: &str) -> bool {
+    let text = literal(pattern);
+    let named = |w: &str| text.contains(&w.replace('\\', "/").to_lowercase());
+    match kind {
+        "gitForce" => forced_args(cmd).iter().all(|(_, arg)| if arg.starts_with('-') && arg != "--hard" { FORCE_FLAG.is_match(&text) } else { named(arg) }),
+        "outsideWorktree" => {
+            // Every argument that would be outside if written to, and what the detector itself found
+            // (it also looks inside shell wrappers).
+            let args = segments(cmd).flat_map(words).filter_map(|w| {
+                let w = w.trim_start_matches(|c: char| c.is_ascii_digit() || c == '>');
+                let w = w.strip_prefix("of=").unwrap_or(w);
+                (!w.is_empty() && !is_switch(w) && command_escapes(&format!("rm \"{w}\""), worktree, 0).is_some()).then(|| w.to_string())
+            });
+            args.chain(command_escapes(cmd, worktree, 0)).all(|p| named(&p))
+        }
+        _ => true,
+    }
+}
+
 static HARMLESS_REDIRECT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\d?>&\d|&?\d?>>?\s*(?:/dev/null|\$null|nul\b)").unwrap());
 
@@ -466,9 +509,11 @@ fn single(cmd: &str, depth: u8) -> bool {
 
 /// The ask rule that still stands for a command. An "always allow" answer is about one command: it
 /// must not carry whatever is chained, piped, redirected or substituted after it. A pattern that
-/// matches the whole line was written for the whole line, and covers it.
+/// matches the whole line was written for the whole line, and covers it. Either way it gets past a
+/// built-in guard only if it names the dangerous part (`names_danger`).
 fn command_ask(rules: &[Rule], cmd: &str, worktree: &str) -> Option<RuleMatch> {
-    let allows: Vec<Regex> = rules.iter().filter(|r| r.kind == "command" && r.action == "allow").filter_map(|r| command_regex(&r.pattern).ok()).collect();
+    let allows: Vec<(Regex, &str)> = rules.iter().filter(|r| r.kind == "command" && r.action == "allow").filter_map(|r| Some((command_regex(&r.pattern).ok()?, r.pattern.as_str()))).collect();
+    let names = |pattern: &str, hits: &[RuleMatch], text: &str| hits.iter().all(|h| names_danger(pattern, &h.rule.kind, text, worktree));
     let asking = |text: &str| -> Vec<RuleMatch> {
         let t = Target::Command(text.to_string());
         rules.iter().filter(|r| r.action == "ask").filter_map(|r| Some(RuleMatch { rule: r.clone(), why: matches(r, &t, worktree)? })).collect()
@@ -476,7 +521,7 @@ fn command_ask(rules: &[Rule], cmd: &str, worktree: &str) -> Option<RuleMatch> {
     let whole = asking(cmd);
     let first = whole.first()?.clone();
     let line = cmd.trim();
-    if allows.iter().any(|re| re.find(line).is_some_and(|m| m.start() == 0 && m.end() == line.len())) {
+    if allows.iter().any(|(re, p)| re.find(line).is_some_and(|m| m.start() == 0 && m.end() == line.len()) && names(p, &whole, line)) {
         return None;
     }
     let Some((list, _)) = parts(cmd) else { return Some(first) };
@@ -487,7 +532,7 @@ fn command_ask(rules: &[Rule], cmd: &str, worktree: &str) -> Option<RuleMatch> {
     let mut explained = vec![];
     for part in &list {
         let hits = asking(part);
-        if !hits.is_empty() && !(single(part, 0) && allows.iter().any(|re| re.is_match(part))) {
+        if !hits.is_empty() && !(single(part, 0) && allows.iter().any(|(re, p)| re.is_match(part) && names(p, &hits, part))) {
             return Some(hits[0].clone());
         }
         explained.extend(hits.into_iter().map(|h| h.rule));
@@ -994,6 +1039,32 @@ mod tests {
         }
         for p in [".envrc", "notes.txt", "docs/.github/workflows/x.yml", "src/gen/a.txt", r"C:\Users\steven\secretsx\a"] {
             assert_eq!(hit(&rules, "Write", json!({ "file_path": p })).filter(|h| h.1 == "path"), None, "{p}");
+        }
+    }
+
+    #[test]
+    fn a_built_in_guard_wins_over_an_allow_rule_that_does_not_name_the_danger() {
+        let allowing = |pattern: &str| {
+            let mut rules = default_rules();
+            rules.push(rule("command", pattern, "allow"));
+            rules
+        };
+        for pattern in ["^git push origin", "^git push origin my-fix", "^git ", ".*"] {
+            for cmd in ["git push origin --force", "git push origin my-fix -f", "git push origin +main", "git reset --hard origin/main"] {
+                assert!(bash(&allowing(pattern), cmd).is_some(), "{pattern} {cmd}");
+            }
+        }
+        assert_eq!(bash(&allowing("^git push origin"), "git push origin main"), None);
+        assert_eq!(bash(&allowing("^git push.* --force"), "git push origin --force"), None);
+        assert_eq!(bash(&allowing(r"^git push -f(\s|$)"), "git push -f origin"), None);
+        assert!(bash(&allowing("^rm "), "rm -rf /tmp/x").is_some());
+        assert!(bash(&allowing("^rm -rf /tmp/build"), "rm -rf /tmp/build /etc/x").is_some());
+        assert_eq!(bash(&allowing("^rm -rf /tmp/build"), "rm -rf /tmp/build"), None);
+        // What "Always allow" proposes covers the command it was asked about.
+        for cmd in ["git push origin main --force", r"Remove-Item -Recurse -Force C:\Temp\x", "git push --force origin"] {
+            let mut rules = default_rules();
+            rules.push(always_rule("command", &suggest_pattern("Bash", &json!({ "command": cmd }))).unwrap());
+            assert_eq!(bash(&rules, cmd), None, "{cmd}");
         }
     }
 
