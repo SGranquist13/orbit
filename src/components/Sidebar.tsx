@@ -1,9 +1,10 @@
 import { updateWaiting } from "../lib/updates";
-import { recents } from "../lib/recents";
+import { broke, needsYou, sidebarGroups } from "../lib/sidebar";
+import { menuRow } from "../lib/menuRow";
 import { Menu, ListRow } from "./ui";
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { Target, Radar, Blocks, ChevronDown, ChevronRight,  Clock, FolderPlus,  Inbox,  PanelLeft, Plus, Search, Settings, Wrench } from "lucide-react";
+import { Radar, Blocks, ChevronDown, ChevronRight,  Clock, FolderPlus,  Inbox,  PanelLeft, Plus, Search, Settings, Wrench } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { attentionReason, hasApproval, isUnread } from "../lib/attention";
 import { archiveWithWorktree } from "../lib/archive";
@@ -19,7 +20,7 @@ import { actionFailure } from "../lib/actionErrors";
 import { useRelease } from "../stores/release";
 import { TargetBadge } from "./TargetBadge";
 import { askToTrust } from "./ProjectTrust";
-import {  OrbitMark, StatusDot, ThemeToggle, cn } from "./ui";
+import {  OrbitMark, StatusDot, ThemeToggle, WorkingMark, cn } from "./ui";
 
 export async function pickRepo() {
   try {
@@ -33,92 +34,136 @@ export async function pickRepo() {
   }
 }
 
+type AppState = ReturnType<typeof useApp.getState>;
+type Runs = ReturnType<typeof useToolbox.getState>["runs"];
+type Mark = "needs" | "failed" | null;
+
+/** Whether this chat waits on you, and if so whether something broke. */
+function markOf(s: AppState, runs: Runs, ws: Workspace): Mark {
+  const usage = s.usage[ws.id];
+  const reason = attentionReason(ws, s.summaries[ws.id], s.prs[ws.id], undefined, s.reviews[ws.id]?.review,
+    { contextTokens: usage?.contextTokens ?? null, contextWindow: usage?.contextWindow ?? null, suggestAt: s.settings?.handoffSuggestAt ?? 80 },
+    s.goals[ws.id], Object.values(s.orchestrations).find(o => o.leadWorkspaceId === ws.id), undefined, hasApproval(s.approvals, ws.id), waitingRun(runs, ws.id)?.updatedAt);
+  return needsYou(ws, s.summaries[ws.id], reason) ? (broke(ws, reason) ? "failed" : "needs") : null;
+}
+
+/** "40s", "6m", "2h": how long the current turn has been going. */
+const elapsed = (ms: number) => ms < 60_000 ? `${Math.max(0, Math.floor(ms / 1000))}s` : ms < 3_600_000 ? `${Math.floor(ms / 60_000)}m` : `${Math.floor(ms / 3_600_000)}h`;
+
 export function Sidebar() {
   const keyLabel = useKeybindingLabels();
   const repos = useApp((s) => s.repos);
   const workspaces = useApp((s) => s.workspaces);
 
   const view = useApp((s) => s.view);
-  const summaries = useApp((s) => s.summaries);
-  const prs = useApp((s) => s.prs);
-  const reviews = useApp((s) => s.reviews);
-  const usage = useApp((s) => s.usage);
-  const handoffSuggestAt = useApp((s) => s.settings?.handoffSuggestAt ?? 80);
   const goals = useApp((s) => s.goals);
-  const orchestrations = useApp(s => s.orchestrations);
-  const approvals = useApp((s) => s.approvals);
   const toolboxRuns = useToolbox(s => s.runs);
-  const needsYou = workspaces.filter((w) => attentionReason(w, summaries[w.id], prs[w.id], undefined, reviews[w.id]?.review, { contextTokens: usage[w.id]?.contextTokens ?? null, contextWindow: usage[w.id]?.contextWindow ?? null, suggestAt: handoffSuggestAt }, goals[w.id], Object.values(orchestrations).find(o => o.leadWorkspaceId === w.id), undefined, hasApproval(approvals, w.id), waitingRun(toolboxRuns, w.id)?.updatedAt)).length;
+  // One letter per chat, so the list only re-renders when a chat changes group.
+  const marks = useApp(s => s.workspaces.map(w => markOf(s, toolboxRuns, w)?.[0] ?? "-").join(""));
   const toolboxWaiting = Object.values(toolboxRuns).filter(r => needsUser(r.state) && !r.shipping && repos.some(repo => repo.id === r.repoId)).length;
   const collapsed = useApp(s => s.sidebarCollapsed);
-  const pinned = workspaces.filter(w => w.pinned);
   const [byProject, setByProject] = useState(false);
   const projects = byProject || !workspaces.length;
   useEffect(() => void usePrReview.getState().loadQueue(), []);
+  const working = (w: Workspace) => w.status === "running" || goals[w.id]?.status === "running" || !!runAtWork(toolboxRuns, w.id);
+  const groups = sidebarGroups(workspaces, w => marks[workspaces.indexOf(w)] !== "-", working);
+  const grouped = [...groups.needs, ...groups.working, ...groups.recent];
   const nav = [
     { label: "New chat", icon: Plus, shortcut: "workbench.newWorkspace", run: () => useApp.getState().setNewWorkspaceOpen(true) },
     { label: "Search", icon: Search, shortcut: "workbench.commandPalette", run: () => useApp.getState().setPaletteOpen(true) },
-    { label: "Inbox", icon: Inbox, shortcut: "views.inbox", count: needsYou, active: view === "inbox", run: () => useApp.getState().setView(view === "inbox" ? "workspace" : "inbox") },
-    { label: "Mission control", icon: Radar, shortcut: "views.control",
-      count: workspaces.filter(w => w.status === "running" || goals[w.id]?.status === "running" || runAtWork(toolboxRuns, w.id)).length,
+    { label: "Inbox", icon: Inbox, shortcut: "views.inbox", count: groups.needs.length, active: view === "inbox", run: () => useApp.getState().setView(view === "inbox" ? "workspace" : "inbox") },
+    { label: "Mission control", icon: Radar, shortcut: "views.control", count: workspaces.filter(working).length,
       active: view === "control" || view === "board", run: () => useApp.getState().setView("control") },
     { label: "Agent Toolbox", icon: Wrench, shortcut: "views.toolbox", count: toolboxWaiting, active: view === "toolbox", run: () => useApp.getState().setView("toolbox") },
   ];
   return (
-    <aside className={cn("flex h-full shrink-0 flex-col border-r border-line bg-panel", collapsed ? "w-[52px]" : "w-[232px]")}>
-      <div className="flex h-12 shrink-0 items-center gap-2 px-3" data-tauri-drag-region>
-        {!collapsed && <><OrbitMark size={28} /><span className="flex-1 text-[15px] font-semibold tracking-tight">orbit</span></>}
+    <aside className={cn("flex h-full shrink-0 flex-col bg-panel", collapsed ? "w-[52px]" : "w-[232px]")}>
+      <div className={cn("flex h-14 shrink-0 items-center gap-2", collapsed ? "justify-center" : "pl-4 pr-2")} data-tauri-drag-region>
+        {!collapsed && <><OrbitMark size={26} /><span className="flex-1 text-[15px] font-semibold tracking-tight">orbit</span></>}
         <button aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={`${collapsed ? "Expand" : "Collapse"} sidebar (${keyLabel("workbench.toggleSidebar")})`}
-          className="grid size-7 place-items-center rounded text-dim hover:bg-hover" onClick={() => useApp.getState().setSidebarCollapsed(!collapsed)}>
+          className="grid size-7 place-items-center rounded-lg text-mute hover:bg-hover hover:text-fg" onClick={() => useApp.getState().setSidebarCollapsed(!collapsed)}>
           <PanelLeft className="size-4" />
         </button>
       </div>
-      <nav aria-label="Main" className="shrink-0 space-y-0.5 px-2 py-1">
+      <nav aria-label="Main" className="shrink-0 px-2">
         {nav.map(({icon: Icon, label, shortcut, active, count, run}) =>
           <ListRow key={label} data-nav={label} aria-label={label} aria-current={active ? "page" : undefined} onClick={run}
             title={label + (shortcut && keyLabel(shortcut) ? " (" + keyLabel(shortcut) + ")" : "")}
-            className={cn("relative gap-3 font-medium text-dim hover:text-fg", active && "bg-raised text-fg", collapsed && "justify-center px-0")}>
+            className={cn("relative gap-3 rounded-[8px] text-dim hover:text-fg", active && "bg-raised text-fg", collapsed && "justify-center px-0")}>
             <Icon className="size-4 shrink-0" />
             {!collapsed && <span className="flex-1">{label}</span>}
-            {!!count && <span data-nav-count className={cn("rounded bg-hover px-1.5 text-[12px] tabular-nums",collapsed && "absolute top-0 right-0 px-1 text-[10px]")}>{count}</span>}
+            {!!count && <span data-nav-count className={cn("text-[12px] tabular-nums text-mute", collapsed && "absolute right-0.5 top-0 text-[10px]")}>{count}</span>}
           </ListRow>)}
       </nav>
-      {collapsed ? <div className="min-h-0 flex-1 overflow-y-auto px-2">
-        {workspaces.map(ws => <button key={ws.id} data-shortcut-id={ws.id} title={ws.name} aria-label={ws.name} className="grid h-8 w-full place-items-center rounded hover:bg-hover" onClick={() => useApp.getState().select(ws.id)}><StatusDot status={ws.status} unread={isUnread(ws,summaries[ws.id])} /></button>)}
-      </div> : <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        {workspaces.length > 0 && <div role="group" aria-label="Browse chats" className="mb-2 mt-4 flex items-center gap-1 border-b border-line">
-          {(["Recents", "Projects"] as const).map(label => <button key={label}
-            className={cn("flex-1 border-b-2 py-2 text-[12px] font-medium", byProject === (label === "Projects") ? "border-fg text-fg" : "border-transparent text-mute hover:text-fg")}
+      {collapsed ? <div className="mt-3 min-h-0 flex-1 overflow-y-auto px-2">
+        {[...grouped, ...workspaces.filter(w => !grouped.includes(w)).sort((a, b) => b.updatedAt - a.updatedAt)].map(ws => <CollapsedRow key={ws.id} ws={ws} />)}
+      </div> : <div className="mt-3 min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        {workspaces.length > 0 && <div role="group" aria-label="Browse chats" className="flex gap-1">
+          {(["Chats", "Projects"] as const).map(label => <button key={label}
+            className={cn("rounded-full px-2 py-0.5 text-[12px]", byProject === (label === "Projects") ? "bg-hover text-fg" : "text-mute hover:text-fg")}
             aria-pressed={byProject === (label === "Projects")} onClick={() => setByProject(label === "Projects")}>{label}</button>)}
         </div>}
-        {!projects && [{label:"Pinned",rows:pinned},{label:"Recents",rows:recents(workspaces)}].map(({label,rows}) =>
-          rows.length > 0 && <section key={label} aria-label={label}>
-            {pinned.length > 0 && <h2 className="mb-1 mt-3 px-2 text-[12px] text-mute">{label}</h2>}
-            <ul>{rows.map(ws => <WorkspaceRow key={ws.id} ws={ws} shortcut />)}</ul>
-          </section>)}
+        {!projects && <ChatGroups groups={groups} />}
         <div hidden={!projects} aria-label="Workspaces by project">
         {repos.map((repo) => (
           <RepoGroup key={repo.id} repo={repo} workspaces={workspaces.filter((w) => w.repoId === repo.id)} />
         ))}
         </div>
         {repos.length === 0 && (
-          <p className="px-2 pt-6 text-center text-[12px] leading-relaxed text-mute">
-            Add a repository to start running agents in parallel worktrees.
-          </p>
+          <p className="px-2 pt-6 text-[13px] text-mute">Add a project to start your first chat.</p>
         )}
       </div>}
-      <div className={cn("flex shrink-0 items-center gap-1 border-t border-line p-2", collapsed && "flex-col")}>
-        {!collapsed && <button aria-label="Add repository" title="Add repository" onClick={() => void pickRepo()} className="flex flex-1 items-center gap-2 rounded px-2 py-1 text-[12px] text-dim hover:bg-hover"><FolderPlus className="size-4"/>Add repo</button>}
+      <div className={cn("flex shrink-0 items-center gap-1 p-2", collapsed && "flex-col")}>
+        <button aria-label="Add project" title="Add project" onClick={() => void pickRepo()}
+          className={cn("flex h-8 items-center gap-2 rounded-[8px] text-[13px] text-dim hover:bg-hover hover:text-fg", collapsed ? "w-7 justify-center" : "min-w-0 flex-1 px-2")}>
+          <FolderPlus className="size-4 shrink-0"/>{!collapsed && <span className="truncate">Add project</span>}
+        </button>
         <button data-nav="Plugins" aria-label="Plugins" title="Plugins" aria-current={view === "plugins" ? "page" : undefined}
           onClick={() => useApp.getState().openPlugins()}
-          className={cn("grid size-7 place-items-center rounded hover:bg-hover", view === "plugins" ? "bg-raised text-fg" : "text-dim")}>
-          <Blocks className="size-4" />
+          className={cn("grid size-7 shrink-0 place-items-center rounded-lg hover:bg-hover hover:text-fg", view === "plugins" ? "bg-raised text-fg" : "text-dim")}>
+          <Blocks className="size-3.5" />
         </button>
         <SettingsButton />
         <ThemeToggle />
       </div>
     </aside>
   );
+}
+
+function ChatGroups({ groups }: { groups: ReturnType<typeof sidebarGroups<Workspace>> }) {
+  const [now, setNow] = useState(Date.now());
+  const busy = groups.working.length > 0;
+  useEffect(() => {
+    if (!busy) return;
+    const tick = window.setInterval(() => setNow(Date.now()), 10_000);
+    return () => window.clearInterval(tick);
+  }, [busy]);
+  const summaries = useApp((s) => s.summaries);
+  return <>{([["Needs you", groups.needs], ["Working", groups.working], ["Recent", groups.recent]] as const).map(([label, rows]) =>
+    rows.length > 0 && <section key={label} aria-label={label} className="mt-3">
+      <h2 className="px-2 pb-1 text-[12px] font-normal text-mute">{label}</h2>
+      <ul>{rows.map(ws => {
+        const started = label === "Working" ? summaries[ws.id]?.turnStartedAt : null;
+        return <WorkspaceRow key={ws.id} ws={ws} shortcut time={started ? elapsed(now - started) : undefined} />;
+      })}</ul>
+    </section>)}</>;
+}
+
+/** The dot for a row: the planet while working, white when it waits on you, red when something broke. */
+function ChatDot({ ws }: { ws: Workspace }) {
+  const toolboxRuns = useToolbox(s => s.runs);
+  const mark = useApp(s => markOf(s, toolboxRuns, ws));
+  const unread = useApp((s) => isUnread(ws, s.summaries[ws.id]));
+  const goalRunning = useApp((s) => s.goals[ws.id]?.status === "running");
+  if (mark) return <StatusDot status={mark === "failed" ? "error" : "idle"} needsYou={mark === "needs"} unread={unread} />;
+  return <>
+    <StatusDot status={goalRunning ? "running" : ws.status} unread={unread} />
+    {goalRunning && <span className="sr-only">Goal running</span>}
+  </>;
+}
+
+function CollapsedRow({ ws }: { ws: Workspace }) {
+  return <button data-shortcut-id={ws.id} title={ws.name} aria-label={ws.name} className="grid h-8 w-full place-items-center rounded-[8px] hover:bg-hover" onClick={() => useApp.getState().select(ws.id)}><ChatDot ws={ws} /></button>;
 }
 
 function SettingsButton() {
@@ -169,14 +214,14 @@ function RepoGroup({ repo, workspaces }: { repo: Repo; workspaces: Workspace[] }
           setMenu({ x: e.clientX, y: e.clientY });
         }}
         data-repo={repo.id}
-        className="label flex h-6 w-full items-center gap-1 px-2 text-mute hover:text-dim"
+        className="flex h-6 w-full items-center gap-1 px-2 text-[12px] text-mute hover:text-fg"
       >
-        {collapsed ? <ChevronRight className="size-3" strokeWidth={3} /> : <ChevronDown className="size-3" strokeWidth={3} />}
+        {collapsed ? <ChevronRight className="size-3" /> : <ChevronDown className="size-3" />}
         <span className="flex-1 truncate text-left">{repo.name}</span>
-        <span>{workspaces.length}</span>
+        <span className="tabular-nums">{workspaces.length}</span>
       </button>
       {!collapsed && (
-        <ul className="mt-0.5 space-y-px">
+        <ul className="mt-0.5">
           {items.map((it) => (it.kind === "ws" ? <OrchestrationRow key={it.ws.id} ws={it.ws} members={workspaces} /> : <AttemptGroupRow key={it.id} id={it.id} members={it.members} />))}
         </ul>
       )}
@@ -188,7 +233,7 @@ function OrchestrationRow({ ws, members }: { ws: Workspace; members: Workspace[]
   const o = useApp(s => Object.values(s.orchestrations).find(x => x.leadWorkspaceId === ws.id));
   const [open, setOpen] = useState(true);
   if (!o) return <WorkspaceRow ws={ws} />;
-  return <li><div className="flex items-center"><button className="px-1 text-mute" onClick={() => setOpen(!open)} aria-label={open ? "Collapse orchestration" : "Expand orchestration"}>{open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}</button><ul className="min-w-0 flex-1"><WorkspaceRow ws={ws} suffix={`${o.parts.filter(p => p.status === "merged").length}/${o.parts.length}`} /></ul></div>{open && <ul className="ml-4 space-y-px border-l border-line pl-1">{o.parts.map(p => { const child = members.find(w => w.id === p.workspaceId); return child ? <WorkspaceRow key={p.id} ws={child} label={`Part ${p.idx + 1}`} /> : null; })}</ul>}</li>;
+  return <li><div className="flex items-center"><button className="px-1 text-mute" onClick={() => setOpen(!open)} aria-label={open ? "Collapse orchestration" : "Expand orchestration"}>{open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}</button><ul className="min-w-0 flex-1"><WorkspaceRow ws={ws} suffix={`${o.parts.filter(p => p.status === "merged").length}/${o.parts.length}`} /></ul></div>{open && <ul className="ml-4">{o.parts.map(p => { const child = members.find(w => w.id === p.workspaceId); return child ? <WorkspaceRow key={p.id} ws={child} label={`Part ${p.idx + 1}`} /> : null; })}</ul>}</li>;
 }
 
 function AttemptGroupRow({ id, members }: { id: string; members: Workspace[] }) {
@@ -199,19 +244,18 @@ function AttemptGroupRow({ id, members }: { id: string; members: Workspace[] }) 
   const title = group?.prompt.split("\n")[0] || members[0].name.replace(/\s·\s[A-D]$/, "");
   return (
     <li>
-      <div className={cn("relative flex h-8 items-center rounded-lg pr-2 text-[12px] font-medium transition-colors", selected ? "bg-raised text-fg" : "text-dim hover:bg-hover/70 hover:text-fg")}>
-        <button onClick={() => setOpen((o) => !o)} aria-label={open ? "Collapse attempts" : "Expand attempts"} className="grid h-8 w-6 shrink-0 place-items-center text-mute hover:text-dim">
-          {open ? <ChevronDown className="size-3" strokeWidth={3} /> : <ChevronRight className="size-3" strokeWidth={3} />}
+      <div className={cn("flex h-8 items-center rounded-[8px] pr-2 text-[13px]", selected ? "bg-raised text-fg" : "text-dim hover:bg-hover hover:text-fg")}>
+        <button onClick={() => setOpen((o) => !o)} aria-label={open ? "Collapse attempts" : "Expand attempts"} className="grid h-8 w-6 shrink-0 place-items-center text-mute hover:text-fg">
+          {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
         </button>
-        <button data-attempt-group={id} onClick={() => useApp.getState().openAttempts(id)} className="relative flex min-w-0 flex-1 items-center gap-2 text-left">
-          {selected && <span className="absolute inset-y-0 -left-6 w-[3px] bg-accent" />}
-          {running && <span className="size-2 shrink-0 bg-run" aria-label="Running" />}
-          <span className="relative min-w-0 flex-1 truncate">{title}</span>
-          <span className="relative shrink-0 text-[11px] text-mute">Best of {members.length}</span>
+        <button data-attempt-group={id} onClick={() => useApp.getState().openAttempts(id)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          {running && <span aria-label="Running" role="img" className="inline-flex"><WorkingMark /></span>}
+          <span className="min-w-0 flex-1 truncate">{title}</span>
+          <span className="shrink-0 text-[12px] text-mute">Best of {members.length}</span>
         </button>
       </div>
       {open && (
-        <ul className="ml-4 space-y-px border-l border-line pl-1">
+        <ul className="ml-4">
           {members.map((w, i) => (
             <WorkspaceRow key={w.id} ws={w} label={`Attempt ${"ABCD"[i]}`} />
           ))}
@@ -295,7 +339,7 @@ function PopMenu({ items, x, y, onClose }: { items: MenuItem[]; x: number; y: nu
       role="menu"
       style={{ left: pos.x, top: pos.y }}
       onMouseDown={(e) => e.stopPropagation()}
-      className="fixed z-50 min-w-[190px] rounded-[10px] border-[1.5px] border-line-strong bg-raised p-1 shadow-pop"
+      className="fixed z-50 min-w-[200px] rounded-[14px] bg-raised p-2 shadow-pop"
     >
       {items.map((it, i) =>
         it === "sep" ? (
@@ -309,10 +353,7 @@ function PopMenu({ items, x, y, onClose }: { items: MenuItem[]; x: number; y: nu
               onClose();
               it.run();
             }}
-            className={cn(
-              "flex h-7 w-full items-center rounded-lg px-2.5 text-left text-[12.5px] font-medium disabled:opacity-40",
-              it.danger ? "text-bad hover:bg-hover" : "text-dim hover:bg-hover hover:text-fg",
-            )}
+            className={cn(menuRow, it.danger && "text-bad")}
           >
             {it.label}
           </button>
@@ -322,7 +363,7 @@ function PopMenu({ items, x, y, onClose }: { items: MenuItem[]; x: number; y: nu
   );
 }
 
-function WorkspaceRow({ ws, label, suffix, shortcut }: { shortcut?: boolean; ws: Workspace; label?: string; suffix?: string }) {
+function WorkspaceRow({ ws, label, suffix, shortcut, time }: { shortcut?: boolean; ws: Workspace; label?: string; suffix?: string; time?: string }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(ws.name);
@@ -337,7 +378,6 @@ function WorkspaceRow({ ws, label, suffix, shortcut }: { shortcut?: boolean; ws:
   const totals = diffTotals(useApp((s) => s.changes[ws.id]));
   const running = ws.status === "running";
   const plan = useApp((s) => s.plans[ws.id]);
-  const goal = useApp((s) => s.goals[ws.id]);
   const waitName = useApp((s) => (ws.afterWorkspaceId ? s.workspaces.find((w) => w.id === ws.afterWorkspaceId)?.name : undefined));
   useEffect(() => {
     if (running) useApp.getState().ensurePlan(ws.id);
@@ -356,7 +396,7 @@ function WorkspaceRow({ ws, label, suffix, shortcut }: { shortcut?: boolean; ws:
             if (e.key === "Escape") setRenaming(false);
           }}
           aria-label="Workspace name"
-          className="h-8 w-full rounded-lg border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium focus:outline-none"
+          className="h-8 w-full rounded-[8px] bg-raised px-2 text-[13px]"
         />
       )}
       {menu && (
@@ -373,7 +413,7 @@ function WorkspaceRow({ ws, label, suffix, shortcut }: { shortcut?: boolean; ws:
       )}
       <button
         data-workspace={shortcut ? undefined : ws.id} data-shortcut-id={shortcut ? ws.id : undefined}
-        title={`${ws.name} · ${ws.agent} · ${ws.branch} · +${totals.additions} −${totals.deletions}`}
+        title={`${ws.name} · ${ws.agent} · ${ws.branch} · +${totals.additions} −${totals.deletions}${running && plan?.items.length ? ` · plan ${planDone}/${plan.items.length}` : ""}`}
         onClick={(e) => (e.ctrlKey || e.metaKey ? useApp.getState().toggleBulk(ws.id) : useApp.getState().select(ws.id))}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -381,32 +421,27 @@ function WorkspaceRow({ ws, label, suffix, shortcut }: { shortcut?: boolean; ws:
         }}
         className={cn(
           renaming && "hidden",
-          "group relative flex h-8 w-full items-center gap-2.5 overflow-hidden rounded-lg px-2 text-left text-[12px] font-medium transition-colors",
-          selected ? "bg-raised text-fg" : "text-dim hover:bg-hover/70 hover:text-fg",
-          picked && "bg-hover text-fg ring-[1.5px] ring-inset ring-fg",
+          "flex h-8 w-full items-center gap-2 overflow-hidden rounded-[8px] px-2 text-left text-[13px]",
+          selected ? "bg-raised text-fg" : "text-dim hover:bg-hover hover:text-fg",
+          picked && "bg-hover text-fg ring-1 ring-inset ring-fg",
         )}
       >
-        {/* A running goal replaces the status dot so the narrow row keeps room for the name. */}
-        {goal?.status === "running" ? <Target className="relative size-3 shrink-0 text-run" aria-label="Goal running" /> : <StatusDot status={ws.status} unread={unread} />}
-        <span className={cn("relative min-w-0 flex-1 truncate", unread && "text-fg")}>{label ?? ws.name}</span>
-        {suffix && <span className="relative shrink-0 text-[10px] text-mute">{suffix}</span>}
+        <ChatDot ws={ws} />
+        <span className={cn("min-w-0 flex-1 truncate", unread && "font-medium text-fg")}>{label ?? ws.name}</span>
+        {suffix && <span className="shrink-0 text-[12px] tabular-nums text-mute">{suffix}</span>}
         {ws.afterWorkspaceId && (
-          <span data-testid="waiting-chip" title={waitingLabel(ws, () => waitName) ?? ""} className="relative flex max-w-[96px] shrink-0 items-center gap-1 truncate text-[10px] text-mute">
+          <span data-testid="waiting-chip" title={waitingLabel(ws, () => waitName) ?? ""} className="shrink-0 text-mute">
             <Clock className="size-3" />
-            Waiting
+            <span className="sr-only">Waiting</span>
           </span>
         )}
         {!suffix && !ws.afterWorkspaceId && <TargetBadge targetId={ws.targetId} compact />}
         {!suffix && !ws.targetId && !ws.afterWorkspaceId && ws.routineId && (
-          <span title="Started by a routine" className="relative shrink-0 text-mute">
+          <span title="Started by a routine" className="shrink-0 text-mute">
             <Clock className="size-3" />
           </span>
         )}
-        {!suffix && !ws.targetId && !ws.afterWorkspaceId && !ws.routineId && running && plan && plan.items.length > 0 && (
-          <span title="Plan progress" className="relative shrink-0 text-[10.5px] font-medium tabular-nums text-mute">
-            {planDone}/{plan.items.length}
-          </span>
-        )}
+        {time && <span data-elapsed className="shrink-0 text-[12px] tabular-nums text-mute">{time}</span>}
       </button>
     </li>
   );
