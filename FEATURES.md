@@ -32,7 +32,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | One git worktree + branch per task | ✅ | Agents never touch your main checkout |
 | **New chat** | 🧪 | Ctrl+N, then choose a project and agent. Open Options for the model, Split into parts and Start from issue. Ctrl+Enter submits. |
 | First project setup | 🧪 | Choose an access level on first launch. Check for Git and the agent CLIs before starting. Existing users retain their settings. |
-| Project trust: a newly added repository runs nothing until you trust it | 🧪 | Asked when adding; New chat and Settings > Repositories change it. Existing projects stay trusted. |
+| Project trust: a newly added repository runs nothing until you trust it | ✅ | Asked when adding; New chat and Settings > Repositories change it. Existing projects stay trusted. |
 | Create a workspace without a task | 🧪 | Empty prompt = **Create** (idle worktree, composer focused); optional name |
 | Open a workspace in VS Code, Cursor, Zed, Windsurf or JetBrains | 🧪 | Header button and palette; pick the editor in Settings > Editor |
 | Per-repo setup and run scripts; `.env` and other ignored files are copied into new worktrees | 🧪 | Settings > Git > Worktree setup. The first message waits for setup; Run / Stop dev server in the chat header |
@@ -85,7 +85,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Optional roles | 🧪 | Choose **+ Add role** under New chat → Options. Set a default under Settings → General or change roles through Agent in the composer. |
 | Read-only profiles enforced by the agent's sandbox and tool allowlist, not just by the prompt | ✅ | |
 | "Build this plan" from the inbox when a Planner finishes | 🧪 | |
-| Agents and the commands they start stop with Orbit, even after a crash | 🧪 | |
+| Agents and the commands they start stop with Orbit, even after a crash | ✅ | |
 | Context-window meter, per-turn tokens and cost, Usage report | ✅ | Codex shows tokens (plan billing) |
 | Claude and Codex plan limits (5-hour and weekly) in Settings > Usage, with a quiet warning in the composer near the limit | 🧪 | |
 | Compact context / New session | ✅ | |
@@ -208,7 +208,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 
 | Feature | Status | Notes |
 |---|---|---|
-| Protected settings | 🧪 | Windows DPAPI protects selected integration tokens, pairing keys and MCP secrets. Protect transcripts and generated files separately. |
+| Protected settings | ✅ | Windows DPAPI protects selected integration tokens, pairing keys and MCP secrets. Protect transcripts and generated files separately. |
 | Database upgrades | 🧪 | Up to three snapshots are retained. See [local storage and deletion](docs/security.md). |
 | Sign in to Claude Code or Codex: told before a Toolbox run starts, with a button that opens the CLI's own login | 🧪 | Also on a failed run or chat turn and in Settings. Orbit never sees your credentials. The window opens on Windows; elsewhere the command is shown. |
 | Diagnostics | 🧪 | Copy diagnostics from Settings. Review the output before sharing it. |
