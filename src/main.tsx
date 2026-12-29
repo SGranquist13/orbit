@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { ReportProblem } from "./components/ReportProblem";
 import { useApp } from "./stores/app";
 import { isTauri } from "./lib/env";
 import { installDitherTiles } from "./lib/dither";
@@ -19,6 +20,8 @@ async function boot() {
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
       <ErrorBoundary name="Orbit"><App /></ErrorBoundary>
+      {/* Outside the app, so it still opens when the app cannot be shown. */}
+      <ErrorBoundary quiet name="The report dialog"><ReportProblem /></ErrorBoundary>
     </React.StrictMode>,
   );
 }

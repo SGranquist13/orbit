@@ -11,6 +11,7 @@ mod lanes;
 mod prompts;
 pub mod runs;
 mod store;
+pub(crate) use exec::Masker;
 
 use crate::agent::AgentEvent;
 use crate::{err, relock, AppHandle, AppState, CmdResult, Command};
@@ -290,6 +291,7 @@ pub async fn toolbox_plan(app: AppHandle, state: State<'_, AppState>, repo_id: S
     rec.internal.notes = found.warnings;
     let claim = runs::claim(&rec.run.id, Some(&ws.id))?;
     runs::publish(&app, &state, &mut rec);
+    crate::diagnostics::note(&state.home, "toolbox run started");
     let started = rec.run.clone();
     launch(&app.clone(), &state.clone(), claim.run_id.clone(), engine::plan(app, state, claim, rec));
     Ok(started)
@@ -410,6 +412,7 @@ fn start(app: AppHandle, state: AppState, claim: runs::Claim, rec: &mut Record) 
     rec.run.state = RunState::Preflight;
     (rec.run.resume_from, rec.run.reason) = (None, None);
     runs::publish(&app, &state, rec);
+    crate::diagnostics::note(&state.home, "toolbox run started");
     launch(&app.clone(), &state.clone(), claim.run_id.clone(), engine::drive(app, state, claim, rec.clone()));
 }
 

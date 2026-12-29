@@ -10,6 +10,7 @@ mod goals;
 mod code;
 mod db;
 mod diagnostics;
+mod problem_report;
 mod secrets;
 mod transcript_search;
 mod run_export;
@@ -350,6 +351,7 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
     let mut payload = AgentEventPayload { workspace_id: ws_id.to_string(), seq, ts, event: ev };
     remote::publish_event(&payload);
     if let Some(e) = unsaved {
+        diagnostics::note(&state.home, "database write failed");
         // The window only keeps numbered events: a number below zero shows this one without claiming
         // it was stored.
         static UNSAVED: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(-1);
@@ -651,7 +653,8 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: 
                 }
             }
         }),
-    )?;
+    )
+    .inspect_err(|_| diagnostics::note(&state.home, "agent session failed to start"))?;
     handle.capped = capped;
     state.sessions_lock().insert(ws.id.clone(), handle.clone());
     Ok(handle)
@@ -1432,6 +1435,7 @@ fn record_delivery(app: &AppHandle, state: &AppState, ws: &Workspace) {
         }
     };
     if let Some(e) = failure {
+        diagnostics::note(&state.home, "database write failed");
         let _ = app.emit("app-error", format!("The agent has your message, so don’t send it again. Orbit couldn’t record that: {e}"));
     }
 }
@@ -2377,7 +2381,7 @@ pub fn run() {
             if let Err(e) = skills::install_builtin(&home) {
                 eprintln!("failed to install shipkit: {e}");
             }
-            diagnostics::startup(&home);
+            diagnostics::note(&home, "startup");
             diagnostics::watch_internal_errors(&home, app.handle().clone());
             mcp::sweep_configs(&home);
             let rate_limits = Mutex::new(usage::RateLimitStore::load(&db));
@@ -2409,6 +2413,7 @@ pub fn run() {
         .invoke_handler({
             let normal: fn(tauri::ipc::Invoke<Runtime>) -> bool = tauri::generate_handler![
               diagnostics::copy_diagnostics,
+              problem_report::problem_report_details, problem_report::problem_report,
             toolbox::toolbox_list, toolbox::toolbox_save, toolbox::toolbox_delete, toolbox::toolbox_validate, toolbox::toolbox_import, toolbox::toolbox_export, toolbox::toolbox_save_text, toolbox::toolbox_open_text,
             toolbox::toolbox_bind, toolbox::toolbox_resolve, toolbox::toolbox_approve_commands,
             toolbox::toolbox_plan, toolbox::toolbox_plan_save, toolbox::toolbox_runs, toolbox::toolbox_stop, toolbox::toolbox_dismiss,

@@ -1864,6 +1864,15 @@ export function installMockBackend() {
           return null;
         }
         case "copy_diagnostics": return "Orbit mock\n0 startup\n";
+        case "problem_report_details": {
+          const { screen, openedFrom, theme } = args as { screen: string; openedFrom: string | null; theme: string };
+          return `## App\n\n- Orbit: mock (debug build)\n- git: 2.47.1\n\n## Where\n\n- Screen: ${screen}\n${openedFrom ? `- Before that: ${openedFrom}\n` : ""}- Theme: ${theme}\n\n## Counts\n\n- Projects: ${repos.length}\n- Workspaces: ${workspaces.length}\n\n## Diagnostics log\n\n\`\`\`text\n0 startup\n\`\`\`\n`;
+        }
+        case "problem_report": {
+          const { happened, expected, details } = args as { happened: string; expected: string; details: string };
+          const part = (title: string, text: string) => text.trim() ? `\n## ${title}\n\n${text.trim().replace(/\b(sk-|gh[pousr]_)[A-Za-z0-9_-]{8,}/g, "[REDACTED]")}\n` : "";
+          return `# Orbit problem report\n${part("What happened", happened)}${part("What I expected", expected)}\n${details}`;
+        }
         case "update_settings": {
           const patch = (args as { patch: Partial<Settings> }).patch;
           for (const [k, v] of Object.entries(patch)) {

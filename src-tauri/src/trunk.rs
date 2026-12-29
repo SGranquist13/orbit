@@ -647,7 +647,11 @@ pub async fn prepare_ship(
 ) -> CmdResult<PrepareShip> {
     // Asked before anything changes, so a refusal or a declined takeover leaves all as it was.
     crate::toolbox::admit(&workspace_id).map_err(err)?;
-    prepare_ship_inner(&app, state.inner(), &workspace_id, skip_checks == Some(true), false).await
+    let done = prepare_ship_inner(&app, state.inner(), &workspace_id, skip_checks == Some(true), false).await;
+    if !done.as_ref().is_ok_and(|d| d.ok) {
+        crate::diagnostics::note(&state.home, "ship failed");
+    }
+    done
 }
 
 /// `own_run`: a toolbox run opening its own draft PR, which is the one caller that may rewrite the

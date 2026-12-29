@@ -78,6 +78,7 @@ Each file opens with a `//!` header; read it before editing. Settings live in `s
 Mocks for newer features live beside them (`src/lib/insights/mock.ts`, `src/lib/orchestrator/mock.ts`, `src/lib/review/mock.ts`) and are wired into `src/lib/mock.ts`.
 
 - diagnostics.rs logs timestamps and fixed lifecycle labels only, rotates at 128 KiB and filters both files again for Settings > Data and palette clipboard export.
+- problem_report.rs builds the Report a problem text from versions, counts, fixed names and that log; only the two typed boxes are free text, and they are masked. ReportProblem.tsx shows it and never sends it.
 - Saved keys are write-only outside the backend: every outbound `Settings` is `Settings::public()` (`get_settings`, `update_settings`, `settings-changed`, `set_pair`); `src/lib/secrets.ts` gives the store and mock the same rules.
 - secrets.rs protects app settings (including the local API key), integration tokens, mobile identity, MCP bearer and MCP configurations with user-scoped DPAPI at the Db settings boundary and in migration snapshots.
 - db.rs uses SQLite user_version. Bump SCHEMA_VERSION for schema changes. Before upgrading, VACUUM INTO snapshots existing state under state.db.backups (last three), then schema and version commit together.

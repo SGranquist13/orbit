@@ -129,6 +129,7 @@ pub async fn draft_pr(app: AppHandle, state: AppState, claim: Claim, mut rec: Re
             rec.run.pr_url = Some(url);
         }
         Err(why) => {
+            crate::diagnostics::note(&state.home, "ship failed");
             rec.run.state = before;
             rec.run.reason = Some(shipping_reason(&why, rec.run.reason.as_deref()));
         }

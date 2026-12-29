@@ -30,6 +30,7 @@ import { pickRepo } from "./Sidebar";
 import { askToTrust } from "./ProjectTrust";
 import { cancelWaiting } from "../lib/waiting";
 import { debugFromClipboard } from "../lib/debugPaste";
+import { reportProblem } from "../lib/reportProblem";
 import { AgentIcon, StatusDot } from "./ui";
 export function Palette() {
   const keyLabel = useKeybindingLabels();
@@ -121,6 +122,7 @@ export function Palette() {
             })}>Change workspace model</Command.Item>}
             {selected && <Command.Item className={item} value={selected.pinned ? "Unpin workspace" : "Pin workspace"} onSelect={run(() => void togglePin(selected))}>{selected.pinned ? "Unpin workspace" : "Pin workspace"}</Command.Item>}
             <Command.Item className={item} value="Copy diagnostics" onSelect={run(() => void api.diagnostics().then(text => navigator.clipboard.writeText(text)).catch(e => useApp.getState().setError(String(e))))}>Copy diagnostics</Command.Item>
+            <Command.Item className={item} value="Report a problem (bug, feedback, issue)" onSelect={run(() => reportProblem())}>Report a problem</Command.Item>
             <Command.Item className={item} value="Weekly digest settings" onSelect={run(() => openSettingsAt("general"))}>Weekly digest settings</Command.Item>
             <Command.Item className={item} value="Orbit MCP server settings" onSelect={run(() => useApp.getState().openPlugins("MCP servers"))}>Orbit MCP server settings</Command.Item>
           </Command.Group>

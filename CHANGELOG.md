@@ -7,6 +7,7 @@ Track active agents in Mission control, start tasks from New chat and decide wha
 - Fixed: a new chat whose first reply is still running no longer shows as idle, a one-off scheduled message waits for a busy chat instead of being dropped, Best of N no longer picks an attempt that changed nothing, and finished chats hidden behind New chat stay unread.
 - Fixed: failed saves, a disconnected microphone, undelivered messages and refused integration sign-ins now say what happened and what to do next. A full disk no longer truncates notes, attachments or exported runs.
 - Fixed: a phone notification that doesn't arrive now says why in Settings > Mobile, until the next one gets through.
+- Preview: Report a problem, in Settings > About and the command palette, builds a report without your names, paths or prompts for you to read, then copy or save. Orbit sends nothing.
 - When update checks are on and a newer version is found, a dot on the sidebar's Settings button says so.
 - Preview: Agent Toolbox. Orbit plans a task and waits for your approval, then writes the change in its own workspace, runs the tests and has read-only reviewers check the diff, fixing what they find until your limits are reached. You choose a draft PR, a local commit or a follow-up. Open it from Agent Toolbox in the sidebar, or type `/toolbox plan <task>` in a chat.
 - Preview — Mission control (Alt+4) groups requests, failures, running tasks, work ready for review and the queue. Dot patterns show changes in activity and respect reduced motion. Switch to Board with Alt+8.

@@ -211,6 +211,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Protected settings | 🧪 | Windows DPAPI protects selected integration tokens, pairing keys and MCP secrets. Protect transcripts and generated files separately. |
 | Database upgrades | 🧪 | Up to three snapshots are retained. See [local storage and deletion](docs/security.md). |
 | Diagnostics | 🧪 | Copy diagnostics from Settings. Review the output before sharing it. |
+| Report a problem | 🧪 | From Settings > About, the command palette or a screen that failed. Shows the whole report before you copy or save it; Orbit sends nothing. |
 
 ## Look & feel
 

@@ -248,7 +248,7 @@ pub(crate) fn start(app: AppHandle, state: AppState) {
                             let _ = app.emit("update-found", found);
                         }
                         Ok(None) => {}
-                        Err(_) => diagnostics::update_check_failed(&state.home),
+                        Err(_) => diagnostics::note(&state.home, "update check failed"),
                     }
                 }
             })

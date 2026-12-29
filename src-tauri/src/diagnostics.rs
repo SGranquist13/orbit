@@ -1,26 +1,40 @@
 //! Local diagnostic breadcrumbs. Only static event labels cross the logging boundary.
-use crate::{agent::AgentEvent, AppState, CmdResult};
+use crate::{agent::AgentEvent, toolbox::runs::RunState, AppState, CmdResult};
 use std::{fs, io::Write, path::Path, sync::Mutex};
 
 const LIMIT: u64 = 128 * 1024;
 static LOCK: Mutex<()> = Mutex::new(());
-const LABELS: [&str; 6] = [
+const LABELS: &[&str] = &[
     "startup",
     "turn started",
     "turn failed",
     "turn stopped",
     "turn completed",
     "update check failed",
+    "sign-in needed",
+    "agent session failed to start",
+    "database write failed",
+    "ship failed",
+    "toolbox run started",
+    "toolbox run finished",
+    "toolbox run gave up",
+    "toolbox run failed while planning",
+    "toolbox run failed in preflight",
+    "toolbox run failed while implementing",
+    "toolbox run failed while testing",
+    "toolbox run failed while reviewing",
+    "toolbox run failed",
+    "toolbox run stopped while planning",
+    "toolbox run stopped in preflight",
+    "toolbox run stopped while implementing",
+    "toolbox run stopped while testing",
+    "toolbox run stopped while reviewing",
+    "toolbox run stopped",
 ];
 
 /// Starts the line for an internal error. Only the place in the source follows it, never the message, which
 /// can hold the user's text.
 const CRASH: &str = "internal error at ";
-
-fn append(home: &Path, index: usize) -> std::io::Result<()> {
-    let _guard = crate::relock(&LOCK);
-    write_line(home, LABELS[index])
-}
 
 fn write_line(home: &Path, line: &str) -> std::io::Result<()> {
     let path = home.join("diagnostics.log");
@@ -61,39 +75,70 @@ pub fn watch_internal_errors(home: &Path, app: crate::AppHandle) {
         let app = app.clone();
         let _ = std::thread::Builder::new().spawn(move || {
             use tauri::Emitter;
-            let _ = app.emit("app-error", "Orbit hit an internal error and stopped what it was doing. If something stays busy, restart Orbit. Settings > Storage > Copy diagnostics shows where it happened.");
+            let _ = app.emit("app-error", "Orbit hit an internal error and stopped what it was doing. If something stays busy, restart Orbit. Report a problem can tell the maintainer where it happened.");
         });
     }));
 }
 
-pub fn startup(home: &Path) {
-    if append(home, 0).is_err() {
+/// Writes one of [`LABELS`]. Anything else is dropped, so no text of the user's can get in this way.
+pub fn note(home: &Path, label: &'static str) {
+    if !LABELS.contains(&label) {
+        return;
+    }
+    let _guard = crate::relock(&LOCK);
+    if write_line(home, label).is_err() {
         eprintln!("Cannot write Orbit diagnostics");
     }
 }
 
-pub fn update_check_failed(home: &Path) {
-    if append(home, 5).is_err() {
-        eprintln!("Cannot write Orbit diagnostics");
-    }
+/// How a toolbox run's attempt ended, and the stage it was in if it did not get through.
+pub fn toolbox_ended(home: &Path, ends: RunState, stage: RunState) {
+    use RunState::*;
+    let label = match (ends, stage) {
+        (Handoff | Complete | AwaitingApproval, _) => "toolbox run finished",
+        (Escaped, _) => "toolbox run gave up",
+        (Failed, Planning) => "toolbox run failed while planning",
+        (Failed, Preflight) => "toolbox run failed in preflight",
+        (Failed, Implementing) => "toolbox run failed while implementing",
+        (Failed, Testing) => "toolbox run failed while testing",
+        (Failed, Reviewing) => "toolbox run failed while reviewing",
+        (Failed, _) => "toolbox run failed",
+        (Stopped, Planning) => "toolbox run stopped while planning",
+        (Stopped, Preflight) => "toolbox run stopped in preflight",
+        (Stopped, Implementing) => "toolbox run stopped while implementing",
+        (Stopped, Testing) => "toolbox run stopped while testing",
+        (Stopped, Reviewing) => "toolbox run stopped while reviewing",
+        (Stopped, _) => "toolbox run stopped",
+        _ => return,
+    };
+    note(home, label);
+}
+
+/// The words an expired or missing sign-in comes with. The error itself is never written.
+fn wants_sign_in(error: &str) -> bool {
+    let error = error.to_ascii_lowercase();
+    ["not logged in", "codex login", "/login", "failed to authenticate", "invalid api key", "oauth"].iter().any(|w| error.contains(w))
 }
 
 pub fn record(home: &Path, event: &AgentEvent) {
     let label = match event {
-        AgentEvent::UserMessage { .. } => 1,
+        AgentEvent::UserMessage { .. } => "turn started",
         AgentEvent::TurnCompleted {
             interrupted: true, ..
-        } => 3,
-        AgentEvent::TurnCompleted { is_error: true, .. } => 2,
-        AgentEvent::TurnCompleted { .. } => 4,
+        } => "turn stopped",
+        AgentEvent::TurnCompleted { is_error: true, error, .. } => {
+            if error.as_deref().is_some_and(wants_sign_in) {
+                note(home, "sign-in needed");
+            }
+            "turn failed"
+        }
+        AgentEvent::TurnCompleted { .. } => "turn completed",
         _ => return,
     };
-    if append(home, label).is_err() {
-        eprintln!("Cannot write Orbit diagnostics");
-    }
+    note(home, label);
 }
 
-fn report(home: &Path) -> std::io::Result<String> {
+pub(crate) fn report(home: &Path) -> std::io::Result<String> {
     let _guard = crate::relock(&LOCK);
     let mut output = format!(
         "Orbit {} {} {}\n",
@@ -154,7 +199,7 @@ fn rotation_and_export_exclude_sensitive_text() {
     assert!(text.contains("turn started") && text.contains("turn failed"));
     assert!(!text.contains("private") && !text.contains("example") && !text.contains("xoxb"));
     fs::write(&path, secret.repeat(LIMIT as usize / secret.len() + 1)).unwrap();
-    startup(home);
+    note(home, "startup");
     assert!(home.join("diagnostics.previous.log").exists());
     let output = report(home).unwrap();
     assert!(output.contains("startup"));
@@ -172,4 +217,19 @@ fn an_internal_error_is_noted_by_place_only() {
     write_line(temp.path(), "internal error at git.rs:7 secret").unwrap();
     let shown = report(temp.path()).unwrap();
     assert!(shown.contains("internal error at git.rs:7\n") && !shown.contains("secret"), "{shown}");
+}
+
+#[test]
+fn only_static_labels_are_written_and_shown() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    note(home, "my private branch");
+    record(home, &AgentEvent::TurnCompleted { is_error: true, error: Some("Not logged in as me@example.com".into()), duration_ms: None, cost_usd: None, interrupted: false });
+    toolbox_ended(home, RunState::Failed, RunState::Testing);
+    write_line(home, "toolbox run failed while testing secret-branch").unwrap();
+    let shown = report(home).unwrap();
+    for label in ["sign-in needed", "turn failed", "toolbox run failed while testing\n"] {
+        assert!(shown.contains(label), "{shown}");
+    }
+    assert!(!shown.contains("private") && !shown.contains("example.com") && !shown.contains("secret"), "{shown}");
 }

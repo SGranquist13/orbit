@@ -118,6 +118,7 @@ pub async fn plan(app: AppHandle, state: AppState, claim: Claim, mut rec: Record
             rec.run.reason = Some(reason);
         }
     }
+    crate::diagnostics::toolbox_ended(&state.home, rec.run.state, RunState::Planning);
     settle(&app, &state, claim, rec);
 }
 
@@ -855,6 +856,7 @@ pub async fn drive(app: AppHandle, state: AppState, claim: Claim, mut rec: Recor
         Err(e) => {
             rec.run.state = RunState::Failed;
             rec.run.reason = Some(e);
+            crate::diagnostics::toolbox_ended(&state.home, RunState::Failed, RunState::Preflight);
             return settle(&app, &state, claim, rec);
         }
     };
@@ -923,6 +925,7 @@ pub async fn drive(app: AppHandle, state: AppState, claim: Claim, mut rec: Recor
     rec.run.reason = Some(cx.masker.mask(&reason));
     rec.internal.active_ms += cx.since.elapsed().as_millis() as u64;
     rec.run.active_seconds = rec.internal.active_ms / 1000;
+    crate::diagnostics::toolbox_ended(&state.home, ends, stopped_in);
     settle(&app, &state, claim, rec);
 }
 

@@ -3,6 +3,7 @@
 import { Component, type ReactNode } from "react";
 import { errorDetail } from "../lib/actionErrors";
 import { confirmAction } from "../lib/confirm";
+import { reportProblem } from "../lib/reportProblem";
 import { Button } from "./ui";
 
 interface Props {
@@ -59,6 +60,7 @@ export class ErrorBoundary extends Component<Props, { error: unknown; failed: bo
         <div className="flex gap-2">
           <Button variant="primary" onClick={this.retry}>Try again</Button>
           <Button onClick={() => void this.reload()}>Reload window</Button>
+          <Button onClick={() => reportProblem(`${this.props.name} could not be shown.`)}>Report a problem</Button>
         </div>
       </main>
     );

@@ -21,6 +21,7 @@ import { initMemory } from "./stores/memory";
 import { useCode } from "./stores/code";
 import { useToolbox } from "./stores/toolbox";
 import { installDebugPaste } from "./lib/debugPaste";
+import { reportProblem } from "./lib/reportProblem";
 
 const CodeView = lazy(() => import("./components/code/CodeView").then((m) => ({ default: m.CodeView })));
 
@@ -176,6 +177,10 @@ function ErrorToast() {
       <div className="selectable min-w-0 flex-1 text-[13px]">
         <p className="max-h-[36vh] overflow-y-auto whitespace-pre-wrap break-words text-bad">{error}</p>
         {hint && <p className="mt-1.5 text-dim">{hint}</p>}
+        {/* Orbit's own faults: an internal error, or a part of the window that could not be shown. */}
+        {/^Orbit hit an internal error|^[^\n]* could not be shown\./.test(error) && (
+          <Button variant="outline" className="mt-2" onClick={() => { useApp.getState().setError(null); reportProblem(error.split(". ")[0] + "."); }}>Report a problem</Button>
+        )}
       </div>
       <button aria-label="Dismiss error" onClick={() => useApp.getState().setError(null)} className="grid size-6 shrink-0 place-items-center rounded text-mute hover:bg-hover hover:text-fg">
         <X className="size-3.5" />

@@ -55,7 +55,7 @@ pub struct EnvironmentInfo {
 }
 
 /// Runs `bin args` with a short timeout and the host-agent env scrubbed. Returns (success, stdout+stderr).
-async fn probe(bin: &str, args: &[&str], cwd: &Path) -> Option<(bool, String)> {
+pub(crate) async fn probe(bin: &str, args: &[&str], cwd: &Path) -> Option<(bool, String)> {
     let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     let mut cmd = process::command(bin, &args, cwd).ok()?;
     cmd.stdin(std::process::Stdio::null());

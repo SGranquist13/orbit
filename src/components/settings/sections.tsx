@@ -1,5 +1,6 @@
 // The smaller Settings sections: GitHub, Inbox, Keyboard shortcuts, About.
 import { showInFolder } from "../../lib/openExternal";
+import { reportProblem } from "../../lib/reportProblem";
 import { FolderOpen } from "lucide-react";
 import pkg from "../../../package.json";
 import { Button } from "../ui";
@@ -58,6 +59,7 @@ export function About() {
     <>
       <Row label="Orbit" description="A desktop IDE for running a fleet of coding agents in parallel git worktrees.">
         <span className="text-[12px] font-medium tabular-nums text-dim">v{pkg.version}</span>
+        <Button variant="outline" onClick={() => reportProblem()}>Report a problem</Button>
       </Row>
       <Updates />
       <Row label="Data folder" description={<span className="selectable">{info?.orbitHome ?? "Locating…"}</span>}>
