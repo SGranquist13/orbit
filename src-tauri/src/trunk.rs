@@ -660,6 +660,8 @@ pub async fn prepare_ship(
 ) -> CmdResult<PrepareShip> {
     // Asked before anything changes, so a refusal or a declined takeover leaves all as it was.
     crate::toolbox::admit(&workspace_id).map_err(err)?;
+    // Shipping squashes save points, which would pull the branch out from under a Simplify step.
+    crate::simplify::admit(&workspace_id, None).map_err(err)?;
     let done = prepare_ship_inner(&app, state.inner(), &workspace_id, skip_checks == Some(true), false).await;
     if !done.as_ref().is_ok_and(|d| d.ok) {
         crate::diagnostics::note(&state.home, "ship failed");
