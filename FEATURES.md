@@ -31,7 +31,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Mission control | 🧪 | Alt+4 opens the live dashboard. Jump to approvals, watch active agents, review finished work or start queued tasks. Filter by project or switch to Board with Alt+8. |
 | One git worktree + branch per task | ✅ | Agents never touch your main checkout |
 | **New chat** | 🧪 | Ctrl+N, then choose a project and agent. Open Options for the model, Split into parts and Start from issue. Ctrl+Enter submits. |
-| First project setup | 🧪 | Choose an access level on first launch. Check for Git and the agent CLIs before starting. Existing users retain their settings. |
+| First project setup | 🧪 | A welcome and short tour, then one page to check Git and the agent CLIs, choose an access level and open a folder or a sample project. Replay it from Settings > About or Search. Existing users retain their settings. |
 | Project trust: a newly added repository runs nothing until you trust it | ✅ | Asked when adding; New chat and Settings > Repositories change it. Existing projects stay trusted. |
 | Create a workspace without a task | 🧪 | Empty prompt = **Create** (idle worktree, composer focused); optional name |
 | Open a workspace in VS Code, Cursor, Zed, Windsurf or JetBrains | 🧪 | Header button and palette; pick the editor in Settings > Editor |

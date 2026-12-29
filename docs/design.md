@@ -42,7 +42,7 @@ Paper and Void use independently tuned neutral surfaces. Keep the dark core and 
 
 ## Sidebar
 
-Show New chat (Ctrl+N), Search, Inbox (Alt+1) and Mission control (Alt+4). Keep Plugins beside Settings and the theme switch in the footer. A neutral dot on Settings, named "Settings, update available", marks a waiting update; no popup. Search includes commands, workspaces and transcripts. Preserve shortcuts and palette routes to every view.
+Show New chat (Ctrl+N), Search, Inbox (Alt+1) and Mission control (Alt+4). Keep Plugins beside Settings and the theme switch in the footer. A neutral dot on Settings, named "Settings, update available", marks a waiting update; no popup. Search includes commands, workspaces and transcripts; before typing it shows recent chats and a few likely commands. Preserve shortcuts and palette routes to every view.
 
 Switch between Recents and Projects. Recents shows pinned chats first, then up to eight recent unpinned chats. Projects shows the expandable tree with attempts and split parts. A workspace occurs only once on screen. Number shortcuts follow visible rows first. Use Ctrl+B for the compact sidebar.
 
@@ -50,9 +50,15 @@ Keep one quiet detail per row. Right-click for pinning and other actions. Inbox 
 
 ## New chat
 
-The prompt box is the page: the brand mark, one line of heading, the box, suggestions under it. The header bar holds project, agent and model, and role; the settings icon opens the options. Paper uses a sharp vector disk, ring and circular satellite. Void retains the original stippled artwork. Respect reduced motion. The role chip opens the options at the roles. Options holds Split into parts, Start from issue, name, template, role, execution target, start after, attempts and goal. New chat's first action attaches an image, and it has Plan first, Goal, Skills and dictation; hands-free needs a chat, because it talks with an agent. Keep Start reachable at 960×600. Show selected overrides when Options closes.
+The prompt box is the page: the brand mark, "What should we work on?", the box, and three or four plain suggestions under it. The header holds two chips: project, and one model chip whose menu also picks the agent. The settings icon opens the options. Paper uses a sharp vector disk, ring and circular satellite. Void retains the original stippled artwork. Respect reduced motion.
 
-Split into parts proposes two to six editable parts with agents and dependencies. After Start, they appear under their parent in Projects.
+Options starts with "How should it run?": Once, Until it's done (goal), In parts (split) and Compare (attempts), each showing only its own fields. Start, Run on, Role, Start from (template or issue) and Name follow as quiet rows. New chat's first action attaches an image, and it has Plan first, Goal, Skills and dictation; hands-free needs a chat, because it talks with an agent. A template blank is selected so typing replaces it, and Start says what is missing. Keep Start reachable at 960×600. Show selected overrides when Options closes.
+
+In parts proposes two to six editable parts with agents and dependencies. After Start, they appear under their parent in Projects.
+
+## First run
+
+A welcome, a three-step tour with drawn pictures, then one setup page: the tools found on this PC with help beside each gap, how much agents may do ("Ask me first" is recommended and nothing less safe is preselected), and a project folder or a sample project. Skip is always visible, every step works from the keyboard, motion stops with reduced motion, and Settings > About or the palette replays it.
 
 ## Workspace header
 
@@ -87,7 +93,7 @@ The one part of Orbit people touch all day, so it is the one part with presence:
 | Voice | Hands-free and Dictate sit left of Send |
 | Send | A 36px round `accent` button with an arrow. Absent while there is nothing to send, except in New chat, where it carries its label (Start, Queue, Plan parts). While the agent works and the box is empty it is Stop, a rounded square |
 | Working | The box sits in a `panel` tray whose lower edge says what the agent is doing now, with elapsed time and a small spinner. The empty box says "Working on it. Type to steer." The shimmer on that text uses `mute` and `fg`, and stops with reduced motion |
-| Suggestions | Only in New chat and in a chat without messages: up to four chips from the user's templates, or four built in. A chip fills the box; it never sends. Icons may use `run`, `ok`, `info` and `merged` |
+| Suggestions | Only in New chat and in a chat without messages: up to four plain text buttons from the user's templates, or four built in. One fills the box, replacing an untouched suggestion; it never sends |
 | Quiet line | Context use and limits, project and branch, access. Clicking opens the detail. It turns `warn` only near a limit |
 
 At 960x600 the header chips truncate, the action names collapse to icons, suggestions wrap to one row that scrolls, and nothing leaves the window. Everything works with the keyboard, in reading order, with visible focus.
@@ -119,16 +125,20 @@ The names match the Board columns, so one word means one thing in both views. De
 
 Show the task, project, agent and status in text. Active cards add elapsed time when known, current activity and diff counts. Show progress only from the agent's plan, goal checks or merged parts. Omit it if the total is unknown.
 
-Use a regular matrix of small dots in place of illustrations. Use compact 28–40 px signals in rows and 60–80 px strips on active cards. Amber breathes slowly for requests, red crosses for failures, lavender flows for active agents, green settles on completion and dim neutral dots indicate queued work. Activity can influence intensity. Pause motion outside the viewport and honor reduced motion throughout.
+Use a regular matrix of small dots in place of illustrations, kept quiet. Use compact 28–40 px signals in rows and 60–80 px strips on active cards. Neutral dots breathe slowly for requests, red crosses for failures, the working blue flows for active agents, green settles on completion and dim neutral dots indicate queued work. Never yellow. Activity can influence intensity. Pause motion outside the viewport and honor reduced motion throughout.
 
 - Click or press Enter to open a workspace or inspect a split. Hover or focus for details. Arrow keys move between tasks. Each task has a complete accessible name.
 - Keep Allow, Deny, Open, Review, Ship and Start next to the task they affect.
 - Test empty, single, busy and 50-task projects down to 960×600. The empty view offers New chat in the selected project.
 - Board (Alt+8) retains drag to start or dismiss, multi-select, bulk actions and the project filter.
 
+## Inbox
+
+The title says how many things need you. Each is one card with a plain sentence and one or two actions; reply, snooze and dismiss appear on hover, focus or in the menu. Finished work follows as quiet rows, and older work is behind Show finished work.
+
 ## Every other view
 
-Inbox, Issues, Review, Routines, Memory, Plugins, Settings and all dialogs use the same header, list rows, spacing and primitives. Each has one purpose, one obvious primary action, and real empty, loading and error states. Drop headings and helper text that repeat what is already clear.
+Inbox, Issues, Review, Routines, Memory, Plugins, Settings and all dialogs use the same header, list rows, spacing and primitives. Each has one purpose, one obvious primary action, and real empty, loading and error states. Drop headings and helper text that repeat what is already clear. Each page opens with a title that says something useful ("5 routines are on"), and an empty one offers one action. Plugins leads with what a skill or pack does; its command name comes second.
 
 Settings shows one section at a time, grouped into App, Agents, Projects and Data. Search and links open the section, unfold the part that holds the control and scroll to it. Rare and technical settings sit under "Advanced" with a hint of what is inside. Permissions and approvals are option cards. Usage leads with plan limits in words; tables are folded.
 
