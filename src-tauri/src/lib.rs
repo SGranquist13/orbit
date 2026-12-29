@@ -2210,31 +2210,25 @@ async fn cleanup_merged_worktrees(state: State<'_, AppState>, dry_run: bool) -> 
     let archived = state.db().archived_workspaces().map_err(err)?;
     workspaces.extend(archived);
     let repos = state.db().repos().map_err(err)?;
-    let (ws2, repos2) = (workspaces.clone(), repos.clone());
-    let candidates = tauri::async_runtime::spawn_blocking(move || maintenance::find_cleanup_candidates(&ws2, &repos2))
+    let candidates = tauri::async_runtime::spawn_blocking(move || maintenance::find_cleanup_candidates(&workspaces, &repos))
         .await
         .map_err(err)?;
     if dry_run {
         return Ok(candidates);
     }
+    Ok(archive_merged(&state, candidates).await)
+}
+
+/// Archives each the ordinary way, so its toolbox run, setup and session stop first.
+/// One that can't be removed, or has new work since the scan, is left alone.
+async fn archive_merged(state: &AppState, candidates: Vec<maintenance::CleanupCandidate>) -> Vec<maintenance::CleanupCandidate> {
     let mut done = vec![];
     for c in candidates {
-        let Some(ws) = workspaces.iter().find(|w| w.id == c.workspace_id) else { continue };
-        let Some(repo) = repos.iter().find(|r| r.id == ws.repo_id) else { continue };
-        let taken = state.sessions_lock().remove(&ws.id);
-        if let Some(h) = taken {
-            h.send(Command::Shutdown);
+        if archive_inner(state, &c.workspace_id, true, false).await.is_ok() {
+            done.push(c);
         }
-        let (repo_path, wt) = (PathBuf::from(&repo.path), PathBuf::from(&ws.path));
-        let removed = tauri::async_runtime::spawn_blocking(move || git::remove_worktree(&repo_path, &wt)).await.map_err(err)?;
-        if removed.is_err() {
-            continue;
-        }
-        state.db().archive_workspace(&ws.id).map_err(err)?;
-        mcp::remove_workspace_configs(&state.home, &ws.id);
-        done.push(c);
     }
-    Ok(done)
+    done
 }
 
 #[tauri::command]
@@ -2720,6 +2714,22 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn clean_up_leaves_a_worktree_with_new_work() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wt = tmp.path().join("wt");
+        std::fs::create_dir(&wt).unwrap();
+        git::run(&wt, &["init", "-q"]).unwrap();
+        std::fs::write(wt.join("new.txt"), "work").unwrap();
+        let db = Db::memory();
+        db.insert_repo(&Repo { id: "r".into(), name: "demo".into(), path: tmp.path().to_string_lossy().into(), base_branch: "main".into(), trusted: true }).unwrap();
+        db.insert_workspace(&Workspace { id: "w".into(), repo_id: "r".into(), path: wt.to_string_lossy().into(), ..Default::default() }).unwrap();
+        let state: AppState = Arc::new(Inner { db: Mutex::new(db), rate_limits: Mutex::default(), sessions: Mutex::default(), role_notices: Mutex::default(), home: tmp.path().into() });
+        let found = maintenance::CleanupCandidate { workspace_id: "w".into(), name: "w".into(), branch: "b".into(), reason: "Merged into main".into() };
+        assert!(archive_merged(&state, vec![found]).await.is_empty());
+        assert!(wt.join("new.txt").exists());
+    }
 
     #[test]
     fn only_known_folders_can_be_attached_by_path() {
