@@ -132,8 +132,11 @@ export function NewWorkspace() {
   const patchExtra = (i: number, patch: Partial<{ agent: AgentKind; model: string }>) =>
     setExtras((list) => list.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const waiting = !!after && !orchestrate && !goalMode && !!prompt.trim();
-  const withImage = !!image && !orchestrate && !goalMode && !waiting;
-  const attempts = !orchestrate && !goalMode && !waiting && !withImage && count > 1 && !!prompt.trim();
+  // These send text only, so an attached image blocks the start instead of being left behind.
+  const textOnly = orchestrate ? "Split into parts" : goalMode ? "Goal" : after ? "Start after" : "";
+  const imageBlocker = image && textOnly ? `${textOnly} can't send an image. Remove the image or turn ${textOnly} off.` : "";
+  const withImage = !!image && !textOnly;
+  const attempts = !orchestrate && !goalMode && !waiting && count > 1 && (!!prompt.trim() || withImage);
   const untrusted = repos.find((r) => r.id === repoId)?.trusted === false;
 
   useEffect(() => {
@@ -265,7 +268,7 @@ export function NewWorkspace() {
 
   const create = async () => {
     if (isToolboxCommand(prompt)) return toolboxCommand();
-    if (!repoId || untrusted || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || (!!after && !goalMode && !orchestrate && !prompt.trim())) return;
+    if (!repoId || untrusted || busy || imageBlocker || missing.length > 0 || (orchestrate && !prompt.trim()) || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || (!!after && !goalMode && !orchestrate && !prompt.trim())) return;
     if (remote && (orchestrate || goalMode || count > 1 || !!image || !!after)) {
       useApp.getState().setError(`${REMOTE_NOTE}: goals, orchestration, several attempts, screenshots and "start after" run on this PC only`);
       return;
@@ -283,9 +286,12 @@ export function NewWorkspace() {
         return;
       }
       if (attempts) {
+        // Saved under the project: the attempts that will share it don't exist yet.
+        const images = image ? [await api.saveImage(repoId, image.data, image.mediaType)] : undefined;
         const group = await api.startAttempts({
           repoId,
-          prompt,
+          prompt: prompt.trim() ? prompt : IMAGE_INTRO,
+          images,
           attempts: [{ agent, model: model || null }, ...extras.slice(0, count - 1).map((x) => ({ agent: x.agent, model: x.model || null }))],
           profile: profile?.id ?? null,
         });
@@ -435,10 +441,11 @@ export function NewWorkspace() {
                     <X className="size-3" />
                   </button>
                 </span>
-                <span className="flex-1">Screenshot attached to the first message</span>
+                <span className="flex-1">{attempts ? "Image attached to every attempt" : "Image attached to the first message"}</span>
               </div>
             )}
             {draftWarning && <p role="status" className="px-4 pr-14 pt-3 text-[12px] text-warn">{draftWarning}</p>}
+            {imageBlocker && <p role="status" className="px-4 pr-14 pt-3 text-[12px] font-medium text-warn">{imageBlocker}</p>}
             <ImproveError error={improve.error} />
           </>}
           field={
@@ -472,7 +479,7 @@ export function NewWorkspace() {
               onClick={() => { if (!goalMode) { setOrchestrate(false); setOptions(true); } setGoalMode(!goalMode); }} />
           </>}
           submit={
-            <Button variant="primary" className="h-9 rounded-full px-4" title={untrusted ? UNTRUSTED_NOTE : prompt.trim() || withImage ? "Ctrl+Enter" : "Create the workspace now. The agent starts with your first message (Ctrl+Enter)"} onClick={() => void create()} disabled={untrusted || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || !repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (!!after && !goalMode && !orchestrate && !prompt.trim())}>
+            <Button variant="primary" className="h-9 rounded-full px-4" title={untrusted ? UNTRUSTED_NOTE : prompt.trim() || withImage ? "Ctrl+Enter" : "Create the workspace now. The agent starts with your first message (Ctrl+Enter)"} onClick={() => void create()} disabled={untrusted || !!imageBlocker || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || !repoId || busy || missing.length > 0 || (orchestrate && !prompt.trim()) || (!!after && !goalMode && !orchestrate && !prompt.trim())}>
               {busy && <LoaderCircle className="size-3.5 animate-spin" />}
               {orchestrate ? "Plan parts" : waiting ? "Queue" : attempts ? `Start ${count} attempts` : prompt.trim() || withImage ? "Start" : "Create"}
             </Button>
