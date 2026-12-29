@@ -142,7 +142,8 @@ fn shim_with(program: &str, args: Vec<String>, shim: Option<&str>) -> (String, V
 }
 
 fn ssh_args(host: &str, port: Option<u16>, remote_cmd: &str) -> Vec<String> {
-    let mut a: Vec<String> = ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15"].iter().map(|s| s.to_string()).collect();
+    // The last two end a connection that died quietly, so a git or agent call can't wait for ever.
+    let mut a: Vec<String> = ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"].iter().map(|s| s.to_string()).collect();
     if let Some(p) = port {
         a.extend(["-p".into(), p.to_string()]);
     }
@@ -433,6 +434,7 @@ mod tests {
         let (prog, a) = ssh().exec_argv(Some("~/orbit/worktrees/my repo/x"), "claude", &args).unwrap();
         assert_eq!(prog, "ssh");
         assert_eq!(&a[..3], ["-T", "-o", "BatchMode=yes"]);
+        assert!(a.contains(&"ServerAliveInterval=15".to_string()) && !a.iter().any(|x| x.contains("StrictHostKeyChecking")));
         assert_eq!(a[a.len() - 2], "devbox");
         let remote = a.last().unwrap();
         // One argv element carries the whole remote command; nothing outside the quotes is user text.
