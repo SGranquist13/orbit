@@ -291,7 +291,7 @@ function PrCard({ ws, pr, running, shipping, run }: { ws: Workspace; pr: PrStatu
         <div className="grid grid-cols-2 gap-1.5">
           {failed > 0 && <Action icon={<X className="size-3.5" />} label="Fix CI" disabled={running} onClick={() => run("shipkit:fix-ci")} />}
           {conflicting && <Action label="Rebase" disabled={running} onClick={() => run("shipkit:rebase")} />}
-          <Action label="Address comments" disabled={running} onClick={() => void act("comments", () => api.addressComments(ws.id))} />
+          <Action label="Address comments" disabled={running} busy={busy === "comments"} onClick={() => void act("comments", () => api.addressComments(ws.id))} />
           <Action icon={<Rocket className="size-3.5" />} label={shipping ? "Running checks…" : "Push updates"} busy={shipping} disabled={running || shipping} onClick={() => void useApp.getState().ship(ws.id)} />
           {pr.isDraft && (
             <Action
@@ -331,7 +331,8 @@ function Action({
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string; icon?: React.ReactNode; primary?: boolean; busy?: boolean }) {
   return (
-    <Button variant={primary ? "primary" : "outline"} className="justify-center px-2 text-[11.5px]" {...props}>
+    // A second click while the first is on its way would send or merge twice.
+    <Button variant={primary ? "primary" : "outline"} className="justify-center px-2 text-[11.5px]" {...props} disabled={busy || props.disabled}>
       {busy ? <LoaderCircle className="size-3.5 animate-spin" /> : icon}
       {label}
     </Button>
