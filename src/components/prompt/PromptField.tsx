@@ -25,7 +25,9 @@ export const PromptField = forwardRef<HTMLTextAreaElement, Props>(function Promp
   const [atEnd, setAtEnd] = useState(true);
   const [focused, setFocused] = useState(false);
   const [composing, setComposing] = useState(false);
-  const offer = atEnd && focused && !composing && !quiet ? completion(value, candidates) : "";
+  // Offered only on typed text: a suggestion or a restored draft must not take the next Tab.
+  const [typed, setTyped] = useState("");
+  const offer = atEnd && focused && !composing && !quiet && value === typed ? completion(value, candidates) : "";
 
   const fit = () => {
     const el = ref.current;
@@ -60,7 +62,7 @@ export const PromptField = forwardRef<HTMLTextAreaElement, Props>(function Promp
         {...props}
         ref={ref}
         value={value}
-        onChange={(e) => { onValue(e.target.value); caret(e.target); }}
+        onChange={(e) => { setTyped(e.target.value); onValue(e.target.value); caret(e.target); }}
         onSelect={(e) => caret(e.currentTarget)}
         onFocus={(e) => { setFocused(true); caret(e.currentTarget); }}
         onBlur={() => setFocused(false)}
