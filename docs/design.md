@@ -20,6 +20,7 @@ Use the tokens in `src/index.css`. Never put raw hex in a component.
 
 | Thing | Rule |
 |---|---|
+| Page frame | `PageHeader` (name, tabs beside it, actions right; 56px high, 20px from the edges) then `PageColumn` (760px, centred). Titles, cards, lists and forms share the column's left and right edge; nothing starts a few pixels in or out. Beside a list pane the column is centred in the rest |
 | Logo | `OrbitHero`, the product art, wherever the logo stands on a page: Welcome, tour, New chat, first project. New chat and first project show it only in the dark theme. `OrbitMark`, the simplified shape, only at small sizes such as the sidebar corner; never enlarge it |
 | Surfaces | `bg` page, `panel` sidebar, cards and notices, `raised` prompt box, chips, menus and dialogs, `hover` hover and quiet buttons. A card is a `panel` surface with 16px corners and no border |
 | State colour | `run` blue: working. `ok` green: done. `bad` red: failed. What waits on the user is bright `fg` (a white dot or a filled white "Needs you" pill), not a colour. `warn` is that same neutral. Colour goes on a small mark or word, never on a border, a fill behind text or a whole sentence |

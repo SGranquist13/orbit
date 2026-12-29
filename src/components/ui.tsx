@@ -178,6 +178,22 @@ export function PageTitle({ children, sub }: { children: React.ReactNode; sub?: 
   return <div><h2 className="text-[24px] font-semibold tracking-tight">{children}</h2>{sub && <p className="mt-1 text-[14px] text-mute">{sub}</p>}</div>;
 }
 
+/** The bar on top of every page: its name, then its tabs, then its actions on the right. Same height and edges everywhere. */
+export function PageHeader({ title, note, tabs, children }: { title: React.ReactNode; note?: React.ReactNode; tabs?: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2" data-tauri-drag-region>
+      <h1 className="shrink-0 text-[15px] font-semibold">{title}{note && <span className="ml-2 text-[12px] font-normal text-mute">{note}</span>}</h1>
+      {tabs}
+      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">{children}</div>
+    </header>
+  );
+}
+
+/** The column under it: 760px of content, centred in the space that is left, starting at the same height on every page. */
+export function PageColumn({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <div className={cn("mx-auto w-full max-w-[808px] px-6 pb-10 pt-6", className)}>{children}</div>;
+}
+
 export const agentLabel: Record<AgentKind, string> = { claude: "Claude", codex: "Codex" };
 
 export function Kbd({ children }: { children: React.ReactNode }) {
