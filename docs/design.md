@@ -114,7 +114,7 @@ At 960x600 the header chips truncate, the action names collapse to icons, sugges
 
 ## Mission control
 
-Open the dashboard with Alt+4. Keep the title, clickable state counts, project filter and Live / Board switcher together. Put Needs you first in full-width rows with actions in reach. Use a responsive grid for Running. Place Ready for review and Backlog side by side when space allows and stack them at narrow widths. Show recent history under Done today.
+Open the dashboard with Alt+4. Keep the title, clickable state counts, project filter and Live / Board switcher together. Put Needs you first in full-width rows with actions in reach. Use a responsive grid for Running. Stack Needs you, Running, Ready for review, Backlog and Done today in the one page column. Show recent history under Done today.
 
 Each task appears once. Expand a split to see its parts. A part that needs intervention gets its own actionable row.
 
@@ -130,7 +130,7 @@ The names match the Board columns, so one word means one thing in both views. De
 
 Show the task, project, agent and status in text. Active cards add elapsed time when known, current activity and diff counts. Show progress only from the agent's plan, goal checks or merged parts. Omit it if the total is unknown.
 
-Use a regular matrix of small dots in place of illustrations, kept quiet. Use compact 28–40 px signals in rows and 60–80 px strips on active cards. Neutral dots breathe slowly for requests, red crosses for failures, the working blue flows for active agents, green settles on completion and dim neutral dots indicate queued work. Never yellow. Activity can influence intensity. Pause motion outside the viewport and honor reduced motion throughout.
+Rows use the same status dot as everywhere else. Only running cards carry the dot-matrix wave, kept quiet, with the working blue flowing. Never yellow. Activity can influence intensity. Pause motion outside the viewport and honor reduced motion throughout.
 
 - Click or press Enter to open a workspace or inspect a split. Hover or focus for details. Arrow keys move between tasks. Each task has a complete accessible name.
 - Keep Allow, Deny, Open, Review, Ship and Start next to the task they affect.

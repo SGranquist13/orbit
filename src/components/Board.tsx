@@ -6,7 +6,8 @@ import { api, backlogApi, type BacklogItem, type Goal, type PrStatus, type Works
 import { diffTotals, useApp } from "../stores/app";
 import { reasonOf } from "../stores/bulk";
 import { runAtWork, useToolbox } from "../stores/toolbox";
-import { AgentIcon, DiffStat, StatusDot, Tabs, cn, PageTitle } from "./ui";
+import { AgentIcon, DiffStat, Tabs, cn, PageHeader, PageTitle } from "./ui";
+import { ChatDot } from "./Sidebar";
 import { MissionControl, headline } from "./MissionControl";
 import { finished } from "../lib/missionControl";
 
@@ -157,12 +158,16 @@ export function Board() {
     else s.select(card.ws.id);
   };
 
-  const controls = <>
+  const done = columns.review.filter((c) => c.kind === "ws" && !!c.reason && finished.has(c.reason)).length;
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid={liveView ? "mission-control" : "board"}>
+      <PageHeader title="Mission control" tabs={<Tabs value={liveView ? "Live" : "Board"} options={["Live", "Board"] as const}
+        onChange={tab => useApp.getState().setView(tab === "Live" ? "control" : "board")} />}>
         <select
           aria-label="Repository"
           value={repoId}
           onChange={(e) => setRepoId(e.target.value)}
-          className="h-7 max-w-48 rounded bg-panel px-2 text-[13px] text-fg"
+          className="h-8 max-w-48 rounded-lg bg-panel px-2 text-[13px] text-fg"
         >
           <option value="">All projects</option>
           {repos.map((r) => (
@@ -171,19 +176,10 @@ export function Board() {
             </option>
           ))}
         </select>
-        <Tabs value={liveView ? "Live" : "Board"} options={["Live", "Board"] as const}
-          onChange={tab => useApp.getState().setView(tab === "Live" ? "control" : "board")} />
-  </>;
-  const done = columns.review.filter((c) => c.kind === "ws" && !!c.reason && finished.has(c.reason)).length;
-  return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid={liveView ? "mission-control" : "board"}>
-      {!liveView && <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-4 px-6 py-2.5">
-        <h1 className="mr-auto text-[15px] font-semibold">Mission control</h1>
-        {controls}
-      </div>}
-      {liveView ? <MissionControl controls={controls} repoId={repoId} repoName={repoName} archived={archived} backlog={backlog}
+      </PageHeader>
+      {liveView ? <MissionControl repoId={repoId} repoName={repoName} archived={archived} backlog={backlog}
         loading={!archivesReady || !backlogReady} refresh={refreshBacklog} /> : <>
-      <div className="shrink-0 px-6 pb-2 pt-2">
+      <div className="shrink-0 px-6 pb-2 pt-6">
         <PageTitle sub={[done && `${done} finished, ready for a look`, hidden && `${hidden} idle not shown`].filter(Boolean).join(" · ") || undefined}>{headline(columns.needs.length, columns.running.length)}</PageTitle>
       </div>
       <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-4 py-3">
@@ -212,12 +208,12 @@ export function Board() {
                 drag && !allowed && over === col.id && "cursor-not-allowed opacity-60",
               )}
             >
-              <h2 className="flex items-center gap-2 px-3 py-2 text-[13px] font-medium text-mute">
+              <h2 className="flex items-center gap-2 px-2 py-2 text-[13px] font-medium text-mute">
                 {col.label}
                 <span className="tabular-nums">{cards.length}</span>
               </h2>
               <ul className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-2 pb-2">
-                {cards.length === 0 && <li className="px-3 py-2 text-[13px] text-mute">Nothing here</li>}
+                {cards.length === 0 && <li className="py-2 text-[13px] text-mute">Nothing here</li>}
                 {cards.map((card) => (
                   <li key={card.key}>
                     <BoardCard
@@ -312,7 +308,7 @@ function WorkspaceCard({ card, repo, selected, dragging, onClick, base, drags }:
       className={cn(base, selected ? "border-fg bg-raised" : "border-transparent hover:border-line-strong", dragging && "opacity-40")}
     >
       <div className="flex items-center gap-2">
-        <StatusDot status={ws.status} />
+        <ChatDot ws={ws} />
         <span title={ws.name} className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg">{ws.name}</span>
         <AgentIcon agent={ws.agent} className="size-3" />
       </div>

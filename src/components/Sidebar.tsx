@@ -154,14 +154,15 @@ function ChatGroups({ groups }: { groups: ReturnType<typeof sidebarGroups<Worksp
 }
 
 /** The dot for a row: the planet while working, white when it waits on you, red when something broke. */
-function ChatDot({ ws }: { ws: Workspace }) {
+export function ChatDot({ ws }: { ws: Workspace }) {
   const toolboxRuns = useToolbox(s => s.runs);
   const mark = useApp(s => markOf(s, toolboxRuns, ws));
   const unread = useApp((s) => isUnread(ws, s.summaries[ws.id]));
   const goalRunning = useApp((s) => s.goals[ws.id]?.status === "running");
+  const toolboxAtWork = runAtWork(toolboxRuns, ws.id);
   if (mark) return <StatusDot status={mark === "failed" ? "error" : "idle"} needsYou={mark === "needs"} unread={unread} />;
   return <>
-    <StatusDot status={goalRunning ? "running" : ws.status} unread={unread} />
+    <StatusDot status={goalRunning || toolboxAtWork ? "running" : ws.status} unread={unread} />
     {goalRunning && <span className="sr-only">Goal running</span>}
   </>;
 }
