@@ -86,7 +86,7 @@ export function Row({
 }
 
 const field =
-  "h-7 max-w-full rounded-[4px] border-[1.5px] border-line-strong bg-raised px-2 text-[12px] font-medium text-fg transition-colors hover:border-mute focus:border-fg focus:outline-none";
+  "h-7 max-w-full rounded-lg border-[1.5px] border-line-strong bg-raised px-2 text-[12px] font-medium text-fg transition-colors hover:border-mute focus:border-fg focus:outline-none";
 
 export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
@@ -97,7 +97,7 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        "relative h-[20px] w-9 rounded-[4px] border-[1.5px] transition-colors disabled:pointer-events-none disabled:opacity-40",
+        "relative h-[20px] w-9 rounded-lg border-[1.5px] transition-colors disabled:pointer-events-none disabled:opacity-40",
         checked ? "border-accent bg-accent" : "border-line-strong bg-raised",
       )}
     >
@@ -142,7 +142,7 @@ function moveRadio(event: React.KeyboardEvent<HTMLDivElement>) {
 
 export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: Option<T>[]; onChange: (v: T) => void; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} onKeyDown={moveRadio} className="flex flex-wrap rounded-[4px] border-[1.5px] border-line-strong p-0.5">
+    <div role="radiogroup" aria-label={label} onKeyDown={moveRadio} className="flex flex-wrap rounded-lg border-[1.5px] border-line-strong p-0.5">
       {options.map((o) => (
         <button
           key={o.value}
@@ -262,9 +262,9 @@ export function TagInput({ values, onChange, placeholder, label }: { values: str
     if (next.length !== values.length) onChange(next);
   };
   return (
-    <div className="flex min-h-8 w-full flex-wrap items-center gap-1 rounded-[4px] border-[1.5px] border-line-strong bg-raised px-1.5 py-1 focus-within:border-fg">
+    <div className="flex min-h-8 w-full flex-wrap items-center gap-1 rounded-lg border-[1.5px] border-line-strong bg-raised px-1.5 py-1 focus-within:border-fg">
       {values.map((v) => (
-        <span key={v} className="flex h-5 items-center gap-1 rounded-[3px] bg-hover pl-1.5 pr-0.5 text-[11.5px] font-medium">
+        <span key={v} className="flex h-5 items-center gap-1 rounded-md bg-hover pl-1.5 pr-0.5 text-[11.5px] font-medium">
           {v}
           <button aria-label={`Remove ${v}`} onClick={() => onChange(values.filter((x) => x !== v))} className="grid size-4 place-items-center rounded-[2px] text-mute hover:text-fg">
             <X className="size-3" />
@@ -309,7 +309,7 @@ export function Cards<T extends string>({ value, options, onChange, label }: { v
           aria-checked={value === o.value}
           onClick={() => value !== o.value && onChange(o.value)}
           className={cn(
-            "rounded-[4px] border-[1.5px] p-2.5 text-left transition-colors",
+            "rounded-lg border-[1.5px] p-2.5 text-left transition-colors",
             value === o.value ? "border-fg bg-raised" : "border-line-strong hover:border-mute",
           )}
         >

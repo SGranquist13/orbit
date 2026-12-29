@@ -99,7 +99,7 @@ function ReleaseForm({ info }: { info: ReleaseInfo }) {
           </dd>
         </dl>
 
-        {!info.clean && <p className="rounded-[4px] border-[1.5px] border-warn px-3 py-2 text-[12px] text-warn">The base checkout has uncommitted changes. Commit or stash them before releasing.</p>}
+        {!info.clean && <p className="rounded-lg border-[1.5px] border-warn px-3 py-2 text-[12px] text-warn">The base checkout has uncommitted changes. Commit or stash them before releasing.</p>}
 
         <section className="space-y-1.5">
           <span className="label text-fg">Version</span>
@@ -112,7 +112,7 @@ function ReleaseForm({ info }: { info: ReleaseInfo }) {
                 data-release-bump={l}
                 onClick={() => setVersion(bumpVersion(from, l))}
                 className={cn(
-                  "h-7 rounded-[4px] border-[1.5px] px-2.5 text-[12px] font-medium tabular-nums disabled:opacity-50",
+                  "h-7 rounded-lg border-[1.5px] px-2.5 text-[12px] font-medium tabular-nums disabled:opacity-50",
                   level === l ? "border-line-strong bg-accent text-accent-fg" : "border-line-strong text-dim hover:bg-hover hover:text-fg",
                 )}
               >
@@ -126,7 +126,7 @@ function ReleaseForm({ info }: { info: ReleaseInfo }) {
               disabled={locked}
               value={version}
               onChange={(e) => setVersion(e.target.value.trim())}
-              className="h-7 w-28 rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] tabular-nums focus:outline-none"
+              className="h-7 w-28 rounded-lg border-[1.5px] border-line-strong bg-bg px-2 text-[12px] tabular-nums focus:outline-none"
             />
           </div>
           <p className="text-[11.5px] text-mute">
@@ -152,7 +152,7 @@ function ReleaseForm({ info }: { info: ReleaseInfo }) {
             onChange={(e) => setNotes(e.target.value)}
             rows={7}
             spellCheck={false}
-            className="w-full resize-y rounded-[4px] border-[1.5px] border-line-strong bg-bg p-2.5 font-mono text-[11.5px] leading-relaxed focus:outline-none disabled:opacity-60"
+            className="w-full resize-y rounded-lg border-[1.5px] border-line-strong bg-bg p-2.5 font-mono text-[11.5px] leading-relaxed focus:outline-none disabled:opacity-60"
           />
           <p className="text-[11.5px] text-mute">{SOURCE[info.source]} Added to CHANGELOG.md under "## {version} - date".</p>
         </section>
@@ -204,7 +204,7 @@ function Check1({ label, checked, disabled, onChange, dataKey }: { label: string
 
 function Done({ result }: { result: NonNullable<ReturnType<typeof useRelease.getState>["result"]> }) {
   return (
-    <div data-release-done className="space-y-1 rounded-[4px] border-[1.5px] border-line-strong bg-bg p-3 text-[12px]">
+    <div data-release-done className="space-y-1 rounded-lg border-[1.5px] border-line-strong bg-bg p-3 text-[12px]">
       <p className="flex items-center gap-1.5 font-medium text-ok">
         <Check className="size-3.5" /> Tagged <span data-release-tag>{result.tag}</span> at {result.commit.slice(0, 8)}
       </p>

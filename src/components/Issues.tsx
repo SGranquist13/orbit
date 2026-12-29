@@ -187,7 +187,7 @@ function GitHubIssues({ switcher }: { switcher: React.ReactNode }) {
           onClick={() => void load(repoId)}
           disabled={!repoId || loading}
           label="Refresh" title="Refresh"
-          className="grid size-7 place-items-center rounded-[4px] text-mute hover:bg-hover hover:text-fg disabled:opacity-40"
+          className="grid size-7 place-items-center rounded-lg text-mute hover:bg-hover hover:text-fg disabled:opacity-40"
         >
           <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
         </IconButton>
@@ -361,7 +361,7 @@ export function NewTicket() {
   return (
     <Dialog aria-label="New ticket" className="fixed inset-0 z-50 grid place-items-center bg-overlay " onDismiss={close}>
       <div
-        className="w-[560px] overflow-hidden rounded-[6px] border-[1.5px] border-line-strong bg-raised shadow-pop"
+        className="w-[560px] overflow-hidden rounded-[10px] border-[1.5px] border-line-strong bg-raised shadow-pop"
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           if (e.key === "Escape") close();

@@ -12,7 +12,7 @@ import { Button, Dialog, agentLabel, cn } from "../ui";
 const MarkdownText = lazy(() => import("../MarkdownText"));
 
 export const input =
-  "w-full min-w-0 rounded-[4px] border border-line-strong bg-raised px-2 py-1.5 text-[13px] text-fg placeholder:text-mute focus:border-fg focus:outline-none disabled:opacity-50";
+  "w-full min-w-0 rounded-lg border border-line-strong bg-raised px-2 py-1.5 text-[13px] text-fg placeholder:text-mute focus:border-fg focus:outline-none disabled:opacity-50";
 export const code = "font-mono text-[12px]";
 export const quiet = "bg-hover text-fg hover:bg-line";
 

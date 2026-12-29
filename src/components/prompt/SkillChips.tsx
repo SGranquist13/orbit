@@ -53,7 +53,7 @@ export function SkillChips({ ws, text, onRun }: { ws: Workspace; text: string; o
       {preview && (
         <>
 
-          <Popover onDismiss={() => setPreview(null)} className="relative z-20 mb-2 w-full space-y-2.5 rounded-[6px] border-[1.5px] border-line-strong bg-raised p-3.5 shadow-hard" data-skill-preview={preview.id}>
+          <Popover onDismiss={() => setPreview(null)} className="relative z-20 mb-2 w-full space-y-2.5 rounded-[10px] border-[1.5px] border-line-strong bg-raised p-3.5 shadow-hard" data-skill-preview={preview.id}>
             <div className="flex items-center gap-2">
               <Zap className="size-3.5 text-accent" strokeWidth={2.75} />
               <span className="text-[13px] font-semibold">{preview.name}</span>
@@ -62,7 +62,7 @@ export function SkillChips({ ws, text, onRun }: { ws: Workspace; text: string; o
             <p className="text-[12.5px] leading-relaxed text-dim">{preview.description || "No description."}</p>
             <div>
               <div className="label mb-1 text-mute">Will send to {agentLabel[ws.agent]}</div>
-              <code className="selectable block whitespace-pre-wrap break-words rounded-[4px] border border-line bg-bg px-2.5 py-2 text-[12px] leading-relaxed">
+              <code className="selectable block whitespace-pre-wrap break-words rounded-lg border border-line bg-bg px-2.5 py-2 text-[12px] leading-relaxed">
                 /{preview.id}
                 {args ? ` ${args}` : ""}
               </code>
@@ -90,7 +90,7 @@ Click to preview what it will do before it runs.`}
             onClick={() => setPreview(preview?.id === s.id ? null : s)}
             aria-expanded={preview?.id === s.id}
             className={cn(
-              "group flex h-6 items-center gap-1.5 rounded-[3px] border-[1.5px] px-2 text-[11px] font-semibold uppercase tracking-wide transition-colors hover:border-accent hover:bg-accent hover:text-accent-fg",
+              "group flex h-6 items-center gap-1.5 rounded-md border-[1.5px] px-2 text-[11px] font-semibold uppercase tracking-wide transition-colors hover:border-accent hover:bg-accent hover:text-accent-fg",
               preview?.id === s.id ? "border-accent bg-accent text-accent-fg" : "border-line-strong text-dim",
             )}
           >
@@ -102,7 +102,7 @@ Click to preview what it will do before it runs.`}
           onClick={() => useApp.getState().openPlugins()}
           title="Add or manage skill shortcuts"
           aria-label="Add or manage skill shortcuts"
-          className="grid size-6 place-items-center rounded-[3px] text-mute hover:bg-hover hover:text-fg"
+          className="grid size-6 place-items-center rounded-md text-mute hover:bg-hover hover:text-fg"
         >
           <Plus className="size-3.5" />
         </button>

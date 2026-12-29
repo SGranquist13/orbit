@@ -108,7 +108,7 @@ function RoutineRow({ routine: r, repo, selected, now }: { routine: Routine; rep
     <li>
       <div
         className={cn(
-          "group flex cursor-default items-center gap-2.5 rounded-[4px] px-2.5 py-2 transition-colors",
+          "group flex cursor-default items-center gap-2.5 rounded-lg px-2.5 py-2 transition-colors",
           selected ? "bg-hover" : "hover:bg-panel",
         )}
       >
@@ -131,7 +131,7 @@ function RoutineRow({ routine: r, repo, selected, now }: { routine: Routine; rep
             e.stopPropagation();
             void runNow();
           }}
-          className="grid size-7 shrink-0 place-items-center rounded-[4px] text-mute hover:bg-hover hover:text-fg disabled:opacity-40"
+          className="grid size-7 shrink-0 place-items-center rounded-lg text-mute hover:bg-hover hover:text-fg disabled:opacity-40"
         >
           {busy ? <LoaderCircle className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
         </button>
@@ -233,7 +233,7 @@ function Editor({ routine }: { routine: Routine | null }) {
             <button
               key={t.label}
               onClick={() => pickTemplate(t)}
-              className="h-7 rounded-[4px] border-[1.5px] border-line-strong px-2 text-[12px] font-medium text-dim transition-colors hover:bg-fg hover:text-bg"
+              className="h-7 rounded-lg border-[1.5px] border-line-strong px-2 text-[12px] font-medium text-dim transition-colors hover:bg-fg hover:text-bg"
             >
               {t.label}
             </button>
@@ -262,10 +262,10 @@ function Editor({ routine }: { routine: Routine | null }) {
           rows={5}
           autoFocus={!routine}
           placeholder="What should the agent do? Starts like a chat message; a leading /skill works too."
-          className="block w-full resize-y rounded-[6px] border-[1.5px] border-line-strong bg-raised px-3.5 py-3 text-[13.5px] font-medium leading-relaxed text-fg placeholder:text-mute focus:border-fg focus:outline-none"
+          className="block w-full resize-y rounded-[10px] border-[1.5px] border-line-strong bg-raised px-3.5 py-3 text-[13.5px] font-medium leading-relaxed text-fg placeholder:text-mute focus:border-fg focus:outline-none"
         />
       ) : (
-        <p className="rounded-[6px] border-[1.5px] border-line bg-raised px-3.5 py-3 text-[13px] leading-relaxed text-dim">
+        <p className="rounded-[10px] border-[1.5px] border-line bg-raised px-3.5 py-3 text-[13px] leading-relaxed text-dim">
           Looks over what landed on the base branch in the last 7 days and applies the low-risk simplifications, each one checked and committed on its own. If
           anything stuck, it opens a draft PR from a <span className="font-medium text-fg">refactor/</span> branch. Nothing to simplify means a quiet run.
         </p>

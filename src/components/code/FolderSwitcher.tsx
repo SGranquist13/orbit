@@ -41,7 +41,7 @@ export function FolderSwitcher() {
     void useCode.getState().openRoot(path, { workspaceId });
   };
   const row =
-    "flex w-full items-center gap-2 rounded-[3px] px-2 py-1.5 text-left text-[12px] hover:bg-hover focus-visible:bg-hover outline-none";
+    "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] hover:bg-hover focus-visible:bg-hover outline-none";
   return (
     <div ref={container} className="relative min-w-0 max-w-[30%]" onKeyDown={(e) => e.key === "Escape" && setExpanded(false)}>
       <button
@@ -49,7 +49,7 @@ export function FolderSwitcher() {
         aria-expanded={expanded}
         aria-haspopup="menu"
         onClick={() => setExpanded(!expanded)}
-        className="flex max-w-full items-center gap-2 rounded-[4px] px-2 py-1.5 text-[12.5px] font-medium hover:bg-hover"
+        className="flex max-w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] font-medium hover:bg-hover"
       >
         <FolderOpen className="size-3.5 shrink-0 text-mute" />
         <span className="truncate">{ws?.name ?? root?.label ?? "Open folder"}</span>
@@ -59,7 +59,7 @@ export function FolderSwitcher() {
       {expanded && (
         <Menu onDismiss={() => setExpanded(false)}
           role="menu"
-          className="absolute left-0 top-full z-30 mt-1 max-h-[70vh] w-80 overflow-y-auto rounded-[4px] border-[1.5px] border-line-strong bg-raised p-1.5 shadow-hard"
+          className="absolute left-0 top-full z-30 mt-1 max-h-[70vh] w-80 overflow-y-auto rounded-lg border-[1.5px] border-line-strong bg-raised p-1.5 shadow-hard"
         >
           {roots.length > 0 && (
             <>

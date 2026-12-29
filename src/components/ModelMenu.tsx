@@ -8,7 +8,7 @@ import { useApp } from "../stores/app";
 import { Menu, cn } from "./ui";
 import { chipChevron } from "./prompt/HeaderChip";
 
-const row = "flex w-full items-start gap-2 rounded-[3px] px-2.5 py-1.5 text-left hover:bg-hover";
+const row = "flex w-full items-start gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-hover";
 
 export function ModelMenu({ agent, model, effort, onChange, local = [], className, defaultName, note, ...trigger }: {
   agent: AgentKind;
@@ -76,7 +76,7 @@ export function ModelMenu({ agent, model, effort, onChange, local = [], classNam
       </button>
       {at && !trigger.disabled && createPortal(
         <Menu ref={menu} onDismiss={close} aria-label="Model and effort" data-model-menu style={at}
-          className="fixed z-[70] flex w-[320px] flex-col overflow-hidden rounded-[6px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard">
+          className="fixed z-[70] flex w-[320px] flex-col overflow-hidden rounded-[10px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard">
           {/* The list scrolls; the effort row under it stays in view. */}
           <div className="min-h-[72px] overflow-y-auto">
             {ids.map((id) => {
@@ -98,7 +98,7 @@ export function ModelMenu({ agent, model, effort, onChange, local = [], classNam
             ) : (
               <form onSubmit={submit} className="px-2.5 py-1.5">
                 <input autoFocus aria-label="Model ID" value={other} onChange={(e) => setOther(e.target.value)} placeholder="Exact model ID, then Enter"
-                  className="h-7 w-full rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] text-fg" />
+                  className="h-7 w-full rounded-lg border-[1.5px] border-line-strong bg-bg px-2 text-[12px] text-fg" />
                 {other.trim() && !validModelId(other.trim()) && (
                   <p role="alert" className="mt-1 text-[11px] text-warn">Use letters, numbers and . _ - [ ] : / @ only, not starting with -.</p>
                 )}
@@ -113,7 +113,7 @@ export function ModelMenu({ agent, model, effort, onChange, local = [], classNam
                 {["", ...efforts].map((level) => (
                   <button type="button" key={level} role="menuitemradio" aria-checked={level === shown} data-effort={level}
                     onClick={() => { onChange(model, level); close(); }}
-                    className={cn("h-6 rounded-[4px] px-2 text-[12px] font-medium", level === shown ? "bg-fg text-bg" : "text-dim hover:bg-hover hover:text-fg")}>
+                    className={cn("h-6 rounded-lg px-2 text-[12px] font-medium", level === shown ? "bg-fg text-bg" : "text-dim hover:bg-hover hover:text-fg")}>
                     {level ? (EFFORT_LABELS[level] ?? level) : "Default"}
                   </button>
                 ))}

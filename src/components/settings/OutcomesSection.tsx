@@ -21,7 +21,7 @@ export function OutcomesSection() {
   return <section data-outcomes className="space-y-5 text-[12px]">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <p className="max-w-[560px] text-mute">Runs active in this period, with lifetime turns, tokens and cost through the first observed merge. Merge rate includes open and abandoned runs. Cache reads are excluded.</p>
-      <label className="flex items-center gap-2">Period<select aria-label="Outcome period" className="rounded-[4px] border border-line-strong bg-panel px-2 py-1" value={days} onChange={e => setDays(Number(e.target.value))}>{[7, 30, 90].map(n => <option key={n} value={n}>{n} days</option>)}</select></label>
+      <label className="flex items-center gap-2">Period<select aria-label="Outcome period" className="rounded-lg border border-line-strong bg-panel px-2 py-1" value={days} onChange={e => setDays(Number(e.target.value))}>{[7, 30, 90].map(n => <option key={n} value={n}>{n} days</option>)}</select></label>
     </header>
     {error && <p role="alert" className="text-bad">{error}</p>}
     {!report && !error && <p role="status" className="text-mute">Loading outcomes...</p>}

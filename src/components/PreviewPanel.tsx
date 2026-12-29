@@ -70,13 +70,13 @@ export function PreviewPanel({ ws }: { ws: Workspace }) {
     {running && url ? <>
       <form className="flex items-center gap-1 border-b border-line p-2" onSubmit={e => { e.preventDefault(); navigate(); }}>
         <span className="text-[11px] text-mute">:{run.port}</span>
-        <input aria-label="Preview URL path" className="min-w-0 flex-1 rounded-[4px] border border-line bg-bg px-2 py-1 text-[12px]" value={input} onChange={e => setInput(e.target.value)} />
+        <input aria-label="Preview URL path" className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-2 py-1 text-[12px]" value={input} onChange={e => setInput(e.target.value)} />
         <Button type="button" title="Reload preview" onClick={() => setReload(n => n + 1)}><RefreshCw className="size-3.5" /></Button>
         <Button type="button" title="Open preview in browser" onClick={() => void openLink(url)}><ExternalLink className="size-3.5" /></Button>
       </form>
       <div className="flex items-center gap-2 border-b border-line px-3 py-2">
         <label htmlFor={`preview-width-${ws.id}`} className="text-[11px] text-mute">Viewport</label>
-        <select id={`preview-width-${ws.id}`} aria-label="Preview viewport" value={target.width} className="rounded-[4px] border border-line bg-panel px-2 py-1 text-[12px]" onChange={e => usePreview.getState().setTarget(ws.id, { ...target, width: Number(e.target.value) })}>
+        <select id={`preview-width-${ws.id}`} aria-label="Preview viewport" value={target.width} className="rounded-lg border border-line bg-panel px-2 py-1 text-[12px]" onChange={e => usePreview.getState().setTarget(ws.id, { ...target, width: Number(e.target.value) })}>
           <option value={1280}>Desktop</option><option value={768}>Tablet 768</option><option value={390}>Phone 390</option>
         </select>
         <span className="text-[11px] text-mute">{target.width}px</span>

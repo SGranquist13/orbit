@@ -20,7 +20,7 @@ export function LimitsBadge({ agent }: { agent: AgentKind }) {
       onClick={() => useApp.getState().openSettingsAt("usage")}
       title={`${tip}\nOpen plan limits`}
       className={cn(
-        "flex h-6 items-center gap-1 rounded-[3px] px-1.5 text-[11px] whitespace-nowrap font-medium tabular-nums hover:bg-hover",
+        "flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] whitespace-nowrap font-medium tabular-nums hover:bg-hover",
         tight.level === "bad" ? "text-bad" : "text-warn",
       )}
     >

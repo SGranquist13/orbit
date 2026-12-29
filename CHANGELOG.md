@@ -4,6 +4,7 @@
 
 Track active agents in Mission control, start tasks from New chat and decide what agents can do before the first run.
 
+- New look across the app: simpler screens, plain wording, one calm style for questions, failures and results, no yellow, and the agents' own logos.
 - Costs of Claude chats count each turn once. They added up Claude's running session total, so longer chats looked far more expensive than they were. Costs recorded before this update stay as they were.
 - The limit warning under the prompt box names the plan and window it means ("Claude weekly limit 89%") and only covers the agent this chat uses.
 - Pick the model and effort from one menu in the prompt box, New chat and Toolbox stages. Claude's list is read from Claude Code, so it shows the real versions, including Fable, and you can type any other model ID. Settings sets a default effort per agent.

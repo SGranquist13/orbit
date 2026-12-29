@@ -49,14 +49,14 @@ export function ContextMeter({ ws, running }: { ws: Workspace; running: boolean 
         title={`Context: ${usage.contextTokens.toLocaleString()} of ${usage.contextWindow.toLocaleString()} tokens${
           usage.model ? ` (${usage.model})` : ""
         }\nCompact or start a new session to free context`}
-        className="flex h-6 items-center gap-2 rounded-[3px] px-1.5 text-[11px] font-medium tabular-nums hover:bg-hover"
+        className="flex h-6 items-center gap-2 rounded-md px-1.5 text-[11px] font-medium tabular-nums hover:bg-hover"
       >
         <span className={levelText[level]}>Context {pct}%</span>
       </button>
       {open && (
         <Popover onDismiss={() => setOpen(false)}
           data-context-popover
-          className="absolute bottom-full right-0 z-20 mb-2 w-[272px] rounded-[6px] border-[1.5px] border-line-strong bg-raised p-3 shadow-hard"
+          className="absolute bottom-full right-0 z-20 mb-2 w-[272px] rounded-[10px] border-[1.5px] border-line-strong bg-raised p-3 shadow-hard"
         >
           <div className="mb-2 flex items-baseline justify-between text-[12px] font-medium text-fg">
             <span>This session</span>
@@ -84,7 +84,7 @@ export function ContextMeter({ ws, running }: { ws: Workspace; running: boolean 
               disabled={running}
               title={running ? "Wait for the current turn to finish" : "Summarise the conversation to free context"}
               onClick={() => act(useApp.getState().compactSession)}
-              className="flex h-7 flex-1 items-center justify-center gap-1.5 rounded-[3px] border-[1.5px] border-line-strong text-[11.5px] font-medium text-dim hover:bg-accent hover:text-accent-fg disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-dim"
+              className="flex h-7 flex-1 items-center justify-center gap-1.5 rounded-md border-[1.5px] border-line-strong text-[11.5px] font-medium text-dim hover:bg-accent hover:text-accent-fg disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-dim"
             >
               <Minimize2 className="size-3" /> Compact context
             </button>
@@ -93,7 +93,7 @@ export function ContextMeter({ ws, running }: { ws: Workspace; running: boolean 
               disabled={running}
               title={running ? "Wait for the current turn to finish" : "Start fresh in the same worktree; the agent forgets this conversation"}
               onClick={() => act(useApp.getState().newSession)}
-              className="flex h-7 flex-1 items-center justify-center gap-1.5 rounded-[3px] border-[1.5px] border-line-strong text-[11.5px] font-medium text-dim hover:bg-accent hover:text-accent-fg disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-dim"
+              className="flex h-7 flex-1 items-center justify-center gap-1.5 rounded-md border-[1.5px] border-line-strong text-[11.5px] font-medium text-dim hover:bg-accent hover:text-accent-fg disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-dim"
             >
               <RotateCcw className="size-3" /> New session
             </button>

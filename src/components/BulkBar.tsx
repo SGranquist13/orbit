@@ -54,7 +54,7 @@ export function BulkBar() {
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-4" data-testid="bulk-bar">
-      <div className="pointer-events-auto w-full max-w-[640px] rounded-[6px] border-[1.5px] border-line-strong bg-panel p-2.5 shadow-hard">
+      <div className="pointer-events-auto w-full max-w-[640px] rounded-[10px] border-[1.5px] border-line-strong bg-panel p-2.5 shadow-hard">
         {composer && !running && (
           <div className="mb-2 space-y-2">
             <textarea
@@ -68,7 +68,7 @@ export function BulkBar() {
               rows={3}
               placeholder={`Send the same message to ${bulk.length} workspace${bulk.length === 1 ? "" : "s"}`}
               aria-label="Message all"
-              className="w-full resize-none rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 py-1.5 text-[12.5px] text-fg placeholder:text-mute focus:outline-none"
+              className="w-full resize-none rounded-lg border-[1.5px] border-line-strong bg-bg px-2 py-1.5 text-[12.5px] text-fg placeholder:text-mute focus:outline-none"
             />
             <div className="flex items-center gap-2">
               <Button variant="primary" disabled={!text.trim()} onClick={send}>Send to {bulk.length}</Button>

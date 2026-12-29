@@ -103,7 +103,7 @@ export function Explorer() {
           e.stopPropagation();
           if (e.key === "Escape") setEditing(null);
         }}
-        className="h-7 w-full rounded-[3px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] outline-none"
+        className="h-7 w-full rounded-md border-[1.5px] border-line-strong bg-bg px-2 text-[12px] outline-none"
       />
       <div className="mt-1 flex gap-3 text-[11px] text-dim">
         <button type="submit">Apply</button>
@@ -223,7 +223,7 @@ export function Explorer() {
                     e.stopPropagation();
                     if (e.key === "Escape") setEditing(null);
                   }}
-                  className="h-6 w-full rounded-[3px] border-[1.5px] border-line-strong bg-bg px-1 text-[12px] outline-none"
+                  className="h-6 w-full rounded-md border-[1.5px] border-line-strong bg-bg px-1 text-[12px] outline-none"
                 />
               </form>
             ) : (
@@ -247,7 +247,7 @@ export function Explorer() {
           role="menu"
           aria-label="File actions"
           style={{ left: menu.x, top: menu.y }}
-          className="fixed z-40 w-48 rounded-[4px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard"
+          className="fixed z-40 w-48 rounded-lg border-[1.5px] border-line-strong bg-raised p-1 shadow-hard"
           onKeyDown={(e) => {
             if (e.key === "Escape") {
               setMenu(null);
@@ -267,7 +267,7 @@ export function Explorer() {
               role="menuitem"
               key={id}
               disabled={!menu.rel && (id === "rename" || id === "delete")}
-              className="block w-full rounded-[3px] px-2 py-1.5 text-left text-[12px] text-dim outline-none hover:bg-hover focus:bg-hover disabled:opacity-40"
+              className="block w-full rounded-md px-2 py-1.5 text-left text-[12px] text-dim outline-none hover:bg-hover focus:bg-hover disabled:opacity-40"
               onClick={() => act(id, menu.rel)}
             >
               {label}

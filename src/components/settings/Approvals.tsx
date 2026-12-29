@@ -93,7 +93,7 @@ export function Approvals() {
                   <button
                     aria-label={`Remove rule ${i + 1}`}
                     onClick={() => setRules(rules.filter((_, j) => j !== i))}
-                    className="grid size-7 shrink-0 place-items-center rounded-[4px] text-mute hover:bg-hover hover:text-fg"
+                    className="grid size-7 shrink-0 place-items-center rounded-lg text-mute hover:bg-hover hover:text-fg"
                   >
                     <Trash2 className="size-3.5" />
                   </button>

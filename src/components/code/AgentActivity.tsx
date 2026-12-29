@@ -41,7 +41,7 @@ export function AgentStrip() {
               Watch an agent ▾
             </Button>
             {picking && (
-              <Popover onDismiss={() => setPicking(false)} className="absolute left-0 top-full z-30 mt-1 min-w-56 rounded-[4px] border border-line bg-raised p-1 shadow-pop">
+              <Popover onDismiss={() => setPicking(false)} className="absolute left-0 top-full z-30 mt-1 min-w-56 rounded-lg border border-line bg-raised p-1 shadow-pop">
                 {choices.map((w) => (
                   <button
                     key={w.id}

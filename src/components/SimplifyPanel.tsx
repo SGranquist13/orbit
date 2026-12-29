@@ -246,7 +246,7 @@ function CandidateRow({
   const working = row?.status === "editing" || row?.status === "checking";
   const lines = c.endLine > c.startLine ? `${c.startLine}-${c.endLine}` : `${c.startLine}`;
   return (
-    <li className={cn("relative overflow-hidden rounded-[3px] px-2 py-2", working && "bg-hover", expanded && !working && "bg-hover/60")}>
+    <li className={cn("relative overflow-hidden rounded-md px-2 py-2", working && "bg-hover", expanded && !working && "bg-hover/60")}>
       {working && <span className="dither-sweep bg-run opacity-[0.14]" />}
       <div className="relative flex items-start gap-2">
         <button
@@ -256,7 +256,7 @@ function CandidateRow({
           disabled={!selectable}
           onClick={onToggle}
           className={cn(
-            "mt-0.5 grid size-3.5 shrink-0 place-items-center rounded-[3px] border-[1.5px] disabled:opacity-40",
+            "mt-0.5 grid size-3.5 shrink-0 place-items-center rounded-md border-[1.5px] disabled:opacity-40",
             selectable && checked ? "border-accent bg-accent text-accent-fg" : "border-line-strong bg-raised",
           )}
         >
@@ -302,7 +302,7 @@ function SkipDetail({ detail }: { detail: string }) {
     <div className="relative mt-1 space-y-1 pl-[22px]">
       <p className="text-[11.5px] text-warn">{reason}</p>
       {output && (
-        <pre className="max-h-24 overflow-auto rounded-[3px] border border-line bg-bg p-1.5 font-mono text-[10.5px] leading-snug text-mute">{output}</pre>
+        <pre className="max-h-24 overflow-auto rounded-md border border-line bg-bg p-1.5 font-mono text-[10.5px] leading-snug text-mute">{output}</pre>
       )}
     </div>
   );

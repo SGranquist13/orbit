@@ -104,7 +104,7 @@ export function Chat({ ws }: { ws: Workspace }) {
                 .catch((e) => useApp.getState().setError(String(e)))
             }
             title="Open the linked issue on GitHub"
-            className="relative flex shrink-0 items-center gap-1 rounded-[3px] border border-line px-1.5 py-px text-[10.5px] font-medium tabular-nums text-mute hover:text-fg"
+            className="relative flex shrink-0 items-center gap-1 rounded-md border border-line px-1.5 py-px text-[10.5px] font-medium tabular-nums text-mute hover:text-fg"
           >
             <CircleDot className="size-3" strokeWidth={2.5} />#{ws.issueNumber}
           </button>
@@ -119,7 +119,7 @@ export function Chat({ ws }: { ws: Workspace }) {
                 .catch((e) => useApp.getState().setError(String(e)))
             }
             title="Open the linked issue in Linear"
-            className="relative flex shrink-0 items-center gap-1 rounded-[3px] border border-line px-1.5 py-px text-[10.5px] font-medium tabular-nums text-mute hover:text-fg"
+            className="relative flex shrink-0 items-center gap-1 rounded-md border border-line px-1.5 py-px text-[10.5px] font-medium tabular-nums text-mute hover:text-fg"
           >
             <CircleDot className="size-3" strokeWidth={2.5} />
             {ws.linearIssue}
@@ -181,7 +181,7 @@ export function pickAttachFolder(workspaceId: string) {
   return useApp.getState().pickAttachFolder(workspaceId);
 }
 
-const chipBase = "flex h-5 shrink-0 items-center gap-1 rounded-[3px] border border-line px-1.5 text-[10.5px] font-medium text-mute";
+const chipBase = "flex h-5 shrink-0 items-center gap-1 rounded-md border border-line px-1.5 text-[10.5px] font-medium text-mute";
 
 /** Attached folders as quiet chips after the branch pill; overflow scrolls sideways instead of wrapping the header. */
 /** "Waiting for X to merge": the task is queued until the dependency is met. */
@@ -210,7 +210,7 @@ function AttachmentBar({ ws }: { ws: Workspace }) {
       <button
         onClick={() => void pickAttachFolder(ws.id)}
         title="Attach another project folder so the agent can read it"
-        className="flex h-5 shrink-0 items-center gap-1 rounded-[3px] px-1.5 text-[10.5px] font-medium text-mute hover:bg-hover hover:text-fg"
+        className="flex h-5 shrink-0 items-center gap-1 rounded-md px-1.5 text-[10.5px] font-medium text-mute hover:bg-hover hover:text-fg"
       >
         <Plus className="size-3" strokeWidth={2.5} /> Attach
       </button>
@@ -218,7 +218,7 @@ function AttachmentBar({ ws }: { ws: Workspace }) {
         <button
           onClick={() => useApp.getState().setRelatedOpen(!useApp.getState().relatedOpen)}
           title="Projects that use, or are used by, this repository"
-          className="flex h-5 shrink-0 items-center gap-1 rounded-[3px] px-1.5 text-[10.5px] font-medium text-mute hover:bg-hover hover:text-fg"
+          className="flex h-5 shrink-0 items-center gap-1 rounded-md px-1.5 text-[10.5px] font-medium text-mute hover:bg-hover hover:text-fg"
         >
           <Sparkles className="size-3" /> {suggestions.length} related
         </button>
@@ -239,14 +239,14 @@ function AttachmentChip({ ws, a }: { ws: Workspace; a: Attachment }) {
       <button
         onClick={() => void useApp.getState().setAttachmentEditable(ws.id, a.id, !a.editable)}
         title={a.editable ? "Editable: click to make read-only (keeps its worktree)" : "Read-only: click to let the agent edit it in a separate worktree"}
-        className={cn("grid size-4 place-items-center rounded-[3px] hover:bg-hover", a.editable ? "text-fg" : "text-mute")}
+        className={cn("grid size-4 place-items-center rounded-md hover:bg-hover", a.editable ? "text-fg" : "text-mute")}
       >
         <Icon className="size-3" />
       </button>
       <button
         onClick={() => void useApp.getState().detachFolder(ws.id, a.id)}
         title="Detach folder"
-        className="grid size-4 place-items-center rounded-[3px] hover:bg-hover hover:text-fg"
+        className="grid size-4 place-items-center rounded-md hover:bg-hover hover:text-fg"
       >
         <X className="size-3" />
       </button>
@@ -278,7 +278,7 @@ function RelatedPopover({ ws }: { ws: Workspace }) {
   return (
     <>
       <div className="fixed inset-0 z-20" onMouseDown={close} />
-      <Popover onDismiss={() => close()} className="absolute left-6 top-[52px] z-30 w-[420px] max-w-[calc(100%-3rem)] rounded-[6px] border-[1.5px] border-line-strong bg-raised p-1.5 shadow-hard">
+      <Popover onDismiss={() => close()} className="absolute left-6 top-[52px] z-30 w-[420px] max-w-[calc(100%-3rem)] rounded-[10px] border-[1.5px] border-line-strong bg-raised p-1.5 shadow-hard">
         <div className="flex items-center gap-2 px-2 py-1.5">
           <span className="label flex-1 text-mute">Related projects</span>
           {suggestions.length > 1 && (
@@ -295,7 +295,7 @@ function RelatedPopover({ ws }: { ws: Workspace }) {
         {suggestions.length === 0 && <p className="px-2 pb-2 text-[12px] text-mute">No unattached related projects found.</p>}
         <ul>
           {suggestions.map((r) => (
-            <li key={r.path} className="flex items-center gap-3 rounded-[3px] px-2 py-1.5 hover:bg-hover">
+            <li key={r.path} className="flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-hover">
               <div className="min-w-0 flex-1" title={r.path}>
                 <div className="flex items-baseline gap-2">
                   <span className="truncate text-[12.5px] font-medium text-fg">{r.name}</span>
@@ -321,9 +321,9 @@ function RelatedPopover({ ws }: { ws: Workspace }) {
                     <button
                       onClick={() => void store.setRelatedDefault(ws.repoId, a.path, !on)}
                       title={a.path}
-                      className="flex w-full items-center gap-2 rounded-[3px] px-2 py-1.5 text-left hover:bg-hover"
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-hover"
                     >
-                      <span className={cn("grid size-3.5 shrink-0 place-items-center rounded-[3px] border-[1.5px] border-line-strong", on && "bg-accent text-accent-fg")}>
+                      <span className={cn("grid size-3.5 shrink-0 place-items-center rounded-md border-[1.5px] border-line-strong", on && "bg-accent text-accent-fg")}>
                         {on && <Check className="size-2.5" strokeWidth={3.5} />}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-dim">{a.name}</span>
@@ -470,7 +470,7 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
       <div className="mx-auto max-w-[792px] space-y-5 px-4 py-8">
         <SetupRow wsId={wsId} />
         {loading && loadError && (
-          <div className="flex items-start gap-3 rounded-[4px] border-[1.5px] border-bad px-3.5 py-2.5">
+          <div className="flex items-start gap-3 rounded-lg border-[1.5px] border-bad px-3.5 py-2.5">
             <p className="selectable flex-1 whitespace-pre-wrap text-[12px] font-medium text-bad">Couldn't load this conversation: {loadError}</p>
             <Button onClick={() => void useApp.getState().loadTranscript(wsId)}>Retry</Button>
           </div>
@@ -543,7 +543,7 @@ const BlockView = memo(function BlockView({ block, wsId, carriedOn }: { block: B
             {block.origin === "mcp" && <span data-message-origin="mcp" className="mr-1.5 text-[11.5px] font-medium text-mute">Sent by MCP</span>}
             {block.origin === "linear" && <span data-message-origin="linear" className="mr-1.5 text-[12px] font-medium text-dim">Sent from Linear</span>}
             {block.skill && (
-              <span className="mr-1.5 inline-flex items-center gap-1 rounded-[6px] border border-line-strong/60 bg-raised px-1.5 py-px align-[1px] text-[11.5px] font-medium text-dim">
+              <span className="mr-1.5 inline-flex items-center gap-1 rounded-[10px] border border-line-strong/60 bg-raised px-1.5 py-px align-[1px] text-[11.5px] font-medium text-dim">
                 <Zap className="size-3" />{(block.skill === "orbit:checks" || block.skill === "orbit:goal" || block.skill === "orbit:orchestrator" || block.skill === "orbit:address-comments") ? "Sent by Orbit" : `/${block.skill}`}
               </span>
             )}
@@ -630,7 +630,7 @@ const BlockView = memo(function BlockView({ block, wsId, carriedOn }: { block: B
       );
     case "handoffBrief":
       return (
-        <details className="selectable rounded-[4px] border-[1.5px] border-line px-3 py-2 text-[12px] text-dim">
+        <details className="selectable rounded-lg border-[1.5px] border-line px-3 py-2 text-[12px] text-dim">
           <summary className="cursor-pointer text-mute">Hand-off brief{block.fallback ? " (generation failed; original task and files only)" : ""}</summary>
           <Suspense fallback={<div>{block.text}</div>}><MarkdownText text={block.text} workspaceId={wsId} /></Suspense>
         </details>
@@ -645,7 +645,7 @@ const BlockView = memo(function BlockView({ block, wsId, carriedOn }: { block: B
       );
     case "error":
       return (
-        <div className="selectable flex items-start gap-2 whitespace-pre-wrap rounded-[4px] border-[1.5px] border-bad bg-bad/10 px-3 py-2 text-[11.5px] font-medium text-bad">
+        <div className="selectable flex items-start gap-2 whitespace-pre-wrap rounded-lg border-[1.5px] border-bad bg-bad/10 px-3 py-2 text-[11.5px] font-medium text-bad">
           <CircleAlert className="mt-px size-3.5 shrink-0" />
           {block.message}
         </div>
@@ -706,7 +706,7 @@ function PlanCard({ wsId, running }: { wsId: string; running: boolean }) {
 /** Hover actions on one of your messages: restore code and conversation to just before it, or branch from there. */
 function RewindActions({ wsId, seq }: { wsId: string; seq: number }) {
   const busy = useApp((s) => s.workspaces.find((w) => w.id === wsId)?.status === "running");
-  const btn = "grid size-6 place-items-center rounded-[4px] text-mute hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-40";
+  const btn = "grid size-6 place-items-center rounded-lg text-mute hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-40";
   return (
     <div className="mt-2 flex gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/user:opacity-100">
       <button type="button" data-rewind-here title={busy ? "Stop the agent to rewind" : "Rewind to here"} aria-label="Rewind to here" disabled={busy} className={btn} onClick={() => void useApp.getState().rewindTo(wsId, seq)}>
@@ -820,9 +820,9 @@ function EditorButton({ ws }: { ws: Workspace }) {
         </Button>
       )}
       {menu && (
-        <Menu onDismiss={() => setMenu(false)} role="menu" className="absolute right-0 top-full z-30 mt-1 min-w-[150px] rounded-[4px] border-[1.5px] border-line-strong bg-panel p-1 shadow-hard-sm">
+        <Menu onDismiss={() => setMenu(false)} role="menu" className="absolute right-0 top-full z-30 mt-1 min-w-[150px] rounded-lg border-[1.5px] border-line-strong bg-panel p-1 shadow-hard-sm">
           {editors.map((e) => (
-            <button key={e.id} role="menuitem" onClick={() => open(e.id)} className="block w-full rounded-[3px] px-2 py-1 text-left text-[12px] hover:bg-hover">
+            <button key={e.id} role="menuitem" onClick={() => open(e.id)} className="block w-full rounded-md px-2 py-1 text-left text-[12px] hover:bg-hover">
               {e.name}
             </button>
           ))}

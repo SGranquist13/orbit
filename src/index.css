@@ -34,7 +34,8 @@
 }
 
 /* Colour rule: chrome is greyscale. Hue only ever means something:
-   run (working), ok (done / additions), bad (error / deletions), warn, info, merged.
+   run (working), ok (done / additions), bad (error / deletions), info, merged.
+   There is no yellow. `warn` is the strongest neutral: what waits on you is bright, not coloured.
    `accent` is the neutral emphasis colour (the brightest ink), not a brand hue. */
 
 /* â”€â”€ Void (dark) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
@@ -55,9 +56,9 @@
   --accent: #ededef;
   --accent-fg: #17181a;
 
-  --run: #f4bf63;
+  --run: #8fb8ff;
   --ok: #60d9a0;
-  --warn: #f5c772;
+  --warn: #f1f1f2;
   --bad: #ff8793;
   --info: #94baff;
   --merged: #c2a5ff;
@@ -86,9 +87,9 @@
   --accent: #242526;
   --accent-fg: #ffffff;
 
-  --run: #865100;
+  --run: #2556c4;
   --ok: #126641;
-  --warn: #895000;
+  --warn: #202122;
   --bad: #b02b40;
   --info: #2854ab;
   --merged: #6944aa;
@@ -103,6 +104,8 @@
 /* Keep the stippled original on Void. Paper has its own vector drawing. */
 .orbit-paper, [data-theme="light"] .orbit-dark { display: none; }
 [data-theme="light"] .orbit-paper { display: block; }
+.on-light, [data-theme="light"] .on-dark { display: none; }
+[data-theme="light"] .on-light { display: inline-block; }
 .orbit-art {
   mask: url("./assets/orbit.png") center / contain no-repeat;
   mask-mode: luminance;
@@ -160,13 +163,21 @@ input:focus-visible {
   outline: none;
 }
 
-/* Small uppercase labels for section headings and metadata. */
+/* Quiet section headings and metadata. */
 .label {
   font-family: var(--font-sans);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--mute);
+}
+
+/* The working mark: a small planet going round. */
+@keyframes orbit-turn { to { transform: rotate(1turn); } }
+.orbit-turn { transform-origin: 12px 12px; animation: orbit-turn 2.4s linear infinite; }
+/* The prompt box while its agent works. */
+.working-glow {
+  border-color: color-mix(in srgb, var(--run) 45%, var(--line-strong));
+  box-shadow: 0 0 44px -10px color-mix(in srgb, var(--run) 45%, transparent);
 }
 
 /* â”€â”€ Dither â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -225,7 +236,7 @@ input:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dither-sweep, .dither-march, .animate-pulse-dot, .streaming-caret::after { animation: none; }
+  .dither-sweep, .dither-march, .animate-pulse-dot, .orbit-turn, .streaming-caret::after { animation: none; }
 }
 
 /* â”€â”€ Markdown in assistant messages â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */

@@ -52,7 +52,7 @@ export function ChatImage({ workspaceId, image, className }: { workspaceId: stri
   const name = fileName(image.path);
   if (failed)
     return (
-      <button onClick={retry} title={image.path} className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-[4px] border border-line px-2 text-xs text-dim hover:bg-hover">
+      <button onClick={retry} title={image.path} className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-lg border border-line px-2 text-xs text-dim hover:bg-hover">
         <ImageOff className="size-3.5 shrink-0" /> <span className="truncate">Couldn’t load {name}</span> <span className="underline">Retry</span>
       </button>
     );
@@ -67,7 +67,7 @@ export function ChatImage({ workspaceId, image, className }: { workspaceId: stri
         disabled={!src}
         onClick={() => src && setOpen(true)}
         className={cn(
-          "block overflow-hidden rounded-[4px] border-[1.5px] border-line bg-panel hover:border-line-strong",
+          "block overflow-hidden rounded-lg border-[1.5px] border-line bg-panel hover:border-line-strong",
           !src && "h-[72px] w-[96px] animate-pulse",
           className,
         )}
@@ -103,7 +103,7 @@ export function FileChip({ file, uploading, onRemove, error }: { file: { name: s
       <span className={cn("shrink-0 text-[11px] tabular-nums", error ? "text-bad" : "text-mute")}>{error ?? formatSize(file.size)}</span>
     </>
   );
-  const cls = "flex h-7 max-w-[260px] items-center gap-1.5 rounded-[4px] border-[1.5px] border-line bg-panel px-2";
+  const cls = "flex h-7 max-w-[260px] items-center gap-1.5 rounded-lg border-[1.5px] border-line bg-panel px-2";
   return (
     <span className="group relative inline-flex" data-file-chip>
       {file.path && !onRemove ? (

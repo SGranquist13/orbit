@@ -21,7 +21,7 @@ export function ApprovalCard({ approval, className }: { approval: Approval; clas
         <span className="text-warn">Needs approval</span>
         <span className="truncate text-mute">{approval.rule}</span>
       </div>
-      <pre className="selectable max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-[3px] border border-line bg-bg px-2.5 py-1.5 font-mono text-[12px] text-fg">{approval.summary}</pre>
+      <pre className="selectable max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-md border border-line bg-bg px-2.5 py-1.5 font-mono text-[12px] text-fg">{approval.summary}</pre>
       {approval.detail.why && <p className="text-[11.5px] text-mute">{approval.detail.why}</p>}
       {always && (
         <label className="block space-y-1 text-[11.5px] text-mute">
@@ -30,7 +30,7 @@ export function ApprovalCard({ approval, className }: { approval: Approval; clas
             value={pattern}
             onChange={(e) => setPattern(e.target.value)}
             aria-label="Always allow pattern"
-            className="block h-8 w-full rounded-[4px] border-[1.5px] border-line bg-bg px-2.5 font-mono text-[12px] text-fg focus:border-line-strong focus:outline-none"
+            className="block h-8 w-full rounded-lg border-[1.5px] border-line bg-bg px-2.5 font-mono text-[12px] text-fg focus:border-line-strong focus:outline-none"
           />
         </label>
       )}
@@ -39,7 +39,7 @@ export function ApprovalCard({ approval, className }: { approval: Approval; clas
         onChange={(e) => setNote(e.target.value)}
         placeholder="Optional note for the agent if you deny…"
         aria-label="Note to the agent"
-        className="h-8 w-full rounded-[4px] border-[1.5px] border-line bg-bg px-2.5 text-[12.5px] placeholder:text-mute focus:border-line-strong focus:outline-none"
+        className="h-8 w-full rounded-lg border-[1.5px] border-line bg-bg px-2.5 text-[12.5px] placeholder:text-mute focus:border-line-strong focus:outline-none"
       />
       <div className="flex items-center gap-2">
         <Button variant="primary" disabled={busy} onClick={() => void decide("allow")}>Allow</Button>

@@ -194,7 +194,7 @@ export function LinearIssues({ switcher }: { switcher: React.ReactNode }) {
           onClick={() => void load()}
           disabled={loading}
           label="Refresh" title="Refresh"
-          className="grid size-7 place-items-center rounded-[4px] text-mute hover:bg-hover hover:text-fg disabled:opacity-40"
+          className="grid size-7 place-items-center rounded-lg text-mute hover:bg-hover hover:text-fg disabled:opacity-40"
         >
           <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
         </IconButton>

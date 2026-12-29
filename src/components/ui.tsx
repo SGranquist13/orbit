@@ -1,5 +1,8 @@
 import { useKeybindingLabels } from "../lib/useKeybinding";
-import { Hexagon, Moon, Sun } from "lucide-react";
+import claudeLogo from "../assets/agents/claude.png";
+import codexDark from "../assets/agents/codex-dark.png";
+import codexLight from "../assets/agents/codex-light.png";
+import { Moon, Sun } from "lucide-react";
 import { cn } from "../lib/cn";
 import type { AgentKind, WorkspaceStatus } from "../lib/ipc";
 
@@ -97,10 +100,10 @@ export function Tooltip({ label, children }: { label: string; children: React.Re
   return <span title={label} className="inline-flex shrink-0">{children}</span>;
 }
 export function IconButton({ label, children, className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
-  return <Tooltip label={label}><Button type="button" {...props} aria-label={label} className={cn("size-7 justify-center p-0", className)}>{children ?? <X className="size-4" />}</Button></Tooltip>;
+  return <Tooltip label={label}><Button type="button" {...props} aria-label={label} className={cn("size-8 justify-center p-0", className)}>{children ?? <X className="size-4" />}</Button></Tooltip>;
 }
 export function Tabs<T extends string>({ value, options, counts, onChange }: { value: T; options: readonly T[]; counts?: Partial<Record<T, number>>; onChange: (next: T) => void }) {
-  return <div className="inline-flex gap-1 rounded-md bg-panel p-1">{options.map(option =>
+  return <div className="inline-flex gap-1 rounded-[10px] bg-panel p-1">{options.map(option =>
     <Button key={option} aria-pressed={value === option} className={value === option ? "bg-raised text-fg shadow-hard-sm" : ""} onClick={() => onChange(option)} aria-label={option}>
       {option}{counts?.[option] != null && <span className="tabular-nums text-mute">{counts[option]}</span>}
     </Button>)}</div>;
@@ -120,44 +123,66 @@ export function Skeleton({ label }: { label: string }) {
 
 export { cn };
 
-const statusColor: Record<WorkspaceStatus, string> = {
-  idle: "bg-mute/50",
-  running: "bg-run animate-pulse-dot",
-  done: "bg-ok",
-  error: "bg-bad",
-};
-
-/** Square "pixel" status marker. */
-export function StatusDot({ status, unread }: { status: WorkspaceStatus; unread?: boolean }) {
+/** Something is working: the same small planet everywhere. Size 14 in rows, 34 on the live card. */
+export function WorkingMark({ size = 14, className }: { size?: number; className?: string }) {
+  const large = size > 20;
   return (
-    <span data-status={status} className="relative inline-flex size-2 shrink-0">
-      <span className={cn("size-2", statusColor[status])} />
-      {unread && <span data-unread className="absolute -right-1 -top-1 size-1.5 bg-info ring-2 ring-panel" />}
-    </span>
-  );
-}
-
-export function ClaudeMark({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className={cn("size-3.5 text-accent", className)} fill="currentColor" aria-hidden>
-      <path d="M12 2.5l1.6 6.2 5.6-3.2-3.2 5.6 6.2 1.6-6.2 1.6 3.2 5.6-5.6-3.2L12 22.9l-1.6-6.2-5.6 3.2 3.2-5.6-6.2-1.6 6.2-1.6-3.2-5.6 5.6 3.2z" />
+    <svg data-working-mark aria-hidden width={size} height={size} viewBox="0 0 24 24" className={cn("shrink-0 text-run", className)}>
+      {large && <circle cx="12" cy="12" r="3.6" fill="currentColor" />}
+      <g className="orbit-turn">
+        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeOpacity=".4" strokeWidth={large ? 1.4 : 2.4} />
+        <circle cx="19.8" cy="7.6" r={large ? 2.4 : 4.4} fill="currentColor" />
+      </g>
     </svg>
   );
 }
 
-export function AgentIcon({ agent, className }: { agent: AgentKind; className?: string }) {
-  return agent === "claude" ? (
-    <ClaudeMark className={className} />
-  ) : (
-    <Hexagon className={cn("size-3.5 text-fg", className)} strokeWidth={2.25} />
+const statusColor: Record<Exclude<WorkspaceStatus, "running">, string> = { idle: "bg-line-strong", done: "bg-ok", error: "bg-bad" };
+
+/** What a chat is doing: the planet while it works, else a dot. `needsYou` is bright white; that is the one to look at. */
+export function StatusDot({ status, unread, needsYou }: { status: WorkspaceStatus; unread?: boolean; needsYou?: boolean }) {
+  return (
+    <span data-status={status} data-unread={unread || undefined} className="inline-flex size-3.5 shrink-0 items-center justify-center">
+      {status === "running" ? <WorkingMark /> : <span className={cn("size-2 rounded-full", needsYou ? "bg-fg" : statusColor[status])} />}
+    </span>
   );
+}
+
+/** The agents' own logos, as published. Never redrawn or recoloured. */
+export function AgentIcon({ agent, className }: { agent: AgentKind; className?: string }) {
+  const css = cn("size-4 shrink-0 object-contain", className);
+  return agent === "claude" ? <img src={claudeLogo} alt="" className={css} /> : (
+    <>
+      <img src={codexDark} alt="" className={cn(css, "on-dark")} />
+      <img src={codexLight} alt="" className={cn(css, "on-light")} />
+    </>
+  );
+}
+
+/** A calm block that asks for something or says what happened: a plain sentence, one line of why, then the buttons. */
+export function Notice({ title, children, actions, icon, className, ...props }: { title: React.ReactNode; actions?: React.ReactNode; icon?: React.ReactNode } & Omit<React.HTMLAttributes<HTMLDivElement>, "title">) {
+  return (
+    <div className={cn("flex items-start gap-3 rounded-2xl bg-panel p-4", className)} {...props}>
+      {icon && <span className="mt-0.5 shrink-0">{icon}</span>}
+      <div className="min-w-0 flex-1">
+        <div className="text-[14px] font-medium text-fg [overflow-wrap:anywhere]">{title}</div>
+        {children && <div className="mt-1 text-[13px] leading-relaxed text-mute [overflow-wrap:anywhere]">{children}</div>}
+        {actions && <div className="mt-3 flex flex-wrap items-center gap-1.5">{actions}</div>}
+      </div>
+    </div>
+  );
+}
+
+/** The opening of a full page: one large plain sentence or name, and at most one line under it. */
+export function PageTitle({ children, sub }: { children: React.ReactNode; sub?: React.ReactNode }) {
+  return <div><h2 className="text-[24px] font-semibold tracking-tight">{children}</h2>{sub && <p className="mt-1 text-[14px] text-mute">{sub}</p>}</div>;
 }
 
 export const agentLabel: Record<AgentKind, string> = { claude: "Claude", codex: "Codex" };
 
 export function Kbd({ children }: { children: React.ReactNode }) {
   return (
-    <kbd className="shrink-0 whitespace-nowrap rounded-[3px] border border-line-strong/70 bg-raised px-1 font-sans text-[10px] font-medium leading-4 text-mute">
+    <kbd className="shrink-0 whitespace-nowrap rounded-md border border-line-strong/70 bg-raised px-1 font-sans text-[10px] font-medium leading-4 text-mute">
       {children}
     </kbd>
   );
@@ -183,7 +208,7 @@ export function Button({
     <button
       type="button"
       className={cn(
-        "inline-flex h-7 items-center gap-1.5 rounded-[4px] px-2.5 text-[13px] font-medium transition-colors duration-150 disabled:pointer-events-none disabled:opacity-40",
+        "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium transition-colors duration-150 disabled:pointer-events-none disabled:opacity-40",
         // Retain legacy variant names while sharing the new button styles.
         variant === "primary" &&
           "bg-accent text-accent-fg hover:opacity-90 active:opacity-80 disabled:bg-hover disabled:text-mute disabled:opacity-100 disabled:shadow-none",
@@ -207,7 +232,7 @@ export function ThemeToggle() {
       onClick={toggle}
       aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
       title={`Switch to ${dark ? "light" : "dark"} mode${keyLabel("workbench.theme") ? ` (${keyLabel("workbench.theme")})` : ""}`}
-      className="grid size-7 place-items-center rounded-[4px] text-dim hover:bg-hover hover:text-fg"
+      className="grid size-7 place-items-center rounded-lg text-dim hover:bg-hover hover:text-fg"
     >
       {dark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
     </button>

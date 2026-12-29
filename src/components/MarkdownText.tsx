@@ -29,7 +29,7 @@ function RemoteImage({ src, alt }: { src: string; alt: string }) {
         alt={alt}
         onClick={() => setOpen(true)}
         onError={() => setFailed(true)}
-        className="inline-block max-h-[320px] max-w-full cursor-zoom-in rounded-[4px] border-[1.5px] border-line"
+        className="inline-block max-h-[320px] max-w-full cursor-zoom-in rounded-lg border-[1.5px] border-line"
       />
       {open && <Lightbox src={src} name={alt || "image"} onClose={() => setOpen(false)} />}
     </>

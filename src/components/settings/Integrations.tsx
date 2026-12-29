@@ -107,7 +107,7 @@ function RepoMap() {
               delete next[k];
               write(next);
             }}
-            className="grid size-6 place-items-center rounded-[4px] text-mute hover:bg-hover hover:text-fg"
+            className="grid size-6 place-items-center rounded-lg text-mute hover:bg-hover hover:text-fg"
           >
             <X className="size-3.5" />
           </button>

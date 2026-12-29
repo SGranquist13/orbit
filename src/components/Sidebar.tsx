@@ -131,7 +131,7 @@ function SettingsButton() {
       onClick={() => (active ? useApp.getState().closeSettings() : useApp.getState().openSettings())}
       title={name + (keyLabel("workbench.settings") ? ` (${keyLabel("workbench.settings")})` : "")}
       aria-label={name}
-      className={cn("relative grid size-7 shrink-0 place-items-center rounded-[4px] hover:bg-hover hover:text-fg", active ? "bg-raised text-fg" : "text-dim")}
+      className={cn("relative grid size-7 shrink-0 place-items-center rounded-lg hover:bg-hover hover:text-fg", active ? "bg-raised text-fg" : "text-dim")}
     >
       <Settings className="size-3.5" />
       {update && <span aria-hidden="true" data-update-dot className="absolute right-1 top-1 size-1.5 rounded-full bg-accent" />}
@@ -199,7 +199,7 @@ function AttemptGroupRow({ id, members }: { id: string; members: Workspace[] }) 
   const title = group?.prompt.split("\n")[0] || members[0].name.replace(/\s·\s[A-D]$/, "");
   return (
     <li>
-      <div className={cn("relative flex h-8 items-center rounded-[4px] pr-2 text-[12px] font-medium transition-colors", selected ? "bg-raised text-fg" : "text-dim hover:bg-hover/70 hover:text-fg")}>
+      <div className={cn("relative flex h-8 items-center rounded-lg pr-2 text-[12px] font-medium transition-colors", selected ? "bg-raised text-fg" : "text-dim hover:bg-hover/70 hover:text-fg")}>
         <button onClick={() => setOpen((o) => !o)} aria-label={open ? "Collapse attempts" : "Expand attempts"} className="grid h-8 w-6 shrink-0 place-items-center text-mute hover:text-dim">
           {open ? <ChevronDown className="size-3" strokeWidth={3} /> : <ChevronRight className="size-3" strokeWidth={3} />}
         </button>
@@ -295,7 +295,7 @@ function PopMenu({ items, x, y, onClose }: { items: MenuItem[]; x: number; y: nu
       role="menu"
       style={{ left: pos.x, top: pos.y }}
       onMouseDown={(e) => e.stopPropagation()}
-      className="fixed z-50 min-w-[190px] rounded-[6px] border-[1.5px] border-line-strong bg-raised p-1 shadow-pop"
+      className="fixed z-50 min-w-[190px] rounded-[10px] border-[1.5px] border-line-strong bg-raised p-1 shadow-pop"
     >
       {items.map((it, i) =>
         it === "sep" ? (
@@ -310,7 +310,7 @@ function PopMenu({ items, x, y, onClose }: { items: MenuItem[]; x: number; y: nu
               it.run();
             }}
             className={cn(
-              "flex h-7 w-full items-center rounded-[4px] px-2.5 text-left text-[12.5px] font-medium disabled:opacity-40",
+              "flex h-7 w-full items-center rounded-lg px-2.5 text-left text-[12.5px] font-medium disabled:opacity-40",
               it.danger ? "text-bad hover:bg-hover" : "text-dim hover:bg-hover hover:text-fg",
             )}
           >
@@ -356,7 +356,7 @@ function WorkspaceRow({ ws, label, suffix, shortcut }: { shortcut?: boolean; ws:
             if (e.key === "Escape") setRenaming(false);
           }}
           aria-label="Workspace name"
-          className="h-8 w-full rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium focus:outline-none"
+          className="h-8 w-full rounded-lg border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium focus:outline-none"
         />
       )}
       {menu && (
@@ -381,7 +381,7 @@ function WorkspaceRow({ ws, label, suffix, shortcut }: { shortcut?: boolean; ws:
         }}
         className={cn(
           renaming && "hidden",
-          "group relative flex h-8 w-full items-center gap-2.5 overflow-hidden rounded-[4px] px-2 text-left text-[12px] font-medium transition-colors",
+          "group relative flex h-8 w-full items-center gap-2.5 overflow-hidden rounded-lg px-2 text-left text-[12px] font-medium transition-colors",
           selected ? "bg-raised text-fg" : "text-dim hover:bg-hover/70 hover:text-fg",
           picked && "bg-hover text-fg ring-[1.5px] ring-inset ring-fg",
         )}

@@ -593,7 +593,7 @@ export function NewWorkspace() {
                 title={template?.name}
                 value={templateId}
                 onChange={(e) => pickTemplate(e.target.value)}
-                className="h-7 min-w-0 flex-1 rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
+                className="h-7 min-w-0 flex-1 rounded-lg border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
               >
                 <option value="">None</option>
                 {templates.map((t) => (
@@ -613,7 +613,7 @@ export function NewWorkspace() {
                       value={tvals[p.name] ?? ""}
                       onChange={(e) => setSlot(p.name, e.target.value)}
                       placeholder={p.def ?? "required"}
-                      className="mt-0.5 block w-full rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 py-1 text-[12px] font-medium text-fg placeholder:text-mute focus:outline-none"
+                      className="mt-0.5 block w-full rounded-lg border-[1.5px] border-line-strong bg-bg px-2 py-1 text-[12px] font-medium text-fg placeholder:text-mute focus:outline-none"
                     />
                   </label>
                 ))}
@@ -642,7 +642,7 @@ export function NewWorkspace() {
                   onClick={() => (profile?.id === p.id ? setProfileId("") : pickProfile(p))}
                   title={p.description}
                   className={cn(
-                    "flex h-6 items-center gap-1 rounded-[3px] border-[1.5px] px-2 text-[12px] font-medium transition-colors",
+                    "flex h-6 items-center gap-1 rounded-md border-[1.5px] px-2 text-[12px] font-medium transition-colors",
                     profile?.id === p.id ? "border-fg bg-fg text-bg [&_svg]:text-bg" : "border-line-strong text-mute hover:text-dim",
                   )}
                 >
@@ -662,7 +662,7 @@ export function NewWorkspace() {
               data-testid="where-select"
               value={remote}
               onChange={(e) => setTargetId(e.target.value)}
-              className="h-7 min-w-0 max-w-[260px] flex-1 truncate rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
+              className="h-7 min-w-0 max-w-[260px] flex-1 truncate rounded-lg border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
             >
               <option value="">This PC</option>
               {targets.map((t) => (
@@ -682,7 +682,7 @@ export function NewWorkspace() {
               data-testid="start-after-select"
               value={after}
               onChange={(e) => setAfterId(e.target.value)}
-              className="h-7 min-w-0 max-w-[220px] flex-1 truncate rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
+              className="h-7 min-w-0 max-w-[220px] flex-1 truncate rounded-lg border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
             >
               <option value="">Start now</option>
               {candidates.map((w) => (
@@ -709,7 +709,7 @@ export function NewWorkspace() {
         <div data-testid="attempts-control" hidden={goalMode || orchestrate || waiting} className="border-t border-line px-3 py-2.5">
           <div className="flex items-center gap-2">
             <span className="label text-mute">Attempts</span>
-            <div className="flex rounded-[4px] border-[1.5px] border-line-strong p-0.5">
+            <div className="flex rounded-lg border-[1.5px] border-line-strong p-0.5">
               {[1, 2, 3, 4].map((n) => (
                 <button
                   key={n}
@@ -729,7 +729,7 @@ export function NewWorkspace() {
             extras.slice(0, count - 1).map((x, i) => (
               <div key={i} className="mt-1.5 flex items-center gap-2" data-extra-attempt={i}>
                 <span className="w-14 text-[12px] font-medium text-dim">Attempt {"BCD"[i]}</span>
-                <div className="flex rounded-[4px] border-[1.5px] border-line-strong p-0.5">
+                <div className="flex rounded-lg border-[1.5px] border-line-strong p-0.5">
                   {(["claude", "codex"] as const).map((a) => (
                     <button
                       key={a}
@@ -743,7 +743,7 @@ export function NewWorkspace() {
                 </div>
                 <ModelMenu aria-label={`Model for attempt ${"BCD"[i]}`} agent={x.agent} model={x.model} effort={x.effort}
                   onChange={(m, e) => patchExtra(i, { model: m, effort: e })}
-                  className="h-7 max-w-[260px] rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2" />
+                  className="h-7 max-w-[260px] rounded-lg border-[1.5px] border-line-strong bg-bg px-2" />
               </div>
             ))}
         </div>

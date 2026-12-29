@@ -170,7 +170,7 @@ function Segmented<T extends string>({ value, onChange, options, labels }: { val
   return (
     <div className="flex rounded-[5px] border-[1.5px] border-line p-0.5">
       {options.map((o) => (
-        <button key={o} onClick={() => onChange(o)} className={cn("rounded-[3px] px-2.5 py-0.5 text-[11.5px] font-medium", value === o ? "bg-raised text-fg" : "text-mute hover:text-fg")}>
+        <button key={o} onClick={() => onChange(o)} className={cn("rounded-md px-2.5 py-0.5 text-[11.5px] font-medium", value === o ? "bg-raised text-fg" : "text-mute hover:text-fg")}>
           {labels[o]}
         </button>
       ))}

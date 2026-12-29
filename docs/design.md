@@ -6,9 +6,12 @@ Simplify how features are presented; don't remove them. A control that leaves th
 
 ## Principles
 
-- **One thing in focus.** A sidebar and one centered column by default. Review, Ship and Code open beside the chat when asked for, then get out of the way.
-- **Progressive disclosure.** Show the next likely action; put the rest one click away.
-- **Dark, greyscale, compact.** No gradients, oversized cards or dashboard filler. Big radii belong to the prompt box alone. Colour only carries meaning.
+- **Simple first.** A new user should know what a screen is for and what to do next without being told. When in doubt, take something away. Never overwhelm.
+- **One thing in focus.** A sidebar and one centered column. Review, Ship and Code open when asked for, then get out of the way.
+- **Plain words.** Say what happened and what it means as a person would: "Can I overwrite the branch on GitHub?", not "Needs approval: gitForce". The command, the log and the numbers are one click away, never first.
+- **Progressive disclosure.** Show the one or two likely next actions; the rest goes in a menu. Every feature stays reachable from a menu, the palette or Settings, with its shortcut intact.
+- **Space and size, not lines.** Group with room and surfaces. Add a border only where two things would otherwise run together. No boxes inside boxes.
+- **Calm.** Greyscale, with three hues that mean one thing each. No yellow, no gradients, no dashboard filler.
 - **Real or absent.** No placeholder features, dead controls or invented progress.
 
 ## System
@@ -17,15 +20,21 @@ Use the tokens in `src/index.css`. Never put raw hex in a component.
 
 | Thing | Rule |
 |---|---|
-| Surfaces | `bg` page, `panel` sidebar and side panels, `raised` prompt box, menus and dialogs, `hover` hover. Separate regions by surface before adding a border |
-| Type | Inter. 13px body and controls, 12px secondary, 15px view titles, 20px only for the New chat heading. Weights 400, 500 and 600. JetBrains Mono only for literal code |
-| Spacing | 4, 8, 12, 16, 24, 32 |
-| Radii | 4px controls, 6px menus and dialogs. The prompt box is the exception: 20px, with 10px chips and a round send button |
-| Icons | Lucide, 16px in navigation and toolbars, 14px inline. Icon-only buttons need a tooltip and an `aria-label` |
-| Buttons | One primary per view (filled `accent`). Secondary is a quiet `hover` fill. Tertiary is text or an icon. Avoid outlined buttons |
+| Surfaces | `bg` page, `panel` sidebar, cards and notices, `raised` prompt box, chips, menus and dialogs, `hover` hover and quiet buttons. A card is a `panel` surface with 16px corners and no border |
+| State colour | `run` blue: working. `ok` green: done. `bad` red: failed. What waits on the user is bright `fg` (a white dot or a filled white "Needs you" pill), not a colour. `warn` is that same neutral. Colour goes on a small mark or word, never on a border, a fill behind text or a whole sentence |
+| Working | `WorkingMark`, the turning planet, everywhere something runs: 14px in rows, 34px on the live card. Nothing else spins or pulses |
+| Notices | `Notice`: a sentence as its title, one muted line of why, then at most three buttons with the likely one first. For approvals, failures, questions and results alike |
+| Type | Inter. 14px reading text, 13px controls and rows, 12px metadata, 15px view titles, 24px for a page's opening sentence. Weights 400, 500 and 600. Sentence case everywhere; no capitals as style. JetBrains Mono only for literal code |
+| Spacing | 4, 8, 12, 16, 24, 32. Rows are 32 to 48px tall; leave 24 to 32px between groups |
+| Radii | 8px controls and rows, 10px chips, 14px menus, 16px cards and dialogs, 20px prompt box, full circle for send and pills |
+| Icons | Lucide, 16px. In a menu either every item has one or none has. Icon-only buttons need a tooltip and an `aria-label` |
+| Agents | Claude and Codex appear with their own published logos (`AgentIcon`), never redrawn |
+| Buttons | One primary per view (filled `accent`). Secondary is a quiet `hover` fill. Tertiary is text. No outlined buttons |
 | Shortcuts | In tooltips, menus and the palette, never as permanent badges |
-| Dither | Only for brand art, running progress and Mission control. Never as decoration in the chrome |
+| Dither | Only for brand art and Mission control's live card |
 | Motion | 120 to 180 ms, for state changes only. Honour `prefers-reduced-motion` |
+| Pages | A full page opens with `PageTitle`: a sentence that says where things stand ("3 things need you"), or its name. Then one 760px column of rows or cards |
+| Settings | One question per row: a plain label, a control, and a line of help only when the label can't carry it. Rare and technical settings sit under a folded "Advanced" |
 
 Build shared primitives once in `src/components/ui.tsx` (Button, IconButton, Tooltip, Menu, Popover, Dialog, Tabs, ListRow, EmptyState, ErrorState, Skeleton) and move every view onto them. Menus, popovers and dialogs trap and restore focus, close on Esc, and always fit the window.
 

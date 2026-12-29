@@ -58,7 +58,7 @@ export function ScheduleButton({ ws, text, onScheduled }: { ws: Workspace; text:
         <>
           <div className="fixed inset-0 z-10" onMouseDown={close} />
           <Popover onDismiss={() => close()}
-            className="absolute bottom-full left-0 z-20 mb-2 w-[420px] space-y-3 rounded-[6px] border-[1.5px] border-line-strong bg-raised p-3.5 shadow-hard"
+            className="absolute bottom-full left-0 z-20 mb-2 w-[420px] space-y-3 rounded-[10px] border-[1.5px] border-line-strong bg-raised p-3.5 shadow-hard"
             onKeyDown={(e) => e.key === "Escape" && close()}
           >
             <div className="text-[12.5px] font-medium">Send this message later</div>

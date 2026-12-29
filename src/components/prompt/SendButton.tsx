@@ -13,7 +13,7 @@ export function SendButton({ label, disabled, onClick }: { label: string; disabl
 export function StopButton({ onClick }: { onClick: () => void }) {
   return (
     <button type="button" aria-label="Stop" title="Interrupt (Esc)" onClick={onClick} className={round}>
-      <Square className="size-3.5 rounded-[3px] fill-current" />
+      <Square className="size-3.5 rounded-md fill-current" />
     </button>
   );
 }

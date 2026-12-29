@@ -7,7 +7,7 @@ import { fill, placeholders } from "../lib/templates";
 import { useApp } from "../stores/app";
 import { Button, agentLabel, cn } from "./ui";
 
-const inputCls = "rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 py-1 text-[12px] font-medium text-fg placeholder:text-mute focus:outline-none";
+const inputCls = "rounded-lg border-[1.5px] border-line-strong bg-bg px-2 py-1 text-[12px] font-medium text-fg placeholder:text-mute focus:outline-none";
 const statusTone: Record<BacklogItem["status"], string> = { queued: "border border-line-strong", started: "bg-run animate-pulse-dot", done: "bg-ok", dropped: "bg-mute/50" };
 const statusLabel: Record<BacklogItem["status"], string> = { queued: "Queued", started: "Running", done: "Done", dropped: "Dropped" };
 
@@ -85,7 +85,7 @@ export function Backlog() {
           aria-label="Repository"
           value={repoId ?? ""}
           onChange={(e) => useApp.setState({ backlogRepo: e.target.value })}
-          className="h-7 rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
+          className="h-7 rounded-lg border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
         >
           {repos.map((r) => (
             <option key={r.id} value={r.id}>
@@ -170,7 +170,7 @@ export function Backlog() {
                 <h2 className="mb-2 text-[13px] font-semibold text-fg">Earlier</h2>
                 <ul className="space-y-0.5" data-testid="backlog-earlier">
                   {earlier.map((it) => (
-                    <li key={it.id} data-backlog-item={it.id} className="flex items-center gap-2.5 rounded-[4px] px-2 py-1.5 hover:bg-hover/70">
+                    <li key={it.id} data-backlog-item={it.id} className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-hover/70">
                       <span className={cn("size-2 shrink-0", statusTone[it.status])} title={statusLabel[it.status]} />
                       <span className={cn("min-w-0 flex-1 truncate text-[13px]", it.status === "dropped" && "text-mute line-through")}>{it.text.split("\n")[0]}</span>
                       <span className="shrink-0 text-[12px] tabular-nums text-mute">
@@ -196,7 +196,7 @@ export function Backlog() {
 
 function IconButton({ label, disabled, onClick, children }: { label: string; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button title={label} aria-label={label} disabled={disabled} onClick={onClick} className="grid size-7 place-items-center rounded-[4px] text-mute hover:bg-hover hover:text-fg disabled:opacity-30">
+    <button title={label} aria-label={label} disabled={disabled} onClick={onClick} className="grid size-7 place-items-center rounded-lg text-mute hover:bg-hover hover:text-fg disabled:opacity-30">
       {children}
     </button>
   );
@@ -283,7 +283,7 @@ function AddItem({ repoId, onAdded }: { repoId: string; onAdded: () => void }) {
   };
 
   return (
-    <div className="rounded-[6px] border-[1.5px] border-line-strong bg-raised p-3" data-testid="backlog-add">
+    <div className="rounded-[10px] border-[1.5px] border-line-strong bg-raised p-3" data-testid="backlog-add">
       {templates.length > 0 && (
         <div className="mb-2 flex items-center gap-2">
           <span className="label text-mute">From</span>

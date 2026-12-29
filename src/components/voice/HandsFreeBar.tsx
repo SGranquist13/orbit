@@ -40,7 +40,7 @@ export function HandsFreeBar({ wsId }: { wsId: string }) {
   const label = labels[phase as Exclude<HandsFreePhase, "off">];
   const live = phase === "listening" || phase === "hearing";
   return (
-    <div role="status" data-hands-free data-phase={phase} className="mx-auto mb-2 flex max-w-[880px] items-center gap-3 rounded-[6px] border-[1.5px] border-run bg-run/10 px-3 py-1.5 text-[12px] font-medium">
+    <div role="status" data-hands-free data-phase={phase} className="mx-auto mb-2 flex max-w-[880px] items-center gap-3 rounded-[10px] border-[1.5px] border-run bg-run/10 px-3 py-1.5 text-[12px] font-medium">
       <Headphones className="size-3.5 shrink-0 text-run" />
       <span className="shrink-0 whitespace-nowrap text-fg">Hands-free</span>
       <span className={cn("shrink-0 whitespace-nowrap text-mute", live && "text-run")}>{label}</span>
@@ -61,7 +61,7 @@ export function HandsFreeBar({ wsId }: { wsId: string }) {
       </span>
       <button
         onClick={() => void useVoice.getState().cancel()}
-        className="flex h-6 shrink-0 items-center gap-1.5 rounded-[4px] border-[1.5px] border-line-strong px-2 text-fg hover:bg-fg hover:text-bg"
+        className="flex h-6 shrink-0 items-center gap-1.5 rounded-lg border-[1.5px] border-line-strong px-2 text-fg hover:bg-fg hover:text-bg"
       >
         <Square className="size-2.5 fill-current" /> Stop
       </button>

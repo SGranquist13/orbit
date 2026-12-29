@@ -457,7 +457,7 @@ function Expanded({
             }
           }}
           placeholder={`Reply to ${agentLabel[ws.agent]}…`}
-          className="h-8 min-w-0 flex-1 rounded-[4px] border-[1.5px] border-line bg-bg px-2.5 text-[13px] placeholder:text-mute focus:border-line-strong focus:outline-none"
+          className="h-8 min-w-0 flex-1 rounded-lg border-[1.5px] border-line bg-bg px-2.5 text-[13px] placeholder:text-mute focus:border-line-strong focus:outline-none"
         />
         <Button title="Open (Enter)" onClick={() => useApp.getState().select(ws.id)}>
           Open
@@ -473,7 +473,7 @@ function Expanded({
             <>
               <div className="fixed inset-0 z-10" onMouseDown={() => setMenu(false)} />
               <Popover onDismiss={() => setMenu(false)}
-                className="absolute bottom-full right-0 z-20 mb-1 w-[176px] rounded-[4px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard-sm"
+                className="absolute bottom-full right-0 z-20 mb-1 w-[176px] rounded-lg border-[1.5px] border-line-strong bg-raised p-1 shadow-hard-sm"
                 onKeyDown={(e) => e.key === "Escape" && setMenu(false)}
               >
                 {snoozeOptions().map((o) => (
@@ -483,7 +483,7 @@ function Expanded({
                       setMenu(false);
                       onSnooze(o.until);
                     }}
-                    className="flex h-7 w-full items-center rounded-[3px] px-2 text-left text-[12px] font-medium text-dim hover:bg-hover hover:text-fg"
+                    className="flex h-7 w-full items-center rounded-md px-2 text-left text-[12px] font-medium text-dim hover:bg-hover hover:text-fg"
                   >
                     {o.label}
                   </button>

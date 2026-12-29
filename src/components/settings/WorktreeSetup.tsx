@@ -6,7 +6,7 @@ import { askToTrust } from "../ProjectTrust";
 import { Row, Select, SubHeading, save, useSettings } from "./controls";
 
 const area =
-  "w-full resize-y rounded-[4px] border-[1.5px] border-line-strong bg-raised px-2 py-1.5 font-mono text-[12px] leading-relaxed text-fg placeholder:text-mute transition-colors hover:border-mute focus:border-fg focus:outline-none";
+  "w-full resize-y rounded-lg border-[1.5px] border-line-strong bg-raised px-2 py-1.5 font-mono text-[12px] leading-relaxed text-fg placeholder:text-mute transition-colors hover:border-mute focus:border-fg focus:outline-none";
 
 const EMPTY: RepoScripts = { setupScript: null, runScript: null, copyGlobs: [] };
 

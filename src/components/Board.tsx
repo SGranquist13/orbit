@@ -203,7 +203,7 @@ export function Board() {
                 drop(col.id);
               }}
               className={cn(
-                "flex min-w-[220px] flex-1 basis-0 flex-col rounded-[6px] border-[1.5px] border-line bg-panel/40",
+                "flex min-w-[220px] flex-1 basis-0 flex-col rounded-[10px] border-[1.5px] border-line bg-panel/40",
                 drag && allowed && "border-line-strong bg-hover/50",
                 drag && !allowed && over === col.id && "cursor-not-allowed opacity-60",
               )}
@@ -246,7 +246,7 @@ function BoardCard({ card, repo, selected, dragging, onClick, onDragStart, onDra
   onDragStart: () => void;
   onDragEnd: () => void;
 }) {
-  const base = "w-full rounded-[4px] border-[1.5px] bg-bg px-2.5 py-2 text-left";
+  const base = "w-full rounded-lg border-[1.5px] bg-bg px-2.5 py-2 text-left";
   const drags = {
     draggable: card.kind !== "archived",
     onDragStart: (e: React.DragEvent) => {

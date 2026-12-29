@@ -7,7 +7,7 @@ import { useApp } from "../../stores/app";
 import { Button, agentLabel, cn } from "../ui";
 import { Row } from "./controls";
 
-const input = "rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 py-1 text-[12px] font-medium text-fg placeholder:text-mute focus:outline-none";
+const input = "rounded-lg border-[1.5px] border-line-strong bg-bg px-2 py-1 text-[12px] font-medium text-fg placeholder:text-mute focus:outline-none";
 
 interface Draft {
   id: string | null;
@@ -72,7 +72,7 @@ export function Templates() {
               data-template={t.id}
               onClick={() => (setSaved(false), setDraft(toDraft(t)))}
               className={cn(
-                "h-6 rounded-[3px] border-[1.5px] px-2 text-[12px] font-medium transition-colors",
+                "h-6 rounded-md border-[1.5px] px-2 text-[12px] font-medium transition-colors",
                 draft.id === t.id ? "border-fg bg-fg text-bg" : "border-line-strong text-mute hover:text-dim",
               )}
             >

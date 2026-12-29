@@ -23,7 +23,7 @@ function Pop({ label, icon, title, disabled, variant = "ghost", testid, children
       <Button variant={variant} title={title} disabled={disabled} onClick={() => setOpen((o) => !o)} data-testid={testid}>
         {icon} {label} <ChevronDown className="size-3" />
       </Button>
-      {open && <Popover onDismiss={() => setOpen(false)} className="absolute right-0 top-9 z-30 w-[300px] rounded-[6px] border-[1.5px] border-line-strong bg-panel p-3 shadow-pop">{children(() => setOpen(false))}</Popover>}
+      {open && <Popover onDismiss={() => setOpen(false)} className="absolute right-0 top-9 z-30 w-[300px] rounded-[10px] border-[1.5px] border-line-strong bg-panel p-3 shadow-pop">{children(() => setOpen(false))}</Popover>}
     </div>
   );
 }
@@ -112,7 +112,7 @@ function Reviewers({ pr }: { pr: PrDetail }) {
               onKeyDown={(e) => { if (e.key !== "Escape" && e.key !== "Tab") e.stopPropagation(); }}
               placeholder="username or org/team"
               aria-label="Reviewer to request"
-              className="h-7 min-w-0 flex-1 rounded-[4px] border-[1.5px] border-line bg-bg px-2 text-[12px] placeholder:text-mute focus:border-line-strong focus:outline-none"
+              className="h-7 min-w-0 flex-1 rounded-lg border-[1.5px] border-line bg-bg px-2 text-[12px] placeholder:text-mute focus:border-line-strong focus:outline-none"
             />
             <Button variant="outline" type="submit" disabled={!login.trim()}>Request</Button>
           </form>
@@ -140,10 +140,10 @@ function Merge({ pr }: { pr: PrDetail }) {
     <Pop label={busy === "merge" ? "Merging…" : "Merge"} icon={<GitMerge className="size-3.5" />} title="Merge this pull request" variant="outline" disabled={busy === "merge"} testid="review-merge">
       {(close) => (
         <div className="space-y-2.5 text-[12px]">
-          {warning && <p className={cn("rounded-[4px] border px-2.5 py-1.5 text-[11.5px]", conflict || c.failed ? "border-bad/50 text-bad" : "border-warn/50 text-warn")}>{warning}</p>}
+          {warning && <p className={cn("rounded-lg border px-2.5 py-1.5 text-[11.5px]", conflict || c.failed ? "border-bad/50 text-bad" : "border-warn/50 text-warn")}>{warning}</p>}
           <div className="space-y-1">
             {METHODS.map(({ m, label, hint }) => (
-              <label key={m} className={cn("flex cursor-pointer items-start gap-2.5 rounded-[4px] px-2 py-1.5", method === m ? "bg-raised" : "hover:bg-hover")}>
+              <label key={m} className={cn("flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-1.5", method === m ? "bg-raised" : "hover:bg-hover")}>
                 <input type="radio" name="merge-method" checked={method === m} onChange={() => setMethod(m)} className="mt-[3px] accent-[var(--fg)]" />
                 <span>
                   <span className="block font-medium">{label}</span>
@@ -180,7 +180,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
 
 function Person({ login, children }: { login: string; children: React.ReactNode }) {
   return (
-    <div className="flex h-7 items-center gap-2 rounded-[4px] px-1.5 hover:bg-hover">
+    <div className="flex h-7 items-center gap-2 rounded-lg px-1.5 hover:bg-hover">
       <span className="min-w-0 flex-1 truncate">{login}</span>
       {children}
     </div>
@@ -189,7 +189,7 @@ function Person({ login, children }: { login: string; children: React.ReactNode 
 
 function IconBtn({ title, onClick, children }: { title: string; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button onClick={onClick} title={title} aria-label={title} className="grid size-6 place-items-center rounded-[3px] text-mute hover:bg-raised hover:text-fg">
+    <button onClick={onClick} title={title} aria-label={title} className="grid size-6 place-items-center rounded-md text-mute hover:bg-raised hover:text-fg">
       {children}
     </button>
   );

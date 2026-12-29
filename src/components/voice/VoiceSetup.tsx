@@ -42,7 +42,7 @@ function SetupDialog() {
   return createPortal(
     <Dialog aria-label="Set up voice" className="fixed inset-0 z-[100] flex items-center justify-center bg-overlay p-4" onDismiss={close}>
       <div
-        className="w-[420px] rounded-[6px] border border-line-strong bg-raised p-5 text-fg shadow-pop [overflow-wrap:anywhere]">
+        className="w-[420px] rounded-[10px] border border-line-strong bg-raised p-5 text-fg shadow-pop [overflow-wrap:anywhere]">
         <h2 className="text-[15px] font-semibold">Set up voice</h2>
         <p className="mt-2 text-[12px] text-dim">Choose which voice models to keep on this computer. Speech recognition and playback run locally.</p>
         <div className="mt-4 divide-y divide-line">

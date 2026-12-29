@@ -42,7 +42,7 @@ export function CommentBody({ body, original }: { body: string; original?: strin
     <div className="space-y-2">
       {parts.map((p, i) =>
         p.suggestion ? (
-          <div key={i} className="overflow-hidden rounded-[4px] border-[1.5px] border-line">
+          <div key={i} className="overflow-hidden rounded-lg border-[1.5px] border-line">
             <div className="border-b border-line bg-raised px-2 py-1 text-[11px] font-medium text-mute">Suggested change</div>
             <div className="rv-code overflow-x-auto py-1">
               <div className="w-max min-w-full">
@@ -111,7 +111,7 @@ export function ThreadCard({ thread, original }: { thread: PrThread; original?: 
     <div className={cardCls} data-thread={thread.id}>
       {(thread.isOutdated || thread.isResolved) && (
         <div className="flex items-center gap-2 border-b border-line px-3 py-1 text-[11px] text-mute">
-          {thread.isOutdated && <span className="rounded-[3px] border border-line-strong px-1.5 font-medium">Outdated</span>}
+          {thread.isOutdated && <span className="rounded-md border border-line-strong px-1.5 font-medium">Outdated</span>}
           {thread.isResolved && <span className="flex items-center gap-1 font-medium"><Check className="size-3 text-ok" /> Resolved</span>}
           <button onClick={() => setOpen(false)} className="ml-auto hover:text-fg">Hide</button>
         </div>
@@ -123,7 +123,7 @@ export function ThreadCard({ thread, original }: { thread: PrThread; original?: 
       </div>
       <div className="flex items-center gap-2 border-t border-line px-3 py-2">
         {reply === null ? (
-          <button onClick={() => setReply("")} className="flex h-7 flex-1 items-center gap-1.5 rounded-[4px] border-[1.5px] border-line bg-bg px-2.5 text-left text-[12px] text-mute hover:border-line-strong">
+          <button onClick={() => setReply("")} className="flex h-7 flex-1 items-center gap-1.5 rounded-lg border-[1.5px] border-line bg-bg px-2.5 text-left text-[12px] text-mute hover:border-line-strong">
             <CornerDownRight className="size-3.5" /> Reply…
           </button>
         ) : (
@@ -139,7 +139,7 @@ export function ThreadCard({ thread, original }: { thread: PrThread; original?: 
               }}
               rows={3}
               placeholder="Reply (Markdown; Ctrl+Enter to send)"
-              className="selectable w-full resize-y rounded-[4px] border-[1.5px] border-line bg-bg px-2.5 py-1.5 text-[12.5px] focus:border-line-strong focus:outline-none"
+              className="selectable w-full resize-y rounded-lg border-[1.5px] border-line bg-bg px-2.5 py-1.5 text-[12.5px] focus:border-line-strong focus:outline-none"
             />
             <div className="flex justify-end gap-1.5">
               <Button onClick={() => setReply(null)}>Cancel</Button>
@@ -164,11 +164,11 @@ export function DraftCard({ c, github, original, onEdit, onDelete }: { c: Review
   return (
     <div className={cardCls} data-draft={c.id}>
       <div className="flex items-center gap-2 border-b border-line px-3 py-1 text-[11px] text-mute">
-        <span className="rounded-[3px] border border-warn/60 px-1.5 font-medium text-warn" title={github ? "Saved on GitHub as part of your pending review; nobody sees it until you submit" : "Sent to the agent with Send to agent"}>Pending</span>
+        <span className="rounded-md border border-warn/60 px-1.5 font-medium text-warn" title={github ? "Saved on GitHub as part of your pending review; nobody sees it until you submit" : "Sent to the agent with Send to agent"}>Pending</span>
         <span>{c.startLine === c.endLine ? `Line ${c.startLine}` : `Lines ${c.startLine}–${c.endLine}`}{c.side === "old" ? " (base)" : ""}</span>
         <span className="ml-auto flex gap-1">
-          <button onClick={onEdit} title="Edit" className="grid size-6 place-items-center rounded-[3px] hover:bg-hover hover:text-fg"><Pencil className="size-3.5" /></button>
-          <button onClick={onDelete} title="Delete" className="grid size-6 place-items-center rounded-[3px] hover:bg-hover hover:text-bad"><Trash2 className="size-3.5" /></button>
+          <button onClick={onEdit} title="Edit" className="grid size-6 place-items-center rounded-md hover:bg-hover hover:text-fg"><Pencil className="size-3.5" /></button>
+          <button onClick={onDelete} title="Delete" className="grid size-6 place-items-center rounded-md hover:bg-hover hover:text-bad"><Trash2 className="size-3.5" /></button>
         </span>
       </div>
       <div className="px-3 py-2.5">
@@ -216,7 +216,7 @@ export function Composer({
       <div className="mb-1.5 flex items-center gap-2 text-[11px] text-mute">
         <span className="font-medium">{label}</span>
         {canSuggest && (
-          <button onClick={suggest} title="Insert the selected lines as a suggestion" className="ml-auto rounded-[3px] border border-line px-1.5 py-0.5 font-medium hover:border-line-strong hover:text-fg">
+          <button onClick={suggest} title="Insert the selected lines as a suggestion" className="ml-auto rounded-md border border-line px-1.5 py-0.5 font-medium hover:border-line-strong hover:text-fg">
             ± Suggest change
           </button>
         )}
@@ -232,7 +232,7 @@ export function Composer({
         }}
         rows={4}
         placeholder={github ? "Leave a comment (Markdown; Ctrl+Enter adds it to your review)" : "Comment for the agent (Ctrl+Enter to add)"}
-        className="selectable w-full resize-y rounded-[4px] border-[1.5px] border-line bg-bg px-2.5 py-1.5 font-sans text-[12.5px] focus:border-line-strong focus:outline-none"
+        className="selectable w-full resize-y rounded-lg border-[1.5px] border-line bg-bg px-2.5 py-1.5 font-sans text-[12.5px] focus:border-line-strong focus:outline-none"
       />
       <div className="mt-1.5 flex justify-end gap-1.5">
         <Button onClick={onCancel}>Cancel</Button>

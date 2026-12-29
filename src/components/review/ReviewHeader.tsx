@@ -26,7 +26,7 @@ export async function refreshReview() {
 function StateBadge({ pr }: { pr: PrDetail }) {
   const [label, cls] =
     pr.state === "MERGED" ? ["Merged", "border-merged/60 text-merged"] : pr.state === "CLOSED" ? ["Closed", "border-bad/60 text-bad"] : pr.isDraft ? ["Draft", "border-line-strong text-mute"] : ["Open", "border-ok/60 text-ok"];
-  return <span className={cn("rounded-[3px] border-[1.5px] px-1.5 text-[11px] font-medium leading-[18px]", cls)}>{label}</span>;
+  return <span className={cn("rounded-md border-[1.5px] px-1.5 text-[11px] font-medium leading-[18px]", cls)}>{label}</span>;
 }
 
 function Checks({ pr }: { pr: PrDetail }) {
@@ -55,7 +55,7 @@ export function ReviewHeader({ opened }: { opened: Opened }) {
   const loading = usePrReview((s) => s.loading);
   const reload = () => void refreshReview();
   const refresh = (
-    <button onClick={reload} aria-label="Reload" title="Reload" className="grid size-7 place-items-center rounded-[4px] text-mute hover:bg-hover hover:text-fg">
+    <button onClick={reload} aria-label="Reload" title="Reload" className="grid size-7 place-items-center rounded-lg text-mute hover:bg-hover hover:text-fg">
       <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
     </button>
   );
@@ -110,7 +110,7 @@ function LocalTitle({ opened }: { opened: Opened }) {
   return (
     <div className="min-w-0 flex-1 basis-[340px]">
       <div className="flex items-center gap-2">
-        <span className="rounded-[3px] border-[1.5px] border-line-strong px-1.5 text-[11px] font-medium leading-[18px] text-dim">Local</span>
+        <span className="rounded-md border-[1.5px] border-line-strong px-1.5 text-[11px] font-medium leading-[18px] text-dim">Local</span>
         <h1 className="break-words text-[15px] font-semibold tracking-[-0.015em]">{ws.name}</h1>
       </div>
       <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-dim">
@@ -192,7 +192,7 @@ function SubmitReview({ pr }: { opened: Opened; pr: PrDetail }) {
         Review{drafts.length ? ` (${drafts.length})` : ""} <ChevronDown className="size-3.5" />
       </Button>
       {open && (
-        <Popover onDismiss={() => setOpen(false)} className="absolute right-0 top-9 z-30 w-[420px] rounded-[6px] border-[1.5px] border-line-strong bg-panel p-3 shadow-pop">
+        <Popover onDismiss={() => setOpen(false)} className="absolute right-0 top-9 z-30 w-[420px] rounded-[10px] border-[1.5px] border-line-strong bg-panel p-3 shadow-pop">
           <div className="mb-2 flex items-baseline justify-between">
             <span className="text-[13px] font-semibold">Finish your review</span>
             <span className="text-[12px] text-mute tabular-nums">
@@ -215,13 +215,13 @@ function SubmitReview({ pr }: { opened: Opened; pr: PrDetail }) {
             }}
             rows={5}
             placeholder="Leave a summary (Markdown)"
-            className="selectable w-full resize-y rounded-[4px] border-[1.5px] border-line bg-bg px-2.5 py-1.5 text-[12.5px] focus:border-line-strong focus:outline-none"
+            className="selectable w-full resize-y rounded-lg border-[1.5px] border-line bg-bg px-2.5 py-1.5 text-[12.5px] focus:border-line-strong focus:outline-none"
           />
           <div className="mt-2 space-y-1">
             {VERDICTS.map(({ v, label, hint }) => {
               const disabled = own && v !== "COMMENT";
               return (
-                <label key={v} className={cn("flex cursor-pointer items-start gap-2.5 rounded-[4px] px-2 py-1.5", verdict === v ? "bg-raised" : "hover:bg-hover", disabled && "pointer-events-none opacity-40")}>
+                <label key={v} className={cn("flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-1.5", verdict === v ? "bg-raised" : "hover:bg-hover", disabled && "pointer-events-none opacity-40")}>
                   <input type="radio" name="verdict" checked={verdict === v} disabled={disabled} onChange={() => setVerdict(v)} className="mt-[3px] accent-[var(--fg)]" />
                   <span>
                     <span className={cn("block text-[12.5px] font-medium", v === "APPROVE" && "text-ok", v === "REQUEST_CHANGES" && "text-warn")}>{label}</span>
@@ -232,7 +232,7 @@ function SubmitReview({ pr }: { opened: Opened; pr: PrDetail }) {
             })}
           </div>
           {error && (
-            <div className="mt-2 rounded-[4px] border border-bad/50 px-2.5 py-1.5 text-[12px] text-bad">
+            <div className="mt-2 rounded-lg border border-bad/50 px-2.5 py-1.5 text-[12px] text-bad">
               {stale ? "New commits were pushed since you loaded this PR. Reload to see them; your pending comments are kept." : error}
               {stale && (
                 <button className="ml-2 font-medium underline underline-offset-2" onClick={() => (usePrReview.setState({ error: null }), void usePrReview.getState().reload())}>

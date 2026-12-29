@@ -62,7 +62,7 @@ export function AskSelection({ selection, close }: { selection: SelectionQuestio
       role="dialog"
       aria-label="Ask about selection"
       style={{ left: selection.x, top: selection.y }}
-      className="fixed z-40 w-[360px] max-w-[calc(100vw-24px)] rounded-[4px] border-[1.5px] border-line-strong bg-raised p-3 shadow-hard"
+      className="fixed z-40 w-[360px] max-w-[calc(100vw-24px)] rounded-lg border-[1.5px] border-line-strong bg-raised p-3 shadow-hard"
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.target instanceof HTMLTextAreaElement && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -78,7 +78,7 @@ export function AskSelection({ selection, close }: { selection: SelectionQuestio
           disabled={busy}
           value={target}
           onChange={(e) => setTarget(e.target.value)}
-          className="min-w-0 max-w-52 rounded-[3px] border border-line bg-panel px-2 py-1 text-fg"
+          className="min-w-0 max-w-52 rounded-md border border-line bg-panel px-2 py-1 text-fg"
         >
           {workspace && <option value={workspace.id}>{workspace.name}</option>}
           <option value="new">New workspace</option>
@@ -92,7 +92,7 @@ export function AskSelection({ selection, close }: { selection: SelectionQuestio
         rows={3}
         value={question}
         onChange={(e) => setQuestion(e.target.value)}
-        className="w-full resize-y rounded-[3px] border border-line bg-bg p-2 text-[13px] outline-none focus:border-line-strong"
+        className="w-full resize-y rounded-md border border-line bg-bg p-2 text-[13px] outline-none focus:border-line-strong"
       />
       {error && (
         <p role="alert" className="mt-1 text-[12px] text-bad [overflow-wrap:anywhere]">

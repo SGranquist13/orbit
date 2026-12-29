@@ -30,7 +30,7 @@ function PairingPanel({ pairing, onRefresh, onClose }: { pairing: RemotePairing;
       <div
         aria-label="Pairing QR code"
         role="img"
-        className={`size-[220px] shrink-0 rounded-[4px] border-[1.5px] border-line-strong bg-white p-0 [&>svg]:size-full ${expired ? "opacity-20" : ""}`}
+        className={`size-[220px] shrink-0 rounded-lg border-[1.5px] border-line-strong bg-white p-0 [&>svg]:size-full ${expired ? "opacity-20" : ""}`}
         dangerouslySetInnerHTML={{ __html: pairing.svg }}
       />
       <div className="min-w-0 flex-1 space-y-2.5 text-[12px]">

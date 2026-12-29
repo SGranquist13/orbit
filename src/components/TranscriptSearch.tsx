@@ -43,7 +43,7 @@ export function TranscriptSearch({ search, setSearch, close, children }: {
       useApp.getState().select(hit.workspaceId); close();
     } catch (e) { setError(String(e)); }
   };
-  const control = "min-w-0 rounded-[3px] border border-line bg-panel px-2 py-1 text-[12px] text-dim";
+  const control = "min-w-0 rounded-md border border-line bg-panel px-2 py-1 text-[12px] text-dim";
   function changeScope() {
     setSearch(onlyHistory ? query : "?" + query);
     input.current?.focus();
@@ -84,7 +84,7 @@ export function TranscriptSearch({ search, setSearch, close, children }: {
           {!loading && !error && query.trim() && !hits.length && <Command.Empty className="p-5 text-center text-[13px] text-mute">No matches.</Command.Empty>}
           {!onlyHistory && children}
           {[...groups].map(([id, rows]) => <Command.Group key={id} heading={`${rows[0].workspaceName}${rows[0].archived ? " (Archived)" : ""}`} className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:text-[12px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-mute">
-            {rows.map(hit => <Command.Item key={hit.seq} value={"history-result:" + id + ":" + hit.seq} onSelect={() => void openHit(hit)} data-transcript-hit className="cursor-default rounded-[3px] px-3 py-2 data-[selected=true]:bg-hover"><div className="mb-1 flex gap-2 text-[12px] text-mute"><span>{({ userMessage: "You", message: "Assistant", toolCall: "Tool", error: "Error" } as Record<string, string>)[hit.kind] ?? hit.kind}</span><time>{new Date(hit.ts).toLocaleString()}</time></div><p className="line-clamp-3 whitespace-pre-wrap break-words text-[13px] text-dim"><HighlightedSnippet text={hit.snippet} /></p></Command.Item>)}
+            {rows.map(hit => <Command.Item key={hit.seq} value={"history-result:" + id + ":" + hit.seq} onSelect={() => void openHit(hit)} data-transcript-hit className="cursor-default rounded-md px-3 py-2 data-[selected=true]:bg-hover"><div className="mb-1 flex gap-2 text-[12px] text-mute"><span>{({ userMessage: "You", message: "Assistant", toolCall: "Tool", error: "Error" } as Record<string, string>)[hit.kind] ?? hit.kind}</span><time>{new Date(hit.ts).toLocaleString()}</time></div><p className="line-clamp-3 whitespace-pre-wrap break-words text-[13px] text-dim"><HighlightedSnippet text={hit.snippet} /></p></Command.Item>)}
           </Command.Group>)}
         </Command.List>
       </>}

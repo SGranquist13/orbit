@@ -61,7 +61,7 @@ export function FileTree({ opened, files, selected }: { opened: Opened; files: R
                 <div
                   key={f.path}
                   className={cn(
-                    "group mx-1.5 flex h-7 cursor-pointer items-center gap-1.5 rounded-[4px] pl-2 pr-1.5 text-[12px]",
+                    "group mx-1.5 flex h-7 cursor-pointer items-center gap-1.5 rounded-lg pl-2 pr-1.5 text-[12px]",
                     selected === f.path ? "bg-raised text-fg" : "text-dim hover:bg-hover hover:text-fg",
                   )}
                   title={f.previousPath ? `${f.previousPath} → ${f.path}` : f.path}
@@ -83,7 +83,7 @@ export function FileTree({ opened, files, selected }: { opened: Opened; files: R
                     title={f.viewed ? "Viewed (click to unmark)" : "Mark viewed"}
                     aria-label={`${f.viewed ? "Unmark" : "Mark"} ${f.path} viewed`}
                     className={cn(
-                      "grid size-4 shrink-0 place-items-center rounded-[3px] border-[1.5px]",
+                      "grid size-4 shrink-0 place-items-center rounded-md border-[1.5px]",
                       f.viewed ? "border-fg bg-fg text-bg" : "border-line-strong text-transparent hover:border-fg",
                     )}
                   >

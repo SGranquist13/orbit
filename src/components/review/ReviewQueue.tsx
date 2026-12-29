@@ -68,7 +68,7 @@ export function ReviewQueue() {
           }}
           placeholder="Open a PR: link, owner/repo#12, #12"
           aria-label="Open a pull request"
-          className="h-7 w-full rounded-[4px] border-[1.5px] border-line bg-bg px-2.5 text-[12px] placeholder:text-mute focus:border-line-strong focus:outline-none"
+          className="h-7 w-full rounded-lg border-[1.5px] border-line bg-bg px-2.5 text-[12px] placeholder:text-mute focus:border-line-strong focus:outline-none"
         />
         {error && !opened && <p className="selectable text-[12px] text-bad">{error}</p>}
       </div>

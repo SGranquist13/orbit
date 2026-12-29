@@ -391,7 +391,7 @@ export function EditorPane() {
         </div>
       ) : buffer.binary || buffer.tooLarge ? (
         <div className="grid flex-1 place-items-center">
-          <div className="rounded-[4px] border-[1.5px] border-line bg-panel p-6 text-center">
+          <div className="rounded-lg border-[1.5px] border-line bg-panel p-6 text-center">
             <p className="mb-3 text-[14px] font-medium">Can't show this file here</p>
             <p className="mb-4 text-[12px] text-mute">
               {buffer.binary ? "This is a binary file." : "This file is larger than 5 MB."}

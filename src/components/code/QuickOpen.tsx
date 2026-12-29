@@ -30,7 +30,7 @@ export function QuickOpen() {
             close();
           }
         }}
-        className="w-[min(560px,90vw)] rounded-[6px] border-[1.5px] border-line-strong bg-raised shadow-pop"
+        className="w-[min(560px,90vw)] rounded-[10px] border-[1.5px] border-line-strong bg-raised shadow-pop"
       >
         <Command.Input
           autoFocus
@@ -47,7 +47,7 @@ export function QuickOpen() {
             <Command.Item
               key={rel}
               value={rel}
-              className="cursor-default rounded-[3px] px-3 py-2 text-[12px] text-dim data-[selected=true]:bg-hover data-[selected=true]:text-fg"
+              className="cursor-default rounded-md px-3 py-2 text-[12px] text-dim data-[selected=true]:bg-hover data-[selected=true]:text-fg"
               onSelect={() => {
                 close();
                 void useCode.getState().openFile(rel, { preview: false });

@@ -23,7 +23,7 @@ export function TargetBadge({ targetId, compact, className }: { targetId: string
     );
   }
   return (
-    <span data-target-badge={name} title={`Runs on ${name}`} className={cn("flex shrink-0 items-center gap-1 rounded-[3px] border border-line px-1.5 py-px text-[10.5px] font-medium text-mute", className)}>
+    <span data-target-badge={name} title={`Runs on ${name}`} className={cn("flex shrink-0 items-center gap-1 rounded-md border border-line px-1.5 py-px text-[10.5px] font-medium text-mute", className)}>
       <Icon className="size-3" strokeWidth={2.5} />
       {name}
     </span>

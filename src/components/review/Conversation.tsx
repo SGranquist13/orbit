@@ -57,7 +57,7 @@ export function Conversation({ pr }: { pr: PrDetail }) {
             }}
             rows={4}
             placeholder="Add a comment (Markdown; Ctrl+Enter to send)"
-            className="selectable w-full resize-y rounded-[4px] border-[1.5px] border-line bg-bg px-2.5 py-1.5 text-[12.5px] focus:border-line-strong focus:outline-none"
+            className="selectable w-full resize-y rounded-lg border-[1.5px] border-line bg-bg px-2.5 py-1.5 text-[12.5px] focus:border-line-strong focus:outline-none"
           />
           <div className="mt-1.5 flex justify-end">
             <Button variant="primary" disabled={!text.trim() || sending} onClick={() => void send()}>

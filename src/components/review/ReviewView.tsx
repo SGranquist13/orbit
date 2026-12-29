@@ -161,14 +161,14 @@ function Tab({ active, onClick, count, children }: { active: boolean; onClick: (
   return (
     <button aria-pressed={active} onClick={onClick} className={cn("-mb-[1.5px] flex h-9 items-center gap-1.5 border-b-[1.5px] px-0.5 text-[12.5px] font-medium", active ? "border-fg text-fg" : "border-transparent text-mute hover:text-fg")}>
       {children}
-      <span className="rounded-[3px] bg-raised px-1 text-[10.5px] tabular-nums text-mute">{count}</span>
+      <span className="rounded-md bg-raised px-1 text-[10.5px] tabular-nums text-mute">{count}</span>
     </button>
   );
 }
 
 function Seg({ active, onClick, title, disabled, children }: { active?: boolean; onClick: () => void; title: string; disabled?: boolean; children: React.ReactNode }) {
   return (
-    <IconButton onClick={onClick} label={title} title={title} aria-pressed={active} disabled={disabled} className={cn("grid size-7 place-items-center rounded-[4px] disabled:opacity-40", active ? "bg-raised text-fg" : "text-mute hover:bg-hover hover:text-fg")}>
+    <IconButton onClick={onClick} label={title} title={title} aria-pressed={active} disabled={disabled} className={cn("grid size-7 place-items-center rounded-lg disabled:opacity-40", active ? "bg-raised text-fg" : "text-mute hover:bg-hover hover:text-fg")}>
       {children}
     </IconButton>
   );
@@ -187,7 +187,7 @@ function RangePicker({ pr, range }: { pr: PrDetail; range: Range }) {
         onChange={(e) => pick(e.target.value)}
         aria-label="Changes to show"
         data-testid="review-range"
-        className="h-7 w-full rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
+        className="h-7 w-full rounded-lg border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
       >
         <option value="all">All changes ({pr.commits.length} commit{pr.commits.length === 1 ? "" : "s"})</option>
         {since && <option value="since">{since.label}</option>}

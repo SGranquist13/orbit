@@ -14,7 +14,7 @@ function LogLines({ lines, empty }: { lines: string[]; empty: string }) {
     if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
   }, [lines]);
   return (
-    <pre ref={ref} className="selectable max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-[4px] border border-line bg-panel px-2.5 py-2 font-mono text-[11.5px] leading-relaxed text-dim">
+    <pre ref={ref} className="selectable max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-line bg-panel px-2.5 py-2 font-mono text-[11.5px] leading-relaxed text-dim">
       {lines.length ? lines.join("\n") : empty}
     </pre>
   );
@@ -29,7 +29,7 @@ export function SetupRow({ wsId }: { wsId: string }) {
   const running = log.status === "running";
   const title = running ? "Setting up worktree…" : failed ? (log.status === "timedOut" ? "Worktree setup timed out" : "Worktree setup failed") : "Worktree ready";
   return (
-    <div data-setup-failure={failed ? wsId : undefined} className={cn("relative overflow-hidden rounded-[4px] border-[1.5px] px-3 py-2", failed ? "border-bad" : "border-line")}>
+    <div data-setup-failure={failed ? wsId : undefined} className={cn("relative overflow-hidden rounded-lg border-[1.5px] px-3 py-2", failed ? "border-bad" : "border-line")}>
       {running && <span className="dither-sweep bg-run opacity-[0.14]" />}
       <button onClick={() => setOpen(!open)} aria-expanded={open} className="relative flex w-full items-center gap-2 text-left">
         <ChevronRight className={cn("size-3 shrink-0 text-mute transition-transform", open && "rotate-90")} strokeWidth={2.5} />
@@ -105,7 +105,7 @@ export function RunButton({ ws }: { ws: Workspace }) {
       {logOpen && createPortal(
         <>
           <div className="fixed inset-0 z-20" onMouseDown={() => setLogOpen(false)} />
-          <Popover onDismiss={() => setLogOpen(false)} className="fixed right-6 top-[56px] z-30 w-[460px] max-w-[80vw] rounded-[6px] border-[1.5px] border-line-strong bg-raised p-2 shadow-hard">
+          <Popover onDismiss={() => setLogOpen(false)} className="fixed right-6 top-[56px] z-30 w-[460px] max-w-[80vw] rounded-[10px] border-[1.5px] border-line-strong bg-raised p-2 shadow-hard">
             <div className="label px-1 pb-1.5 text-mute">Dev server output</div>
             <LogLines lines={run?.lines ?? []} empty="No output yet." />
           </Popover>

@@ -111,7 +111,7 @@ export function Shortcuts() {
           placeholder="Search commands or keybindings"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="min-w-0 flex-1 rounded-[4px] border border-line bg-raised px-3 py-2 text-[12px] focus:outline-accent"
+          className="min-w-0 flex-1 rounded-lg border border-line bg-raised px-3 py-2 text-[12px] focus:outline-accent"
         />
         <Button onClick={resetAll}>Reset all</Button>
       </div>
@@ -216,7 +216,7 @@ export function Shortcuts() {
         <Dialog aria-label="Record keybinding" className="fixed inset-0 z-[80] grid place-items-center bg-overlay" onDismiss={closeRecorder}>
           <div
             onMouseDown={(e) => e.stopPropagation()}
-            className="max-h-[90vh] w-[480px] max-w-[90vw] overflow-y-auto rounded-[6px] border-[1.5px] border-line-strong bg-raised p-5 shadow-pop"
+            className="max-h-[90vh] w-[480px] max-w-[90vw] overflow-y-auto rounded-[10px] border-[1.5px] border-line-strong bg-raised p-5 shadow-pop"
           >
             <h3 className="text-[15px] font-semibold">Press a shortcut, then Enter to save</h3>
             <p className="mt-2 text-[12px] text-mute">{record.command.title} · Escape to cancel</p>

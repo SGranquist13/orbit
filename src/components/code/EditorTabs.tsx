@@ -42,7 +42,7 @@ export function EditorTabs() {
           {buffers[bufferKey(root.path, t.rel)]?.dirty && <span aria-label="Unsaved" className="size-1.5 rounded-full bg-fg" />}
           <button
             aria-label={`Close ${t.rel}`}
-            className="rounded-[3px] p-0.5 text-mute opacity-0 hover:bg-hover hover:text-fg focus:opacity-100 group-hover:opacity-100"
+            className="rounded-md p-0.5 text-mute opacity-0 hover:bg-hover hover:text-fg focus:opacity-100 group-hover:opacity-100"
             onClick={() => void useCode.getState().closeTab(t.rel)}
           >
             <X className="size-3" />

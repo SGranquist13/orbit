@@ -131,7 +131,7 @@ export function Attempts() {
             const list = changes[att.workspaceId] ?? [];
             const picked = chosen.includes(att.workspaceId);
             return (
-              <section key={att.workspaceId} data-attempt={letter} className={cn("min-w-0 rounded-[6px] border-[1.5px] p-3", picked ? "border-fg" : "border-line-strong")}>
+              <section key={att.workspaceId} data-attempt={letter} className={cn("min-w-0 rounded-[10px] border-[1.5px] p-3", picked ? "border-fg" : "border-line-strong")}>
                 <div className="flex items-center gap-2">
                   <span className="text-[14px] font-semibold">{letter}</span>
                   {ws ? <AgentIcon agent={ws.agent} className="size-3.5 opacity-80" /> : null}
@@ -195,18 +195,18 @@ export function Attempts() {
         </div>
 
         {live && (
-          <div className="mx-6 mb-6 overflow-hidden rounded-[6px] border-[1.5px] border-line-strong" data-testid="attempts-diff">
+          <div className="mx-6 mb-6 overflow-hidden rounded-[10px] border-[1.5px] border-line-strong" data-testid="attempts-diff">
             <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-4 py-2 text-[12px]">
               {a && b ? (
                 <>
                   <span className="font-medium text-dim">
                     {letterOf(a)} to {letterOf(b)}
                   </span>
-                  <button onClick={() => setPath(null)} className={cn("rounded-[3px] px-1.5 py-0.5 font-medium", path === null ? "bg-hover text-fg" : "text-mute hover:text-dim")}>
+                  <button onClick={() => setPath(null)} className={cn("rounded-md px-1.5 py-0.5 font-medium", path === null ? "bg-hover text-fg" : "text-mute hover:text-dim")}>
                     All files
                   </button>
                   {files.map((f) => (
-                    <button key={f} onClick={() => setPath(f)} className={cn("rounded-[3px] px-1.5 py-0.5 font-mono", path === f ? "bg-hover text-fg" : "text-mute hover:text-dim")}>
+                    <button key={f} onClick={() => setPath(f)} className={cn("rounded-md px-1.5 py-0.5 font-mono", path === f ? "bg-hover text-fg" : "text-mute hover:text-dim")}>
                       {f}
                     </button>
                   ))}

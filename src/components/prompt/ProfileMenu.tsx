@@ -38,7 +38,7 @@ export function ProfileMenu({ ws, running }: { ws: Workspace; running: boolean }
         <ChevronDown className={chipChevron} />
       </button>
       {open && (
-        <Popover onDismiss={() => setOpen(false)} className="absolute bottom-full left-0 z-30 mb-2 max-h-[50vh] w-[320px] overflow-y-auto rounded-[6px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard">
+        <Popover onDismiss={() => setOpen(false)} className="absolute bottom-full left-0 z-30 mb-2 max-h-[50vh] w-[320px] overflow-y-auto rounded-[10px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard">
           <Button className="w-full justify-between" onClick={() => {setOpen(false);useApp.getState().openSettingsAt("agents");}}>
             Access settings <span className="text-[12px] text-mute">{current?.readonly ? "Read-only" : settings?.approvalsMode === "rules" ? "Ask before risky actions" : "Agents"}</span>
           </Button>
@@ -51,7 +51,7 @@ export function ProfileMenu({ ws, running }: { ws: Workspace; running: boolean }
                   setOpen(false);
                   void useApp.getState().setProfile(ws.id, null);
                 }}
-                className="flex w-full flex-col rounded-[3px] px-2.5 py-1.5 text-left hover:bg-hover disabled:opacity-40"
+                className="flex w-full flex-col rounded-md px-2.5 py-1.5 text-left hover:bg-hover disabled:opacity-40"
               >
                 <span className="text-[12px] font-medium text-fg">No role</span>
                 <span className="truncate text-[11px] font-normal text-mute">Remove the role instructions</span>
@@ -69,7 +69,7 @@ export function ProfileMenu({ ws, running }: { ws: Workspace; running: boolean }
                   if (p.id !== current?.id) void useApp.getState().setProfile(ws.id, p.id);
                 }}
                 className={cn(
-                  "flex w-full flex-col rounded-[3px] px-2.5 py-1.5 text-left hover:bg-hover disabled:opacity-40",
+                  "flex w-full flex-col rounded-md px-2.5 py-1.5 text-left hover:bg-hover disabled:opacity-40",
                   p.id === current?.id && "bg-hover",
                 )}
               >

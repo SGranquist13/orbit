@@ -43,7 +43,7 @@ export function RunOptions({ toolbox, value, problems, notes, checkCommand, limi
           {toolbox.lanes.map((l) => {
             const on = value.lanes.includes(l.id);
             return (
-              <label key={l.id} title={l.prompt} className={cn("flex cursor-pointer items-center gap-1.5 rounded-[4px] border px-2 py-1 text-[12px]", on ? "border-line-strong bg-hover text-fg" : "border-line text-mute hover:text-dim")}>
+              <label key={l.id} title={l.prompt} className={cn("flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-[12px]", on ? "border-line-strong bg-hover text-fg" : "border-line text-mute hover:text-dim")}>
                 <input type="checkbox" className="size-3.5 accent-[var(--accent)]" checked={on} onChange={() => toggle(l.id)} />
                 {laneName(l.id)}
               </label>

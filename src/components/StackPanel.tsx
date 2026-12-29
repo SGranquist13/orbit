@@ -131,7 +131,7 @@ function PlanEditor({ ws, busy }: { ws: Workspace; busy: boolean }) {
         {draft.fallback && <p className="text-[11.5px] text-mute">The model's split was unusable, so this is one layer per folder.</p>}
         <ol className="space-y-2">
           {layers.map((l, i) => (
-            <li key={i} data-plan-layer className="space-y-1 rounded-[4px] border-[1.5px] border-line-strong bg-bg p-2">
+            <li key={i} data-plan-layer className="space-y-1 rounded-lg border-[1.5px] border-line-strong bg-bg p-2">
               <div className="flex items-center gap-1">
                 <span className="w-3 shrink-0 text-right text-[11px] tabular-nums text-mute">{i + 1}</span>
                 <input
@@ -155,7 +155,7 @@ function PlanEditor({ ws, busy }: { ws: Workspace; busy: boolean }) {
                       {st && <span className="shrink-0 tabular-nums text-mute">+{st.additions} -{st.deletions}</span>}
                       <select
                         aria-label={`Layer for ${f}`}
-                        className="h-5 shrink-0 rounded-[3px] border border-line-strong bg-panel px-0.5 text-[11px] text-dim"
+                        className="h-5 shrink-0 rounded-md border border-line-strong bg-panel px-0.5 text-[11px] text-dim"
                         value={i}
                         onChange={(e) => set(moveFile(layers, f, Number(e.target.value)))}
                       >

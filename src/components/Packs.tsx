@@ -88,7 +88,7 @@ export function Packs() {
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder="https://github.com/owner/skills-repo"
-                className="h-7 min-w-0 flex-1 rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] placeholder:text-mute focus:border-accent"
+                className="h-7 min-w-0 flex-1 rounded-lg border-[1.5px] border-line-strong bg-bg px-2 text-[12px] placeholder:text-mute focus:border-accent"
               />
               <Button variant="outline" type="submit" disabled={!url.trim() || !!busy}>
                 {busy === `install:${url.trim()}` && <LoaderCircle className="size-3.5 animate-spin" />}
@@ -110,7 +110,7 @@ export function Packs() {
                 <p className="pt-4 text-[13px] font-semibold">Access for {workspace.name}</p>
                 <p className="px-1 text-[12px] leading-relaxed text-mute">These settings apply to new sessions in this workspace only.</p>
                 {mcpServers.filter((m) => m.enabled).map((m) => (
-                  <div key={m.id} className="flex items-center justify-between rounded-[4px] border-[1.5px] border-line-strong bg-bg p-3">
+                  <div key={m.id} className="flex items-center justify-between rounded-lg border-[1.5px] border-line-strong bg-bg p-3">
                     <span className="text-[13px] font-semibold">{m.name}</span>
                     <Toggle
                       label={`Enable ${m.name} in this workspace`}
@@ -145,7 +145,7 @@ export function Packs() {
             {filtered.map((s) => {
               const pinned = pins.includes(s.id);
               return (
-                <li key={s.id} className="group flex items-start gap-3 rounded-[4px] px-2.5 py-2 hover:bg-hover">
+                <li key={s.id} className="group flex items-start gap-3 rounded-lg px-2.5 py-2 hover:bg-hover">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline gap-2">
                       <span className="break-all text-[13px] font-semibold text-fg">/{s.id}</span>
@@ -249,7 +249,7 @@ function Toggle({ on, onChange, label, title, disabled }: { on: boolean; onChang
       aria-checked={on}
       disabled={disabled}
       onClick={() => onChange(!on)}
-      className={cn("relative h-4 w-7 shrink-0 rounded-[3px] transition-colors disabled:opacity-40", on ? "bg-accent" : "bg-line-strong")}
+      className={cn("relative h-4 w-7 shrink-0 rounded-md transition-colors disabled:opacity-40", on ? "bg-accent" : "bg-line-strong")}
     >
       <span className={cn("absolute top-0.5 size-3 rounded-sm transition-all", on ? "left-3.5 bg-accent-fg" : "left-0.5 bg-fg")} />
     </button>

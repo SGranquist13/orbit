@@ -45,13 +45,13 @@ export function Skills() {
         {pins.map((id, i) => (
           <div key={id} className="flex items-center gap-2 border-b border-line py-1.5 text-[12px]">
             <span title={`/${id}`} className="min-w-0 flex-1 truncate font-medium">/{id}</span>
-            <button aria-label={`Move ${id} up`} disabled={saving || i === 0} onClick={() => move(i, -1)} className="grid size-6 place-items-center rounded-[3px] text-mute hover:bg-hover hover:text-fg disabled:opacity-30">
+            <button aria-label={`Move ${id} up`} disabled={saving || i === 0} onClick={() => move(i, -1)} className="grid size-6 place-items-center rounded-md text-mute hover:bg-hover hover:text-fg disabled:opacity-30">
               <ArrowUp className="size-3.5" />
             </button>
-            <button aria-label={`Move ${id} down`} disabled={saving || i === pins.length - 1} onClick={() => move(i, 1)} className="grid size-6 place-items-center rounded-[3px] text-mute hover:bg-hover hover:text-fg disabled:opacity-30">
+            <button aria-label={`Move ${id} down`} disabled={saving || i === pins.length - 1} onClick={() => move(i, 1)} className="grid size-6 place-items-center rounded-md text-mute hover:bg-hover hover:text-fg disabled:opacity-30">
               <ArrowDown className="size-3.5" />
             </button>
-            <button disabled={saving} aria-label={`Unpin ${id}`} onClick={() => setPins(pins.filter((p) => p !== id))} className="grid size-6 place-items-center rounded-[3px] text-mute hover:bg-hover hover:text-fg">
+            <button disabled={saving} aria-label={`Unpin ${id}`} onClick={() => setPins(pins.filter((p) => p !== id))} className="grid size-6 place-items-center rounded-md text-mute hover:bg-hover hover:text-fg">
               <PinOff className="size-3.5" />
             </button>
           </div>
@@ -63,7 +63,7 @@ export function Skills() {
             disabled={saving} aria-label="Pin a skill"
             value=""
             onChange={(e) => e.target.value && setPins([...pins, e.target.value])}
-            className="h-7 w-full min-w-0 rounded-[4px] border-[1.5px] border-line-strong bg-raised px-2 text-[12px] font-medium text-fg focus:outline-none"
+            className="h-7 w-full min-w-0 rounded-lg border-[1.5px] border-line-strong bg-raised px-2 text-[12px] font-medium text-fg focus:outline-none"
           >
             <option value="">Pin a skill…</option>
             {unpinned.map((s) => (

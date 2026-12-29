@@ -29,7 +29,7 @@ const cost = (t: UsageTotals) => (t.costUsd > 0 ? formatCost(t.costUsd) : "—")
 export function UsageSection() {
   const [tab, setTab] = useState(() => { try { return sessionStorage.getItem("usage:tab") === "outcomes" ? "outcomes" : "usage"; } catch { return "usage"; } });
   useEffect(() => { const onTab = () => setTab("outcomes"); window.addEventListener("orbit-usage-outcomes", onTab); return () => window.removeEventListener("orbit-usage-outcomes", onTab); }, []);
-  return <div className="space-y-5"><div role="tablist" aria-label="Usage view" className="flex gap-2 border-b border-line pb-2">{[["usage", "Usage"], ["outcomes", "Outcomes"]].map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} className={cn("rounded-[4px] px-3 py-1 text-[12px]", tab === id ? "bg-accent text-accent-fg" : "text-mute hover:bg-hover")} onClick={() => setTab(id)}>{label}</button>)}</div>{tab === "usage" ? <UsageDetails /> : <OutcomesSection />}</div>;
+  return <div className="space-y-5"><div role="tablist" aria-label="Usage view" className="flex gap-2 border-b border-line pb-2">{[["usage", "Usage"], ["outcomes", "Outcomes"]].map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} className={cn("rounded-lg px-3 py-1 text-[12px]", tab === id ? "bg-accent text-accent-fg" : "text-mute hover:bg-hover")} onClick={() => setTab(id)}>{label}</button>)}</div>{tab === "usage" ? <UsageDetails /> : <OutcomesSection />}</div>;
 }
 function UsageDetails() {
   const [period, setPeriod] = useState<Period>("7d");
@@ -56,7 +56,7 @@ function UsageDetails() {
       <PlanLimits />
       <header className="flex items-end justify-between gap-4">
         <p className="text-[12px] text-mute">Tokens added (input, output, cache writes), cost and context across all workspaces.</p>
-        <div role="tablist" className="flex shrink-0 rounded-[4px] border-[1.5px] border-line-strong p-0.5">
+        <div role="tablist" className="flex shrink-0 rounded-lg border-[1.5px] border-line-strong p-0.5">
           {PERIODS.map((p) => (
             <button
               key={p.id}
@@ -64,7 +64,7 @@ function UsageDetails() {
               aria-selected={period === p.id}
               onClick={() => setPeriod(p.id)}
               className={cn(
-                "h-6 whitespace-nowrap rounded-[3px] px-2.5 text-[11.5px] font-medium",
+                "h-6 whitespace-nowrap rounded-md px-2.5 text-[11.5px] font-medium",
                 period === p.id ? "bg-accent text-accent-fg" : "text-dim hover:bg-hover hover:text-fg",
               )}
             >
@@ -178,7 +178,7 @@ function UsageDetails() {
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div title={hint} className="rounded-[4px] border border-line bg-panel px-3 py-2.5">
+    <div title={hint} className="rounded-lg border border-line bg-panel px-3 py-2.5">
       <div className="text-[10.5px] font-medium uppercase tracking-wide text-mute">{label}</div>
       <div className="mt-0.5 text-[20px] font-semibold tabular-nums text-fg">{value}</div>
     </div>

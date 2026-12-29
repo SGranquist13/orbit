@@ -134,7 +134,7 @@ function KeyForNewServer({ onKey, onCancel }: { onKey: (localApiKey: string) => 
   return (
     <form className="flex basis-full flex-wrap items-center justify-end gap-2" onSubmit={(e) => { e.preventDefault(); if (key.trim()) onKey(key); }}>
       <p role="alert" className="basis-full text-right text-[11.5px] text-bad">{LOCAL_KEY_SERVER_CHANGED}</p>
-      <input aria-label="API key for the new server" type="password" autoComplete="off" autoFocus placeholder="Key for the new server" value={key} onChange={(e) => setKey(e.target.value)} className="h-7 w-[220px] max-w-full rounded-[4px] border-[1.5px] border-line-strong bg-raised px-2 text-[12px] placeholder:text-mute focus:border-fg focus:outline-none" />
+      <input aria-label="API key for the new server" type="password" autoComplete="off" autoFocus placeholder="Key for the new server" value={key} onChange={(e) => setKey(e.target.value)} className="h-7 w-[220px] max-w-full rounded-lg border-[1.5px] border-line-strong bg-raised px-2 text-[12px] placeholder:text-mute focus:border-fg focus:outline-none" />
       <Button type="submit" variant="outline" disabled={!key.trim()}>Change with key</Button>
       <Button type="button" variant="outline" onClick={() => onKey("")}>Remove key and change</Button>
       <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>

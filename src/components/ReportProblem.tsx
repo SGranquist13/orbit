@@ -14,7 +14,7 @@ export function ReportProblem() {
   return useReportProblem((s) => s.open) ? <ReportDialog /> : null;
 }
 
-const field = "selectable mt-1 w-full resize-none rounded-[4px] border border-line bg-bg px-2.5 py-1.5 text-[13px] placeholder:text-mute";
+const field = "selectable mt-1 w-full resize-none rounded-lg border border-line bg-bg px-2.5 py-1.5 text-[13px] placeholder:text-mute";
 
 function ReportDialog() {
   const happened = useReportProblem((s) => s.happened);
@@ -76,7 +76,7 @@ function ReportDialog() {
         </label>
         <div className="flex min-h-[140px] flex-1 flex-col">
           <span id="report-preview">What the report holds</span>
-          <pre tabIndex={0} aria-labelledby="report-preview" className="selectable mt-1 h-[240px] min-h-0 shrink overflow-auto whitespace-pre-wrap break-words rounded-[4px] bg-bg p-2.5 font-mono text-[11.5px] text-dim">
+          <pre tabIndex={0} aria-labelledby="report-preview" className="selectable mt-1 h-[240px] min-h-0 shrink overflow-auto whitespace-pre-wrap break-words rounded-lg bg-bg p-2.5 font-mono text-[11.5px] text-dim">
             {report.text || "Gathering details…"}
           </pre>
         </div>

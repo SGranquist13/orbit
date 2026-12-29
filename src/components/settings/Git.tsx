@@ -77,7 +77,7 @@ export function Git() {
 
       <SubHeading>Checks</SubHeading>
       <Row label="Test globs" field="testGlobs" description="Test first goals may only change these files while writing a failing test. One glob per line.">
-        <textarea aria-label="Test globs" rows={5} spellCheck={false} value={testGlobsDraft ?? s.testGlobs.join("\n")} onChange={e => setTestGlobsDraft(e.target.value)} onBlur={() => { if (testGlobsDraft !== null) { void save({ testGlobs: testGlobsDraft.split("\n").map(x => x.trim()).filter(Boolean) }); setTestGlobsDraft(null); } }} className="w-full resize-y rounded-[4px] border-[1.5px] border-line-strong bg-raised px-2 py-1.5 font-mono text-[12px] text-fg focus:border-fg focus:outline-none" />
+        <textarea aria-label="Test globs" rows={5} spellCheck={false} value={testGlobsDraft ?? s.testGlobs.join("\n")} onChange={e => setTestGlobsDraft(e.target.value)} onBlur={() => { if (testGlobsDraft !== null) { void save({ testGlobs: testGlobsDraft.split("\n").map(x => x.trim()).filter(Boolean) }); setTestGlobsDraft(null); } }} className="w-full resize-y rounded-lg border-[1.5px] border-line-strong bg-raised px-2 py-1.5 font-mono text-[12px] text-fg focus:border-fg focus:outline-none" />
       </Row>
       <Row label="Checks after each turn" field="turnChecks" description="Opt in to run the repo check after file changes. Fix sends failures back to the agent, using additional time and agent usage.">
         <Segmented<Settings["turnChecks"]> label="Checks after each turn" value={s.turnChecks} options={[{ value: "off", label: "Off" }, { value: "report", label: "Report" }, { value: "fix", label: "Fix" }]} onChange={(v) => void save({ turnChecks: v })} />

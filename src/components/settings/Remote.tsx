@@ -7,7 +7,7 @@ import { useTargets } from "../../stores/targets";
 import { Button } from "../ui";
 import { Dot, Row, Segmented } from "./controls";
 
-const input = "h-7 min-w-0 rounded-[4px] border-[1.5px] border-line-strong bg-raised px-2 text-[12px] font-medium text-fg placeholder:text-mute focus:border-fg focus:outline-none";
+const input = "h-7 min-w-0 rounded-lg border-[1.5px] border-line-strong bg-raised px-2 text-[12px] font-medium text-fg placeholder:text-mute focus:border-fg focus:outline-none";
 
 const EMPTY: TargetInput = { kind: "ssh", name: "", sshHost: "", sshPort: null, dockerImage: "", remoteRoot: "~/orbit" };
 

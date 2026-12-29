@@ -82,7 +82,7 @@ export function VoiceNotice({ wsId }: { wsId: string }) {
           Open Settings &gt; Voice
         </Button>
       )}
-      <button onClick={() => useVoice.getState().clearError()} aria-label="Dismiss" className="ml-auto grid size-5 place-items-center rounded-[3px] text-mute hover:bg-hover hover:text-fg">
+      <button onClick={() => useVoice.getState().clearError()} aria-label="Dismiss" className="ml-auto grid size-5 place-items-center rounded-md text-mute hover:bg-hover hover:text-fg">
         <X className="size-3" />
       </button>
     </p>

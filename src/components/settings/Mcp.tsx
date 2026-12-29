@@ -23,7 +23,7 @@ const toServer = (d: Draft): McpServer => ({
   headers: d.transport === "http" ? toMap(d.headers) : {},
 });
 
-const field = "h-7 min-w-0 rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] placeholder:text-mute focus:border-accent";
+const field = "h-7 min-w-0 rounded-lg border-[1.5px] border-line-strong bg-bg px-2 text-[12px] placeholder:text-mute focus:border-accent";
 
 function PairRows({ label, rows, onChange }: { label: string; rows: Pair[]; onChange: (r: Pair[]) => void }) {
   return (
