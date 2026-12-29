@@ -1,16 +1,17 @@
 import { ChevronsUpDown, LoaderCircle } from "lucide-react";
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DiffSide, PrThread } from "../../lib/ipc";
 import { collapse, inlineChanges, lineDiff, pairs, splitLines, splitRows, type Block, type Ranges, type Row } from "../../lib/review/diff";
 import { highlightLines, type Token } from "../../lib/review/highlight";
-import { usePrReview, type Opened, type RangeView, type ReviewFile, type Texts } from "../../stores/prReview";
+import { textKey, usePrReview, type Opened, type RangeView, type ReviewFile, type Texts } from "../../stores/prReview";
 import { useReview, useReviewComments, type ReviewComment } from "../../stores/review";
 import { cn } from "../ui";
 import { ImageDiff, RichPreview, isImage, isRich } from "./RichDiff";
 import { Composer, DraftCard, ThreadCard } from "./ThreadCard";
 
 const LARGE = 4_000;
-type Pick = { side: DiffSide; start: number; end: number; editId?: string; text?: string };
+/** `typed` keeps the comment box's text when a refresh or layout change remounts it. */
+type Pick = { side: DiffSide; start: number; end: number; editId?: string; text?: string; typed?: string };
 const at = (side: DiffSide, line: number) => `${side}:${line}`;
 
 /** Tokens with the in-line changed ranges wrapped in `.rv-word`. */
@@ -79,15 +80,21 @@ function TextDiff({ opened, file, layout, wrap, context, hideWhitespace, rangeVi
   // A range that doesn't end at the PR head has different line numbers from the PR diff, so nothing anchors there.
   const canComment = (side: DiffSide) => !rangeView || (rangeView.comment === "new" && side === "new");
   const range = rangeView ? `${rangeView.base}..${rangeView.head}` : "";
+  const shownRange = useRef(range);
 
   useEffect(() => {
     let live = true;
-    setTexts(null), setTokens(null), setError(null), setExpanded(new Set()), setPick(null), setForceLarge(false);
+    // A refreshed file keeps its old text on screen until the new one arrives, so the scroll position and an
+    // open comment stay. Another range has other line numbers, so that starts over.
+    if (shownRange.current !== range || opened.pr) setTexts(null), setTokens(null), setExpanded(new Set()), setPick(null), setForceLarge(false);
+    shownRange.current = range;
+    setError(null);
     usePrReview
       .getState()
       .loadTexts(file.path)
       .then(async (t) => {
         if (!live) return;
+        setTokens(null);
         setTexts(t);
         const [o, n] = await Promise.all([
           t.old ? highlightLines(t.old, file.previousPath ?? file.path) : [],
@@ -99,7 +106,7 @@ function TextDiff({ opened, file, layout, wrap, context, hideWhitespace, rangeVi
     return () => {
       live = false;
     };
-  }, [opened.key, opened.pr?.headSha, opened.local?.headSha, range, file.path, file.previousPath, file.additions, file.deletions]);
+  }, [textKey(opened, file.path, rangeView), opened.local]);
 
   const oldLines = useMemo(() => splitLines(texts?.old ?? null), [texts]);
   const newLines = useMemo(() => splitLines(texts?.new ?? null), [texts]);
@@ -137,9 +144,10 @@ function TextDiff({ opened, file, layout, wrap, context, hideWhitespace, rangeVi
 
   if (error) return <Notice tone="bad">{error}</Notice>;
   if (!texts) return <Notice><LoaderCircle className="mr-2 inline size-3.5 animate-spin" />Loading {file.path}…</Notice>;
-  if (texts.unreadable) return <Notice>Binary file or too large to show.</Notice>;
-  if (!rows.length) return <Notice>Empty file.</Notice>;
-  if (!rows.some((r) => r.kind !== "ctx"))
+  // An open comment box is never swapped for a notice.
+  if (texts.unreadable && !pick) return <Notice>Binary file or too large to show.</Notice>;
+  if (!rows.length && !pick) return <Notice>Empty file.</Notice>;
+  if (!pick && !rows.some((r) => r.kind !== "ctx"))
     return <Notice>{file.status === "renamed" ? `Renamed from ${file.previousPath} without changes.` : hideWhitespace ? "Only whitespace changed in this file." : "No changes in this file."}</Notice>;
   if (rows.length > LARGE && !forceLarge)
     return (
@@ -181,6 +189,8 @@ function TextDiff({ opened, file, layout, wrap, context, hideWhitespace, rangeVi
             key={`${pick.side}-${pick.start}-${pick.end}-${pick.editId ?? ""}`}
             label={`${pick.editId ? "Edit comment on" : "Comment on"} ${pick.start === pick.end ? `line ${pick.start}` : `lines ${pick.start}–${pick.end}`}${pick.side === "old" ? " (base)" : ""}`}
             initial={pick.text ?? ""}
+            typed={pick.typed}
+            onType={(typed) => (pick.typed = typed)}
             github={github}
             canSuggest={pick.side === "new"}
             selected={sideText(pick.side, pick.start, pick.end)}
@@ -288,6 +298,8 @@ function TextDiff({ opened, file, layout, wrap, context, hideWhitespace, rangeVi
           {outdated.map((t) => <ThreadCard key={t.id} thread={t} />)}
         </div>
       )}
+      {/* The commented line is gone from the refreshed file: keep its box here. */}
+      {pick && !rows.some((r) => (pick.side === "old" ? r.kind !== "add" && r.old === pick.end : r.kind !== "del" && r.new === pick.end)) && cards(pick.side, pick.end)}
       {blocks.map((b) =>
         b.kind === "gap" && !expanded.has(b.id) ? (
           <button

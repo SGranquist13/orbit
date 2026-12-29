@@ -1,7 +1,7 @@
 import { LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { reviewApi } from "../../lib/ipc";
-import { usePrReview, type Texts } from "../../stores/prReview";
+import { textKey, usePrReview, type Texts } from "../../stores/prReview";
 import MarkdownText from "../MarkdownText";
 import { cn } from "../ui";
 import type { DiffProps } from "./ReviewDiff";
@@ -27,7 +27,9 @@ export function ImageDiff({ opened, file, rangeView }: DiffProps) {
   const [mix, setMix] = useState(50);
   useEffect(() => {
     let live = true;
-    setSides(null), setError(null);
+    // A refreshed local file stays on screen until the new one arrives.
+    if (opened.pr) setSides(null);
+    setError(null);
     const mime = IMAGE[ext(file.path)];
     const wrap = (b64: string | null): Side | null => (b64 ? { url: `data:${mime};base64,${b64}`, bytes: Math.floor((b64.length * 3) / 4) } : null);
     const pr = opened.pr;
@@ -44,7 +46,7 @@ export function ImageDiff({ opened, file, rangeView }: DiffProps) {
     return () => {
       live = false;
     };
-  }, [opened.key, opened.pr?.headSha, opened.local?.headSha, rangeView?.base, rangeView?.head, file.path, file.previousPath, file.status]);
+  }, [textKey(opened, file.path, rangeView), opened.local]);
 
   if (error) return <p className="selectable px-6 py-10 text-center text-[12.5px] text-bad">{error}</p>;
   if (!sides) return <Loading label={file.path} />;
@@ -117,7 +119,8 @@ export function RichPreview({ opened, file, layout, rangeView }: DiffProps) {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    setTexts(null), setError(null);
+    if (opened.pr) setTexts(null);
+    setError(null);
     usePrReview
       .getState()
       .loadTexts(file.path)
@@ -126,7 +129,7 @@ export function RichPreview({ opened, file, layout, rangeView }: DiffProps) {
     return () => {
       live = false;
     };
-  }, [opened.key, opened.pr?.headSha, opened.local?.headSha, rangeView?.base, rangeView?.head, file.path]);
+  }, [textKey(opened, file.path, rangeView), opened.local]);
   if (error) return <p className="selectable px-6 py-10 text-center text-[12.5px] text-bad">{error}</p>;
   if (!texts) return <Loading label={file.path} />;
   const svg = ext(file.path) === "svg";

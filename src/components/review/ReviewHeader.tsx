@@ -2,13 +2,26 @@ import { Popover } from "../ui";
 import { openLink } from "../../lib/openExternal";
 import { ChevronDown, ExternalLink, GitBranch, MessageSquareText, RefreshCw, Send } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { PrDetail, ReviewVerdict } from "../../lib/ipc";
+import { confirmAction } from "../../lib/confirm";
+import { reviewApi, type PrDetail, type ReviewVerdict } from "../../lib/ipc";
 import { useApp } from "../../stores/app";
 import { localSig, usePrReview, type Opened } from "../../stores/prReview";
 import { discardReview, sendReview, useReviewComments } from "../../stores/review";
 import { AgentIcon, Button, cn } from "../ui";
 import { PrActions } from "./PrActions";
 import { Avatar } from "./ThreadCard";
+
+/** Loads the open review again, asking first if that would take away a comment being typed. */
+export async function refreshReview() {
+  const { opened, file, reload } = usePrReview.getState();
+  const typed = document.querySelector<HTMLTextAreaElement>("[data-composer] textarea")?.value.trim();
+  if (opened?.local && typed) {
+    // A file that is no longer changed leaves the list, and its comment box with it.
+    const fresh = await reviewApi.local(opened.local.workspaceId).catch(() => null);
+    if (fresh && !fresh.files.some((f) => f.path === file) && !(await confirmAction(`${file} is no longer changed. Refresh and drop the comment you are typing?`, "Refresh"))) return;
+  }
+  await reload();
+}
 
 function StateBadge({ pr }: { pr: PrDetail }) {
   const [label, cls] =
@@ -40,7 +53,7 @@ const Branch = ({ head, base }: { head: string; base: string }) => (
 
 export function ReviewHeader({ opened }: { opened: Opened }) {
   const loading = usePrReview((s) => s.loading);
-  const reload = () => void usePrReview.getState().reload();
+  const reload = () => void refreshReview();
   const refresh = (
     <button onClick={reload} aria-label="Reload" title="Reload" className="grid size-7 place-items-center rounded-[4px] text-mute hover:bg-hover hover:text-fg">
       <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
@@ -113,13 +126,14 @@ function LocalTitle({ opened }: { opened: Opened }) {
 function LocalActions({ opened }: { opened: Opened }) {
   const id = opened.local!.workspaceId;
   const drafts = useReviewComments(id);
-  const reviewed = usePrReview((s) => s.reviewed[opened.key] === localSig(opened.local!.files));
+  const stale = usePrReview((s) => s.stale);
+  const reviewed = usePrReview((s) => s.reviewed[opened.key] === localSig(opened.local!.files)) && !stale;
   return (
     <>
       <Button variant="ghost" onClick={() => (useApp.getState().select(id), useApp.getState().setView("workspace"))} title="Open the workspace chat">
         <MessageSquareText className="size-3.5" /> Chat
       </Button>
-      <Button variant="outline" disabled={reviewed} onClick={() => usePrReview.getState().markReviewed()} title="Remember this state; later agent changes show as new" data-testid="review-mark-reviewed">
+      <Button variant="outline" disabled={reviewed || stale} onClick={() => void usePrReview.getState().markReviewed()} title={stale ? "Refresh to see the latest changes first" : "Remember this state; later agent changes show as new"} data-testid="review-mark-reviewed">
         {reviewed ? "Reviewed" : "Mark reviewed"}
       </Button>
       {drafts.length > 0 && <Button onClick={() => void discardReview(id)}>Discard</Button>}

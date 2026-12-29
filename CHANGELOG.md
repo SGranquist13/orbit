@@ -4,6 +4,7 @@
 
 Track active agents in Mission control, start tasks from New chat and decide what agents can do before the first run.
 
+- Fixed: an open review of local changes now says when the files changed under it, and Refresh reloads it without losing the comment you are typing. "Mark reviewed" no longer records a state you haven't seen.
 - Fixed: a file marked viewed in Review is shown as unviewed again after any edit, including one that keeps the line counts.
 - Fixed: archiving no longer deletes a worktree when git can't say whether it has unsaved work, for example with a damaged index or an unreachable remote target. Orbit says why and asks first. Untracked files now count even when git is set to hide them.
 - Fixed: the Ship panel and command palette now name the merge method set in Settings, instead of always saying "Squash & merge".

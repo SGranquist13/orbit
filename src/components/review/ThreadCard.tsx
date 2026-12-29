@@ -1,5 +1,5 @@
 import { Check, ChevronRight, CornerDownRight, Pencil, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { PrComment, PrThread } from "../../lib/ipc";
 import { usePrReview } from "../../stores/prReview";
 import type { ReviewComment } from "../../stores/review";
@@ -182,6 +182,8 @@ export function DraftCard({ c, github, original, onEdit, onDelete }: { c: Review
 export function Composer({
   label,
   initial,
+  typed,
+  onType,
   github,
   canSuggest,
   selected,
@@ -192,6 +194,8 @@ export function Composer({
 }: {
   label: string;
   initial: string;
+  typed?: string;
+  onType: (text: string) => void;
   github: boolean;
   canSuggest: boolean;
   selected: string[];
@@ -200,7 +204,10 @@ export function Composer({
   onPostNow?: (text: string) => Promise<boolean>;
   saving?: boolean;
 }) {
-  const [text, setText] = useState(initial);
+  const [text, setText] = useState(typed ?? initial);
+  useEffect(() => {
+    onType(text);
+  }, [text]);
   const [posting, setPosting] = useState(false);
   const busy = usePrReview((s) => s.busy);
   const suggest = () => setText((t) => `${t}${t && !t.endsWith("\n") ? "\n" : ""}\`\`\`suggestion\n${selected.join("\n")}\n\`\`\`\n`);

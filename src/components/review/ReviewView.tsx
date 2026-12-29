@@ -8,7 +8,7 @@ import { Button, EmptyState, ErrorState, IconButton, cn } from "../ui";
 import { Conversation } from "./Conversation";
 import { FileTree, StatusLetter } from "./FileTree";
 import { ReviewDiff } from "./ReviewDiff";
-import { ReviewHeader } from "./ReviewHeader";
+import { ReviewHeader, refreshReview } from "./ReviewHeader";
 import { ReviewQueue } from "./ReviewQueue";
 import { DiffStat } from "../ui";
 
@@ -16,7 +16,7 @@ const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isConte
 
 /** The Review view: a queue of local workspaces and GitHub PRs, and a careful file-by-file review of one. */
 export function ReviewView() {
-  const { opened, loading, error, file, tab } = usePrReview();
+  const { opened, loading, error, file, tab, stale } = usePrReview();
   const [showQueue, setShowQueue] = useState(false);
   const [showFiles, setShowFiles] = useState(true);
   useEffect(() => { setShowQueue(false); }, [opened]);
@@ -31,6 +31,22 @@ export function ReviewView() {
   // A range has its own file list; viewed marks always come from the whole PR.
   const files = rangeView ? rangeView.files.map((f) => ({ ...f, viewed: opened?.files.find((x) => x.path === f.path)?.viewed ?? false })) : (opened?.files ?? []);
   const current = files.find((f) => f.path === file) ?? null;
+
+  // Look again when the app re-reads this workspace's changes (tool results, turn ends, rewinds) and when
+  // the window comes back from an outside editor. A failed look changes nothing; "Mark reviewed" checks again.
+  useEffect(() => {
+    const check = () => void usePrReview.getState().checkFresh().catch(() => {});
+    check();
+    window.addEventListener("focus", check);
+    const unsubscribe = useApp.subscribe((s, prev) => {
+      const id = usePrReview.getState().opened?.local?.workspaceId;
+      if (id && s.changes[id] !== prev.changes[id]) check();
+    });
+    return () => {
+      window.removeEventListener("focus", check);
+      unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -67,6 +83,12 @@ export function ReviewView() {
               </Button>}
             </div>
             <ReviewHeader opened={opened} />
+            {stale && (
+              <div role="status" className="flex shrink-0 items-center gap-3 border-b border-warn/40 px-5 py-1.5 text-[12px] text-warn" data-testid="review-stale">
+                This changed since you opened it.
+                <Button variant="outline" onClick={() => void refreshReview()}>Refresh</Button>
+              </div>
+            )}
             {error && <div className="selectable border-b border-bad/40 px-5 py-1.5 text-[12px] text-bad">{error.startsWith("stale:") ? "New commits were pushed since you loaded this PR. Reload to see them." : error}</div>}
             {opened.pr && (
               <div className="flex h-9 shrink-0 items-end gap-4 border-b-[1.5px] border-line px-5">
