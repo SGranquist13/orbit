@@ -120,6 +120,7 @@ export async function batchA({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
         await finished(ws.id);
         await waitFor('planner attention row', `return !!${inboxRow(ws.id)}`, 10_000);
         await js(`${inboxRow(ws.id)}.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+        await js(`${inboxRow(ws.id)}.querySelector('[data-inbox-more]')?.click()`);
         await waitFor('Build this plan chip', `return [...(${inboxRow(ws.id)}?.querySelectorAll('button') ?? [])].some(b => b.innerText.includes('Build this plan'))`, 10_000);
         await js(`[...${inboxRow(ws.id)}.querySelectorAll('button')].find(b => b.innerText.includes('Build this plan')).click()`);
         await until('builder handoff stored and turn starts', async () => {

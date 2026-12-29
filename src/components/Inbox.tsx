@@ -71,6 +71,8 @@ export function Inbox() {
     return () => window.removeEventListener("orbit-inbox-tab", onTab);
   }, []);
   const [focusedId, setFocusedId] = useState<string | null>(null);
+  // Only More opens a row: nothing moves because the pointer passed over it.
+  const [openedId, setOpenedId] = useState<string | null>(null);
   const [, bump] = useState(0);
 
   // PR state drives two of the reasons, so keep it fresh while the inbox is open.
@@ -218,8 +220,9 @@ export function Inbox() {
       hasPr={!!prs[r.ws.id]}
       baseBranch={repos.find((x) => x.id === r.ws.repoId)?.baseBranch}
       focused={r.ws.id === focused?.ws.id}
-      // Opened up once it is pointed at or moved to, not just because it is first.
-      engaged={r.ws.id === focusedId}
+      marked={r.ws.id === focusedId}
+      opened={r.ws.id === openedId}
+      onToggle={() => { setFocusedId(r.ws.id); setOpenedId(openedId === r.ws.id ? null : r.ws.id); }}
       chips={r.ws.id === focused?.ws.id ? chips : null}
       onFocus={() => setFocusedId(r.ws.id)}
       onSend={(c) => void send(r, c)}
@@ -358,7 +361,9 @@ function InboxRow({
   hasPr,
   baseBranch,
   focused,
-  engaged,
+  marked,
+  opened,
+  onToggle,
   chips,
   onFocus,
   onSend,
@@ -370,7 +375,10 @@ function InboxRow({
   hasPr: boolean;
   baseBranch: string | undefined;
   focused: boolean;
-  engaged: boolean;
+  /** Pointed at or moved to, not just first in the list. */
+  marked: boolean;
+  opened: boolean;
+  onToggle: () => void;
   chips: Chips | null;
   onFocus: () => void;
   onSend: (chip: Suggestion | string) => void;
@@ -383,12 +391,8 @@ function InboxRow({
   const approval = useApp((st) => (reason === "approval" ? st.approvals.find((a) => a.workspaceId === ws.id) : undefined));
   const changes = useApp((st) => st.changes[ws.id]);
   const profiles = useApp((st) => st.profiles);
-  const [more, setMore] = useState(false);
+  const [detail, setDetail] = useState(false);
   const [busy, setBusy] = useState(false);
-  // Opening a card closes the one above it and moves the rest up, so it must not happen under a click:
-  // hover waits for the pointer to rest, and focus from a mouse press is left alone.
-  const rest = useRef(0);
-  useEffect(() => () => window.clearTimeout(rest.current), []);
   const card = rank(reason) === 0;
   const remote = useRemote(ws.id, approval?.rule === "gitForce");
   const text = sentence(row, approval, bugs, !!remote?.startsWith("github.com/"));
@@ -407,18 +411,18 @@ function InboxRow({
   const when = summary ? timeAgo(summary.lastActivityTs) : "";
   const tags = [repo, (ws.routineId || summary?.routineName) && (routineName ?? "Routine")].filter(Boolean).join(" · ");
   const title = <button className="min-w-0 truncate text-left font-medium hover:underline" onClick={open}>{ws.name}</button>;
-  const expanded = engaged && !approval && reason !== "toolbox" && chips &&
+  const canOpen = !approval && reason !== "toolbox";
+  const more = <Button data-inbox-more aria-expanded={opened} aria-label={`${opened ? "Less" : "More"} for ${ws.name}`} onClick={onToggle}>{opened ? "Less" : "More"}</Button>;
+  const expanded = opened && canOpen && chips &&
     <Expanded row={row} chips={chips} skip={primary?.label} onSend={onSend} onDismiss={onDismiss} onSnooze={onSnooze} />;
 
   return (
     <li
       data-inbox-workspace={ws.id}
       data-focused={focused}
-      onMouseEnter={() => { rest.current = window.setTimeout(onFocus, 250); }}
-      onMouseLeave={() => window.clearTimeout(rest.current)}
-      onMouseDown={() => window.clearTimeout(rest.current)}
-      onFocus={(e) => { if (e.target.matches(":focus-visible")) onFocus(); }}
-      className={cn("relative", card ? "rounded-2xl bg-panel p-4" : "rounded-xl px-4 py-2.5 hover:bg-panel", focused && engaged && (card ? "ring-1 ring-line-strong" : "bg-panel"))}
+      onMouseEnter={onFocus}
+      onFocus={onFocus}
+      className={cn("relative", card ? "rounded-2xl bg-panel p-4" : "rounded-xl px-4 py-2.5 hover:bg-panel", focused && marked && (card ? "ring-1 ring-line-strong" : "bg-panel"))}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <StatusDot status={card && broke(ws, reason) ? "error" : ws.status} needsYou={card && !broke(ws, reason)} />
@@ -437,13 +441,14 @@ function InboxRow({
             {title}
             <p title={text} className="min-w-0 flex-1 truncate text-mute">{text}</p>
             <span className="shrink-0 text-[12px] tabular-nums text-mute">{when}</span>
+            {canOpen && reason && <span className={cn("-my-1.5 self-center", !opened && !(focused && marked) && "opacity-0 focus-within:opacity-100")}>{more}</span>}
           </div>
         )}
         {card && <div className="ml-auto flex shrink-0 items-center gap-2">
           {approval ? <>
             <Button variant="primary" disabled={busy} onClick={() => void decide("allow")}>Allow</Button>
             <Button variant="outline" disabled={busy} onClick={() => void decide("deny")}>Don’t allow</Button>
-            <Button aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Less" : "More"}</Button>
+            <Button aria-expanded={detail} onClick={() => setDetail(!detail)}>{detail ? "Less" : "More"}</Button>
           </> : reason === "toolbox" ? (
             <Button variant="primary" onClick={() => {
               const run = waitingRun(useToolbox.getState().runs, ws.id);
@@ -452,12 +457,16 @@ function InboxRow({
           ) : <>
             {primary && <Button variant="primary" title={`${primary.label} (1)`} onClick={() => onSend(primary)}>{primary.label}</Button>}
             <Button variant="outline" title="Open (Enter)" onClick={open}>Open</Button>
+            {more}
           </>}
         </div>}
       </div>
-      {approval && (more
+      {approval && (detail
         ? <ApprovalCard key={approval.id} approval={approval} className="ml-[26px] mt-3" />
-        : <pre data-approval={approval.id} className="selectable ml-[26px] mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-all font-mono text-[12px] text-mute">{readable(approval.summary)}{approval.detail.why && `\n${approval.detail.why}`}</pre>)}
+        : <div className="ml-[26px] mt-2 text-[12px] text-mute">
+          <pre data-approval={approval.id} className="selectable max-h-24 overflow-auto whitespace-pre-wrap break-all font-mono">{readable(approval.summary)}</pre>
+          {approval.detail.why && <p className="mt-1">{approval.detail.why}</p>}
+        </div>)}
       {expanded}
     </li>
   );

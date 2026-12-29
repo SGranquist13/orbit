@@ -415,6 +415,7 @@ export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
       await finished(ws.id);
       await waitFor('attention row', `return !!document.querySelector('${selector}')`, 10_000);
       await js(`document.querySelector('${selector}').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+      await js(`document.querySelector('${selector} [data-inbox-more]')?.click()`);
       await waitFor('focused row snooze action', `return [...document.querySelectorAll('${selector} button')].some(b => b.textContent.startsWith('Snooze'))`, 5000);
       await js(`[...document.querySelectorAll('${selector} button')].find(b => b.textContent.startsWith('Snooze')).click()`);
       const tomorrow = await js(`return [...document.querySelectorAll('${selector} button')].find(b => b.textContent === 'Until tomorrow 9:00')?.textContent`);
