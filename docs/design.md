@@ -130,7 +130,12 @@ Use a regular matrix of small dots in place of illustrations. Use compact 28–4
 
 Inbox, Issues, Review, Routines, Memory, Plugins, Settings and all dialogs use the same header, list rows, spacing and primitives. Each has one purpose, one obvious primary action, and real empty, loading and error states. Drop headings and helper text that repeat what is already clear.
 
-Settings groups its 20 sections into General, Agents, Projects and Git, Integrations, Appearance and shortcuts, and Data, with search. Every setting stays.
+Settings shows one section at a time, grouped into App, Agents, Projects and Data. Search and links open the section, unfold the part that holds the control and scroll to it. Rare and technical settings sit under "Advanced" with a hint of what is inside. Permissions and approvals are option cards. Usage leads with plan limits in words; tables are folded.
+
+- **Agent Toolbox.** New run is the project, the task and Plan, with Quick, Standard and Thorough as cards and everything else under "Customize". A run opens with one sentence on where it stands and what is needed; logs and token details are folded.
+- **Review.** The header has the title, state and one main button; the rest, and the diff view options, are in menus.
+- **Code.** The editor is the page. Agent activity and turn history open from their buttons.
+- **Ship panel.** One sentence on readiness, the next step as the main button, then checks, review and changed files. Address comments, Push updates and Open on GitHub are in "Ship actions". Merge always asks first.
 
 ## Done means
 

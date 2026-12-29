@@ -182,7 +182,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Ask about a selection (Ctrl+I) | ✅ | Sends the lines + your question to the workspace's agent |
 | Open in Code from the chat header, Ship panel and palette | ✅ | |
 | Settings > Editor: font size, tabs, word wrap, autosave, follow the agent, terminal shell | 🧪 | |
-| Time travel: step through a workspace's turns and see each file as it was after that turn | 🧪 | Scrubber above the editor |
+| Time travel: step through a workspace's turns and see each file as it was after that turn | 🧪 | "History" beside the file tabs opens a scrubber above the editor |
 
 ## Review
 
