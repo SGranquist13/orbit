@@ -212,3 +212,12 @@ async fn trusting_the_project_opens_the_gates() {
     crate::ensure_session(&rig.handle(), &rig.state, &rig.workspace(), false, false).unwrap();
     rig.close().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_else_sends_while_simplify_applies() {
+    let rig = Rig::new(true);
+    crate::simplify::set_phase_for_test(&rig.handle(), &rig.ws, crate::simplify::Phase::Applying);
+    let refused = crate::send(&rig.handle(), &rig.state, &rig.ws, "hi".into(), None, "hi".into()).unwrap_err();
+    assert_eq!(refused.to_string(), crate::simplify::BUSY);
+    rig.assert_nothing_ran();
+}

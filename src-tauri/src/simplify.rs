@@ -126,6 +126,21 @@ pub fn active(ws_id: &str) -> bool {
     runs().get(ws_id).is_some_and(|r| r.state.phase == Phase::Applying)
 }
 
+/// Marks the message a Simplify step sends itself, the only one let through while it applies.
+pub(crate) const ORIGIN: &str = "simplify";
+pub(crate) const BUSY: &str = "Simplify is applying changes in this chat. Wait for it to finish, or cancel it first.";
+
+/// A turn from anywhere else would be committed as part of a step, or wiped when the step is reverted.
+pub(crate) fn admit(ws_id: &str, origin: Option<&str>) -> anyhow::Result<()> {
+    anyhow::ensure!(origin == Some(ORIGIN) || !active(ws_id), BUSY);
+    Ok(())
+}
+
+#[cfg(test)]
+pub(crate) fn set_phase_for_test(app: &AppHandle, ws_id: &str, phase: Phase) {
+    update(app, ws_id, |r| r.state.phase = phase);
+}
+
 /// Mutates the workspace's state, then pushes the new snapshot to the UI.
 fn update(app: &AppHandle, ws_id: &str, f: impl FnOnce(&mut Run)) {
     let snapshot = {
@@ -687,7 +702,7 @@ async fn apply_loop(app: AppHandle, state: AppState, ws_id: String, ids: Vec<Str
         // Register for the turn's end before sending, so a fast turn cannot slip past.
         let (tx, mut rx) = oneshot::channel();
         WAITERS.lock().unwrap_or_else(|p| p.into_inner()).insert(ws_id.clone(), tx);
-        if let Err(e) = crate::send(&app, &state, &ws_id, format!("Simplify: {}", c.title), None, apply_prompt(&c)) {
+        if let Err(e) = crate::send_simplify(&app, &state, &ws_id, format!("Simplify: {}", c.title), apply_prompt(&c)) {
             WAITERS.lock().unwrap_or_else(|p| p.into_inner()).remove(&ws_id);
             set_row(&app, &ws_id, &id, |r| {
                 r.status = "skipped".into();

@@ -239,7 +239,7 @@ fn detect(app: &AppHandle, state: &AppState, id: &str, number: u64, url: &str) -
     let local = crate::git::run(cwd, &["rev-parse", "HEAD"]).unwrap_or_default();
     let idle = ws.status != "running";
     // A working toolbox run is waited out: the comments are only suggested until it is done.
-    let busy = crate::goals::active(state, id) || crate::orchestrator::active_workspace(state, id) || crate::toolbox::busy(id);
+    let busy = crate::goals::active(state, id) || crate::orchestrator::active_workspace(state, id) || crate::toolbox::busy(id) || crate::simplify::active(id);
     match decide(&mode, !fresh.is_empty(), idle, busy, !head.is_empty() && head == local) {
         Decision::Run => start_run(app, state, id, &repo, number, &fresh)?,
         decision => {
@@ -257,6 +257,7 @@ fn detect(app: &AppHandle, state: &AppState, id: &str, number: u64, url: &str) -
 fn start_run(app: &AppHandle, state: &AppState, id: &str, repo: &str, number: u64, threads: &[ThreadRef]) -> Result<()> {
     // Before anything is marked as handed over.
     crate::toolbox::admit(id)?;
+    crate::simplify::admit(id, None)?;
     let ws = state.db().set_comments_state(id, newest(threads), Some(0), Some(None))?;
     crate::emit_workspace(app, &ws);
     crate::relock(&RUNS).insert(id.to_string(), Run { repo: repo.to_string(), pr_number: number, threads: threads.iter().map(|t| t.id.clone()).collect() });

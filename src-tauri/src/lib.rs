@@ -1305,6 +1305,7 @@ fn send_with_images(app: &AppHandle, state: &AppState, id: &str, display: String
 fn send_with_images_inner(app: &AppHandle, state: &AppState, id: &str, display: String, skill: Option<String>, payload: String, images: Vec<ImageRef>, files: Vec<FileRef>, origin: Option<String>, plan_only: bool) -> anyhow::Result<()> {
     state.db().require_access()?;
     toolbox::admit(id)?;
+    simplify::admit(id, origin.as_deref())?;
     if skill.is_none() { toolbox::refuse_command(&display)?; }
     if handoff_busy(id) { anyhow::bail!("Writing hand-off brief..."); }
     // Until the status says "running", this is what tells an update install a turn is starting.
@@ -1379,8 +1380,20 @@ fn send_slack(app: &AppHandle, state: &AppState, id: &str, text: String) -> anyh
 /// callers waiting for TurnCompleted (Simplify, routines) would hang. Report each failure once.
 fn report_send_failure(app: &AppHandle, state: &AppState, id: &str, e: &anyhow::Error) {
     // Nothing was recorded or sent, and ending a turn here would end the toolbox run's own.
-    if [toolbox::BUSY, toolbox::STOPPING, toolbox::COMMAND_REFUSED].contains(&e.to_string().as_str()) { return; }
+    if [toolbox::BUSY, toolbox::STOPPING, toolbox::COMMAND_REFUSED, simplify::BUSY].contains(&e.to_string().as_str()) { return; }
     on_agent_event(app, state, id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: true, error: Some(e.to_string()), interrupted: false });
+}
+
+/// The message of one Simplify step.
+pub(crate) fn send_simplify(app: &AppHandle, state: &AppState, id: &str, display: String, payload: String) -> anyhow::Result<()> {
+    let result = {
+        let _operation = rewind::operation_lock(id);
+        send_with_images_inner(app, state, id, display, None, payload, vec![], vec![], Some(simplify::ORIGIN.into()))
+    };
+    if let Err(e) = &result {
+        report_send_failure(app, state, id, e);
+    }
+    result
 }
 
 // MCP messages share the normal send path, operation lock and failure reporting.
