@@ -253,7 +253,7 @@ export function Git() {
       <Row
         label="Address new review comments"
         field="autoAddressComments"
-        description="When reviewers leave comments on a workspace's PR. Suggest adds an inbox row; Auto has the agent fix them, reply on each thread and resolve the ones it addressed, but only when the workspace is idle and its work is pushed."
+        description="When reviewers leave comments on a workspace's PR. Suggest adds an inbox row; Auto has the agent fix them, reply on each thread and resolve the ones it addressed, but only when the workspace is idle and its work is pushed. After 5 automatic rounds on one PR it only suggests, until you use Address comments."
       >
         <Segmented<AutoAddressMode>
           label="Address new review comments"

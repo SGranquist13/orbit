@@ -82,6 +82,25 @@ pub fn newest(threads: &[ThreadRef]) -> Option<&str> {
     threads.iter().map(|t| t.created_at.as_str()).max()
 }
 
+/// Automatic runs allowed per PR before Orbit only suggests. A review bot that answers every reply
+/// would otherwise keep the agent going for as long as Orbit is open.
+pub const MAX_AUTO_ROUNDS: u32 = 5;
+
+fn rounds_key(id: &str, number: u64) -> String {
+    format!("auto_address_rounds:{id}:{number}")
+}
+
+fn auto_rounds(state: &AppState, id: &str, number: u64) -> u32 {
+    state.db().setting(&rounds_key(id, number)).ok().flatten().and_then(|n| n.parse().ok()).unwrap_or(0)
+}
+
+fn capped(decision: Decision, rounds: u32) -> Decision {
+    match decision {
+        Decision::Run if rounds >= MAX_AUTO_ROUNDS => Decision::Suggest,
+        other => other,
+    }
+}
+
 /// The repo override when valid, else the global setting.
 pub fn effective_mode(repo_override: Option<&str>, setting: &str) -> String {
     repo_override.filter(|m| MODES.contains(m)).unwrap_or(setting).to_string()
@@ -240,8 +259,12 @@ fn detect(app: &AppHandle, state: &AppState, id: &str, number: u64, url: &str) -
     let idle = ws.status != "running";
     // A working toolbox run is waited out: the comments are only suggested until it is done.
     let busy = crate::goals::active(state, id) || crate::orchestrator::active_workspace(state, id) || crate::toolbox::busy(id) || crate::simplify::active(id);
-    match decide(&mode, !fresh.is_empty(), idle, busy, !head.is_empty() && head == local) {
-        Decision::Run => start_run(app, state, id, &repo, number, &fresh)?,
+    let rounds = auto_rounds(state, id, number);
+    match capped(decide(&mode, !fresh.is_empty(), idle, busy, !head.is_empty() && head == local), rounds) {
+        Decision::Run => {
+            start_run(app, state, id, &repo, number, &fresh)?;
+            state.db().set_setting(&rounds_key(id, number), &(rounds + 1).to_string())?;
+        }
         decision => {
             let count = if decision == Decision::Suggest { fresh.len() as i64 } else { 0 };
             if count != ws.comments_new {
@@ -318,7 +341,11 @@ pub async fn address_comments(app: AppHandle, state: State<'_, AppState>, id: St
             None => None,
         };
         match found {
-            Some((repo, number, threads)) if !threads.is_empty() => start_run(&app, &state, &id, &repo, number, &threads),
+            Some((repo, number, threads)) if !threads.is_empty() => {
+                // Asking by hand starts the automatic count again.
+                state.db().set_setting(&rounds_key(&id, number), "0")?;
+                start_run(&app, &state, &id, &repo, number, &threads)
+            }
             _ => {
                 if ws.comments_new != 0 {
                     let ws = state.db().set_comments_state(&id, None, Some(0), None)?;
@@ -352,6 +379,13 @@ pub fn set_repo_auto_address(state: State<AppState>, repo_id: String, mode: Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn automatic_rounds_stop_at_the_limit() {
+        assert_eq!(capped(Decision::Run, MAX_AUTO_ROUNDS - 1), Decision::Run);
+        assert_eq!(capped(Decision::Run, MAX_AUTO_ROUNDS), Decision::Suggest);
+        assert_eq!(capped(Decision::Nothing, MAX_AUTO_ROUNDS), Decision::Nothing);
+    }
     use serde_json::json;
 
     fn fixture() -> (String, Vec<ThreadRef>) {

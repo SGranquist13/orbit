@@ -132,7 +132,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | New ticket: rough notes → a well-formed GitHub issue | ✅ | |
 | `#n` in Workspace actions opens the linked issue | ✅ | |
 | **Preflight**: checks boundary changes against consumers in this repo and attached projects (Safe / Risky / Breaking) | ✅ | |
-| Auto-address new PR review comments: the agent fixes them, replies on each thread and resolves what it fixed | 🧪 | Off / Suggest / Auto per repo (Settings > Git) |
+| Auto-address new PR review comments: the agent fixes them, replies on each thread and resolves what it fixed | 🧪 | Off / Suggest / Auto per repo (Settings > Git); at most 5 automatic rounds per PR |
 | Split a large change into a stack of small PRs; Orbit restacks as lower PRs merge | 🧪 | "Split into stack" in the Ship panel |
 | Release helper for your repos: version bump, changelog from merged PRs, tag, optional push and GitHub release | 🧪 | Right-click a repo > Release |
 | Linear: browse, start and plan Linear issues; Orbit comments with the PR link | 🧪 | Settings > Integrations |
