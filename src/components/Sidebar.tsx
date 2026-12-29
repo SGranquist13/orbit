@@ -1,12 +1,13 @@
 import { updateWaiting } from "../lib/updates";
-import { broke, needsYou, sidebarGroups } from "../lib/sidebar";
+import { broke, sidebarGroups } from "../lib/sidebar";
 import { menuRow } from "../lib/menuRow";
 import { Menu, ListRow } from "./ui";
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Radar, Blocks, ChevronDown, ChevronRight,  Clock, FolderPlus,  Inbox,  PanelLeft, Plus, Search, Settings, Wrench } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { attentionReason, hasApproval, isUnread } from "../lib/attention";
+import { attemptsReady } from "../lib/attempts";
+import { attentionReason, hasApproval, isUnread, waitsOnYou } from "../lib/attention";
 import { archiveWithWorktree } from "../lib/archive";
 import { confirmAction } from "../lib/confirm";
 import { api, type Repo, type Workspace } from "../lib/ipc";
@@ -40,11 +41,13 @@ type Mark = "needs" | "failed" | null;
 
 /** Whether this chat waits on you, and if so whether something broke. */
 function markOf(s: AppState, runs: Runs, ws: Workspace): Mark {
+  // Attempts are compared together once all have finished; until then one waits alone only for an approval.
+  if (ws.attemptGroup && s.attemptGroups[ws.attemptGroup]?.status === "running" && !hasApproval(s.approvals, ws.id)) return null;
   const usage = s.usage[ws.id];
   const reason = attentionReason(ws, s.summaries[ws.id], s.prs[ws.id], undefined, s.reviews[ws.id]?.review,
     { contextTokens: usage?.contextTokens ?? null, contextWindow: usage?.contextWindow ?? null, suggestAt: s.settings?.handoffSuggestAt ?? 80 },
     s.goals[ws.id], Object.values(s.orchestrations).find(o => o.leadWorkspaceId === ws.id), undefined, hasApproval(s.approvals, ws.id), waitingRun(runs, ws.id)?.updatedAt);
-  return needsYou(ws, s.summaries[ws.id], reason) ? (broke(ws, reason) ? "failed" : "needs") : null;
+  return waitsOnYou(reason) ? (broke(ws, reason) ? "failed" : "needs") : null;
 }
 
 /** "40s", "6m", "2h": how long the current turn has been going. */
@@ -68,10 +71,11 @@ export function Sidebar() {
   const working = (w: Workspace) => w.status === "running" || goals[w.id]?.status === "running" || !!runAtWork(toolboxRuns, w.id);
   const groups = sidebarGroups(workspaces, w => marks[workspaces.indexOf(w)] !== "-", working);
   const grouped = [...groups.needs, ...groups.working, ...groups.recent];
+  const toCompare = useApp(s => Object.values(s.attemptGroups).filter(g => g.status === "running" && attemptsReady(g.attempts)).length);
   const nav = [
     { label: "New chat", icon: Plus, shortcut: "workbench.newWorkspace", run: () => useApp.getState().setNewWorkspaceOpen(true) },
     { label: "Search", icon: Search, shortcut: "workbench.commandPalette", run: () => useApp.getState().setPaletteOpen(true) },
-    { label: "Inbox", icon: Inbox, shortcut: "views.inbox", count: groups.needs.length, active: view === "inbox", run: () => useApp.getState().setView(view === "inbox" ? "workspace" : "inbox") },
+    { label: "Inbox", icon: Inbox, shortcut: "views.inbox", count: groups.needs.length + toCompare, active: view === "inbox", run: () => useApp.getState().setView(view === "inbox" ? "workspace" : "inbox") },
     { label: "Mission control", icon: Radar, shortcut: "views.control", count: workspaces.filter(working).length,
       active: view === "control" || view === "board", run: () => useApp.getState().setView("control") },
     { label: "Agent Toolbox", icon: Wrench, shortcut: "views.toolbox", count: toolboxWaiting, active: view === "toolbox", run: () => useApp.getState().setView("toolbox") },

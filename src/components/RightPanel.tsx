@@ -286,7 +286,7 @@ function PrCard({ ws, pr, running, shipping, run }: { ws: Workspace; pr: PrStatu
           <Menu aria-label="Ship actions" onDismiss={() => setMenu(false)} className="absolute right-0 top-8 z-30 w-52 rounded-[14px] bg-raised p-1.5 shadow-pop">
             {next !== "comments" && <Button role="menuitem" className={item} disabled={running || !!busy} onClick={pick(address)}>Address comments</Button>}
             <Button role="menuitem" className={item} disabled={running || shipping} onClick={pick(() => void useApp.getState().ship(ws.id))}>Push updates</Button>
-            {failed > 0 && next !== "fix" && <Button role="menuitem" className={item} disabled={running} onClick={pick(fix)}>Fix CI</Button>}
+            {failed > 0 && next !== "fix" && <Button role="menuitem" className={item} disabled={running} onClick={pick(fix)}>Fix checks</Button>}
             <Button role="menuitem" className={item} onClick={pick(() => void openLink(pr.url))}>Open on GitHub</Button>
           </Menu>
         )}
@@ -317,7 +317,7 @@ function PrCard({ ws, pr, running, shipping, run }: { ws: Workspace; pr: PrStatu
       {open && (
         <div className="flex flex-wrap items-center gap-2">
           {next === "rebase" && <Action primary label="Rebase" disabled={running} onClick={rebase} />}
-          {next === "fix" && <Action primary label="Fix CI" disabled={running} onClick={fix} />}
+          {next === "fix" && <Action primary label="Fix checks" disabled={running} onClick={fix} />}
           {next === "comments" && <Action primary label="Address comments" disabled={running} busy={busy === "comments"} onClick={address} />}
           {next === "ready" && (
             <Action

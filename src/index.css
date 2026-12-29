@@ -389,6 +389,8 @@ textarea[data-composer-input]:focus-visible { outline: none !important; }
   outline: 2px solid var(--dim) !important;
   outline-offset: -2px;
 }
+/* A field shows its caret too, so its ring can be thin. */
+:where(input:not([type=checkbox],[type=radio],[type=range]),textarea):focus-visible { outline-width: 1px !important; outline-offset: -1px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; animation: none !important; scroll-behavior: auto !important; }
 }

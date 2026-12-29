@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Terminal } from "lucide-react";
 import type { Approval } from "../lib/ipc";
-import { approvalText } from "../lib/chatText";
+import { approvalText, readable } from "../lib/chatText";
 import { useRemote } from "../lib/useRemote";
 import { useApp } from "../stores/app";
 import { Button, Notice, cn } from "./ui";
@@ -44,7 +44,7 @@ export function ApprovalCard({ approval, className }: { approval: Approval; clas
       </>}>
       <p>{text.consequence}</p>
       {showCommand && <>
-        <pre data-approval-command className="selectable mt-2 max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-bg px-3 py-2 font-mono text-[12px] text-fg">{approval.summary}</pre>
+        <pre data-approval-command className="selectable mt-2 max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-bg px-3 py-2 font-mono text-[12px] text-fg">{readable(approval.summary)}</pre>
         {approval.detail.why && <p className="mt-1 text-[12px]">{approval.detail.why}</p>}
       </>}
       {step === "deny" && <input autoFocus value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !busy) void decide("deny"); }}

@@ -1,4 +1,4 @@
-// GitHub end-to-end test of the REAL app: Ship → draft PR → checks → ready → merge, Fix CI from the
+// GitHub end-to-end test of the REAL app: Ship → draft PR → checks → ready → merge, Fix checks from the
 // inbox, write-ticket, and preflight across an attached project. Opt-in: it creates real PRs and
 // issues in a throwaway private sandbox repo (set ORBIT_GH_SANDBOX; the maintainer default applies only
 // to the maintainer's gh login). The sandbox's CI fails whenever a file named FAIL exists.
@@ -176,15 +176,15 @@ await h.step("fix-ci-from-inbox", async () => {
   git("commit", "-m", "chore: temporary debug marker (remove before merge)");
   git("push", "origin", failWs.branch);
   await h.until("CI red on GitHub", async () => checksRed(prOf(failWs.branch)), 240_000, 5000);
-  // The inbox surfaces failing checks; send its Fix CI suggestion with one click.
+  // The inbox surfaces failing checks; send its Fix checks suggestion with one click.
   await h.key("1", { alt: true });
   const row = `[...document.querySelectorAll('li')].find(li => li.innerText.includes(${JSON.stringify(failWs.name.slice(0, 24))}) && /Checks failing/.test(li.innerText))`;
   await h.waitFor("inbox row: Checks failing", `return !!(${row})`, 90_000);
   await h.js(`(${row}).dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
-  await h.waitFor("Fix CI suggestion", `return !![...(${row}).querySelectorAll('button')].find(b => /Fix CI/.test(b.innerText))`, 10_000);
+  await h.waitFor("Fix checks suggestion", `return !![...(${row}).querySelectorAll('button')].find(b => /Fix checks/.test(b.innerText))`, 10_000);
   await h.shot("gh-03-inbox-checks-failing");
-  await h.js(`[...(${row}).querySelectorAll('button')].find(b => /Fix CI/.test(b.innerText)).click()`);
-  await h.until("CI green after Fix CI", async () => checksGreen(prOf(failWs.branch)), 600_000, 10_000);
+  await h.js(`[...(${row}).querySelectorAll('button')].find(b => /Fix checks/.test(b.innerText)).click()`);
+  await h.until("CI green after Fix checks", async () => checksGreen(prOf(failWs.branch)), 600_000, 10_000);
   await ui.workspaceView();
 });
 

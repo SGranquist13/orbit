@@ -15,6 +15,9 @@ describe("columnFor", () => {
   });
   test("needs you wins over review", () => {
     expect(columnFor(ws({ status: "idle" }), sum, { state: "OPEN" }, undefined, "checks")).toBe("needs");
+    // Finished work waits for a look, not for an answer.
+    expect(columnFor(ws({ status: "done" }), sum, null, undefined, "done")).toBe("review");
+    expect(columnFor(ws({ status: "done" }), sum, null, undefined, "contextFull")).toBe("review");
   });
   test("open PR without a reason is in review", () => {
     expect(columnFor(ws({ status: "done" }), sum, { state: "OPEN" }, undefined)).toBe("review");
@@ -47,6 +50,7 @@ describe("moveAllowed", () => {
     expect(moveAllowed("done", "needs")).toBe(false);
     expect(moveAllowed("backlog", "backlog")).toBe(false);
     expect(moveAllowed("review", "done")).toBe(false);
+    expect(moveAllowed("review", "done", "done")).toBe(true);
   });
 });
 

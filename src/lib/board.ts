@@ -1,6 +1,6 @@
 // Pure rules for the fleet board: which column a workspace sits in, which drags are allowed,
 // and which workspaces a bulk action applies to.
-import type { Reason } from "./attention";
+import { waitsOnYou, type Reason } from "./attention";
 import type { Goal, PrStatus, Summary, Workspace } from "./ipc";
 
 export type Column = "backlog" | "running" | "needs" | "review" | "done";
@@ -17,7 +17,7 @@ const DAY_MS = 86_400_000;
 
 /**
  * The column of a live workspace, or null when it has nothing going on (idle, no PR, nothing to do).
- * `reason` is `attentionReason(...)` for the workspace; any reason puts it under "Needs you".
+ * `reason` is `attentionReason(...)` for the workspace; one that waits on the user puts it under "Needs you", any other under "Review".
  */
 export function columnFor(
   ws: Pick<Workspace, "status">,
@@ -31,7 +31,8 @@ export function columnFor(
   if (pr?.state === "MERGED") return "done";
   if (ws.status === "running" || goal?.status === "running" || toolboxWorking) return "running";
   // Before the summary: a planned run waits for the user before its chat has anything in it.
-  if (reason) return "needs";
+  if (waitsOnYou(reason)) return "needs";
+  if (reason) return "review";
   if (!summary) return pr?.state === "OPEN" ? "review" : null;
   if (pr?.state === "OPEN") return "review";
   return null;
@@ -42,9 +43,9 @@ export function recentlyArchived(ws: Pick<Workspace, "updatedAt">, now = Date.no
   return now - ws.updatedAt <= DONE_DAYS * DAY_MS;
 }
 
-/** The only drags the board accepts: start a backlog item, or dismiss an inbox row. */
-export function moveAllowed(from: Column, to: Column): boolean {
-  return (from === "backlog" && to === "running") || (from === "needs" && to === "done");
+/** The only drags the board accepts: start a backlog item, or dismiss a chat the inbox lists (`reason`). */
+export function moveAllowed(from: Column, to: Column, reason?: Reason | null): boolean {
+  return (from === "backlog" && to === "running") || (to === "done" && (from === "needs" || (from === "review" && !!reason)));
 }
 
 export type BulkAction = "message" | "sync" | "ship" | "archive" | "dismiss";

@@ -82,7 +82,7 @@ export function StartForm() {
       <div className="m-auto max-w-sm space-y-3 p-6 text-center">
         <p className="text-[13px] font-medium">No projects yet</p>
         <p className="text-[13px] text-mute">A run works on one of your repositories.</p>
-        <Button variant="primary" onClick={() => void pickRepo()}>Add repository</Button>
+        <Button variant="primary" onClick={() => void pickRepo()}>Add project</Button>
       </div>
     );
   }
