@@ -205,6 +205,10 @@ pub struct ClaudeParser {
     /// A `/compact` happened this turn, so the context shrank without an assistant message.
     compacted: Option<u64>,
     model: Option<String>,
+    /// Whether this process resumed an earlier session, whose cost its totals include.
+    resumed: bool,
+    /// `total_cost_usd` of the latest result line of this process.
+    spent: Option<f64>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -445,14 +449,15 @@ impl ClaudeParser {
             }
             Some("result") => {
                 self.tool_blocks.clear();
+                let cost_usd = self.turn_cost(&v);
                 let is_error = v["is_error"].as_bool().unwrap_or(false) || v["subtype"] != "success";
                 let mut out = Vec::new();
-                if let Some(usage) = self.usage(&v) {
+                if let Some(usage) = self.usage(&v, cost_usd) {
                     out.push(usage);
                 }
                 out.push(AgentEvent::TurnCompleted {
                     duration_ms: v["duration_ms"].as_u64(),
-                    cost_usd: v["total_cost_usd"].as_f64(),
+                    cost_usd,
                     is_error,
                     error: is_error.then(|| v["result"].as_str().unwrap_or("turn failed").to_string()),
                     interrupted: false,
@@ -463,15 +468,34 @@ impl ClaudeParser {
         }
     }
 
+    /// What this turn cost. `total_cost_usd` counts the whole session, earlier processes included, so it
+    /// is compared with the previous result. The first result after a resume has none: it gets the
+    /// share of the total that this turn's tokens make up, weighted by what each kind costs.
+    fn turn_cost(&mut self, v: &Value) -> Option<f64> {
+        let total = v["total_cost_usd"].as_f64()?;
+        let before = self.spent.replace(total);
+        if let Some(before) = before {
+            return Some(if total >= before { total - before } else { total });
+        }
+        if !self.resumed {
+            return Some(total);
+        }
+        // Relative to input: output costs 5, a one-hour cache write 2 and a cache read 0.1.
+        let weigh = |u: &Value, keys: [&str; 4]| keys.iter().zip([1.0, 5.0, 2.0, 0.1]).map(|(k, w)| u[*k].as_f64().unwrap_or(0.0) * w).sum::<f64>();
+        let turn = weigh(&v["usage"], ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]);
+        let session: f64 = v["modelUsage"].as_object().into_iter().flat_map(|m| m.values())
+            .map(|u| weigh(u, ["inputTokens", "outputTokens", "cacheCreationInputTokens", "cacheReadInputTokens"])).sum();
+        Some(if session > turn { total * turn / session } else { total })
+    }
+
     /// `Usage` for a `result` line, consuming this turn's tracked context state.
-    fn usage(&mut self, v: &Value) -> Option<AgentEvent> {
+    fn usage(&mut self, v: &Value, cost_usd: Option<f64>) -> Option<AgentEvent> {
         let context_tokens = self.last_context.take().or(self.compacted);
         self.compacted = None;
         let u = &v["usage"];
         let n = |k: &str| u[k].as_u64().unwrap_or(0);
         let (input_tokens, output_tokens) = (n("input_tokens"), n("output_tokens"));
         let (cache_read_tokens, cache_write_tokens) = (n("cache_read_input_tokens"), n("cache_creation_input_tokens"));
-        let cost_usd = v["total_cost_usd"].as_f64();
         if input_tokens + output_tokens + cache_read_tokens + cache_write_tokens == 0 && cost_usd.is_none() {
             return None;
         }
@@ -643,7 +667,7 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
     let gate: Option<ApprovalGate> = cfg.approvals.clone().filter(|_| !cfg.readonly);
     super::run_session(sink.clone(), async move {
         let mut lines = BufReader::new(stdout).lines();
-        let mut parser = ClaudeParser::default();
+        let mut parser = ClaudeParser { resumed: cfg.resume.is_some(), ..Default::default() };
         while let Ok(Some(line)) = lines.next_line().await {
             if let Some(gate) = &gate {
                 if let Some(req) = parse_permission_request(&line) {
@@ -1222,6 +1246,26 @@ mod tests {
             r#"{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.01,"usage":{"input_tokens":10,"output_tokens":5}}"#,
         );
         assert!(matches!(evs[0], AgentEvent::Usage { context_tokens: Some(4200), .. }));
+    }
+
+    #[test]
+    fn a_turn_costs_only_what_it_added_to_the_session() {
+        let result = |total: f64, read: u64, session_read: u64| json!({
+            "type": "result", "subtype": "success", "is_error": false, "total_cost_usd": total,
+            "usage": { "input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": read },
+            "modelUsage": { "claude-sonnet-5-6": { "cacheReadInputTokens": session_read } },
+        }).to_string();
+        let cost = |p: &mut ClaudeParser, line: String| match &p.parse(&line)[..] {
+            [AgentEvent::Usage { cost_usd: Some(a), .. }, AgentEvent::TurnCompleted { cost_usd: Some(b), .. }] => { assert_eq!(a, b); (a * 1000.0).round() / 1000.0 }
+            other => panic!("{other:?}"),
+        };
+        let mut p = ClaudeParser::default();
+        assert_eq!(cost(&mut p, result(0.30, 10, 10)), 0.30);
+        assert_eq!(cost(&mut p, result(0.32, 10, 20)), 0.02);
+        // A resumed session starts from the old total: a quarter of its tokens are this turn's.
+        let mut p = ClaudeParser { resumed: true, ..Default::default() };
+        assert_eq!(cost(&mut p, result(0.40, 10, 40)), 0.10);
+        assert_eq!(cost(&mut p, result(0.45, 10, 50)), 0.05);
     }
 
     #[test]

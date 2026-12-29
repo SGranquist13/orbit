@@ -4,6 +4,7 @@
 
 Track active agents in Mission control, start tasks from New chat and decide what agents can do before the first run.
 
+- Costs of Claude chats count each turn once. They added up Claude's running session total, so longer chats looked far more expensive than they were. Costs recorded before this update stay as they were.
 - The limit warning under the prompt box names the plan and window it means ("Claude weekly limit 89%") and only covers the agent this chat uses.
 - A failed command the agent worked past is now a quiet "1 failed" in the chat; one that stopped it shows the end of its output, where the reason is.
 - New prompt box in chats and New chat: model and role above it, history of earlier prompts, grey completion, Plan first (one read-only message), and a wand that improves a draft.
