@@ -187,7 +187,7 @@ export function StartForm() {
           <span className="shrink-0 text-[12px] text-mute">Ctrl+Enter</span>
           {usual && !approval && (
             <span className="min-w-0 text-[12px] tabular-nums text-dim" data-testid="usual-tokens">
-              Likely {range(usual, effective!.loop.maxIterations)}. <span className="text-mute">{basis(usual)}</span>
+              This run: {range(usual, effective!.loop.maxIterations)}. <span className="text-mute">{basis(usual)}</span>
             </span>
           )}
         </div>
