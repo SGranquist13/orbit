@@ -604,17 +604,52 @@ impl Settings {
         Ok(self)
     }
 
-    /// Reads the blob (falling back to defaults when absent or corrupt). `legacy_prefix` is the old
-    /// standalone `branch_prefix` key, used only if the blob doesn't carry a prefix itself.
+    /// Reads the blob. A value this version can't accept falls back to its default without
+    /// resetting the others. Saved agent access that can't be read becomes the careful choice,
+    /// never full access. `legacy_prefix` is the old standalone `branch_prefix` key, used only if
+    /// the blob doesn't carry a prefix itself.
     pub fn load(blob: Option<&str>, legacy_prefix: Option<&str>) -> Self {
-        let value: Value = blob.and_then(|b| serde_json::from_str(b).ok()).unwrap_or(Value::Null);
-        let mut s: Settings = serde_json::from_value(value.clone()).unwrap_or_default();
+        let value: Value = blob.map_or(Value::Null, |b| serde_json::from_str(b).unwrap_or(Value::Null));
+        let mut s = serde_json::from_value::<Settings>(value.clone())
+            .ok()
+            .and_then(|s| s.validated().ok())
+            .unwrap_or_else(|| Self::salvage(blob.is_some(), &value));
         if value.get("branchPrefix").is_none() {
             if let Some(p) = legacy_prefix {
-                s.branch_prefix = p.to_string();
+                s.branch_prefix = normalize_prefix(p);
             }
         }
-        s.validated().unwrap_or_default()
+        s
+    }
+
+    fn salvage(saved: bool, value: &Value) -> Self {
+        let mut s = Settings::default();
+        let Some(map) = value.as_object() else {
+            if saved {
+                s.careful_access();
+            }
+            return s;
+        };
+        let mut lost_access = false;
+        for (key, v) in map {
+            let Ok(mut base) = serde_json::to_value(&s) else { break };
+            base[key.as_str()] = v.clone();
+            match serde_json::from_value::<Settings>(base).ok().and_then(|n| n.validated().ok()) {
+                Some(next) => s = next,
+                None => lost_access |= matches!(key.as_str(), "claudePermissionMode" | "codexSandbox" | "approvalsMode" | "approvalRules"),
+            }
+        }
+        if lost_access {
+            s.careful_access();
+        }
+        s
+    }
+
+    fn careful_access(&mut self) {
+        self.claude_permission_mode = "acceptEdits".into();
+        self.codex_sandbox = "workspace-write".into();
+        self.approvals_mode = "rules".into();
+        self.allow_automation_full_access = false;
     }
 
     /// Shallow-merges `patch` (camelCase keys) over the current values and validates the result.
@@ -796,7 +831,9 @@ mod tests {
         // An empty blob deserializes to the same defaults.
         assert_eq!(Settings::load(Some("{}"), None), s);
         assert_eq!(Settings::load(None, None), s);
-        assert_eq!(Settings::load(Some("garbage"), None), s);
+        // Something was saved but can't be read: don't guess full access.
+        let unreadable = Settings::load(Some("garbage"), None);
+        assert_eq!((unreadable.claude_permission_mode.as_str(), unreadable.codex_sandbox.as_str(), unreadable.approvals_mode.as_str()), ("acceptEdits", "workspace-write", "rules"));
     }
 
     #[test]
@@ -969,6 +1006,15 @@ mod tests {
         assert_eq!(s.linear_repo_map.get("web").map(String::as_str), Some("orbit"));
         assert_eq!(s.linear_repo_map.len(), 1);
         assert_eq!(s.slack_channels, vec!["C1".to_string(), "dm".to_string()]);
+    }
+
+    #[test]
+    fn one_unreadable_value_keeps_the_rest_and_never_widens_access() {
+        let kept = Settings::load(Some(r#"{"claudePermissionMode":"acceptEdits","codexSandbox":"workspace-write","voiceModel":"gone","mergeMethod":"rebase","staleDays":"x"}"#), None);
+        assert_eq!((kept.claude_permission_mode.as_str(), kept.codex_sandbox.as_str(), kept.merge_method.as_str()), ("acceptEdits", "workspace-write", "rebase"));
+        assert_eq!((kept.voice_model.as_str(), kept.stale_days), ("base.en", 3));
+        let lost = Settings::load(Some(r#"{"claudePermissionMode":"plan","notifications":false}"#), None);
+        assert_eq!((lost.claude_permission_mode.as_str(), lost.approvals_mode.as_str(), lost.notifications), ("acceptEdits", "rules", false));
     }
 
     #[test]

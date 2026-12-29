@@ -178,7 +178,8 @@ impl Inner {
     /// Current typed settings (defaults for anything unset; legacy `branch_prefix` honoured).
     fn settings(&self) -> settings::Settings {
         let db = self.db();
-        let blob = db.setting(settings::KEY).ok().flatten();
+        // A value that can't be opened counts as unreadable, not as never saved.
+        let blob = db.setting(settings::KEY).unwrap_or_else(|_| Some(String::new()));
         // Saved settings are sealed with DPAPI, so tests on other systems hand theirs over in a file.
         #[cfg(test)]
         let blob = std::fs::read_to_string(self.home.join("test-settings.json")).ok().or(blob);
