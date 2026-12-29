@@ -46,7 +46,7 @@ fn fill(dir: &Path) -> anyhow::Result<()> {
     crate::git::run(dir, &["symbolic-ref", "HEAD", "refs/heads/main"])?;
     crate::git::run(dir, &["add", "-A"])?;
     // Named here so it works on a PC where git has no identity yet.
-    crate::git::run(dir, &["-c", "user.name=Orbit", "-c", "user.email=sample@orbit.invalid", "commit", "-q", "-m", "Add a small cart with one failing test"])?;
+    crate::git::run(dir, &["-c", "user.name=Orbit", "-c", "user.email=sample@orbit.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "Add a small cart with one failing test"])?;
     Ok(())
 }
 
