@@ -103,7 +103,7 @@ export function Explorer() {
           e.stopPropagation();
           if (e.key === "Escape") setEditing(null);
         }}
-        className="h-7 w-full rounded-md border-[1.5px] border-line-strong bg-bg px-2 text-[12px] outline-none"
+        className="h-7 w-full rounded-md border border-line bg-bg px-2 text-[12px] outline-none"
       />
       <div className="mt-1 flex gap-3 text-[11px] text-dim">
         <button type="submit">Apply</button>
@@ -115,7 +115,7 @@ export function Explorer() {
   );
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-panel">
-      <div className="flex h-9 shrink-0 items-center justify-between border-b-[1.5px] border-line px-3 text-[11px] font-medium text-mute">
+      <div className="flex h-9 shrink-0 items-center justify-between border-b border-line px-3 text-[11px] font-medium text-mute">
         <span>Explorer</span>
         <button title="New file" className="text-[16px] hover:text-fg" onClick={() => act("new-file")}>
           +
@@ -223,7 +223,7 @@ export function Explorer() {
                     e.stopPropagation();
                     if (e.key === "Escape") setEditing(null);
                   }}
-                  className="h-6 w-full rounded-md border-[1.5px] border-line-strong bg-bg px-1 text-[12px] outline-none"
+                  className="h-6 w-full rounded-md border border-line bg-bg px-1 text-[12px] outline-none"
                 />
               </form>
             ) : (
@@ -247,7 +247,7 @@ export function Explorer() {
           role="menu"
           aria-label="File actions"
           style={{ left: menu.x, top: menu.y }}
-          className="fixed z-40 w-48 rounded-lg border-[1.5px] border-line-strong bg-raised p-1 shadow-hard"
+          className="fixed z-40 w-48 rounded-lg border border-line bg-raised p-1 shadow-pop"
           onKeyDown={(e) => {
             if (e.key === "Escape") {
               setMenu(null);

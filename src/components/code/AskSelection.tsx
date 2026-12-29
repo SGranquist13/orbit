@@ -62,7 +62,7 @@ export function AskSelection({ selection, close }: { selection: SelectionQuestio
       role="dialog"
       aria-label="Ask about selection"
       style={{ left: selection.x, top: selection.y }}
-      className="fixed z-40 w-[360px] max-w-[calc(100vw-24px)] rounded-lg border-[1.5px] border-line-strong bg-raised p-3 shadow-hard"
+      className="fixed z-40 w-[360px] max-w-[calc(100vw-24px)] rounded-lg border border-line bg-raised p-3 shadow-pop"
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.target instanceof HTMLTextAreaElement && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {

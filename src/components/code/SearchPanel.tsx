@@ -124,7 +124,7 @@ export function SearchPanel() {
                 <span className="w-10 shrink-0 text-right tabular-nums text-mute">{m.line}</span>
                 <code className="min-w-0 truncate whitespace-pre font-mono text-dim">
                   {m.text.slice(0, m.start)}
-                  <mark className="bg-warn/20 text-fg">{m.text.slice(m.start, m.end)}</mark>
+                  <mark className="bg-fg/20 text-fg">{m.text.slice(m.start, m.end)}</mark>
                   {m.text.slice(m.end)}
                 </code>
               </button>

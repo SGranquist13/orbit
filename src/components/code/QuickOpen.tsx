@@ -30,14 +30,14 @@ export function QuickOpen() {
             close();
           }
         }}
-        className="w-[min(560px,90vw)] rounded-[10px] border-[1.5px] border-line-strong bg-raised shadow-pop"
+        className="w-[min(560px,90vw)] rounded-[10px] border border-line bg-raised shadow-pop"
       >
         <Command.Input
           autoFocus
           placeholder="Find a file…"
           value={query}
           onValueChange={setQuery}
-          className="h-12 w-full border-b-[1.5px] border-line bg-transparent px-4 text-[14px] outline-none placeholder:text-mute"
+          className="h-12 w-full border-b border-line bg-transparent px-4 text-[14px] outline-none placeholder:text-mute"
         />
         <Command.List className="max-h-[380px] overflow-y-auto p-1.5">
           <Command.Empty className="p-6 text-center text-[12px] text-mute">

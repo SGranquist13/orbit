@@ -59,7 +59,7 @@ export function FolderSwitcher() {
       {expanded && (
         <Menu onDismiss={() => setExpanded(false)}
           role="menu"
-          className="absolute left-0 top-full z-30 mt-1 max-h-[70vh] w-80 overflow-y-auto rounded-lg border-[1.5px] border-line-strong bg-raised p-1.5 shadow-hard"
+          className="absolute left-0 top-full z-30 mt-1 max-h-[70vh] w-80 overflow-y-auto rounded-lg border border-line bg-raised p-1.5 shadow-pop"
         >
           {roots.length > 0 && (
             <>
@@ -107,7 +107,7 @@ export function FolderSwitcher() {
           )}
           <button
             role="menuitem"
-            className={`${row} mt-1 border-t-[1.5px] border-line`}
+            className={`${row} mt-1 border-t border-line`}
             onClick={() => {
               setExpanded(false);
               void openCodeFolder();

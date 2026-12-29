@@ -367,8 +367,8 @@ export function EditorPane() {
         />
       )}
       {buffer?.diskChanged && buffer.dirty && (
-        <div role="status" className="flex items-center gap-3 border-b-[1.5px] border-line bg-panel px-4 py-2 text-[12px]">
-          <span className="text-warn">
+        <div role="status" className="flex items-center gap-3 border-b border-line bg-panel px-4 py-2 text-[12px]">
+          <span className="text-fg">
             Changed on disk
             {buffer.changedBy
               ? ` by ${useApp.getState().workspaces.find((w) => w.id === buffer.changedBy)?.name ?? "the agent"}`
@@ -391,7 +391,7 @@ export function EditorPane() {
         </div>
       ) : buffer.binary || buffer.tooLarge ? (
         <div className="grid flex-1 place-items-center">
-          <div className="rounded-lg border-[1.5px] border-line bg-panel p-6 text-center">
+          <div className="rounded-lg border border-line bg-panel p-6 text-center">
             <p className="mb-3 text-[14px] font-medium">Can't show this file here</p>
             <p className="mb-4 text-[12px] text-mute">
               {buffer.binary ? "This is a binary file." : "This file is larger than 5 MB."}

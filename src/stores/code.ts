@@ -839,7 +839,6 @@ export const useCode = create<CodeState>((set, get) => {
         }));
       set((s) => ({
         activeRoot: path,
-        activityOpen: options?.workspaceId ? true : s.activityOpen,
         recent: [path, ...s.recent.filter((p) => p !== path)].slice(0, 12),
       }));
       await refresh(path);

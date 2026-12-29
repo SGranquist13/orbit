@@ -111,7 +111,7 @@ export function CodeView() {
           aria-valuemin={160}
           aria-valuemax={maxWidth}
           tabIndex={0}
-          className="col-start-2 row-span-2 row-start-1 w-[3px] shrink-0 cursor-col-resize border-r-[1.5px] border-line hover:bg-line-strong focus:bg-line-strong"
+          className="col-start-2 row-span-2 row-start-1 w-[3px] shrink-0 cursor-col-resize border-r border-line hover:bg-line-strong focus:bg-line-strong"
           onKeyDown={(e) => {
             if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
               e.preventDefault();

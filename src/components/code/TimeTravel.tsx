@@ -48,8 +48,12 @@ export function TimeTravelBar() {
     }, 1500);
     return () => clearTimeout(timer);
   }, [ws?.id, events]);
-  if (!ws || ws.targetId || !available.length) return null;
-  return <div data-time-travel className="flex shrink-0 items-center gap-3 border-b-[1.5px] border-line bg-panel px-3 py-2 text-[12px]">
+  const open = useTimeTravel(s => s.open);
+  const saves = !!ws && !ws.targetId && available.length > 0;
+  // The History button lives beside the file tabs; it only exists once there is something to go back to.
+  useEffect(() => { useTimeTravel.setState({ saves }); }, [saves]);
+  if (!saves || (!open && !selected)) return null;
+  return <div data-time-travel className="flex shrink-0 items-center gap-3 border-b border-line bg-panel px-3 py-2 text-[12px]">
     <label htmlFor="turn-scrubber" className="shrink-0 text-mute">History</label>
     <input id="turn-scrubber" aria-label="Workspace turn" aria-valuetext={selected ? `After turn ${selected.turn} of ${turns.length}: ${selected.message}` : "Now"} type="range" min={0} max={available.length} step={1} value={index < 0 ? available.length : index} onChange={e => useTimeTravel.setState({ root, turn: available[Number(e.target.value)] ?? null, files: [] })} className="min-w-16 flex-1 accent-current" />
     <span className="min-w-0 flex-1 truncate" title={selected?.message}>{selected ? `After turn ${selected.turn} of ${turns.length} - ${selected.message}` : "Now"}</span>

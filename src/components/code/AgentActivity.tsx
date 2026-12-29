@@ -144,7 +144,7 @@ export function ActivityTimeline() {
                 onClick={() => void useCode.getState().showAgentDiff(entry)}
                 title={`${entry.rel} · ${entry.phase}`}
               >
-                {entry.phase === "editing" && <span className="dither-sweep bg-run opacity-10" />}
+                {entry.phase === "editing" && <span className="bg-run/10 absolute inset-0" />}
                 <span
                   aria-label={entry.phase}
                   className={cn(

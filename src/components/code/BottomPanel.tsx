@@ -16,7 +16,7 @@ export function BottomPanel() {
       aria-label="Bottom panel"
       inert={!open}
       style={{ height: open ? height : 0 }}
-      className={cn("flex shrink-0 flex-col overflow-hidden bg-panel", open && "border-t-[1.5px] border-line")}
+      className={cn("flex shrink-0 flex-col overflow-hidden bg-panel", open && "border-t border-line")}
     >
       <div
         role="separator"
@@ -39,7 +39,7 @@ export function BottomPanel() {
         }}
         onPointerUp={(e) => e.currentTarget.releasePointerCapture(e.pointerId)}
       />
-      <div className="flex h-8 shrink-0 items-center border-b-[1.5px] border-line text-[12px]">
+      <div className="flex h-8 shrink-0 items-center border-b border-line text-[12px]">
         <div role="tablist" aria-label="Bottom panels" className="flex min-w-0 flex-1 overflow-x-auto">
           {terminals.map((t) => (
             <div key={t.id} className="flex shrink-0 items-center">

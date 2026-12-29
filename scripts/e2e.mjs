@@ -1724,6 +1724,7 @@ await step("code-live", async () => {
       return state.complete;
     }, 120000, 100);
     if (!sawPartial) throw new Error("Never observed a partial Write with the agent caret before all 40 lines");
+    await js(`[...document.querySelectorAll('[data-code-view] header button')].find(b => b.innerText === 'Activity' && b.getAttribute('aria-pressed') !== 'true')?.click()`);
     await waitFor("agent timeline", `return document.querySelector('aside[aria-label="Activity"]')?.innerText.includes('${filename}')`, 120000);
     await until("live turn ended", async () => (await invoke("list_workspaces")).find((w) => w.id === ws.id)?.status !== "running", 120000, 500);
     await waitFor("agent gutter", `return !!document.querySelector('.cm-agent-gutter .cm-agent-mark')`, 10000);
@@ -2398,6 +2399,8 @@ await step("search-scrubber-share", async () => {
   const saved = stored.find(e => e.commitSha);
   if (saved) {
     await js(`const buttons = [...document.querySelectorAll('header button')]; buttons.find(b => b.title.startsWith('Open in Code'))?.click()`);
+    await waitFor("History button", `return [...document.querySelectorAll('[data-code-view] button')].some(b => b.innerText === 'History')`, 10_000);
+    await js(`[...document.querySelectorAll('[data-code-view] button')].find(b => b.innerText === 'History' && b.getAttribute('aria-pressed') !== 'true')?.click()`);
     await waitFor("turn scrubber", `return !!document.querySelector('[data-time-travel] input')`, 10_000);
     await js(`const slider = document.querySelector('[data-time-travel] input'); slider.focus()`);
     await key("Home");
