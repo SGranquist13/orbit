@@ -63,7 +63,11 @@ export default function App() {
   useEffect(() => {
     // Last resort for an event handler or native plugin that rejects outside an action boundary.
     const rejected = (event: PromiseRejectionEvent) => useApp.getState().setError(errorDetail(event.reason));
-    const failed = (event: ErrorEvent) => useApp.getState().setError(errorDetail(event.error ?? event.message));
+    const failed = (event: ErrorEvent) => {
+      // The browser reports a resize it put off to the next frame as an error. Nothing is wrong.
+      if (event.message?.startsWith("ResizeObserver loop")) return;
+      useApp.getState().setError(errorDetail(event.error ?? event.message));
+    };
     window.addEventListener("unhandledrejection", rejected);
     window.addEventListener("error", failed);
     void initMemory();
