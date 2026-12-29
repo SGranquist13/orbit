@@ -35,8 +35,10 @@ export function OrbitHero({ size }: { size: number }) {
     };
 
     const tick = (now: number) => {
-      place(0.45 + ((now - start) / PERIOD_MS) * Math.PI * 2);
       frame = requestAnimationFrame(tick);
+      // Hidden in the light theme on some pages: nothing to move.
+      if (!el.offsetParent) return;
+      place(0.45 + ((now - start) / PERIOD_MS) * Math.PI * 2);
     };
     const sync = () => {
       cancelAnimationFrame(frame);

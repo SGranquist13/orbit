@@ -13,7 +13,7 @@ export function FirstProject({ preferred, onAdd, onClose }: {
     onKeyDown={e => { if (e.key === "Escape") onClose?.(); }} data-testid="first-project">
     {onClose && <IconButton label="Close new chat" className="absolute right-4 top-4" onClick={onClose} />}
     <div className="m-auto w-full max-w-[560px]">
-      <div className="-mb-3 -ml-3 -mt-4"><OrbitHero size={120} /></div>
+      <div className="on-dark -mb-3 -ml-3 -mt-4"><OrbitHero size={120} /></div>
       <div className="mt-4">
         <PageTitle sub="A project is a folder with your code in it, kept with Git. Agents work on a copy, so your own files stay as they are.">Add your first project</PageTitle>
       </div>

@@ -484,8 +484,8 @@ export function NewWorkspace() {
       {explicit && <IconButton label="Close new chat" className="absolute right-4 top-4" onClick={close} />}
       <div className="flex max-h-full w-full max-w-[760px] flex-col">
         {!options && <div className="mb-7 flex shrink-0 flex-col items-center gap-2 [@media(max-height:700px)]:mb-4">
-          {/* The art has empty space around it. */}
-          <div data-orbit-mark className="-mb-4 -mt-6"><OrbitHero size={window.innerHeight < 700 ? 128 : 184} /></div>
+          {/* The art is made for a dark page; the light one goes without. It has empty space around it. */}
+          <div data-orbit-mark className="on-dark -mb-4 -mt-6"><OrbitHero size={window.innerHeight < 700 ? 128 : 184} /></div>
           <h1 className="text-[24px] font-semibold tracking-tight">What should we work on?</h1>
         </div>}
         <VoiceNotice wsId={voiceId} />
