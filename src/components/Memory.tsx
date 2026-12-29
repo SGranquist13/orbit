@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { memoryApi, type MemoryProposal } from "../lib/ipc";
 import { useApp } from "../stores/app";
 import { useMemory } from "../stores/memory";
-import { Button, ErrorState, ListRow, Skeleton, cn } from "./ui";
+import { Button, ErrorState, ListRow, Skeleton, cn, PageTitle } from "./ui";
 
 type Draft = { text: string; saved: string; changed: boolean };
 
@@ -53,14 +53,14 @@ export function Memory() {
   const rows = [{ id: null, name: "You" }, ...repos.map((r) => ({ id: r.id, name: r.name }))];
   const lines = draft?.text.split("\n").filter((line) => query && line.toLowerCase().includes(query.toLowerCase())) ?? [];
   return <div data-memory className="@container flex min-w-0 flex-1 flex-col">
-    <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-3 border-b border-line px-6 py-3">
+    <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-3 px-6 py-2.5">
       <h1 className="text-[15px] font-semibold">Memory</h1>
-      <span className="text-[12px] text-dim"><span data-memory-count>{proposals.length}</span> pending</span>
+      <span className="text-[13px] text-mute"><span data-memory-count>{proposals.length}</span> to review</span>
       <input aria-label="Search notes" value={query} onChange={e => setQuery(e.target.value)}
-        type="search" placeholder="Search notes" className="ml-auto h-8 w-56 rounded border border-line bg-raised px-3 text-[13px]" />
+        type="search" placeholder="Search notes" className="ml-auto h-8 w-56 rounded-lg bg-panel px-3 text-[13px]" />
     </header>
     <div className="flex min-h-0 flex-1">
-      <nav aria-label="Note scope" className="w-48 shrink-0 overflow-y-auto border-r border-line p-2 @min-[980px]:w-64">
+      <nav aria-label="Note scope" className="w-48 shrink-0 overflow-y-auto p-2 @min-[980px]:w-64">
         {rows.map(row => {
           const count = proposals.filter(p => row.id === null ? p.scope === "user" : p.scope === "repo" && p.repoId === row.id).length;
           const id = row.id ?? "user";
@@ -68,7 +68,7 @@ export function Memory() {
             onClick={() => useMemory.getState().selectScope(row.id)}
             className={cn("w-full py-2 text-dim", scope === row.id && "bg-hover font-medium text-fg")}>
             <span className="min-w-0 flex-1 break-words">{row.name}</span>
-            {drafts[id] && drafts[id].text !== drafts[id].saved && <span aria-label="Unsaved" className="size-1.5 rounded-full bg-warn" />}
+            {drafts[id] && drafts[id].text !== drafts[id].saved && <span aria-label="Unsaved" className="size-1.5 rounded-full bg-fg" />}
             {count > 0 && <span className="tabular-nums text-mute">{count}</span>}
           </ListRow>;
         })}
@@ -76,14 +76,19 @@ export function Memory() {
       <main className="min-w-0 flex-1 overflow-auto">
         <div className="mx-auto max-w-[808px] space-y-4 px-6 py-4">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="min-w-0 flex-1 break-words text-[15px] font-semibold">{rows.find(r => r.id === scope)?.name ?? "You"}</h2>
+            <div className="min-w-[240px] flex-1 break-words">
+              <PageTitle sub="Agents read these notes when they start a chat.">
+                {visible.length ? (visible.length === 1 ? "1 suggestion to review" : `${visible.length} suggestions to review`)
+                  : `What agents know about ${scope ? repos.find(r => r.id === scope)?.name ?? "this project" : "you"}`}
+              </PageTitle>
+            </div>
             {saved === key && !dirty && <span role="status" className="text-[12px] text-dim">Saved</span>}
             {dirty && <Button disabled={saving} onClick={() => void load(true)}>Revert</Button>}
             <Button variant="primary" title="Save (Ctrl+S)" disabled={!dirty || saving} onClick={() => void save()}>Save</Button>
           </div>
           {loadError ? <ErrorState>{loadError} <Button onClick={() => void load()}>Retry</Button></ErrorState> :
             !draft && <Skeleton label="Loading notes" />}
-          {draft?.changed && <p role="status" className="text-[12px] text-warn">Notes changed on disk. <Button onClick={() => void load(true)}>Reload</Button></p>}
+          {draft?.changed && <p role="status" className="text-[13px] text-fg">Notes changed on disk. <Button onClick={() => void load(true)}>Reload</Button></p>}
           {query && draft && <div className="space-y-2 break-words text-[13px] text-dim">
             {lines.length ? lines.map((line,i) => <div key={i}><Highlight text={line} query={query} /></div>) : <p>No matching notes.</p>}
           </div>}
@@ -98,7 +103,7 @@ export function Memory() {
                 void save();
               }
             }}
-            className="min-h-[min(46vh,460px)] w-full resize-y rounded-md border border-line bg-raised p-4 text-[13px] leading-relaxed" />}
+            className="min-h-[min(46vh,460px)] w-full resize-y rounded-2xl bg-raised p-4 text-[14px] leading-relaxed" />}
         </div>
       </main>
     </div>
@@ -115,10 +120,10 @@ function Proposal({ proposal: p }: { proposal: MemoryProposal }) {
   const workspace = useApp((s) => s.workspaces.find((w) => w.id === p.workspaceId));
   const [editing, setEditing] = useState(false); const [text, setText] = useState(p.text); const [busy, setBusy] = useState(false);
   const decide = async (accept: boolean) => { if (busy) return; setBusy(true); try { if (accept) await useMemory.getState().accept(p.id, editing ? text : undefined); else await useMemory.getState().reject(p.id); } catch { setBusy(false); } };
-  return <div data-memory-proposal={p.id} className="break-words rounded-md bg-panel p-4 text-[13px]">
-    {editing ? <input autoFocus aria-label="Edit suggestion" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) void decide(true); if (e.key === "Escape") { setText(p.text); setEditing(false); } }} className="w-full rounded-md border-[1.5px] border-line bg-bg px-2 py-1 outline-none" /> : <p>{p.text}</p>}
+  return <div data-memory-proposal={p.id} className="break-words rounded-2xl bg-panel p-4 text-[14px]">
+    {editing ? <input autoFocus aria-label="Edit suggestion" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) void decide(true); if (e.key === "Escape") { setText(p.text); setEditing(false); } }} className="w-full rounded-lg bg-bg px-2 py-1" /> : <p>{p.text}</p>}
     <p className="mt-1 text-mute">{p.reason}</p>
     {workspace && <button className="mt-1 text-mute underline hover:text-fg" onClick={() => useApp.getState().select(workspace.id)}>{workspace.name}</button>}
-    <div className="mt-2 flex gap-2"><Button disabled={busy || (editing && !text.trim())} onClick={() => void decide(true)}>{editing ? "Save" : "Approve"}</Button><Button disabled={busy} onClick={() => { if (editing) { setText(p.text); setEditing(false); } else setEditing(true); }}>{editing ? "Cancel" : "Edit"}</Button><Button disabled={busy} onClick={() => void decide(false)}>Reject</Button></div>
+    <div className="mt-2 flex gap-2"><Button variant="primary" disabled={busy || (editing && !text.trim())} onClick={() => void decide(true)}>{editing ? "Save" : "Approve"}</Button><Button disabled={busy} onClick={() => { if (editing) { setText(p.text); setEditing(false); } else setEditing(true); }}>{editing ? "Cancel" : "Edit"}</Button><Button disabled={busy} onClick={() => void decide(false)}>Reject</Button></div>
   </div>;
 }

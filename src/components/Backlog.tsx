@@ -5,10 +5,10 @@ import { backlogApi, type AgentKind, type BacklogItem } from "../lib/ipc";
 import { timeAgo } from "../lib/attention";
 import { fill, placeholders } from "../lib/templates";
 import { useApp } from "../stores/app";
-import { Button, agentLabel, cn } from "./ui";
+import { Button, PageTitle, agentLabel, cn } from "./ui";
 
-const inputCls = "rounded-lg border-[1.5px] border-line-strong bg-bg px-2 py-1 text-[12px] font-medium text-fg placeholder:text-mute focus:outline-none";
-const statusTone: Record<BacklogItem["status"], string> = { queued: "border border-line-strong", started: "bg-run animate-pulse-dot", done: "bg-ok", dropped: "bg-mute/50" };
+const inputCls = "rounded-lg bg-bg px-2 py-1 text-[13px] text-fg placeholder:text-mute";
+const statusTone: Record<BacklogItem["status"], string> = { queued: "border border-line-strong", started: "bg-run", done: "bg-ok", dropped: "bg-mute/50" };
 const statusLabel: Record<BacklogItem["status"], string> = { queued: "Queued", started: "Running", done: "Done", dropped: "Dropped" };
 
 /** The per-repo list of someday tasks. Orbit starts the top one by itself when the fleet is idle (Settings > Agents). */
@@ -80,12 +80,12 @@ export function Backlog() {
   const auto = settings?.backlogAutoStart;
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="backlog">
-      <div className="flex flex-wrap items-center gap-3 border-b border-line px-6 py-2.5 text-[12px] text-mute">
+      <div className="flex flex-wrap items-center gap-3 px-6 pb-1 text-[13px] text-mute">
         <select
           aria-label="Repository"
           value={repoId ?? ""}
           onChange={(e) => useApp.setState({ backlogRepo: e.target.value })}
-          className="h-7 rounded-lg border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
+          className="h-8 rounded-lg bg-panel px-2 text-[13px] font-medium text-fg"
         >
           {repos.map((r) => (
             <option key={r.id} value={r.id}>
@@ -104,19 +104,18 @@ export function Backlog() {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
         {!repoId ? (
-          <p className="text-[13px] text-mute">Add a repository first.</p>
+          <div className="mx-auto max-w-[760px]"><PageTitle sub="The backlog holds tasks for later, one list per project.">Add a project first</PageTitle></div>
         ) : (
           <div className="mx-auto max-w-[760px] space-y-5">
+            <PageTitle sub="Tasks for later. Orbit can start them when you and your agents are quiet.">
+              {queued.length === 0 ? "Nothing in the backlog" : queued.length === 1 ? "1 task is waiting" : `${queued.length} tasks are waiting`}
+            </PageTitle>
             <AddItem repoId={repoId} onAdded={() => void refresh()} />
             {repos.find((r) => r.id === repoId)?.trusted === false && (
-              <p className="text-[12px] text-warn">{UNTRUSTED_NOTE} Queued items wait here.</p>
+              <p className="text-[13px] text-fg">{UNTRUSTED_NOTE} Queued items wait here.</p>
             )}
-            <section>
-              <h2 className="mb-2 text-[13px] font-semibold text-fg">Queue</h2>
-              {queued.length === 0 ? (
-                <p className="text-[13px] leading-relaxed text-mute">Nothing queued. Add tasks you want done someday; Orbit picks them up when you and your agents are quiet.</p>
-              ) : (
-                <ul className="space-y-1" data-testid="backlog-queue">
+            {queued.length > 0 && <section>
+                <ul className="space-y-2" data-testid="backlog-queue">
                   {queued.map((it, i) => (
                     <li
                       key={it.id}
@@ -126,7 +125,7 @@ export function Backlog() {
                       onDragEnd={() => setDragging(null)}
                       onDragOver={(e) => dragging && e.preventDefault()}
                       onDrop={() => dropOn(it.id)}
-                      className={cn("rounded-md bg-panel px-3 py-3", dragging === it.id && "opacity-40")}
+                      className={cn("rounded-2xl bg-panel p-4", dragging === it.id && "opacity-40")}
                     >
                       <div className="flex items-start gap-2">
                         <GripVertical className="mt-0.5 size-3.5 shrink-0 cursor-grab text-mute" aria-hidden />
@@ -163,11 +162,10 @@ export function Backlog() {
                     </li>
                   ))}
                 </ul>
-              )}
-            </section>
+            </section>}
             {earlier.length > 0 && (
               <section>
-                <h2 className="mb-2 text-[13px] font-semibold text-fg">Earlier</h2>
+                <h2 className="mb-2 text-[13px] text-mute">Earlier</h2>
                 <ul className="space-y-0.5" data-testid="backlog-earlier">
                   {earlier.map((it) => (
                     <li key={it.id} data-backlog-item={it.id} className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-hover/70">
@@ -283,10 +281,10 @@ function AddItem({ repoId, onAdded }: { repoId: string; onAdded: () => void }) {
   };
 
   return (
-    <div className="rounded-[10px] border-[1.5px] border-line-strong bg-raised p-3" data-testid="backlog-add">
+    <div className="rounded-2xl bg-raised p-3" data-testid="backlog-add">
       {templates.length > 0 && (
         <div className="mb-2 flex items-center gap-2">
-          <span className="label text-mute">From</span>
+          <span className="text-[13px] text-mute">From</span>
           <select aria-label="Template" value={templateId} onChange={(e) => pick(e.target.value)} className={cn(inputCls, "h-7 min-w-0 flex-1")}>
             <option value="">Plain text</option>
             {templates.map((t) => (

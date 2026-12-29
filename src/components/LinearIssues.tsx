@@ -4,7 +4,7 @@ import { timeAgo } from "../lib/attention";
 import { api, type LinearIssue, type LinearTeam } from "../lib/ipc";
 import { defaultAgentModel } from "../lib/settings";
 import { useApp } from "../stores/app";
-import { Button, IconButton, cn } from "./ui";
+import { Button, IconButton, cn, PageTitle } from "./ui";
 
 const PLANNER = "shipkit:planner";
 
@@ -146,7 +146,7 @@ export function LinearIssues({ switcher }: { switcher: React.ReactNode }) {
   const select = "h-8 min-w-0 max-w-40 rounded bg-panel px-2 text-[13px] text-fg";
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-bg" data-linear-issues>
-      <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-6 py-3" data-tauri-drag-region>
+      <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-3 px-6 py-2.5" data-tauri-drag-region>
         <h1 className="text-[15px] font-semibold tracking-[-0.02em]">Issues</h1>
         {switcher}
         <select aria-label="Linear team" value={team} onChange={(e) => setTeam(e.target.value)} className={select}>
@@ -178,7 +178,7 @@ export function LinearIssues({ switcher }: { switcher: React.ReactNode }) {
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => e.key === "Escape" && (setQuery(""), searchRef.current?.blur())}
           placeholder="Search title or ENG-123…"
-          className="h-8 min-w-40 flex-1 rounded border border-line bg-raised px-2.5 text-[13px] placeholder:text-mute focus:border-line-strong focus:outline-none"
+          className="h-8 min-w-40 flex-1 rounded-lg bg-panel px-3 text-[13px] placeholder:text-mute"
         />
         <span className="flex-1" />
         {repos.length > 1 && (
@@ -211,7 +211,8 @@ export function LinearIssues({ switcher }: { switcher: React.ReactNode }) {
         ) : visible.length === 0 ? (
           <Message title={query ? "No matching issues" : "No open issues"} body={query ? "Try a different search." : mine ? "Nothing open is assigned to you. Try Everyone." : "Open issues of the team show up here."} />
         ) : (
-          <ul className="mx-auto max-w-[808px] space-y-1 px-6 py-4">
+          <ul className="mx-auto max-w-[808px] space-y-1 px-6 pb-6 pt-4">
+            <li className="mb-5 px-4"><PageTitle sub="Start one and an agent works on it in its own copy of your code.">{visible.length === 1 ? "1 open issue" : `${visible.length} open issues`}</PageTitle></li>
             {visible.map((issue) => (
               <LinearRow
                 key={issue.id}
@@ -234,11 +235,8 @@ export function LinearIssues({ switcher }: { switcher: React.ReactNode }) {
 
 function Message({ title, body }: { title: string; body: string }) {
   return (
-    <div className="grid h-full place-items-center">
-      <div className="text-center">
-        <p className="text-[13px] font-semibold text-fg">{title}</p>
-        {body && <p className="mt-1.5 text-[13px] text-mute">{body}</p>}
-      </div>
+    <div className="mx-auto max-w-[808px] px-10 pt-8">
+      <PageTitle sub={body || undefined}>{title}</PageTitle>
     </div>
   );
 }
@@ -269,12 +267,12 @@ function LinearRow({
       data-linear-issue={issue.identifier}
       data-issue-row tabIndex={0} onFocus={onFocus}
       onMouseEnter={onFocus}
-      className={cn("relative rounded-md px-4 py-3 transition-colors", focused ? "bg-panel" : "")}
+      className={cn("relative rounded-2xl px-4 py-3 transition-colors", focused ? "bg-panel" : "")}
     >
       <div className="flex items-center gap-2.5">
         <CircleDot className="size-3.5 shrink-0 text-mute" />
         <span className="text-[12px] tabular-nums text-mute">{issue.identifier}</span>
-        <span className="min-w-0 break-words text-[13px] font-medium">{issue.title}</span>
+        <span className="min-w-0 break-words text-[14px] font-medium">{issue.title}</span>
         <span className="ml-auto flex max-w-[45%] shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
           {issue.priority > 0 && <span className="text-[12px] text-mute">{issue.priorityLabel}</span>}
           <span className="text-[12px] text-mute">{issue.state}</span>
@@ -282,15 +280,7 @@ function LinearRow({
           {!Number.isNaN(updated) && <span className="text-[12px] tabular-nums text-mute">{timeAgo(updated)}</span>}
         </span>
       </div>
-      {issue.labels.length > 0 && (
-        <div className="mt-1.5 flex flex-wrap gap-1 pl-[24px]">
-          {issue.labels.map((l) => (
-            <span key={l} className="max-w-full break-all rounded bg-hover px-2 py-0.5 text-[12px] text-dim">
-              {l}
-            </span>
-          ))}
-        </div>
-      )}
+      {issue.labels.length > 0 && <p className="mt-1 pl-[24px] text-[12px] text-mute [overflow-wrap:anywhere]">{issue.labels.join(" · ")}</p>}
       {(focused || starting) && (
         <div className="mt-3 flex items-center gap-2 pl-[24px]">
           {workspaceId ? (
@@ -299,7 +289,7 @@ function LinearRow({
             </Button>
           ) : (
             <>
-              <Button title="Start (Enter)" className="bg-hover" disabled={disabled} onClick={onStart}>
+              <Button title="Start (Enter)" variant="primary" disabled={disabled} onClick={onStart}>
                 {starting && <LoaderCircle className="size-3.5 animate-spin" />}
                 Start
               </Button>

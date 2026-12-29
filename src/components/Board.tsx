@@ -6,8 +6,9 @@ import { api, backlogApi, type BacklogItem, type Goal, type PrStatus, type Works
 import { diffTotals, useApp } from "../stores/app";
 import { reasonOf } from "../stores/bulk";
 import { runAtWork, useToolbox } from "../stores/toolbox";
-import { AgentIcon, DiffStat, StatusDot, Tabs, cn } from "./ui";
-import { MissionControl } from "./MissionControl";
+import { AgentIcon, DiffStat, StatusDot, Tabs, cn, PageTitle } from "./ui";
+import { MissionControl, headline } from "./MissionControl";
+import { finished } from "../lib/missionControl";
 
 /** Workspaces dragged to Done this session: they have no reason left, so they would otherwise vanish from the board. */
 const settled = new Set<string>();
@@ -171,17 +172,17 @@ export function Board() {
         <Tabs value={liveView ? "Live" : "Board"} options={["Live", "Board"] as const}
           onChange={tab => useApp.getState().setView(tab === "Live" ? "control" : "board")} />
   </>;
+  const done = columns.needs.filter((c) => c.kind === "ws" && !!c.reason && finished.has(c.reason)).length;
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid={liveView ? "mission-control" : "board"}>
-      {!liveView && <div className="flex shrink-0 flex-wrap items-center gap-4 border-b border-line px-6 py-3">
+      {!liveView && <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-4 px-6 py-2.5">
         <h1 className="mr-auto text-[15px] font-semibold">Mission control</h1>
         {controls}
       </div>}
       {liveView ? <MissionControl controls={controls} repoId={repoId} repoName={repoName} archived={archived} backlog={backlog}
         loading={!archivesReady || !backlogReady} refresh={refreshBacklog} /> : <>
-      <div className="flex flex-wrap items-center gap-3 px-6 pt-3 text-[12px] text-dim">
-        <span>Ctrl-click or Shift-click cards to pick several. Drag a queued task to Running to start it, or a Needs you card to Done to dismiss it.</span>
-        {hidden > 0 && <span className="ml-auto tabular-nums">{hidden} idle not shown</span>}
+      <div className="shrink-0 px-6 pb-2 pt-2">
+        <PageTitle sub={[done && `${done} finished, ready for a look`, hidden && `${hidden} idle not shown`].filter(Boolean).join(" · ") || undefined}>{headline(columns.needs.length - done, columns.running.length)}</PageTitle>
       </div>
       <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-4 py-3">
         {COLUMNS.map((col) => {
@@ -191,6 +192,7 @@ export function Board() {
             <section
               key={col.id}
               data-testid={`board-col-${col.id}`}
+              title={col.id === "running" ? "Drag a queued task here to start it" : col.id === "done" ? "Drag a Needs you card here to dismiss it" : undefined}
               onDragOver={(e) => {
                 if (!drag) return;
                 e.dataTransfer.dropEffect = allowed ? "move" : "none";
@@ -203,17 +205,17 @@ export function Board() {
                 drop(col.id);
               }}
               className={cn(
-                "flex min-w-[220px] flex-1 basis-0 flex-col rounded-[10px] border-[1.5px] border-line bg-panel/40",
-                drag && allowed && "border-line-strong bg-hover/50",
+                "flex min-w-[220px] flex-1 basis-0 flex-col rounded-2xl",
+                drag && allowed && "bg-hover/50",
                 drag && !allowed && over === col.id && "cursor-not-allowed opacity-60",
               )}
             >
-              <h2 className="label flex items-center gap-2 px-3 py-2 text-mute">
+              <h2 className="flex items-center gap-2 px-3 py-2 text-[13px] font-medium text-mute">
                 {col.label}
                 <span className="tabular-nums">{cards.length}</span>
               </h2>
               <ul className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-2 pb-2">
-                {cards.length === 0 && <li className="px-1 py-3 text-center text-[12px] text-mute">Nothing here.</li>}
+                {cards.length === 0 && <li className="px-3 py-2 text-[13px] text-mute">Nothing here</li>}
                 {cards.map((card) => (
                   <li key={card.key}>
                     <BoardCard
@@ -246,7 +248,7 @@ function BoardCard({ card, repo, selected, dragging, onClick, onDragStart, onDra
   onDragStart: () => void;
   onDragEnd: () => void;
 }) {
-  const base = "w-full rounded-lg border-[1.5px] bg-bg px-2.5 py-2 text-left";
+  const base = "w-full rounded-xl border bg-panel p-3 text-left";
   const drags = {
     draggable: card.kind !== "archived",
     onDragStart: (e: React.DragEvent) => {
@@ -259,9 +261,9 @@ function BoardCard({ card, repo, selected, dragging, onClick, onDragStart, onDra
   if (card.kind === "backlog") {
     const { item } = card;
     return (
-      <button {...drags} data-board-card={item.id} onClick={onClick} className={cn(base, "border-line hover:border-line-strong", dragging && "opacity-40")}>
-        <p className="line-clamp-2 text-[12.5px] font-medium text-fg">{item.text}</p>
-        <div className="mt-1.5 flex items-center gap-2 text-[11px] text-mute">
+      <button {...drags} data-board-card={item.id} onClick={onClick} className={cn(base, "border-transparent hover:border-line-strong", dragging && "opacity-40")}>
+        <p className="line-clamp-2 text-[13px] font-medium text-fg">{item.text}</p>
+        <div className="mt-1.5 flex items-center gap-2 text-[12px] text-mute">
           {item.agent && <AgentIcon agent={item.agent} className="size-3" />}
           <span title={repo} className="min-w-0 flex-1 truncate">{repo}</span>
           {item.runAsGoal && <Target className="size-3 shrink-0" aria-label="Runs as a goal" />}
@@ -272,9 +274,9 @@ function BoardCard({ card, repo, selected, dragging, onClick, onDragStart, onDra
   if (card.kind === "archived") {
     const { ws } = card;
     return (
-      <div data-board-card={ws.id} className={cn(base, "border-dashed border-line-strong")}>
-        <p title={ws.name} className="truncate text-[12.5px] font-medium text-dim">{ws.name}</p>
-        <div className="mt-1.5 flex items-center gap-2 text-[11px] text-mute">
+      <div data-board-card={ws.id} className={cn(base, "border-transparent")}>
+        <p title={ws.name} className="truncate text-[13px] font-medium text-dim">{ws.name}</p>
+        <div className="mt-1.5 flex items-center gap-2 text-[12px] text-mute">
           <AgentIcon agent={ws.agent} className="size-3" />
           <span title={repo} className="min-w-0 flex-1 truncate">{repo}</span>
           <span className="shrink-0">Archived {timeAgo(ws.updatedAt)}</span>
@@ -305,14 +307,14 @@ function WorkspaceCard({ card, repo, selected, dragging, onClick, base, drags }:
       data-board-card={ws.id}
       aria-pressed={selected}
       onClick={onClick}
-      className={cn(base, selected ? "border-fg bg-raised" : "border-line hover:border-line-strong", dragging && "opacity-40")}
+      className={cn(base, selected ? "border-fg bg-raised" : "border-transparent hover:border-line-strong", dragging && "opacity-40")}
     >
       <div className="flex items-center gap-2">
         <StatusDot status={ws.status} />
-        <span title={ws.name} className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-fg">{ws.name}</span>
+        <span title={ws.name} className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg">{ws.name}</span>
         <AgentIcon agent={ws.agent} className="size-3" />
       </div>
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-mute">
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-mute">
         <span title={repo} className="min-w-0 max-w-full truncate">{repo}</span>
         <DiffStat additions={totals.additions} deletions={totals.deletions} />
         {pr && pr.state !== "CLOSED" && (
@@ -323,7 +325,7 @@ function WorkspaceCard({ card, repo, selected, dragging, onClick, base, drags }:
         )}
         <GoalProgress goal={goal} />
       </div>
-      {meta && <p className={cn("mt-1 text-[11px] font-medium", meta.tone)}>{meta.label}</p>}
+      {meta && <p className={cn("mt-1 text-[12px] font-medium", meta.tone)}>{meta.label}</p>}
     </button>
   );
 }

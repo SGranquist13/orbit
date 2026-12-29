@@ -54,7 +54,7 @@ export function BulkBar() {
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-4" data-testid="bulk-bar">
-      <div className="pointer-events-auto w-full max-w-[640px] rounded-[10px] border-[1.5px] border-line-strong bg-panel p-2.5 shadow-hard">
+      <div className="pointer-events-auto w-full max-w-[640px] rounded-2xl bg-raised p-3 shadow-pop">
         {composer && !running && (
           <div className="mb-2 space-y-2">
             <textarea
@@ -68,7 +68,7 @@ export function BulkBar() {
               rows={3}
               placeholder={`Send the same message to ${bulk.length} workspace${bulk.length === 1 ? "" : "s"}`}
               aria-label="Message all"
-              className="w-full resize-none rounded-lg border-[1.5px] border-line-strong bg-bg px-2 py-1.5 text-[12.5px] text-fg placeholder:text-mute focus:outline-none"
+              className="w-full resize-none rounded-[10px] bg-bg px-3 py-2 text-[13px] text-fg placeholder:text-mute"
             />
             <div className="flex items-center gap-2">
               <Button variant="primary" disabled={!text.trim()} onClick={send}>Send to {bulk.length}</Button>
@@ -83,7 +83,7 @@ export function BulkBar() {
               <span className="font-medium text-fg">{BULK_LABEL[progress.action]}</span>
               <span className="tabular-nums text-dim">{progress.done} of {progress.total} done</span>
               {progress.running && (
-                <span className="h-1 w-20 bg-line" aria-hidden>
+                <span className="h-1 w-20 overflow-hidden rounded-full bg-line" aria-hidden>
                   <span className="block h-full bg-run" style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }} />
                 </span>
               )}

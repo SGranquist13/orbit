@@ -1,4 +1,5 @@
-import { Dialog } from "./ui";
+import { pickRepo } from "./Sidebar";
+import { Dialog, PageTitle } from "./ui";
 import { CircleDot, LoaderCircle, MessageSquare, Plus, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { timeAgo } from "../lib/attention";
@@ -158,7 +159,7 @@ function GitHubIssues({ switcher }: { switcher: React.ReactNode }) {
 
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-bg">
-      <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-6 py-3" data-tauri-drag-region>
+      <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-3 px-6 py-2.5" data-tauri-drag-region>
         <h1 className="text-[15px] font-semibold tracking-[-0.02em]">Issues</h1>
         {switcher}
         {repos.length > 1 && (
@@ -181,7 +182,7 @@ function GitHubIssues({ switcher }: { switcher: React.ReactNode }) {
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => e.key === "Escape" && (setQuery(""), searchRef.current?.blur())}
           placeholder="Search title, #number, label…"
-          className="h-8 min-w-40 flex-1 rounded border border-line bg-raised px-2.5 text-[13px] placeholder:text-mute focus:border-line-strong focus:outline-none"
+          className="h-8 min-w-40 flex-1 rounded-lg bg-panel px-3 text-[13px] placeholder:text-mute"
         />
         <IconButton
           onClick={() => void load(repoId)}
@@ -199,22 +200,31 @@ function GitHubIssues({ switcher }: { switcher: React.ReactNode }) {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!repoId ? (
-          <Message title="No repository" body="Add a repository to see its GitHub issues." />
+          <Message title="Add a project to see its issues" body="Issues come from the project’s GitHub repository."
+            action={<Button variant="primary" onClick={() => void pickRepo()}>Add project</Button>} />
         ) : loaded === undefined ? (
           <Message title="Loading issues…" body="" />
         ) : noRemote ? (
-          <Message title="This repo has no GitHub remote" body="Add one with git remote add origin <url> to list its issues here." />
+          <Message title="This project isn’t on GitHub" body="Add a remote with git remote add origin <url> and its issues show here."
+            action={<Button variant="outline" onClick={() => void load(repoId)}>Check again</Button>} />
         ) : loaded.error ? (
-          <div className="grid h-full place-items-center px-6">
-            <p className="selectable max-w-[520px] whitespace-pre-wrap text-center text-[13px] font-medium text-bad">{loaded.error}</p>
-          </div>
+          <Message title="Couldn’t load the issues" body={<span className="selectable whitespace-pre-wrap text-bad">{loaded.error}</span>}
+            action={<Button variant="outline" onClick={() => void load(repoId)}>Try again</Button>} />
         ) : visible.length === 0 ? (
           <Message
             title={query ? "No matching issues" : "No open issues"}
             body={query ? "Try a different search." : "Issues you open on GitHub show up here."}
+            action={query ? <Button variant="outline" onClick={() => setQuery("")}>Clear search</Button>
+              : <Button variant="outline" onClick={() => useApp.getState().setTicketOpen(true, repoId)}>Write a ticket</Button>}
           />
         ) : (
-          <ul className="mx-auto max-w-[808px] space-y-1 px-6 py-4">
+          <div className="mx-auto max-w-[808px] px-6 pb-6 pt-4">
+            <div className="mb-5 px-4">
+              <PageTitle sub="Start one and an agent works on it in its own copy of your code.">
+                {visible.length === 1 ? "1 open issue" : `${visible.length} open issues`}
+              </PageTitle>
+            </div>
+            <ul className="space-y-1">
             {visible.map((issue) => (
               <IssueRow
                 key={issue.number}
@@ -228,20 +238,19 @@ function GitHubIssues({ switcher }: { switcher: React.ReactNode }) {
                 onPlan={() => act(issue, PLANNER)}
               />
             ))}
-          </ul>
+            </ul>
+          </div>
         )}
       </div>
     </div>
   );
 }
 
-function Message({ title, body }: { title: string; body: string }) {
+function Message({ title, body, action }: { title: string; body: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="grid h-full place-items-center">
-      <div className="text-center">
-        <p className="text-[13px] font-semibold text-fg">{title}</p>
-        {body && <p className="mt-1.5 text-[13px] text-mute">{body}</p>}
-      </div>
+    <div className="mx-auto max-w-[808px] px-10 pt-8 [overflow-wrap:anywhere]">
+      <PageTitle sub={body || undefined}>{title}</PageTitle>
+      {action && <div className="mt-5">{action}</div>}
     </div>
   );
 }
@@ -271,14 +280,14 @@ function IssueRow({
       data-issue-row tabIndex={0} onFocus={onFocus}
       onMouseEnter={onFocus}
       className={cn(
-        "relative rounded-md px-4 py-3 transition-colors",
+        "relative rounded-2xl px-4 py-3 transition-colors",
         focused ? "bg-panel" : "",
       )}
     >
       <div className="flex items-center gap-2.5">
         <CircleDot className="size-3.5 shrink-0 text-mute" />
         <span className="text-[12px] tabular-nums text-mute">#{issue.number}</span>
-        <span className="min-w-0 break-words text-[13px] font-medium">{issue.title}</span>
+        <span className="min-w-0 break-words text-[14px] font-medium">{issue.title}</span>
         <span className="ml-auto flex max-w-[45%] shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
           {issue.comments > 0 && (
             <span className="flex items-center gap-1 text-[12px] tabular-nums text-mute">
@@ -290,15 +299,7 @@ function IssueRow({
           {!Number.isNaN(updated) && <span className="text-[12px] tabular-nums text-mute">{timeAgo(updated)}</span>}
         </span>
       </div>
-      {issue.labels.length > 0 && (
-        <div className="mt-1.5 flex flex-wrap gap-1 pl-[24px]">
-          {issue.labels.map((l) => (
-            <span key={l} className="max-w-full break-all rounded bg-hover px-2 py-0.5 text-[12px] text-dim">
-              {l}
-            </span>
-          ))}
-        </div>
-      )}
+      {issue.labels.length > 0 && <p className="mt-1 pl-[24px] text-[12px] text-mute [overflow-wrap:anywhere]">{issue.labels.join(" · ")}</p>}
       {(focused || starting) && (
         <div className="mt-3 flex items-center gap-2 pl-[24px]">
           {workspaceId ? (
@@ -307,11 +308,11 @@ function IssueRow({
             </Button>
           ) : (
             <>
-              <Button title="Start (Enter)" className="bg-hover" disabled={disabled} onClick={onStart}>
+              <Button title="Start (Enter)" variant="primary" disabled={disabled} onClick={onStart}>
                 {starting && <LoaderCircle className="size-3.5 animate-spin" />}
                 Start
               </Button>
-              <Button title="Plan (P)" disabled={disabled} onClick={onPlan}>
+              <Button title="Plan (P)" variant="outline" disabled={disabled} onClick={onPlan}>
                 Plan
               </Button>
             </>
@@ -361,15 +362,15 @@ export function NewTicket() {
   return (
     <Dialog aria-label="New ticket" className="fixed inset-0 z-50 grid place-items-center bg-overlay " onDismiss={close}>
       <div
-        className="w-[560px] overflow-hidden rounded-[10px] border-[1.5px] border-line-strong bg-raised shadow-pop"
+        className="w-[560px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl bg-raised shadow-pop"
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           if (e.key === "Escape") close();
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void submit();
         }}
       >
-        <div className="flex items-center gap-2 border-b border-line px-4 py-3">
-          <span className="text-[15px] font-semibold tracking-[-0.01em]">New ticket</span>
+        <div className="px-4 pt-4">
+          <span className="block text-[15px] font-semibold">New ticket</span>
           <span className="text-[12px] text-mute">A read-only agent checks the code and files the issue.</span>
         </div>
         <textarea
@@ -378,9 +379,9 @@ export function NewTicket() {
           onChange={(e) => setNotes(e.target.value)}
           rows={6}
           placeholder="Describe the bug or feature roughly…"
-          className="block w-full resize-none bg-transparent px-4 py-3 text-[15px] font-medium leading-relaxed placeholder:text-mute focus:outline-none"
+          className="block w-full resize-none bg-transparent px-4 py-3 text-[14px] leading-relaxed placeholder:text-mute focus:outline-none"
         />
-        <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2.5">
+        <div className="flex flex-wrap items-center gap-2 px-3 pb-3">
           {repos.length > 1 && (
             <select aria-label="Ticket project"
               value={repoId}

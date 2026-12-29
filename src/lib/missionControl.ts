@@ -24,7 +24,7 @@ type Signals = {
   archivedAt?: number;
 };
 
-const finished = new Set<Reason>(["done", "goalDone", "orchDone", "commentsDone"]);
+export const finished = new Set<Reason>(["done", "goalDone", "orchDone", "commentsDone"]);
 
 /** Assign one station per workspace. Only old or undated history is left out. */
 export function stationFor(s: Signals, now: number): Station | null {

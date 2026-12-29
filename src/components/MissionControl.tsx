@@ -11,7 +11,7 @@ import { sortedRuns, useToolbox } from "../stores/toolbox";
 import { atWork, stateLabel } from "../lib/toolbox/view";
 import { usePrReview } from "../stores/prReview";
 import { usePreview } from "../stores/preview";
-import { agentLabel, Button, DiffStat, EmptyState, Skeleton } from "./ui";
+import { agentLabel, Button, DiffStat, EmptyState, Skeleton, PageTitle, WorkingMark } from "./ui";
 import { ArrowUpRight } from "lucide-react";
 import { SignalMatrix } from "./SignalMatrix";
 import { elapsed, progressFor, type Progress, type Signal } from "../lib/matrix";
@@ -151,6 +151,13 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
   next?.closest("li")?.scrollIntoView({ block: "nearest" });
 }
 
+/** The page's opening sentence: what needs you, else what is running. */
+export function headline(needs: number, running: number) {
+  if (needs) return needs === 1 ? "1 thing needs you" : `${needs} things need you`;
+  if (running) return running === 1 ? "1 agent is working" : `${running} agents are working`;
+  return "Nothing needs you";
+}
+
 export function MissionControl(props: ControlProps) {
   // Stay responsive to the same inputs as the Inbox, without rerendering for every streamed token.
   useApp(useShallow(s => [s.workspaces, s.summaries, s.approvals, s.prs, s.changes, s.goals, s.reviews,
@@ -213,6 +220,10 @@ export function MissionControl(props: ControlProps) {
   return <div ref={root} className="mission-control" onKeyDown={moveFocus}>
     <header className="mission-control-header">
       <h1>Mission control</h1>
+      <div className="mission-control-controls">{props.controls}</div>
+    </header>
+    {all && !props.loading && <div className="mission-control-title">
+      <PageTitle>{headline(groups.needs.length, groups.running.length)}</PageTitle>
       <div className="station-counts" aria-label="Workspace counts" role="group">
         {counts.map(([key, text]) => <button key={key} data-count={key} disabled={props.loading || !groups[key].length}
           aria-label={stations[key] + ", " + groups[key].length} onClick={() => {
@@ -223,12 +234,12 @@ export function MissionControl(props: ControlProps) {
           <strong>{props.loading ? "–" : groups[key].length}</strong>{text}
         </button>)}
       </div>
-      <div className="mission-control-controls">{props.controls}</div>
-    </header>
+    </div>}
     {props.loading ? <div className="p-6"><Skeleton label="Loading workspaces" /></div> :
       !all ? <div className="m-auto"><EmptyState>
         <SignalMatrix id="empty" signal="queued" />
-        <h2 className="mb-3 mt-4 text-[15px] font-semibold text-fg">Nothing running or waiting</h2>
+        <h2 className="mb-1 mt-4 text-[24px] font-semibold tracking-tight text-fg">Nothing running or waiting</h2>
+        <p className="mb-4">Start a chat and you can follow it from here.</p>
         <Button variant="primary" onClick={() => {
           if (props.repoId) useApp.setState({ newWorkspacePrefill: { repoId: props.repoId, prompt: "" } });
           useApp.getState().setNewWorkspaceOpen(true);
@@ -328,7 +339,7 @@ function Task({ entry, since, refresh }: { entry: Entry; since: number; refresh:
       onFocus={() => setPeek(true)} onBlur={() => setPeek(false)} onKeyDown={e => { if (e.key === "Escape") setPeek(false); }}
       className="task-main">
       {running ? <>
-        <span className="agent-top"><span className="task-status">{status}</span>
+        <span className="agent-top"><span className="task-status"><WorkingMark />{status === "Running" ? "Working" : status}</span>
           {entry.started ? <Elapsed from={entry.started} /> : <span className="task-age">Active {age === "now" ? age : age + " ago"}</span>}
         </span>
         {matrix}
@@ -420,7 +431,7 @@ function Peek({ anchor, entry, details }: { anchor: HTMLElement; entry: Entry; d
       window.removeEventListener("resize", place);
     };
   }, [anchor, details]);
-  return createPortal(<div ref={ref} aria-hidden className="task-peek pointer-events-none fixed z-50 max-h-[calc(100vh-16px)] w-80 max-w-[90vw] overflow-hidden rounded-md border border-line bg-raised p-3 text-[12px] shadow-hard [overflow-wrap:anywhere]">
+  return createPortal(<div ref={ref} aria-hidden className="task-peek pointer-events-none fixed z-50 max-h-[calc(100vh-16px)] w-80 max-w-[90vw] overflow-hidden rounded-[14px] bg-raised p-3 text-[12px] shadow-pop [overflow-wrap:anywhere]">
     <div className="line-clamp-6 font-semibold">{entry.name}</div>
     <div className="line-clamp-3">{entry.step}</div>
     <div className="mt-1 line-clamp-3 text-dim">{entry.message}</div>
