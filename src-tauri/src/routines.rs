@@ -550,12 +550,20 @@ pub async fn start_run(app: &AppHandle, state: &AppState, routine_id: &str) -> R
     }
 }
 
+/// What to tell the user when the chat a routine or scheduled message was set for is gone (archived),
+/// so a new one is about to take its place.
+fn replaced_chat_note(routine: &Routine, chat_found: bool) -> Option<&'static str> {
+    (routine.mode == Mode::Standing && routine.standing_workspace_id.is_some() && !chat_found)
+        .then_some("The chat this was scheduled for is archived, so this runs in a new chat.")
+}
+
 async fn launch(app: &AppHandle, state: &AppState, routine: &Routine) -> Result<Workspace, String> {
     let existing = routine
         .standing_workspace_id
         .as_deref()
         .filter(|_| routine.mode == Mode::Standing)
         .and_then(|id| state.db().workspaces().ok().and_then(|list| list.into_iter().find(|w| w.id == id)));
+    let replaced = replaced_chat_note(routine, existing.is_some());
     let ws = match existing {
         Some(ws) => ws,
         None => {
@@ -588,6 +596,10 @@ async fn launch(app: &AppHandle, state: &AppState, routine: &Routine) -> Result<
             ws
         }
     };
+    // First in the new chat, so it is clear why this is not the chat that was chosen.
+    if let Some(message) = replaced {
+        crate::note_once(app, state, &ws.id, message.into());
+    }
     let note = routine_note(&routine.name);
     match &routine.action {
         Action::Prompt { text } => {
@@ -1253,6 +1265,18 @@ mod tests {
         assert_eq!(s.kind, ScheduleKind::Weekdays);
         let s: Schedule = serde_json::from_str(r#"{"kind":"once","at":"2026-10-11T15:00"}"#).unwrap();
         assert!(s.validate().is_ok());
+    }
+
+    #[test]
+    fn a_replaced_chat_is_said() {
+        let mut r = routine("rt1", true, None);
+        r.mode = Mode::Standing;
+        assert!(replaced_chat_note(&r, false).is_none(), "the first run makes its chat");
+        r.standing_workspace_id = Some("ws1".into());
+        assert!(replaced_chat_note(&r, true).is_none());
+        assert!(replaced_chat_note(&r, false).is_some());
+        r.mode = Mode::Fresh;
+        assert!(replaced_chat_note(&r, false).is_none());
     }
 
     #[test]

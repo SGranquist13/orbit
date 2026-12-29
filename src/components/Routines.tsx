@@ -93,6 +93,7 @@ function RoutineRow({ routine: r, repo, selected, now }: { routine: Routine; rep
   const [busy, setBusy] = useState(false);
   const finishedOnce = r.schedule.kind === "once" && !r.enabled && r.lastStatus;
   const next = r.enabled && r.nextRunAt ? `Next ${formatNext(r.nextRunAt, now)}` : finishedOnce ? "Done" : "Off";
+  const chatGone = useApp((s) => r.enabled && r.mode === "standing" && !!r.standingWorkspaceId && !s.workspaces.some((w) => w.id === r.standingWorkspaceId));
   const runNow = async () => {
     setBusy(true);
     try {
@@ -120,6 +121,7 @@ function RoutineRow({ routine: r, repo, selected, now }: { routine: Routine; rep
             {repo && <> · {repo}</>}
           </div>
           <div className="text-[12px] tabular-nums text-mute">{next}</div>
+          {chatGone && <div className="text-[12px] text-warn">Its chat is archived. The next run starts a new chat.</div>}
         </button>
         <button
           title="Run now"

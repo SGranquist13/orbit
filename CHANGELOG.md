@@ -8,6 +8,7 @@ Track active agents in Mission control, start tasks from New chat and decide wha
 - Approvals: a force push or a write outside the worktree now asks even when an "Always allow" rule matches, unless the rule names the flag or the path.
 - Fixed: merging from Review now archives and syncs a local workspace, as merging from the Ship panel does.
 - Voice model downloads can be cancelled.
+- A scheduled message or routine whose chat was archived now says it runs in a new chat.
 - Auto-address now stops after 5 automatic rounds on one PR and only suggests, so a review bot cannot keep an agent running.
 - Fixed: while Simplify applies changes, messages from you, automations and review comments are held off, so a failed step can no longer undo their work.
 - Fixed: when posting an AI review to the PR fails, the finished review is still shown.
