@@ -98,7 +98,7 @@ export function Packs() {
                 Add
               </Button>
             </form>
-            <p className="px-1 text-[12px] leading-relaxed text-mute">Only add packs you trust: they can run commands on your computer in Claude chats.</p>
+            <p className="text-[12px] leading-relaxed text-mute">Only add packs you trust: they can run commands on your computer in Claude chats.</p>
           </PageColumn>
         </section>}
       {tab === "MCP servers" && <section className="flex min-h-0 flex-1 flex-col">
@@ -226,7 +226,7 @@ function PackRow({ pack, workspace, busy, act }: { pack: Pack; workspace?: Works
       </div>
       {pack.description && <p className="mt-1 text-[13px] leading-relaxed text-dim">{pack.description}</p>}
       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 text-[12px] text-mute">
-        <span>{pack.skillCount} {pack.skillCount === 1 ? "skill" : "skills"}</span>
+        {pack.skillCount > 0 && <span>{pack.skillCount} {pack.skillCount === 1 ? "skill" : "skills"}</span>}
         <span>{pack.commandCount} {pack.commandCount === 1 ? "command" : "commands"}</span>
         <span className="font-mono">/{pack.plugin}:…</span>
         {pack.source && (
@@ -270,9 +270,9 @@ function Toggle({ on, onChange, label, title, disabled }: { on: boolean; onChang
       aria-checked={on}
       disabled={disabled}
       onClick={() => onChange(!on)}
-      className={cn("relative h-4 w-7 shrink-0 rounded-md transition-colors disabled:opacity-40", on ? "bg-accent" : "bg-line-strong")}
+      className={cn("relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-40", on ? "bg-accent" : "bg-line-strong")}
     >
-      <span className={cn("absolute top-0.5 size-3 rounded-sm transition-all", on ? "left-3.5 bg-accent-fg" : "left-0.5 bg-fg")} />
+      <span className={cn("absolute top-0.5 size-4 rounded-full transition-all", on ? "left-[18px] bg-accent-fg" : "left-0.5 bg-fg")} />
     </button>
   );
 }

@@ -166,8 +166,8 @@ export function Agents() {
       </Row>
 
       <SubHeading>Backlog</SubHeading>
-      <Row field="backlogAutoStart" label="Start backlog tasks by itself" description="When nothing is running and you have been away, start the top task of a project's backlog in its own chat. Waits while either agent is over 85% of its 5-hour limit.">
-        <Toggle label="Start backlog tasks by itself" checked={s.backlogAutoStart} onChange={(v) => void save({ backlogAutoStart: v })} />
+      <Row field="backlogAutoStart" label="Start backlog tasks automatically" description="When nothing is running and you have been away, start the top task of a project's backlog in its own chat. Waits while either agent is over 85% of its 5-hour limit.">
+        <Toggle label="Start backlog tasks automatically" checked={s.backlogAutoStart} onChange={(v) => void save({ backlogAutoStart: v })} />
       </Row>
       <Row field="backlogIdleMinutes" label="Idle time before starting" description="Minutes since you last wrote to an agent (or opened Orbit).">
         <Select

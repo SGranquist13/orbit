@@ -210,7 +210,7 @@ function AutoAddressLine({ ws }: { ws: Workspace }) {
   };
   return (
     <div data-auto-address className="flex items-center gap-2 text-[12px] text-mute">
-      <span className="min-w-0 flex-1">Fix review comments by itself</span>
+      <span className="min-w-0 flex-1">Fix review comments automatically</span>
       <Toggle label="Auto-address review comments" checked={on} onChange={toggle} />
     </div>
   );

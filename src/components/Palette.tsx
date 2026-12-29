@@ -32,7 +32,8 @@ import { askToTrust } from "./ProjectTrust";
 import { cancelWaiting } from "../lib/waiting";
 import { debugFromClipboard } from "../lib/debugPaste";
 import { reportProblem } from "../lib/reportProblem";
-import { AgentIcon, StatusDot } from "./ui";
+import { AgentIcon } from "./ui";
+import { ChatDot } from "./Sidebar";
 import { mergeLabel, mergeQuestion } from "../lib/merge";
 export function Palette() {
   const keyLabel = useKeybindingLabels();
@@ -92,7 +93,7 @@ export function Palette() {
                   className={item}
                   onSelect={run(() => useApp.getState().select(w.id))}
                 >
-                  <StatusDot status={w.status} />
+                  <ChatDot ws={w} />
                   <span className="min-w-0 flex-1 truncate">{w.name}</span>
                   <span className="text-[12px] text-mute">{repos.find((r) => r.id === w.repoId)?.name}</span>
                   <AgentIcon agent={w.agent} className="size-3" />

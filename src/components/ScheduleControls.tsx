@@ -5,7 +5,7 @@ import { Select } from "./settings/controls";
 import { cn } from "./ui";
 
 export const field =
-  "h-7 rounded-lg border-[1.5px] border-line-strong bg-raised px-2 text-[12px] font-medium text-fg transition-colors hover:border-mute focus:border-fg focus:outline-none";
+  "h-8 rounded-lg border border-transparent bg-raised px-2.5 text-[13px] text-fg transition-colors hover:bg-hover";
 
 // ---------------------------------------------------------------- the "When" control
 
