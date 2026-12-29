@@ -784,14 +784,45 @@ pub async fn sync_now(app: AppHandle, state: State<'_, AppState>, workspace_id: 
     }
     // A rebase runs the repository's hooks and filters.
     state.db().require_trusted_repo(&ws.repo_id, "syncing this chat").map_err(err)?;
+    if crate::targets::refuses(&ws, crate::agent::transport::Feature::AutoSync) {
+        return Err("Syncing isn't available for remote workspaces yet.".into());
+    }
     sync_repo(&app, &state, &ws.repo_id, &[], Some(&ws.id)).await;
-    let latest = state.db().workspace(&workspace_id).map_err(err);
-    latest
+    let latest = state.db().workspace(&workspace_id).map_err(err)?;
+    let path = PathBuf::from(&latest.path);
+    let clean = tauri::async_runtime::spawn_blocking(move || git::is_clean(&path)).await.map_err(err)?;
+    match not_synced(&latest, clean) {
+        Some(why) => Err(why.into()),
+        None => Ok(latest),
+    }
+}
+
+/// Why a workspace the user asked to sync is still behind with nothing on screen to explain it.
+fn not_synced(ws: &Workspace, clean: bool) -> Option<&'static str> {
+    if ws.behind == 0 || !ws.sync_conflicts.is_empty() {
+        None
+    } else if !clean {
+        Some("Not synced: this chat has uncommitted changes. Commit or discard them, then sync again.")
+    } else {
+        Some("Not synced: git couldn't rebase this branch, or a run is still using it.")
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sync_that_did_nothing_says_why() {
+        let mut ws = Workspace { behind: 2, ..Default::default() };
+        assert!(not_synced(&ws, false).unwrap().contains("uncommitted"));
+        assert!(not_synced(&ws, true).is_some());
+        ws.sync_conflicts = vec!["a.rs".into()];
+        assert_eq!(not_synced(&ws, false), None, "conflicts are shown in the inbox");
+        ws.sync_conflicts.clear();
+        ws.behind = 0;
+        assert_eq!(not_synced(&ws, false), None);
+    }
 
     fn tmp() -> PathBuf {
         let d = std::env::temp_dir().join(format!("orbit-trunk-{}", uuid::Uuid::new_v4()));
