@@ -1,7 +1,7 @@
 import { Dialog, IconButton } from "../ui";
 import { useEffect, useRef, useState } from "react";
 import { Pencil, Plus, RotateCcw, X } from "lucide-react";
-import { commands, bindings, conflicts, displayBinding, normalizeEvent, type Command } from "../../lib/keybindings";
+import { commands, formerTitle, bindings, conflicts, displayBinding, normalizeEvent, type Command } from "../../lib/keybindings";
 import { setRecordingKeys } from "../../lib/keybindingRuntime";
 import { confirmAction } from "../../lib/confirm";
 import { Button, Kbd } from "../ui";
@@ -97,7 +97,7 @@ export function Shortcuts() {
   };
   const matches = commands.filter((c) => {
     const keys = bindings(c.id, overrides);
-    return `${c.title} ${c.id} ${keys.join(" ")} ${keys.map(displayBinding).join(" ")}`
+    return `${c.title} ${formerTitle(c.id)} ${c.id} ${keys.join(" ")} ${keys.map(displayBinding).join(" ")}`
       .toLowerCase()
       .includes(search.toLowerCase());
   });

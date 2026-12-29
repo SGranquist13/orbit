@@ -5,7 +5,7 @@ import { useDetail } from "../stores/detail";
 import { TranscriptSearch } from "./TranscriptSearch";
 import { shareRun } from "./ShareRun";
 import { useTranscriptNavigation } from "../stores/transcriptNavigation";
-import { commands, executeCommand } from "../lib/keybindings";
+import { commands, formerTitle, executeCommand } from "../lib/keybindings";
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { isTauri } from "../lib/env";
 import { useCode } from "../stores/code";
@@ -94,7 +94,7 @@ export function Palette() {
                 >
                   <StatusDot status={w.status} />
                   <span className="min-w-0 flex-1 truncate">{w.name}</span>
-                  <span className=" text-[10.5px] text-mute">{repos.find((r) => r.id === w.repoId)?.name}</span>
+                  <span className="text-[12px] text-mute">{repos.find((r) => r.id === w.repoId)?.name}</span>
                   <AgentIcon agent={w.agent} className="size-3" />
                 </Command.Item>
               ))}
@@ -105,23 +105,23 @@ export function Palette() {
             <Command.Group heading="Suggested" className={heading}>
               {answer}
               {commands.filter((c) => ["workbench.newWorkspace", "views.inbox", "views.control", "workbench.settings"].includes(c.id)).map((c) => (
-                <Command.Item key={c.id} value={c.title} className={item} onSelect={run(() => { window.setTimeout(() => executeCommand(c.id), 0); })}>
+                <Command.Item key={c.id} value={c.title} keywords={[formerTitle(c.id)]} className={item} onSelect={run(() => { window.setTimeout(() => executeCommand(c.id), 0); })}>
                   <span className="min-w-0 flex-1">{c.title}</span><span className="text-[11px] text-mute">{keyLabel(c.id)}</span>
                 </Command.Item>
               ))}
-              <Command.Item className={item} value="Search all transcripts" onSelect={() => setSearch("?")}>Search all transcripts</Command.Item>
+              <Command.Item className={item} value="Search all chats" keywords={["Search all transcripts"]} onSelect={() => setSearch("?")}>Search all chats</Command.Item>
               <p className="px-3 py-2 text-[12px] text-mute">Type to find every other command.</p>
             </Command.Group>
           )}
           {search && <>
           <Command.Group heading="Commands" className={heading}>
-            <Command.Item className={item} onSelect={() => setSearch("?")}>Search all transcripts</Command.Item>
-            {selectedId && <Command.Item className={item} onSelect={run(() => shareRun(selectedId))}>Share run as HTML...</Command.Item>}
-            {selected && selected.status !== "running" && goal?.status !== "running" && <Command.Item className={item} onSelect={run(() => { useApp.getState().select(selected.id); window.setTimeout(() => window.dispatchEvent(new Event("orbit-start-goal")), 50); })}>Start goal in this workspace</Command.Item>}
+            <Command.Item className={item} keywords={["Search all transcripts"]} onSelect={() => setSearch("?")}>Search all chats</Command.Item>
+            {selectedId && <Command.Item className={item} keywords={["Share run as HTML"]} onSelect={run(() => shareRun(selectedId))}>Share chat as HTML...</Command.Item>}
+            {selected && selected.status !== "running" && goal?.status !== "running" && <Command.Item className={item} onSelect={run(() => { useApp.getState().select(selected.id); window.setTimeout(() => window.dispatchEvent(new Event("orbit-start-goal")), 50); })}>Start a goal in this chat</Command.Item>}
             {goal?.status === "running" && <Command.Item className={item} onSelect={run(() => prAct(() => goalApi.pause(goal.id)))}>Pause goal</Command.Item>}
             {goal && ["paused", "stuck"].includes(goal.status) && <Command.Item className={item} onSelect={run(() => prAct(() => goalApi.resume(goal.id)))}>Resume goal</Command.Item>}
             {goal && !["done", "failed", "stopped"].includes(goal.status) && <Command.Item className={item} onSelect={run(() => prAct(() => goalApi.stop(goal.id)))}>Stop goal</Command.Item>}
-            {commands.filter((c) => !c.id.startsWith("voice.") && !["workbench.searchTranscripts", "workbench.shareRun"].includes(c.id)).map((c) => <Command.Item key={c.id} value={`${c.title} ${c.id} Open ${c.title} Toggle ${c.title}`} className={item} onSelect={run(() => {
+            {commands.filter((c) => !c.id.startsWith("voice.") && !["workbench.searchTranscripts", "workbench.shareRun"].includes(c.id)).map((c) => <Command.Item key={c.id} value={`${c.title} ${formerTitle(c.id)} ${c.id} Open ${c.title} Toggle ${c.title}`} className={item} onSelect={run(() => {
               // Restore the editor after the palette unmounts before invoking editor commands.
               window.setTimeout(() => executeCommand(c.id), 0);
             })}><span className="min-w-0 flex-1">{c.title}</span><span className="text-[11px] text-mute">{keyLabel(c.id)}</span></Command.Item>)}
@@ -138,11 +138,11 @@ export function Palette() {
           <Command.Group heading="Insights" className={heading}>
             {selected && <Command.Item className={item} value="Why did this run go wrong? Postmortem" onSelect={run(() => openPostmortem(selected.id))}>Why did this run go wrong?</Command.Item>}
             <Command.Item className={item} value="Outcomes and prompt analytics" onSelect={run(() => { try { sessionStorage.setItem("usage:tab", "outcomes"); } catch { /* storage unavailable */ } window.dispatchEvent(new Event("orbit-usage-outcomes")); openSettingsAt("usage"); })}>Outcomes and prompt analytics</Command.Item>
-            {selected && <Command.Item className={item} value="Change workspace model" onSelect={run(() => {
+            {selected && <Command.Item className={item} value="Change chat model" keywords={["workspace"]} onSelect={run(() => {
               useApp.getState().select(selected.id);
               window.setTimeout(() => document.querySelector<HTMLButtonElement>("[data-composer-model]:not(:disabled)")?.click(), 0);
-            })}>Change workspace model</Command.Item>}
-            {selected && <Command.Item className={item} value={selected.pinned ? "Unpin workspace" : "Pin workspace"} onSelect={run(() => void togglePin(selected))}>{selected.pinned ? "Unpin workspace" : "Pin workspace"}</Command.Item>}
+            })}>Change chat model</Command.Item>}
+            {selected && <Command.Item className={item} value={selected.pinned ? "Unpin chat" : "Pin chat"} keywords={["workspace"]} onSelect={run(() => void togglePin(selected))}>{selected.pinned ? "Unpin chat" : "Pin chat"}</Command.Item>}
             {selected && <Command.Item className={item} value="How much to show in a chat (just the answers, steps, everything, thinking)" onSelect={run(() => { useApp.getState().select(selected.id); useDetail.getState().cycle(); })}>Change how much a chat shows</Command.Item>}
             <Command.Item className={item} value="Copy diagnostics" onSelect={run(() => void api.diagnostics().then(text => navigator.clipboard.writeText(text)).catch(e => useApp.getState().setError(String(e))))}>Copy diagnostics</Command.Item>
             <Command.Item className={item} value="Show welcome (tour and setup again)" onSelect={run(() => useApp.setState({ welcomeOpen: true }))}>Show welcome</Command.Item>
@@ -151,13 +151,13 @@ export function Palette() {
             <Command.Item className={item} value="Orbit MCP server settings" onSelect={run(() => useApp.getState().openPlugins("MCP servers"))}>Orbit MCP server settings</Command.Item>
           </Command.Group>
           <Command.Group heading="Conflicts and dependencies" className={heading}>
-            <Command.Item className={item} value="Conflict forecast (which workspaces will conflict, merge order)" onSelect={run(() => {
+            <Command.Item className={item} value="Conflict forecast (which chats will conflict, which workspaces, merge order)" onSelect={run(() => {
               try { sessionStorage.setItem("inbox:tab", "all"); } catch { /* storage unavailable */ }
               useApp.getState().setView("inbox");
               window.dispatchEvent(new CustomEvent("orbit-inbox-tab", { detail: "all" }));
             })}>Conflict forecast</Command.Item>
-            {selected && <Command.Item className={item} value="Start after... (queue a new task until this workspace merges or finishes)" onSelect={run(() => useApp.setState({ newWorkspaceOpen: true, newWorkspacePrefill: { prompt: "", repoId: selected.repoId, afterWorkspaceId: selected.id } }))}>Start after...</Command.Item>}
-            {selected?.afterWorkspaceId && <Command.Item className={item} value="Cancel waiting (start now manually, keep the prompt in the composer)" onSelect={run(() => prAct(() => cancelWaiting(selected.id)))}>Cancel waiting</Command.Item>}
+            {selected && <Command.Item className={item} value="Start after... (queue a new task until this chat or workspace merges or finishes)" onSelect={run(() => useApp.setState({ newWorkspaceOpen: true, newWorkspacePrefill: { prompt: "", repoId: selected.repoId, afterWorkspaceId: selected.id } }))}>Start after...</Command.Item>}
+            {selected?.afterWorkspaceId && <Command.Item className={item} value="Cancel waiting (start now manually, keep the prompt in the message box, composer)" onSelect={run(() => prAct(() => cancelWaiting(selected.id)))}>Cancel waiting</Command.Item>}
           </Command.Group>
           <Command.Group heading="Templates and backlog" className={heading}>
             <Command.Item className={item} value="New from template..." onSelect={run(() => useApp.setState({ newWorkspaceOpen: true, newWorkspacePrefill: { prompt: "", pickTemplate: true } }))}>New from template...</Command.Item>
@@ -171,9 +171,9 @@ export function Palette() {
             </Command.Group>
           )}
           {bulkCount > 0 && (
-            <Command.Group heading={`Selected workspaces (${bulkCount})`} className={heading}>
+            <Command.Group heading={`Selected chats (${bulkCount})`} className={heading}>
               {(["message", "sync", "ship", "archive", "dismiss"] as BulkAction[]).map((a) => (
-                <Command.Item key={a} className={item} value={`${BULK_LABEL[a]} selected workspaces (bulk)`} onSelect={run(() => (a === "message" ? useApp.getState().setBulkComposer(true) : void runBulk(a)))}>
+                <Command.Item key={a} className={item} value={`${BULK_LABEL[a]} selected chats (bulk, workspaces)`} onSelect={run(() => (a === "message" ? useApp.getState().setBulkComposer(true) : void runBulk(a)))}>
                   {BULK_LABEL[a]}
                 </Command.Item>
               ))}
@@ -181,14 +181,14 @@ export function Palette() {
             </Command.Group>
           )}
           <ToolboxCommands className={heading} item={item} run={run} />
-          <Command.Group heading="Orchestration" className={heading}>
-            <Command.Item className={item} onSelect={run(() => useApp.getState().openNewOrchestration())}>Orchestrate a task...</Command.Item>
-            {orchestration?.status === "proposed" && <Command.Item className={item} onSelect={run(() => prAct(() => orchestratorApi.start(orchestration.id)))}>Start orchestration</Command.Item>}
+          <Command.Group heading="Split into parts" className={heading}>
+            <Command.Item className={item} keywords={["Orchestrate orchestration"]} onSelect={run(() => useApp.getState().openNewOrchestration())}>Split a task into parts...</Command.Item>
+            {orchestration?.status === "proposed" && <Command.Item className={item} keywords={["orchestration"]} onSelect={run(() => prAct(() => orchestratorApi.start(orchestration.id)))}>Start split</Command.Item>}
             {orchestration?.status === "paused" && <Command.Item className={item} onSelect={run(() => prAct(() => orchestratorApi.start(orchestration.id)))}>Resume interrupted split</Command.Item>}
-            {orchestration && ["proposed", "paused", "running", "merging"].includes(orchestration.status) && <Command.Item className={item} onSelect={run(() => prAct(() => orchestratorApi.cancel(orchestration.id)))}>Cancel orchestration</Command.Item>}
+            {orchestration && ["proposed", "paused", "running", "merging"].includes(orchestration.status) && <Command.Item className={item} keywords={["orchestration"]} onSelect={run(() => prAct(() => orchestratorApi.cancel(orchestration.id)))}>Cancel split</Command.Item>}
           </Command.Group>
           <Command.Group heading="Attempts" className={heading}>
-            <Command.Item className={item} value="New workspace with attempts… (Best of N)" onSelect={run(() => useApp.getState().newWorkspaceWithAttempts())}>New workspace with attempts…</Command.Item>
+            <Command.Item className={item} value="New chat with attempts… (Best of N)" keywords={["New workspace"]} onSelect={run(() => useApp.getState().newWorkspaceWithAttempts())}>New chat with attempts…</Command.Item>
             {Object.values(attemptGroups).filter((g) => g.status === "running").map((g) => (
               <Command.Item key={g.id} className={item} value={`Compare attempts ${g.prompt}`} onSelect={run(() => useApp.getState().openAttempts(g.id))}>
                 <span className="shrink-0">Compare attempts</span>
@@ -198,7 +198,7 @@ export function Palette() {
           </Command.Group>
           <Command.Group heading="Code" className={heading}>
             {selected && <Command.Item className={item} value="Toggle pair mode" onSelect={run(() => { const s = useApp.getState().settings; void api.setPair(selected.id, !(s?.pairWorkspaces[selected.id] ?? s?.pairDefault ?? false)).then(settings => useApp.setState({ settings })).catch(e => useApp.getState().setError(String(e))); })}>Toggle pair mode</Command.Item>}
-            {selected && (["Open this workspace in Code", "Watch the agent"] as const).map((title) => <Command.Item key={title} className={item} value={title} onSelect={run(() => { void useCode.getState().openRoot(selected.path, { workspaceId: selected.id }).then(() => { if (title === "Watch the agent") useCode.getState().setMode(useCode.getState().activeRoot!, "watch"); useApp.getState().setView("code"); }); })}>{title}</Command.Item>)}
+            {selected && (["Open this chat in Code", "Watch the agent"] as const).map((title) => <Command.Item key={title} className={item} value={title} keywords={["workspace"]} onSelect={run(() => { void useCode.getState().openRoot(selected.path, { workspaceId: selected.id }).then(() => { if (title === "Watch the agent") useCode.getState().setMode(useCode.getState().activeRoot!, "watch"); useApp.getState().setView("code"); }); })}>{title}</Command.Item>)}
             {codeView && <>
               {codeRoot && <>
                 {([
@@ -228,13 +228,14 @@ export function Palette() {
             {selected && (
               <Command.Item
                 className={item}
-                value={`Review this workspace's changes ${selected.name}`}
+                value={`Review this chat's changes ${selected.name}`}
+                keywords={["workspace"]}
                 onSelect={run(() => {
                   useApp.getState().setView("review");
                   void usePrReview.getState().open({ kind: "local", workspaceId: selected.id });
                 })}
               >
-                <GitPullRequest className="size-3.5" /> Review this workspace's changes
+                <GitPullRequest className="size-3.5" /> Review this chat's changes
               </Command.Item>
             )}
             <Command.Item className={item} value="New routine (schedule a message)" onSelect={run(() => useApp.getState().newRoutine())}>
