@@ -1,3 +1,4 @@
+import { chatTitle } from "../lib/chatTitle";
 import { pickRepo } from "./Sidebar";
 import { Dialog, PageColumn, PageHeader, PageTitle } from "./ui";
 import { CircleDot, LoaderCircle, MessageSquare, Plus, RefreshCw } from "lucide-react";
@@ -322,8 +323,7 @@ function IssueRow({
 
 /** First line of the notes, trimmed to a sidebar-friendly title. */
 function titleFrom(notes: string) {
-  const line = notes.trim().split("\n")[0].replace(/\s+/g, " ");
-  return `Ticket: ${line.length > 40 ? `${line.slice(0, 39)}…` : line}`;
+  return `Ticket: ${chatTitle(notes, 40)}`;
 }
 
 /** Rough notes in, a well-formed GitHub issue out: runs `shipkit:write-ticket` under the Ticket writer profile. */

@@ -331,12 +331,7 @@ pub fn is_finished(workspace_status: Option<&str>, goal_running: bool, age_ms: i
 }
 
 fn title_from(text: &str) -> String {
-    let line = text.trim().lines().next().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.chars().count() > 48 {
-        format!("{}...", line.chars().take(47).collect::<String>())
-    } else {
-        line
-    }
+    crate::git::short_title(text, 48)
 }
 
 // ---------------------------------------------------------------- runtime
@@ -787,7 +782,8 @@ mod tests {
     #[test]
     fn titles_are_one_short_line() {
         assert_eq!(title_from("  Fix\n the thing "), "Fix");
-        assert_eq!(title_from(&"x".repeat(80)).chars().count(), 50);
+        assert_eq!(title_from(&"x".repeat(80)).chars().count(), 48);
+        assert_eq!(title_from("Add one short sentence about the tests at the end of README.md so people know"), "Add one short sentence about the tests at the…");
     }
 
     #[test]

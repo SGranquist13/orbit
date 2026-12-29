@@ -1,3 +1,4 @@
+import { chatTitle } from "../lib/chatTitle";
 import { FirstProject } from "./FirstProject";
 import { ChevronDown, Copy, Folder as FolderIcon, GitFork, ImagePlus, Lightbulb, SlidersHorizontal, Target, Zap } from "lucide-react";
 import { GoalFields, goalChecks } from "./Goal";
@@ -60,12 +61,6 @@ function Line({ label, children, ...props }: { label: string; children: React.Re
       {children}
     </div>
   );
-}
-
-/** First line of the prompt, trimmed to a sidebar-friendly title. */
-function titleFrom(prompt: string) {
-  const line = prompt.trim().split("\n")[0].replace(/\s+/g, " ");
-  return line.length > 48 ? `${line.slice(0, 47)}…` : line;
 }
 
 export function NewWorkspace() {
@@ -412,7 +407,7 @@ export function NewWorkspace() {
       // No prompt = set the workspace up first: the worktree exists, the agent starts with your first message.
       const ws = await api.createWorkspace({
         repoId,
-        name: name.trim() || titleFrom(prompt) || "New workspace",
+        name: name.trim() || chatTitle(prompt) || "New workspace",
         agent,
         model: model || null,
         effort,

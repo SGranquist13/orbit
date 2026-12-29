@@ -297,8 +297,7 @@ pub fn report_text(summary: &str, pr_url: Option<&str>, failure: Option<&str>) -
 }
 
 pub fn title_of(task: &str) -> String {
-    let line = task.trim().lines().next().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.chars().count() > 48 { format!("{}...", line.chars().take(45).collect::<String>().trim_end()) } else { line }
+    crate::git::short_title(task, 48)
 }
 
 /// Slack redelivers events it thinks were not acknowledged in time; remember the last few.
@@ -784,7 +783,7 @@ mod tests {
         assert!(f.starts_with("That did not work: The agent exited"));
         assert_eq!(strip_local_links("see (http://127.0.0.1:3000) now"), "see (local link removed) now");
         assert_eq!(title_of("  fix the flaky\nlogin test  "), "fix the flaky");
-        assert!(title_of(&"a".repeat(100)).ends_with("..."));
+        assert!(title_of(&"a".repeat(100)).ends_with('…'));
     }
 
     #[test]

@@ -164,7 +164,7 @@ async fn plan_steps(app: &AppHandle, state: &AppState, rec: &mut Record, calls: 
 /// A new worktree and workspace for a run. The repository's setup script is left for the run itself:
 /// nothing may be written before the plan is approved.
 pub async fn create_workspace(app: &AppHandle, state: &AppState, repo: &crate::db::Repo, toolbox: &super::config::Toolbox, task: &str) -> Result<crate::db::Workspace, String> {
-    let title: String = task.trim().lines().next().unwrap_or_default().chars().take(48).collect();
+    let title = git::short_title(task, 48);
     let slug = git::slugify(&format!("toolbox-{title}"));
     let suffix = &uuid::Uuid::new_v4().simple().to_string()[..4];
     let dir_name = format!("{slug}-{suffix}");

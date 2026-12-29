@@ -432,14 +432,8 @@ fn default_name(action: &Action) -> String {
         Action::Skill { skill_id, .. } => format!("/{skill_id}"),
         Action::Simplify => "Simplify recent changes".to_string(),
     };
-    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.chars().count() > 48 {
-        format!("{}…", line.chars().take(47).collect::<String>())
-    } else if line.is_empty() {
-        "Routine".into()
-    } else {
-        line
-    }
+    let title = crate::git::short_title(&line, 48);
+    if title.is_empty() { "Routine".into() } else { title }
 }
 
 fn routine_note(name: &str) -> String {

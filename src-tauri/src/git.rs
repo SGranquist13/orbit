@@ -385,6 +385,21 @@ pub fn default_branch(repo: &Path) -> String {
     run(repo, &["branch", "--show-current"]).unwrap_or_else(|_| "main".into())
 }
 
+/// First line of a task as a chat title: at most `max` characters, cut after a whole word.
+pub fn short_title(task: &str, max: usize) -> String {
+    let line = task.trim().lines().next().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= max {
+        return line;
+    }
+    let kept: String = line.chars().take(max).collect();
+    // One very long word has nowhere better to be cut.
+    let cut = match kept.rfind(' ') {
+        Some(at) if at > max / 2 => kept[..at].to_string(),
+        _ => kept.chars().take(max - 1).collect(),
+    };
+    format!("{}…", cut.trim_end_matches(|c: char| c.is_whitespace() || ".,:;–-".contains(c)))
+}
+
 /// Lowercase, dash-separated, max 40 chars: "Fix Onboarding Crash!" -> "fix-onboarding-crash".
 pub fn slugify(s: &str) -> String {
     let mut out = String::new();

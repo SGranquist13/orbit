@@ -428,7 +428,7 @@ impl Backend for OrbitBackend {
                         st,
                         crate::NewWorkspaceArgs {
                             repo_id: matches[0].id.clone(),
-                            name: prompt.chars().take(60).collect(),
+                            name: crate::git::short_title(&prompt, 60),
                             agent,
                             model,
                             routine_id: None,
