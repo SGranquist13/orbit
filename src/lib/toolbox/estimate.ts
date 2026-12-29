@@ -10,12 +10,12 @@ type Step = ToolboxRun["calls"][number]["step"];
 /** Tokens per call until a project has runs of its own. Claude's figures stand in for Codex, which has not
  * been measured. */
 export const START: Record<Step, Range> = {
-  // Not measured on a real run since planner and reviewer requests were trimmed. The request's own overhead
-  // is about 2,100 (measured against a stand-in API); the rest is a guess at what it reads and answers.
+  // One real run used 10,452 for a two-file task. The request's own overhead is about 2,100; a task that needs
+  // more reading costs more.
   planning: [8_000, 30_000],
-  // One real run's one-line change used 36,006, on a setup with many user skills.
+  // Two real runs used 30,218 and 36,006, on a setup with many user skills.
   writing: [30_000, 60_000],
-  // One reviewer. Not measured on a real run since the trim, like planning.
+  // One reviewer. A real run used 7,024 for a 28-line change.
   reviewing: [6_000, 25_000],
 };
 /** More per writing turn with connected apps. Measured: about 200 to list a 40-tool connector by name, and

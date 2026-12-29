@@ -42,7 +42,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Sidebar with Pinned, Recents and Projects | 🧪 | Switch between Recents and Projects. Right-click a workspace to pin it. Ctrl+B collapses the sidebar. |
 | Inbox → Library | 🧪 | Search finished and archived work by project, name, branch or agent and restore archived workspaces. |
 | Rename a workspace; right-click menu (rename, reveal in Explorer, archive) | 🧪 | |
-| Unread marker when a background workspace finishes | 🧪 | |
+| Unread marker when a background workspace finishes | ✅ | |
 | OS notification when an agent finishes or fails | 🧪 | Only when the window is unfocused (configurable) |
 | Search for commands, workspaces, skills and transcript matches | 🧪 | Ctrl+Shift+P or F1 opens Search. Prefix the query with `?` for conversations. |
 | Ctrl+1–9 to jump to a workspace | ✅ | |
@@ -92,7 +92,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Safe launch from inside another Claude Code session (host environment scrubbed) | ✅ | |
 | Test-first goals: the agent writes a failing test, Orbit checks it failed, then the agent implements until it passes | 🧪 | "Test first" on a goal; test file patterns in Settings > Git |
 | **Pair mode**: a cheap model reads the agent's edits and leaves short warnings in the Code view margin and the chat | 🧪 | Open **+** in the composer |
-| **Approvals inbox** | 🧪 | Configure rules under Settings → Agents. When the CLI forwards a matching action, review it from Inbox or Mission control. |
+| **Approvals inbox** | ✅ | Configure rules under Settings → Agents. When the CLI forwards a matching action, review it from Inbox or Mission control. |
 | Limited access for Slack and automatic review comment tasks | 🧪 | Settings → Agents → Use normal access for automation can lift this limit. |
 | Remote workspaces on an SSH host or in a Docker container: chat, changes and Ship | 🧪 | Settings > Remote; Code view, terminal and preview stay local |
 
@@ -186,7 +186,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Feature | Status | Notes |
 |---|---|---|
 | **Review view** (Alt+6) | 🧪 | One queue for local workspaces with changes and GitHub pull requests waiting on you. |
-| Review a workspace's changes against its base (commits, uncommitted and new files), file by file with viewed marks | 🧪 | |
+| Review a workspace's changes against its base (commits, uncommitted and new files), file by file with viewed marks | ✅ | |
 | Comment on any line, a range (Shift-click) or a removed line, then send everything to the agent as one message | 🧪 | Shares drafts with the Code view's diff comments |
 | Mark reviewed: see when the agent changes a workspace again | 🧪 | |
 | Review GitHub PRs: open by link, `owner/repo#12` or `#12` | 🧪 | Uses your `gh` login |
@@ -209,7 +209,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Feature | Status | Notes |
 |---|---|---|
 | Protected settings | ✅ | Windows DPAPI protects selected integration tokens, pairing keys and MCP secrets. Protect transcripts and generated files separately. |
-| Database upgrades | 🧪 | Up to three snapshots are retained. See [local storage and deletion](docs/security.md). |
+| Database upgrades | ✅ | Up to three snapshots are retained. See [local storage and deletion](docs/security.md). |
 | Sign in to Claude Code or Codex: told before a Toolbox run starts, with a button that opens the CLI's own login | 🧪 | Also on a failed run or chat turn and in Settings. Orbit never sees your credentials. The window opens on Windows; elsewhere the command is shown. |
 | Diagnostics | 🧪 | Copy diagnostics from Settings. Review the output before sharing it. |
 | Report a problem | 🧪 | From Settings > About, the command palette or a screen that failed. Shows the whole report before you copy or save it; Orbit sends nothing. |

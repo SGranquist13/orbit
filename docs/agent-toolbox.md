@@ -86,7 +86,7 @@ The New run screen and the plan give a range, not a promise, rounded to two figu
 - **Low** is planning, one coding turn and one review from each reviewer.
 - **High** is every pass allowed, each after the first with a fix and a new review. With a targeted re-review about half the reviewers are assumed to run again.
 - On the plan screen, planning is already counted under **Used so far**, and the sizes of the files the plan names are added to **Still to come**.
-- Once a project has 3 finished runs, the range comes from the middle half of what their planning, coding and reviewer calls used with the same agent. Until then it is a rough guess from built-in figures: one real run for the coding turn; planning and reviewing have not yet been measured on a real run. Dismissed runs are forgotten.
+- Once a project has 3 finished runs, the range comes from the middle half of what their planning, coding and reviewer calls used with the same agent. Until then it is a rough guess from built-in figures: two real runs for the coding turn and one for planning and reviewing. Dismissed runs are forgotten.
 
 If the range reaches the token limit, Orbit says so and still lets you go ahead.
 
