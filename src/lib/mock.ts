@@ -1249,6 +1249,8 @@ export function installMockBackend() {
   const params = new URLSearchParams(location.search);
   // Development only. Fail a named command once so retry and rollback can be exercised locally.
   const failOnce = new Set(params.get("failOnce")?.split(","));
+  // Development only. ?signedOut=claude (or codex) shows the sign-in states; &noTerminal the copy fallback.
+  const signedOut = new Set((params.get("signedOut")?.split(",") ?? []) as ("claude" | "codex")[]);
   const firstRun = params.has("firstRun") || params.has("missing");
   if (firstRun) {
     repos.length = workspaces.length = summaries.length = archived.length = mockGoals.length = 0;
@@ -1303,6 +1305,15 @@ export function installMockBackend() {
             return [{ workspaceId: w.id, workspaceName: w.name, archived: archived.some(a => a.id === w.id), seq: row.seq, kind, snippet: `${text.slice(0,at)}[[${text.slice(at,at+needle.length)}]]${text.slice(at+needle.length)}`, ts: row.ts }];
           });
         }).slice(0,200);
+      }
+      if (cmd === "agent_sign_in_state") return signedOut.has((args as { agent: "claude" }).agent) ? "signedOut" : "signedIn";
+      if (cmd === "agent_sign_in") return { opened: !params.has("noTerminal"), command: (args as { agent: string }).agent === "codex" ? "codex login" : "claude auth login" };
+      if (cmd === "agent_sign_in_retry") return void signedOut.delete((args as { agent: "claude" }).agent);
+      if (signedOut.size && ["toolbox_plan", "toolbox_implement", "toolbox_resume"].includes(cmd)) throw `${signedOut.has("claude") ? "Claude Code" : "Codex"} is signed out. Sign in, then try again.`;
+      if (signedOut.size && cmd === "send_message") {
+        emitAgentEvent(id, { type: "userMessage", text: (args as { text: string }).text });
+        emitAgentEvent(id, { type: "turnCompleted", durationMs: null, costUsd: null, isError: true, error: "Failed to authenticate: OAuth session expired and could not be refreshed" });
+        return void setLaunchStatus(id, "error");
       }
       if (cmd.startsWith("toolbox_")) return mockToolbox.command(cmd, (args ?? {}) as Record<string, unknown>);
       // As the backend: a working run refuses anyone else's message.
@@ -2302,7 +2313,7 @@ Thanks to everyone who contributed.`;
     },
     { shouldMockEvents: true },
   );
-  if (params.has("toolbox")) mockToolbox.seed();
+  if (params.has("toolbox")) mockToolbox.seed(signedOut.values().next().value);
   let liveTurn = false;
   const simulate = async (force = false) => {
     if (liveTurn || LAUNCH) return;

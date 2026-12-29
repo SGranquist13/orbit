@@ -1,4 +1,6 @@
 import { actionFailure, afterSuccess, errorDetail, recoveryHint } from "../lib/actionErrors";
+import { isAuthFailure } from "../lib/signin";
+import { SignInNotice } from "./SignIn";
 import { usePrReview } from "../stores/prReview";
 import { usePreview } from "../stores/preview";
 import { useStacks } from "../stores/stacks";
@@ -535,6 +537,7 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
         {blocks.slice(start, end).map((b) => (
           <div key={b.key} data-event-seq={b.key}>
             <BlockView block={b} wsId={wsId} />
+            {b === latest && <ChatSignIn block={b} wsId={wsId} />}
             {rewound && b.key === String(rewound.seq) && (
               <div data-rewind-divider className="flex items-center gap-3 text-[11px] font-medium text-mute">
                 <span className="h-px flex-1 bg-line" />
@@ -579,6 +582,14 @@ function PairChip({ ws }: { ws: Workspace }) {
   const settings = useApp(s => s.settings);
   const on = settings?.pairWorkspaces[ws.id] ?? settings?.pairDefault ?? false;
   return <button data-pair-toggle aria-pressed={on} title="Toggle pair mode" onClick={() => void api.setPair(ws.id, !on).then(settings => useApp.setState({ settings })).catch(e => useApp.getState().setError(String(e)))} className={`inline-flex items-center gap-1.5 rounded-[4px] px-1.5 py-1 text-[12px] hover:bg-hover ${on ? "text-fg" : "text-mute"}`}><Eye className="size-3.5" />Pair{on && <span className="size-1.5 rounded-full bg-info" />}</button>;
+}
+
+/** Under the latest turn when it failed for want of a sign-in. A remote target signs in on its own. */
+function ChatSignIn({ block, wsId }: { block: Block; wsId: string }) {
+  const ws = useApp((s) => s.workspaces.find((w) => w.id === wsId));
+  const failed = block.kind === "turnEnd" && !!block.error && isAuthFailure(block.error);
+  if (!failed || !ws || ws.targetId || ws.model?.startsWith("local:")) return null;
+  return <div className="mt-2"><SignInNotice agent={ws.agent} /></div>;
 }
 
 const BlockView = memo(function BlockView({ block, wsId }: { block: Block; wsId: string }) {

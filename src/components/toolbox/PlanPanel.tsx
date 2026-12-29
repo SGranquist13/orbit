@@ -5,6 +5,8 @@ import { reportFailure, useToolbox } from "../../stores/toolbox";
 import { hasHidden, visible } from "../../lib/toolbox/visible";
 import { Trash2 } from "lucide-react";
 import { Button, IconButton, cn } from "../ui";
+import { signedOutAgent } from "../../lib/signin";
+import { SignInNotice } from "../SignIn";
 import { ActionButton, CopyButton, Field, Heading, Problem, input, saveText } from "./shared";
 
 function Items({ title, one, items, onChange }: { title: string; one: string; items: string[]; onChange: (items: string[]) => void }) {
@@ -70,6 +72,7 @@ export function PlanPanel({ run }: { run: ToolboxRun }) {
     if (useToolbox.getState().planEdits[run.id] === draft) setDraft(undefined);
   };
   const implement = () => void useToolbox.getState().act(run.id, "implement", () => toolboxApi.implement(run.id));
+  const signIn = signedOutAgent(error);
   const editing = waiting && !!draft;
 
   const tools = (
@@ -106,6 +109,7 @@ export function PlanPanel({ run }: { run: ToolboxRun }) {
       {tools}
       {body}
       {error && <Problem>{error}</Problem>}
+      {signIn && <SignInNotice agent={signIn} onRetry={implement} />}
       <div className="sticky bottom-0 -mx-3 -mb-3 flex flex-wrap items-center gap-2 rounded-b-md border-t border-line bg-panel px-3 py-2">
         {editing ? (
           <>

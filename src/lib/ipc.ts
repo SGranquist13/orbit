@@ -1025,6 +1025,12 @@ export const api = {
   remoteDevices: () => invoke<RemoteDevice[]>("remote_devices"),
   remoteRevoke: (id: string) => invoke<void>("remote_revoke", { id }),
   environmentInfo: (versionsOnly = false) => invoke<EnvironmentInfo>("environment_info", { versionsOnly }),
+  /** "unknown" (old CLI, API key, other provider) never blocks anything. */
+  agentSignInState: (agent: "claude" | "codex") => invoke<"signedIn" | "signedOut" | "unknown">("agent_sign_in_state", { agent }),
+  /** Opens the CLI's own login in a terminal; `opened` is false where the user has to run `command`. */
+  agentSignIn: (agent: "claude" | "codex") => invoke<{ opened: boolean; command: string }>("agent_sign_in", { agent }),
+  /** Forgets a remembered sign-in failure, since signing in can happen outside Orbit. */
+  agentSignInRetry: (agent: "claude" | "codex") => invoke<void>("agent_sign_in_retry", { agent }),
   listArchivedWorkspaces: () => invoke<Workspace[]>("list_archived_workspaces"),
   restoreWorkspace: (id: string) => invoke<Workspace>("restore_workspace", { id }),
   cleanupMergedWorktrees: (dryRun: boolean) => invoke<CleanupCandidate[]>("cleanup_merged_worktrees", { dryRun }),
@@ -1828,6 +1834,8 @@ export interface ToolboxRun {
   markdownDiffers: boolean
   /** A draft PR is being opened: the state stays as it was, but the run is at work. */
   shipping: boolean;
+  /** The agent to sign in to, when the run failed for want of it. */
+  signIn?: "claude" | "codex" | null;
 }
 export interface ToolboxResolution {
   toolbox: Toolbox;

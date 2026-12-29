@@ -1,4 +1,5 @@
 // Folds the flat normalized event stream into blocks the chat view renders.
+import { isAuthFailure } from "./signin";
 import type { AgentEvent, FileRef, ImageRef, StoredEvent } from "./ipc";
 
 export interface ToolCallView {
@@ -155,8 +156,8 @@ export function fold(events: StoredEvent[]): Block[] {
 
 /** Adds what to do next to an agent failure that doesn't say. */
 export function withNextStep(error: string): string {
-  const step = /authenticat|401 |invalid api key|not logged in|oauth/i.test(error)
-    ? "Sign in again in a terminal (run claude or codex), then send your message again."
+  const step = isAuthFailure(error)
+    ? "Sign in again, then send your message again."
     : /hit your (usage )?limit|usage limit|rate.?limit|\b429\b/i.test(error)
       ? "Send it again after the limit resets, or switch to the other agent."
       : error.startsWith("The agent exited (")

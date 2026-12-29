@@ -34,6 +34,7 @@ mod backlog;
 mod settings;
 mod editor;
 mod setup;
+mod signin;
 mod preview;
 mod simplify;
 mod review;
@@ -321,6 +322,9 @@ fn on_agent_event(app: &AppHandle, state: &AppState, ws_id: &str, ev: AgentEvent
     let memory_simplify = matches!(ev, AgentEvent::TurnCompleted { .. }) && simplify::active(ws_id);
     simplify::on_event(ws_id, &ev);
     if let AgentEvent::TurnCompleted { is_error, error, interrupted, .. } = &ev {
+        if let Some(ws) = updated.as_ref() {
+            signin::note_turn(&state.home, ws, *is_error, error.as_deref(), *interrupted);
+        }
         let memory_on = { let s = state.settings(); s.memory_enabled && s.memory_suggest != "off" && s.model_memory_suggest != "off" };
         let memory_routine = memory_on && state.db().running_run_for_workspace(ws_id).ok().flatten().is_some();
         if memory_on && !*is_error && !*interrupted && !memory_simplify && !memory_routine && !toolbox_turn {
@@ -2539,6 +2543,9 @@ pub fn run() {
             pr_comments::get_repo_auto_address,
             pr_comments::set_repo_auto_address,
             environment_info,
+            signin::agent_sign_in_state,
+            signin::agent_sign_in,
+            signin::agent_sign_in_retry,
             agent_models,
             list_archived_workspaces,
             restore_workspace,

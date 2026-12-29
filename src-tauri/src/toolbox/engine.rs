@@ -26,6 +26,8 @@ const PROMPT_TAIL_BYTES: usize = 6000;
 pub fn settle(app: &AppHandle, state: &AppState, claim: Claim, mut rec: Record) {
     rec.run.updated_at = crate::db::now();
     rec.refresh(false);
+    let failed = rec.run.state == RunState::Failed;
+    rec.run.sign_in = failed.then(|| crate::signin::blame(&state.home, &super::agents_of(&rec.internal.toolbox))).flatten();
     let saved = state.db().save_toolbox_run(&rec);
     if let Err(e) = saved {
         eprintln!("could not save toolbox run {}: {e:#}", rec.run.id);

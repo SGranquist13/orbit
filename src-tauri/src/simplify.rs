@@ -539,8 +539,7 @@ pub(crate) fn claude_failure(stdout: &str, stderr: &str) -> String {
     let reason = [said.as_deref().unwrap_or(""), stderr, raw].into_iter().map(str::trim).find(|s| !s.is_empty());
     let Some(reason) = reason else { return "Claude stopped without giving a reason.".into() };
     let reason: String = reason.chars().take(400).collect();
-    let lower = reason.to_lowercase();
-    let signed_out = ["authenticate", "oauth", "not logged in", "/login", "invalid api key"].iter().any(|k| lower.contains(k));
+    let signed_out = crate::signin::is_auth_failure(&reason);
     let end = if reason.ends_with(['.', '!', '?']) { "" } else { "." };
     format!("{reason}{end}{}", if signed_out { " Sign in again: run claude in a terminal." } else { "" })
 }

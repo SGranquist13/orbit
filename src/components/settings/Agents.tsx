@@ -1,10 +1,14 @@
 import { LoaderCircle, Lock, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import type { EnvironmentInfo } from "../../lib/ipc";
 import { Button } from "../ui";
 import { Cards, Dot, Row, Select, SubHeading, TagInput, TextInput, Toggle, save, useSettings } from "./controls";
 import { Approvals } from "./Approvals";
 import { useEnvironment } from "./env";
 import { useApp } from "../../stores/app";
+import { api } from "../../lib/ipc";
+import type { AgentName } from "../../lib/signin";
+import { SignInNotice } from "../SignIn";
 
 type Tone = "ok" | "warn" | "bad";
 
@@ -26,10 +30,16 @@ export function codexTone(i: EnvironmentInfo["codex"]): Tone {
   return !i.path ? "bad" : i.loggedIn ? "ok" : "warn";
 }
 
+const AGENTS: AgentName[] = ["claude", "codex"];
+
 export function Agents() {
   const s = useSettings();
   const modelsLoading = useApp((s) => s.modelsLoading);
   const { info, loading, error, refresh } = useEnvironment();
+  const [signIn, setSignIn] = useState<Partial<Record<AgentName, "signedIn" | "signedOut" | "unknown">>>({});
+  const check = useCallback((agent: AgentName) => api.agentSignInState(agent).then((state) => setSignIn((all) => ({ ...all, [agent]: state })), () => {}), []);
+  // Again with each re-check of the tools.
+  useEffect(() => { if (info) AGENTS.forEach((agent) => void check(agent)); }, [info, check]);
   if (!s) return null;
   return (
     <>
@@ -173,8 +183,8 @@ export function Agents() {
           <>
             <ToolRow
               name="Claude Code"
-              tone={claudeTone(info.claude)}
-              status={info.claude.ok ? `v${info.claude.version ?? "?"}` : info.claude.path ? "Found, but did not run" : info.claude.error ? "Not verified" : "Not found on PATH"}
+              tone={info.claude.ok && signIn.claude === "signedOut" ? "warn" : claudeTone(info.claude)}
+              status={info.claude.ok ? `v${info.claude.version ?? "?"}${signIn.claude === "signedOut" ? ", not signed in" : signIn.claude === "signedIn" ? ", signed in" : ""}` : info.claude.path ? "Found, but did not run" : info.claude.error ? "Not verified" : "Not found on PATH"}
               detail={info.claude.path ?? info.claude.error}
             />
             <ToolRow
@@ -183,6 +193,7 @@ export function Agents() {
               status={!info.codex.path ? (info.codex.error ? "Not verified" : "Not found on PATH") : `${info.codex.version ? `v${info.codex.version}` : "Installed"}, ${info.codex.loggedIn ? "signed in" : "not signed in"}`}
               detail={info.codex.path ?? info.codex.error}
             />
+            {AGENTS.filter((agent) => signIn[agent] === "signedOut").map((agent) => <div key={agent} className="border-b border-line py-2"><SignInNotice agent={agent} onRetry={() => check(agent)} /></div>)}
             <ToolRow name="git" tone={info.git.version ? "ok" : "bad"} status={info.git.version ? `v${info.git.version}` : "Not found on PATH"} detail={info.git.path} />
           </>
         )}

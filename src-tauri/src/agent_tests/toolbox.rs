@@ -76,6 +76,26 @@ async fn a_toolbox_command_never_becomes_a_message_or_waits_to_be_one() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_signed_out_agent_is_refused_before_anything_is_made() {
+    use crate::agent::AgentKind;
+    use crate::signin::{self, SignIn};
+    let Some(b) = bench(|_| {}) else { return };
+    let home = b.rig.state.home.clone();
+    let plan = || toolbox::toolbox_plan(b.rig.handle(), b.rig.state_of(), "r".into(), "x".into(), Some(b.toolbox.id.clone()), None);
+    signin::fake_status(&home, AgentKind::Codex, SignIn::SignedOut);
+    refused(plan().await, "Codex is signed out");
+    // Signed in by its own account, but the last call failed for want of a sign-in.
+    signin::fake_status(&home, AgentKind::Codex, SignIn::SignedIn);
+    signin::note(&home, AgentKind::Codex, Err("401 Unauthorized"));
+    refused(plan().await, "Codex is signed out");
+    assert!(!home.join("worktrees").exists() && b.prompts().is_empty());
+    // "I've signed in, try again".
+    signin::forget(&home, AgentKind::Codex);
+    b.rules(json!([plan_reply()]));
+    assert_eq!(b.plan("x").await.state, RunState::AwaitingApproval);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn untrusted_projects_and_missing_access_choice_are_refused() {
     let rig = Rig::new(false);
     config_in(&rig, "name: Theirs\n");

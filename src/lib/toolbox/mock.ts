@@ -314,7 +314,7 @@ export function createToolboxMock(host: ToolboxMockHost) {
     });
   }
 
-  function seed() {
+  function seed(signedOut?: "claude" | "codex") {
     const atlas: Repo = { id: "r-atlas", name: "atlas", path: "C:/code/atlas", baseBranch: "main", trusted: true };
     const legacy: Repo = { id: "r-legacy", name: "legacy-billing", path: "C:/code/legacy-billing", baseBranch: "main", trusted: false };
     const broken: Repo = { id: "r-broken", name: "scratch", path: "C:/code/scratch", baseBranch: "main", trusted: true };
@@ -347,6 +347,7 @@ export function createToolboxMock(host: ToolboxMockHost) {
     for (const [state, task, patch] of rows) {
       const run = create("r1", task, toolbox, "binding", state);
       Object.assign(run, patch, { state });
+      if (signedOut && state === "failed") Object.assign(run, { signIn: signedOut, reason: "Failed to authenticate: OAuth session expired and could not be refreshed. Resume to try that stage again." });
       publish(run);
       output(run.id, "Planning (read-only)...");
       if (run.tests) for (const line of [`$ ${run.tests.command}`, ...run.tests.tail.split("\n")]) output(run.id, line);

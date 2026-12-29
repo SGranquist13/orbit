@@ -165,6 +165,10 @@ async fn run(home: &std::path::Path, backend: &Backend, system: &str, prompt: &s
         }
     }
     .and_then(|v| check_required(v, schema));
+    if matches!(backend, Backend::Claude { .. }) {
+        let error = result.as_ref().err().map(|e| format!("{e:#}"));
+        crate::signin::note(home, agent::AgentKind::Claude, error.as_deref().map_or(Ok(()), Err));
+    }
     match &result {
         Ok(_) => {
             errors().remove(backend.name());

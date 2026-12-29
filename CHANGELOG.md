@@ -22,6 +22,7 @@ Track active agents in Mission control, start tasks from New chat and decide wha
 - Releases carry a build attestation from GitHub, so anyone can check that an installer was built from this source. They can also be signed for Windows once a signing account is set up.
 - Stop now waits until the programs an agent started are really gone, so a cleanup right after it cannot meet a locked file.
 - Toolbox planning and reviews no longer load your other MCP servers and skills, which they never used.
+- A signed-out Claude Code or Codex is now caught before an Agent Toolbox run starts, with a Sign in button there, on a failed run or chat turn and in Settings. Remote targets still sign in on their own.
 - Fixed: when Claude could not run, for example because its sign-in had expired, Agent Toolbox, Review and Simplify gave no reason. They now say why and what to do.
 - A guide to Agent Toolbox with an example configuration, in `docs/agent-toolbox.md`.
 - You can remove a project from Orbit: right-click it in the sidebar, or use Settings. The repository and its branches stay.

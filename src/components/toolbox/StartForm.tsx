@@ -1,15 +1,17 @@
 // Start a run: the project, the task and the toolbox, with what it could cost before anything starts.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toolboxApi, type ToolboxResolution } from "../../lib/ipc";
+import { api, toolboxApi, type ToolboxResolution } from "../../lib/ipc";
 import { errorDetail } from "../../lib/actionErrors";
 import { copyOf } from "../../lib/toolbox/draft";
 import { optionsOf, toOptions, withOptions } from "../../lib/toolbox/options";
 import { sourceLabel, worstCase } from "../../lib/toolbox/view";
+import { agentTitle, signedOutAgent, toolboxAgents, type AgentName } from "../../lib/signin";
 import { UNTRUSTED_NOTE } from "../../lib/trust";
 import { useApp } from "../../stores/app";
 import { useToolbox } from "../../stores/toolbox";
 import { askToTrust } from "../ProjectTrust";
 import { pickRepo } from "../Sidebar";
+import { SignInNotice } from "../SignIn";
 import { Button, Skeleton, cn } from "../ui";
 import { ApproveDialog } from "./ApproveDialog";
 import { RunOptions } from "./RunOptions";
@@ -53,6 +55,22 @@ export function StartForm() {
   useEffect(() => void resolve(), [resolve]);
   useEffect(() => setApproving(false), [repo?.id, toolboxId]);
   useEffect(() => void useToolbox.getState().loadToolboxes(), []);
+  // Said before Plan is pressed; the backend is what refuses.
+  const [signedOut, setSignedOut] = useState<AgentName | null>(null);
+  const [checked, setChecked] = useState(0);
+  const agents = found && !found.problem ? toolboxAgents(found.toolbox).join() : "";
+  useEffect(() => {
+    let stale = false;
+    setSignedOut(null);
+    for (const agent of agents ? (agents.split(",") as AgentName[]) : []) {
+      void api.agentSignInState(agent).then((state) => { if (!stale && state === "signedOut") setSignedOut(agent); }, () => {});
+    }
+    return () => { stale = true; };
+  }, [agents, checked, planError]);
+  const signIn = signedOutAgent(planError) ?? signedOut;
+  // A refusal comes from the button at the bottom of a long form, so bring the way out into view.
+  const notice = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (signedOutAgent(planError)) notice.current?.scrollIntoView({ block: "nearest" }); }, [planError]);
 
   if (!repos.length) {
     return (
@@ -81,6 +99,14 @@ export function StartForm() {
     void useToolbox.getState().startPlan(repo!.id, task, toolboxId || null, changed ? chosen!.options : null).catch(() => void resolve());
   };
 
+  const signedIn = () => {
+    setChecked((n) => n + 1);
+    if (planError) {
+      useToolbox.setState({ planError: "" });
+      start();
+    }
+  };
+
   // Keeps these choices for later runs, as a toolbox of the user's own.
   const keep = () => void saving.run("save", async () => {
     const saved = await toolboxApi.save(copyOf(effective!, `${usable!.name} (${repo!.name})`));
@@ -95,6 +121,11 @@ export function StartForm() {
           <h2 className="text-[15px] font-semibold">New run</h2>
           <p className="text-[13px] text-mute">Orbit plans first and waits for your approval. Then it writes, tests and reviews in a workspace of its own.</p>
         </div>
+        {signIn && (
+          <div ref={notice}>
+            <SignInNotice key={signIn} agent={signIn} message={signedOutAgent(planError) ? planError : `${agentTitle[signIn]} is signed out.`} onRetry={signedIn} />
+          </div>
+        )}
         <Field label="Project">
           <select className={input} value={repo?.id ?? ""} onChange={(e) => set({ repoId: e.target.value, toolboxId: "", options: null })}>
             {repos.map((r) => <option key={r.id} value={r.id}>{r.name}{r.trusted ? "" : " (not trusted)"}</option>)}
@@ -147,7 +178,7 @@ export function StartForm() {
             )}
           </>
         )}
-        {planError && <Problem>{planError}</Problem>}
+        {planError && !signedOutAgent(planError) && <Problem>{planError}</Problem>}
         <div className="sticky bottom-0 -mx-4 flex items-center gap-3 border-t border-line bg-bg px-4 py-3">
           <ActionButton type="submit" variant={approval ? "outline" : "primary"} busy={planning} busyLabel="Creating the workspace…" disabled={!canPlan || planning}>Plan</ActionButton>
           <span className="text-[12px] text-mute">Ctrl+Enter</span>

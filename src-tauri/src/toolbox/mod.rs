@@ -15,7 +15,8 @@ pub mod runs;
 mod store;
 pub(crate) use exec::Masker;
 
-use crate::agent::AgentEvent;
+use crate::agent::{AgentEvent, AgentKind};
+use crate::signin::{self, SignIn};
 use crate::{err, relock, AppHandle, AppState, CmdResult, Command};
 use config::{HandoffAction, Source, Toolbox};
 use runs::{Cancel, Internal, Plan, Record, RunState, ToolboxRun};
@@ -243,6 +244,29 @@ pub async fn toolbox_save_text(app: AppHandle, name: String, text: String) -> Cm
 
 // ---- runs ----
 
+/// Every agent a run of `toolbox` calls on this computer's sign-in: planner, implementer and reviewers.
+fn agents_of(toolbox: &Toolbox) -> Vec<AgentKind> {
+    let stages = [&toolbox.planner, &toolbox.implementer].map(|s| (s.agent, s.model.as_deref()));
+    let lanes = toolbox.lanes.iter().filter(|l| l.enabled).map(|l| (l.agent.unwrap_or(toolbox.planner.agent), l.model.as_deref()));
+    let mut agents = vec![];
+    for (kind, model) in stages.into_iter().chain(lanes) {
+        if model.and_then(crate::agent::local_model).is_none() && !agents.contains(&kind) {
+            agents.push(kind);
+        }
+    }
+    agents
+}
+
+/// Refuses before anything is made or started when an agent the run needs is definitely signed out.
+async fn signed_in(state: &AppState, toolbox: &Toolbox) -> Result<(), String> {
+    for kind in agents_of(toolbox) {
+        if signin::status(&state.home, kind).await == SignIn::SignedOut {
+            return Err(signin::signed_out_message(kind));
+        }
+    }
+    Ok(())
+}
+
 /// Creates the run's workspace and starts the read-only planner. Returns at once.
 #[tauri::command]
 pub async fn toolbox_plan(app: AppHandle, state: State<'_, AppState>, repo_id: String, task: String, toolbox_id: Option<String>, options: Option<config::RunOptions>) -> CmdResult<ToolboxRun> {
@@ -266,6 +290,7 @@ pub async fn toolbox_plan(app: AppHandle, state: State<'_, AppState>, repo_id: S
     if !problems.is_empty() {
         return Err(problems.join("\n"));
     }
+    signed_in(&state, &found.toolbox).await?;
     let ws = engine::create_workspace(&app, &state, &repo, &found.toolbox, &task).await?;
     let ts = crate::db::now();
     let t = found.toolbox;
@@ -297,6 +322,7 @@ pub async fn toolbox_plan(app: AppHandle, state: State<'_, AppState>, repo_id: S
         can_resume: false,
         markdown_differs: false,
         shipping: false,
+        sign_in: None,
         created_at: ts,
         updated_at: ts,
     };
@@ -409,6 +435,7 @@ pub async fn toolbox_implement(app: AppHandle, state: State<'_, AppState>, run_i
         commands_still_approved(&state, &rec.run.repo_id, &rec.internal.toolbox)?;
     }
     idle_workspace(&state, &rec)?;
+    signed_in(&state, &rec.internal.toolbox).await?;
     start(app, state, claim, &mut rec);
     Ok(())
 }
@@ -440,6 +467,10 @@ pub async fn toolbox_resume(app: AppHandle, state: State<'_, AppState>, run_id: 
         return Err("This run cannot be resumed. Plan the task again.".into());
     }
     idle_workspace(&state, &rec)?;
+    // Going back to the plan's approval calls no agent.
+    if rec.run.plan.is_none() || rec.run.resume_from != Some(RunState::AwaitingApproval) {
+        signed_in(&state, &rec.internal.toolbox).await?;
+    }
     if rec.run.plan.is_none() {
         rec.run.state = RunState::Planning;
         (rec.run.resume_from, rec.run.reason) = (None, None);

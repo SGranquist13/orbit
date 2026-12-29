@@ -171,6 +171,9 @@ pub struct ToolboxRun {
     /// A draft PR is being opened: the state stays as it was, but the run is at work.
     #[serde(default)]
     pub shipping: bool,
+    /// The agent to sign in to, when the run failed for want of it.
+    #[serde(default)]
+    pub sign_in: Option<crate::agent::AgentKind>,
     pub created_at: i64,
     pub updated_at: i64,
 }
