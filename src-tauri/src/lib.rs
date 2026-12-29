@@ -1733,6 +1733,8 @@ async fn compact_session(app: AppHandle, state: State<'_, AppState>, id: String)
     }
     state.db().require_trusted_repo(&ws.repo_id, "compacting the session").map_err(err)?;
     toolbox::admit(&id).map_err(err)?;
+    // Its turn would end a Simplify step early.
+    simplify::admit(&id, None).map_err(err)?;
     on_agent_event(&app, &state, &id, AgentEvent::UserMessage { text: "/compact".into(), skill: None, images: vec![], files: vec![], origin: None });
     let handle = ensure_session(&app, &state, &ws, false, false).map_err(err)?;
     if !handle.send(Command::Compact) {

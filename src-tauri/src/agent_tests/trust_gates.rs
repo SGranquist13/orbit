@@ -219,5 +219,8 @@ async fn nothing_else_sends_while_simplify_applies() {
     crate::simplify::set_phase_for_test(&rig.handle(), &rig.ws, crate::simplify::Phase::Applying);
     let refused = crate::send(&rig.handle(), &rig.state, &rig.ws, "hi".into(), None, "hi".into()).unwrap_err();
     assert_eq!(refused.to_string(), crate::simplify::BUSY);
+    rig.state.db().set_agent_session(&rig.ws, "thread-old").unwrap();
+    let compact = crate::compact_session(rig.handle(), rig.state_of(), rig.ws.clone()).await;
+    assert_eq!(compact.unwrap_err(), crate::simplify::BUSY);
     rig.assert_nothing_ran();
 }
