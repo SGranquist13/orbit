@@ -614,6 +614,7 @@ pub async fn pr_review_submit(
     comments: Vec<NewPrComment>,
 ) -> CmdResult<()> {
     blocking(move || {
+        ensure!(valid_repo(&repo), "Not a repository name");
         let head = gh(&["api", &format!("repos/{repo}/pulls/{number}"), "--jq", ".head.sha"])?;
         ensure!(
             head == commit_id,
@@ -629,6 +630,7 @@ pub async fn pr_review_submit(
 #[tauri::command]
 pub async fn pr_review_comment(repo: String, number: u64, commit_id: String, comment: NewPrComment) -> CmdResult<()> {
     blocking(move || {
+        ensure!(valid_repo(&repo), "Not a repository name");
         let mut payload = comment_payload(&comment)?;
         payload["commit_id"] = json!(commit_id);
         post(&format!("repos/{repo}/pulls/{number}/comments"), payload)
@@ -638,6 +640,7 @@ pub async fn pr_review_comment(repo: String, number: u64, commit_id: String, com
 #[tauri::command]
 pub async fn pr_review_reply(repo: String, number: u64, comment_id: u64, body: String) -> CmdResult<()> {
     blocking(move || {
+        ensure!(valid_repo(&repo), "Not a repository name");
         post(
             &format!("repos/{repo}/pulls/{number}/comments/{comment_id}/replies"),
             json!({"body":body}),
@@ -647,7 +650,11 @@ pub async fn pr_review_reply(repo: String, number: u64, comment_id: u64, body: S
 }
 #[tauri::command]
 pub async fn pr_review_issue_comment(repo: String, number: u64, body: String) -> CmdResult<()> {
-    blocking(move || post(&format!("repos/{repo}/issues/{number}/comments"), json!({"body":body}))).await
+    blocking(move || {
+        ensure!(valid_repo(&repo), "Not a repository name");
+        post(&format!("repos/{repo}/issues/{number}/comments"), json!({"body":body}))
+    })
+    .await
 }
 #[tauri::command]
 pub async fn pr_review_resolve(thread_id: String, resolved: bool) -> CmdResult<()> {
@@ -714,6 +721,7 @@ static FILE_CACHE: LazyLock<Mutex<FileCache>> = LazyLock::new(|| Mutex::new(File
 #[tauri::command]
 pub async fn pr_review_file(repo: String, sha: String, path: String) -> CmdResult<Option<String>> {
     blocking(move || {
+        ensure!(valid_repo(&repo), "Not a repository name");
         let key = (repo.clone(), sha.clone(), path.clone());
         let cached = FILE_CACHE
             .lock()
@@ -1001,6 +1009,24 @@ pub async fn pr_review_discard_pending(review_id: String) -> CmdResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A name with more in it than owner/name would pick a different GitHub API address.
+    #[tokio::test]
+    async fn commands_that_build_an_api_address_take_only_a_repository_name() {
+        for repo in ["o/r/issues?x=", "../../user", "o", "o/r#"] {
+            let r = || repo.to_string();
+            let comment = || NewPrComment { path: "a".into(), line: 1, side: "RIGHT".into(), start_line: None, body: "b".into() };
+            for result in [
+                pr_review_submit(r(), 1, "a".into(), "COMMENT".into(), "b".into(), vec![]).await,
+                pr_review_comment(r(), 1, "a".into(), comment()).await,
+                pr_review_reply(r(), 1, 1, "b".into()).await,
+                pr_review_issue_comment(r(), 1, "b".into()).await,
+                pr_review_file(r(), "a".into(), "a".into()).await.map(|_| ()),
+            ] {
+                assert_eq!(result.unwrap_err(), "Not a repository name", "{repo}");
+            }
+        }
+    }
 
     /// Live: real GraphQL/REST calls through gh against a recent merged PR in cli/cli (needs `gh auth login`).
     #[test]
