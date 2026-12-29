@@ -37,6 +37,9 @@ export function ReviewSettings() {
       <Row label="Wrap long lines" field="reviewWrapLines">
         <Toggle label="Wrap long lines" checked={s.reviewWrapLines} onChange={(v) => void save({ reviewWrapLines: v })} />
       </Row>
+      <Row label="Hide whitespace changes" field="reviewHideWhitespace" description="W in the Review view switches it for the current session">
+        <Toggle label="Hide whitespace changes" checked={s.reviewHideWhitespace} onChange={(v) => void save({ reviewHideWhitespace: v })} />
+      </Row>
       <Row label="Mark viewed on next file" field="reviewMarkViewedOnNext" description="Moving to the next file with ] marks the one you leave as viewed">
         <Toggle label="Mark viewed on next file" checked={s.reviewMarkViewedOnNext} onChange={(v) => void save({ reviewMarkViewedOnNext: v })} />
       </Row>
