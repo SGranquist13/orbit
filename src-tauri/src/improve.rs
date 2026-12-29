@@ -34,8 +34,9 @@ pub async fn improve_prompt(state: State<'_, AppState>, repo_id: String, text: S
     }
 }
 
+/// Async so reading a large history does not stall the window.
 #[tauri::command]
-pub fn recent_prompts(state: State<AppState>, repo_id: String) -> CmdResult<Vec<String>> {
+pub async fn recent_prompts(state: State<'_, AppState>, repo_id: String) -> CmdResult<Vec<String>> {
     state.db().recent_prompts(&repo_id, 100).map_err(err)
 }
 

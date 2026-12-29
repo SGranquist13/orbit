@@ -5,6 +5,9 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Serialize;
 use std::path::Path;
 
+/// How far back `recent_prompts` looks, counted in events across all chats.
+const PROMPT_SCAN_EVENTS: i64 = 50_000;
+
 pub struct Db {
     pub(crate) conn: Connection,
     pub(crate) transcript_fts: bool,
@@ -1694,11 +1697,17 @@ impl Db {
 
     /// What the user typed themselves in this project's chats, newest first, without repeats.
     pub fn recent_prompts(&self, repo_id: &str, limit: usize) -> anyhow::Result<Vec<String>> {
+        self.recent_prompts_within(repo_id, limit, PROMPT_SCAN_EVENTS)
+    }
+
+    /// Only the newest `window` events are read, so a large history stays quick.
+    fn recent_prompts_within(&self, repo_id: &str, limit: usize, window: i64) -> anyhow::Result<Vec<String>> {
         let mut stmt = self.conn.prepare(
             "SELECT e.payload FROM events e JOIN workspaces w ON w.id = e.workspace_id \
-             WHERE w.repo_id = ?1 AND e.rewound = 0 AND e.payload LIKE '{\"type\":\"userMessage\"%' ORDER BY e.seq DESC LIMIT 1000",
+             WHERE e.seq > (SELECT IFNULL(MAX(seq), 0) FROM events) - ?2 \
+             AND w.repo_id = ?1 AND e.rewound = 0 AND e.payload LIKE '{\"type\":\"userMessage\"%' ORDER BY e.seq DESC LIMIT 1000",
         )?;
-        let mut rows = stmt.query([repo_id])?;
+        let mut rows = stmt.query(rusqlite::params![repo_id, window])?;
         let mut out: Vec<String> = Vec::new();
         while let Some(row) = rows.next()? {
             let payload: String = row.get(0)?;
@@ -2084,6 +2093,8 @@ mod tests {
         said("w-other", "elsewhere", None, None);
         assert_eq!(db.recent_prompts("r", 10).unwrap(), ["first", "second"]);
         assert_eq!(db.recent_prompts("r", 1).unwrap(), ["first"]);
+        // Messages older than the scanned window are left out.
+        assert!(db.recent_prompts_within("r", 10, 0).unwrap().is_empty());
     }
 
     #[test]
