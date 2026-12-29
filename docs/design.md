@@ -137,7 +137,7 @@ Use a regular matrix of small dots in place of illustrations, kept quiet. Use co
 
 ## Inbox
 
-The title says how many things need you. Each is one card with a plain sentence and one or two actions; reply, snooze and dismiss appear on hover, focus or in the menu. Finished work follows as quiet rows, and older work is behind Show finished work.
+The title says how many things need you. Each is one card with a plain sentence and one or two actions; reply, snooze and dismiss are under More. Finished work follows as quiet rows, and older work is behind Show finished work.
 
 ## Every other view
 

@@ -376,12 +376,15 @@ input:focus-visible {
 }
 textarea[data-composer-input]:focus-visible { outline: none !important; }
 .orbit-dialog { padding: 12px; grid-template-rows: minmax(0,1fr); }
+/* In a layer, so a dialog's own width and corners win over these limits. */
+@layer components {
 .orbit-dialog > :is(div,section,[cmdk-root]), .orbit-popover {
   max-width: min(96vw, calc(100vw - 24px));
   max-height: calc(100dvh - 24px);
   overflow: auto;
   overscroll-behavior: contain;
-  border-radius: 6px;
+  border-radius: 16px;
+}
 }
 .orbit-dialog[data-testid="new-workspace"] > div { overflow: hidden; }
 .orbit-popover { background: var(--raised); box-shadow: var(--pop-shadow); }
