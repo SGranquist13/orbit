@@ -9,6 +9,8 @@ describe("sign in", () => {
     expect(isAuthFailure("unexpected status 401 Unauthorized")).toBe(true);
     expect(isAuthFailure("error in src/auth/login.ts")).toBe(false);
     expect(isAuthFailure("Overloaded")).toBe(false);
+    expect(isAuthFailure("MCP server github requires OAuth")).toBe(false);
+    expect(isAuthFailure("could not authenticate with proxy")).toBe(false);
   });
 
   test("reads the agent out of a refusal", () => {

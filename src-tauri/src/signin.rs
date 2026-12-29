@@ -42,8 +42,11 @@ pub fn signed_out_message(kind: AgentKind) -> String {
 /// Does an agent's failure mean it needs signing in? The one classifier for chat turns, Toolbox calls
 /// and background calls. `lib/signin.ts` has the same words.
 pub fn is_auth_failure(text: &str) -> bool {
-    const WORDS: [&str; 8] =
-        ["authenticate", "oauth", "not logged in", "run /login", "invalid api key", "401 unauthorized", "codex login", "authentication_error"];
+    // The CLIs' own phrases: a bare "oauth" or "authenticate" also turns up in MCP and proxy errors.
+    const WORDS: [&str; 9] = [
+        "failed to authenticate", "oauth session expired", "oauth token", "not logged in", "run /login", "invalid api key", "codex login",
+        "authentication_error", "401 unauthorized",
+    ];
     let text = text.to_lowercase();
     WORDS.iter().any(|w| text.contains(w))
 }
@@ -113,11 +116,30 @@ fn other_provider(kind: AgentKind) -> bool {
     }
 }
 
+/// Codex's own config names another provider, or gives one a key of its own from the environment.
 fn custom_codex_provider(config: &str) -> bool {
-    config.lines().any(|line| {
+    let mut providers = false;
+    config.lines().map(str::trim).any(|line| {
+        if let Some(table) = line.strip_prefix('[') {
+            providers = table.starts_with("model_providers");
+            return false;
+        }
         let Some((key, value)) = line.split_once('=') else { return false };
-        key.trim() == "model_provider" && !value.trim().trim_start_matches(['"', '\'']).starts_with("openai")
+        let key = key.trim();
+        let dotted = key.starts_with("model_providers.");
+        (key == "model_provider" && toml_value(value) != "openai")
+            || (dotted && key.ends_with(".env_key"))
+            || ((providers || dotted) && (key == "env_key" || toml_value(value).starts_with('{') && value.contains("env_key")))
     })
+}
+
+/// A value without its quotes or trailing comment.
+fn toml_value(value: &str) -> &str {
+    let value = value.trim();
+    match value.chars().next() {
+        Some(quote @ ('"' | '\'')) => value[1..].split(quote).next().unwrap_or_default(),
+        _ => value.split('#').next().unwrap_or_default().trim(),
+    }
 }
 
 /// `claude auth status` prints JSON, and exits 1 when signed out.
@@ -229,7 +251,8 @@ fn login(kind: AgentKind) -> (&'static str, &'static str, &'static str) {
 }
 
 /// The raw arguments for a `cmd` that opens a new console, waits for the login in it and passes on
-/// whether it worked. `file` is the CLI's file name only and runs from its own folder, so no path,
+/// whether it worked. The pause after a good login names Windows' own `timeout` (Git's may be first on
+/// PATH) and its exit code is not used. `file` is the CLI's file name only and runs from its own folder, so no path,
 /// spaces or otherwise, is ever read by `cmd`. A failed login keeps the window open to be read.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn windows_login_args(file: &str, kind: AgentKind) -> Option<String> {
@@ -238,7 +261,7 @@ pub fn windows_login_args(file: &str, kind: AgentKind) -> Option<String> {
     }
     let args = login(kind).1;
     Some(format!(
-        "/D /C start \"Orbit sign in\" /WAIT \"%ComSpec%\" /D /S /C \".\\{file} {args} && (echo Signed in. && timeout /t 5) || (pause & exit 1)\""
+        "/D /C start \"Orbit sign in\" /WAIT \"%ComSpec%\" /D /S /C \".\\{file} {args} && (echo Signed in. & %SystemRoot%\\System32\\timeout.exe /t 5 & exit 0) || (pause & exit 1)\""
     ))
 }
 
@@ -314,7 +337,10 @@ mod tests {
         ] {
             assert!(is_auth_failure(text), "{text}");
         }
-        for text in ["Overloaded", "usage limit reached", "error in src/auth/login.ts", ""] {
+        for text in [
+            "Overloaded", "usage limit reached", "error in src/auth/login.ts", "", "MCP server github requires OAuth",
+            "could not authenticate with proxy",
+        ] {
             assert!(!is_auth_failure(text), "{text}");
         }
     }
@@ -341,6 +367,18 @@ mod tests {
         assert_eq!(parse_codex_status(true, ""), SignIn::Unknown);
         assert!(custom_codex_provider("model = \"x\"\nmodel_provider = \"ollama\"\n"));
         assert!(!custom_codex_provider("model_provider = \"openai\"\nmodel_providers = 1\n"));
+        for openai in [
+            "model_provider = 'openai' # the default", "model_provider=openai#x", "# model_provider = \"ollama\"",
+            "[model_providers.x]\nbase_url = \"http://x\"", "[mcp_servers.a]\nenv_key = \"K\"",
+        ] {
+            assert!(!custom_codex_provider(openai), "{openai}");
+        }
+        for other in [
+            "model_provider = \"openai-compatible\"", "model_provider = \"openai_azure\" # openai", "[model_providers.openai]\nenv_key = \"K\"",
+            "model_providers.x.env_key = \"K\"", "[model_providers]\nx = { env_key = \"K\" }",
+        ] {
+            assert!(custom_codex_provider(other), "{other}");
+        }
     }
 
     #[tokio::test]
@@ -363,6 +401,8 @@ mod tests {
         let args = windows_login_args("claude.cmd", AgentKind::Claude).unwrap();
         assert!(args.starts_with("/D /C start \"Orbit sign in\" /WAIT \"%ComSpec%\" /D /S /C \".\\claude.cmd auth login && "), "{args}");
         assert!(args.ends_with("|| (pause & exit 1)\""), "{args}");
+        // Never a bare `timeout`, and a good login exits 0 whatever the pause did.
+        assert!(args.contains("& %SystemRoot%\\System32\\timeout.exe /t 5 & exit 0)") && !args.contains("&& timeout"), "{args}");
         assert!(windows_login_args("codex.exe", AgentKind::Codex).unwrap().contains(".\\codex.exe login &&"));
         for bad in ["", "a b.exe", "x&calc.exe", "..\\x.exe", "%x%.cmd"] {
             assert_eq!(windows_login_args(bad, AgentKind::Claude), None, "{bad}");

@@ -114,12 +114,6 @@ pub fn toolbox_ended(home: &Path, ends: RunState, stage: RunState) {
     note(home, label);
 }
 
-/// The words an expired or missing sign-in comes with. The error itself is never written.
-fn wants_sign_in(error: &str) -> bool {
-    let error = error.to_ascii_lowercase();
-    ["not logged in", "codex login", "/login", "failed to authenticate", "invalid api key", "oauth"].iter().any(|w| error.contains(w))
-}
-
 pub fn record(home: &Path, event: &AgentEvent) {
     let label = match event {
         AgentEvent::UserMessage { .. } => "turn started",
@@ -127,7 +121,8 @@ pub fn record(home: &Path, event: &AgentEvent) {
             interrupted: true, ..
         } => "turn stopped",
         AgentEvent::TurnCompleted { is_error: true, error, .. } => {
-            if error.as_deref().is_some_and(wants_sign_in) {
+            // The error itself is never written.
+            if error.as_deref().is_some_and(crate::signin::is_auth_failure) {
                 note(home, "sign-in needed");
             }
             "turn failed"
@@ -232,4 +227,9 @@ fn only_static_labels_are_written_and_shown() {
         assert!(shown.contains(label), "{shown}");
     }
     assert!(!shown.contains("private") && !shown.contains("example.com") && !shown.contains("secret"), "{shown}");
+
+    // The same rule as the chat's: an MCP server wanting OAuth is not the agent being signed out.
+    let other = tempfile::tempdir().unwrap();
+    record(other.path(), &AgentEvent::TurnCompleted { is_error: true, error: Some("MCP server github requires OAuth".into()), duration_ms: None, cost_usd: None, interrupted: false });
+    assert!(!report(other.path()).unwrap().contains("sign-in needed"));
 }

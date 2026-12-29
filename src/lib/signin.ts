@@ -7,7 +7,8 @@ export const agentTitle: Record<AgentName, string> = { claude: "Claude Code", co
 
 /** Does an agent's failure mean it needs signing in? */
 export const isAuthFailure = (text: string) =>
-  /authenticate|oauth|not logged in|run \/login|invalid api key|401 unauthorized|codex login|authentication_error/i.test(text);
+  // The CLIs' own phrases: a bare "oauth" or "authenticate" also turns up in MCP and proxy errors.
+  /failed to authenticate|oauth session expired|oauth token|not logged in|run \/login|invalid api key|codex login|authentication_error|401 unauthorized/i.test(text);
 
 /** The agent named when the backend refuses to start because it is signed out. */
 export function signedOutAgent(error: string | null | undefined): AgentName | null {
