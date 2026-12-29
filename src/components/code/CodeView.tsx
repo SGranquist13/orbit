@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import { FolderOpen, Search } from "lucide-react";
 import { useCode } from "../../stores/code";
 import { useApp } from "../../stores/app";
-import { Button, ListRow, StatusDot } from "../ui";
+import { Button, ListRow, PageHeader } from "../ui";
+import { ChatDot } from "../Sidebar";
 import { FolderSwitcher, openCodeFolder } from "./FolderSwitcher";
 import { Explorer } from "./Explorer";
 import { EditorTabs } from "./EditorTabs";
@@ -55,25 +56,28 @@ export function CodeView() {
 
   return (
     <main ref={frame} data-code-view={active ? "" : undefined} className="@container/code flex min-w-0 flex-1 flex-col bg-bg">
-      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-3 py-1" data-tauri-drag-region>
-        <h1 className="text-[14px] font-semibold">Code</h1>
-        <FolderSwitcher />
-        <AgentStrip />
-        {root && (
-          <button
-            title={shortcut ? `Find file (${shortcut})` : "Find file"}
-            className="ml-auto flex shrink-0 items-center gap-2 rounded px-2 py-1 text-[13px] text-dim hover:bg-hover hover:text-fg"
-            onClick={() => useCode.getState().setQuickOpen(true)}
-          >
-            <Search className="size-3.5" />
-            Find file
-          </button>
-        )}
-      </header>
+      <div className="shrink-0 border-b border-line">
+        <PageHeader title="Code">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <FolderSwitcher />
+            <AgentStrip />
+            {root && (
+              <button
+                title={shortcut ? `Find file (${shortcut})` : "Find file"}
+                className="ml-auto flex shrink-0 items-center gap-2 rounded px-2 py-1 text-[13px] text-dim hover:bg-hover hover:text-fg"
+                onClick={() => useCode.getState().setQuickOpen(true)}
+              >
+                <Search className="size-3.5" />
+                Find file
+              </button>
+            )}
+          </div>
+        </PageHeader>
+      </div>
       {!root && (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-auto px-6">
           <FolderOpen className="size-9 text-mute" strokeWidth={1.5} />
-          <h2 className="text-center text-[15px] font-semibold">Open a folder or a workspace</h2>
+          <h2 className="text-center text-[15px] font-semibold">Open a folder or a chat</h2>
           <Button variant="primary" onClick={() => void openCodeFolder()}>
             <FolderOpen className="size-3.5" />
             Open folder
@@ -83,7 +87,7 @@ export function CodeView() {
               {workspaces.slice(0, 5).map((w) => (
                 <ListRow key={w.id} disabled={!!w.targetId} title={w.targetId ? REMOTE_NOTE : w.path}
                   onClick={() => void useCode.getState().openRoot(w.path, { workspaceId: w.id })}>
-                  <StatusDot status={w.status} />
+                  <ChatDot ws={w} />
                   <span className="truncate">{w.name}</span>
                   <span className="ml-auto truncate text-[12px] text-mute">{w.targetId ? "Remote" : w.branch}</span>
                 </ListRow>

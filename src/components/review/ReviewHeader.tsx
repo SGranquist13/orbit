@@ -72,7 +72,7 @@ function PrTitle({ pr }: { pr: PrDetail }) {
   return (
     <div className="min-w-0 flex-1 basis-[340px]">
       <div className="flex items-baseline gap-2">
-        <h1 className="selectable break-words text-[15px] font-semibold tracking-[-0.015em]">{pr.title}</h1>
+        <h2 className="selectable break-words text-[15px] font-semibold tracking-[-0.015em]">{pr.title}</h2>
         <span className="shrink-0 text-[13px] text-mute tabular-nums">#{pr.number}</span>
       </div>
       <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -94,11 +94,11 @@ function PrTitle({ pr }: { pr: PrDetail }) {
 function LocalTitle({ opened }: { opened: Opened }) {
   const ws = useApp((s) => s.workspaces.find((w) => w.id === opened.local!.workspaceId));
   const repo = useApp((s) => s.repos.find((r) => r.id === ws?.repoId));
-  if (!ws) return <h1 className="text-[15px] font-semibold">Workspace</h1>;
+  if (!ws) return <h2 className="text-[15px] font-semibold">Chat</h2>;
   return (
     <div className="min-w-0 flex-1 basis-[340px]">
       <div className="flex items-center gap-2">
-        <h1 className="break-words text-[15px] font-semibold tracking-[-0.015em]">{ws.name}</h1>
+        <h2 className="break-words text-[15px] font-semibold tracking-[-0.015em]">{ws.name}</h2>
       </div>
       <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-dim">
         <span className="flex items-center gap-1.5"><AgentIcon agent={ws.agent} className="size-3" />Local changes in {repo?.name}</span>

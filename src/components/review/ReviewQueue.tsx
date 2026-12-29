@@ -23,7 +23,7 @@ export function ReviewQueue() {
   const workspaces = useApp((s) => s.workspaces);
   const changes = useApp((s) => s.changes);
   const repos = useApp((s) => s.repos);
-  const { queue, queueError, queueLoading, opened, reviewed, error } = usePrReview();
+  const { queue, queueError, opened, reviewed, error } = usePrReview();
   const drafts = useReview((s) => s.drafts);
   const [input, setInput] = useState("");
   const current = opened?.key;
@@ -53,11 +53,7 @@ export function ReviewQueue() {
 
   return (
     <aside className="flex min-h-0 w-[280px] flex-1 flex-col bg-panel @max-[1060px]/review:w-full">
-      <div className="flex h-12 shrink-0 items-center justify-between px-4">
-        <h1 className="text-[15px] font-semibold">Review</h1>
-        <Refresh loading={queueLoading} />
-      </div>
-      <div className="space-y-2 px-3 pb-2">
+      <div className="space-y-2 p-2">
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
@@ -75,7 +71,7 @@ export function ReviewQueue() {
       <div className="min-h-0 flex-1 overflow-y-auto pb-3">
         <Section title="Local changes" count={local.length}>
           {local.length === 0 ? (
-            <p className="px-3 py-1 text-[12px] text-mute">No workspace has pending changes.</p>
+            <p className="px-3 py-1 text-[12px] text-mute">No chat has changes.</p>
           ) : (
             local.map((w) => {
               const files = changes[w.id] ?? [];
@@ -133,7 +129,8 @@ export function ReviewQueue() {
   );
 }
 
-function Refresh({ loading }: { loading: boolean }) {
+export function ReviewRefresh() {
+  const loading = usePrReview((s) => s.queueLoading);
   return (
     <IconButton onClick={() => (refreshLocal(), void usePrReview.getState().loadQueue())} label="Refresh">
       <RefreshCw className={cn("size-3", loading && "animate-spin")} />
@@ -164,7 +161,7 @@ function PrItem({ q, active, pending }: { q: ReviewQueueItem; active: boolean; p
 
 function Section({ title, count, action, children }: { title: string; count?: number; action?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="mt-4">
+    <section className="mt-4 first:mt-1">
       <div className="flex h-6 items-center gap-1.5 px-3">
         <span className="text-[12px] font-medium text-dim">{title}</span>
         {count !== undefined && <span className="text-[12px] tabular-nums text-mute">{count}</span>}
@@ -181,7 +178,7 @@ function Item({ active, onClick, children, testid }: { active: boolean; onClick:
     <ListRow aria-pressed={active}
       onClick={onClick}
       data-testid={testid}
-      className={cn("mx-1.5 flex w-[calc(100%-12px)] items-start gap-2 px-2 py-2 text-[13px]", active ? "bg-hover text-fg" : "text-dim hover:bg-hover hover:text-fg")}
+      className={cn("mx-2 flex w-[calc(100%-16px)] items-start gap-2 rounded-lg px-2 py-2 text-[13px]", active ? "bg-hover text-fg" : "text-dim hover:bg-hover hover:text-fg")}
     >
       {children}
     </ListRow>

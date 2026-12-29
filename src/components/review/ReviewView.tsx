@@ -4,12 +4,12 @@ import { useApp } from "../../stores/app";
 import { rangeShas, usePrReview, type Range } from "../../stores/prReview";
 import type { PrDetail } from "../../lib/ipc";
 import { isImage, isRich } from "./RichDiff";
-import { Button, EmptyState, ErrorState, IconButton, cn, Menu } from "../ui";
+import { Button, EmptyState, ErrorState, IconButton, PageHeader, cn, Menu } from "../ui";
 import { Conversation } from "./Conversation";
 import { FileTree, StatusLetter } from "./FileTree";
 import { ReviewDiff } from "./ReviewDiff";
 import { ReviewHeader, refreshReview } from "./ReviewHeader";
-import { ReviewQueue } from "./ReviewQueue";
+import { ReviewQueue, ReviewRefresh } from "./ReviewQueue";
 import { DiffStat } from "../ui";
 
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
@@ -66,7 +66,9 @@ export function ReviewView() {
   }, []);
 
   return (
-    <div className="@container/review flex min-w-0 flex-1 bg-bg" data-view="review">
+    <div className="@container/review flex min-w-0 flex-1 flex-col bg-bg" data-view="review">
+      <PageHeader title="Review"><ReviewRefresh /></PageHeader>
+      <div className="flex min-h-0 flex-1">
       <div className={cn("flex shrink-0 flex-col", opened && (showQueue ? "@max-[1060px]/review:flex-1" : "@max-[1060px]/review:hidden"))}>
         {opened && <Button className="m-2 self-start @min-[1060px]/review:hidden" onClick={() => setShowQueue(false)}>Back to changes</Button>}
         <ReviewQueue />
@@ -149,6 +151,7 @@ export function ReviewView() {
           </>
         )}
       </main>
+      </div>
     </div>
   );
 }

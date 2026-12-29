@@ -43,7 +43,7 @@ export function FolderSwitcher() {
   const row =
     "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] hover:bg-hover focus-visible:bg-hover outline-none";
   return (
-    <div ref={container} className="relative min-w-0 max-w-[30%]" onKeyDown={(e) => e.key === "Escape" && setExpanded(false)}>
+    <div ref={container} className="relative min-w-0 max-w-[40%]" onKeyDown={(e) => e.key === "Escape" && setExpanded(false)}>
       <button
         title={ws ? `${ws.name} · ${ws.branch}` : root?.path}
         aria-expanded={expanded}
@@ -80,14 +80,14 @@ export function FolderSwitcher() {
               ))}
             </>
           )}
-          <p className="px-2 py-1 text-[11px] text-mute">Repositories</p>
+          <p className="px-2 py-1 text-[11px] text-mute">Projects</p>
           {repos.map((r) => (
             <button role="menuitem" className={row} key={r.id} onClick={() => choose(r.path)}>
               <span>{r.name}</span>
               <span className="ml-auto truncate text-mute">{r.path}</span>
             </button>
           ))}
-          <p className="px-2 py-1 text-[11px] text-mute">Workspaces</p>
+          <p className="px-2 py-1 text-[11px] text-mute">Chats</p>
           {workspaces.map((w) => (
             <button role="menuitem" className={row} key={w.id} disabled={!!w.targetId} title={w.targetId ? REMOTE_NOTE : w.path} onClick={() => choose(w.path, w.id)}>
               <StatusDot status={w.status} />
