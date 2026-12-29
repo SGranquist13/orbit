@@ -382,6 +382,10 @@ function InboxRow({
   const profiles = useApp((st) => st.profiles);
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Opening a card closes the one above it and moves the rest up, so it must not happen under a click:
+  // hover waits for the pointer to rest, and focus from a mouse press is left alone.
+  const rest = useRef(0);
+  useEffect(() => () => window.clearTimeout(rest.current), []);
   const card = rank(reason) === 0;
   const text = sentence(row, approval, bugs);
   const planner = activeProfile(profiles, ws);
@@ -406,8 +410,10 @@ function InboxRow({
     <li
       data-inbox-workspace={ws.id}
       data-focused={focused}
-      onMouseEnter={onFocus}
-      onFocus={onFocus}
+      onMouseEnter={() => { rest.current = window.setTimeout(onFocus, 250); }}
+      onMouseLeave={() => window.clearTimeout(rest.current)}
+      onMouseDown={() => window.clearTimeout(rest.current)}
+      onFocus={(e) => { if (e.target.matches(":focus-visible")) onFocus(); }}
       className={cn("relative", card ? "rounded-2xl bg-panel p-4" : "rounded-xl px-4 py-2.5 hover:bg-panel", focused && engaged && (card ? "ring-1 ring-line-strong" : "bg-panel"))}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
