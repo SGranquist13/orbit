@@ -138,6 +138,14 @@ pub fn on_event(state: &AppState, id: &str, event: &AgentEvent) {
     }
 }
 
+/// Drops a waiting check and ignores the result of a running one: the code it was about is gone.
+pub fn cancel(id: &str) {
+    let mut all = crate::relock(&WORKSPACES);
+    let entry = all.entry(id.into()).or_default();
+    entry.generation += 1;
+    entry.pending = None;
+}
+
 pub fn generation(id: &str) -> u64 {
     crate::relock(&WORKSPACES)
         .get(id)

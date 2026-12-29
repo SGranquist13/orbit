@@ -748,6 +748,7 @@ pub async fn undo_last_turn(app: AppHandle, state: State<'_, AppState>, workspac
     if crate::toolbox::busy(&ws.id) {
         return Err("Stop the toolbox run before undoing its last turn".into());
     }
+    crate::rewind::refuse_while_driven(&state, &workspace_id)?;
     let wt = PathBuf::from(&ws.path);
     let id = ws.id.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -758,6 +759,7 @@ pub async fn undo_last_turn(app: AppHandle, state: State<'_, AppState>, workspac
     .await
     .map_err(err)?
     .map_err(err)?;
+    crate::turn_checks::cancel(&ws.id);
     let base = state.db().repo(&ws.repo_id).map(|r| r.base_branch).unwrap_or_default();
     let st = state.clone();
     let id = ws.id.clone();

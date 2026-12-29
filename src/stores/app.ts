@@ -862,7 +862,7 @@ export const useApp = create<AppState>((set, get) => ({
       const ok = await confirmAction(`Rewind to turn ${pv.target.turnIndex}?
 
 ${n} turn${n === 1 ? "" : "s"} dropped. ${files}
-Uncommitted work is saved as a commit first.`, "Rewind");
+The code as it is now, uncommitted work included, stays in git under refs/orbit/rewind.`, "Rewind");
       if (!ok) return;
       get().upsertWorkspace(await api.rewindWorkspace(workspaceId, seq));
       await get().loadTranscript(workspaceId);

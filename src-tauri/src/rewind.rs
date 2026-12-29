@@ -155,8 +155,22 @@ fn changed_files(path: &Path, sha: &str) -> anyhow::Result<Vec<String>> {
 pub(crate) fn reset_to(path: &Path, sha: &str) -> anyhow::Result<()> {
     verify_sha(path, sha)?;
     trunk::commit_save_point(path, "wip: before workspace rewind")?;
+    // Without a ref the replaced commits are only in the reflog, and git drops them in time.
+    let head = git::run(path, &["rev-parse", "HEAD"])?;
+    git::run(path, &["update-ref", &format!("refs/orbit/rewind/{head}"), &head])?;
     git::run(path, &["reset", "--hard", sha])?;
     git::run(path, &["clean", "-fd"])?;
+    Ok(())
+}
+
+/// A goal or a split sends its own turns, so it would carry on from code that was taken back.
+pub(crate) fn refuse_while_driven(state: &AppState, id: &str) -> CmdResult<()> {
+    if crate::goals::active(state, id) {
+        return Err("Pause or stop the goal before going back to an earlier turn".into());
+    }
+    if crate::orchestrator::active_workspace(state, id) {
+        return Err("Stop the split before going back to an earlier turn".into());
+    }
     Ok(())
 }
 
@@ -191,9 +205,12 @@ pub fn rewind_workspace(app: AppHandle, state: State<AppState>, workspace_id: St
     if ws.status == "running" || crate::simplify::active(&workspace_id) || crate::toolbox::busy(&workspace_id) {
         return Err("Stop the workspace before rewinding it".into());
     }
+    refuse_while_driven(&state, &workspace_id)?;
     let kept = target(&rows, seq).map_err(err)?;
     let note = handover(&rows, &kept);
     reset_to(Path::new(&ws.path), &kept.sha).map_err(err)?;
+    // A check still running was for the code that is now gone: it must not ask for a fix.
+    crate::turn_checks::cancel(&workspace_id);
     let ws = state.db().rewind_events(&workspace_id, seq, &note).map_err(err)?;
     let taken = state.sessions_lock().remove(&workspace_id);
     if let Some(h) = taken {
@@ -280,6 +297,18 @@ mod lock_tests {
         let sha = git::run(dir, &["rev-parse", "HEAD"]).unwrap();
         std::fs::write(dir.join("work.txt"), "after").unwrap();
         sha
+    }
+
+    #[test]
+    fn a_rewind_keeps_what_it_replaced_reachable() {
+        let dir = tempfile::tempdir().unwrap();
+        let before = repository(dir.path());
+        std::fs::write(dir.path().join("new.txt"), "untracked").unwrap();
+        reset_to(dir.path(), &before).unwrap();
+        let kept = git::run(dir.path(), &["for-each-ref", "--format=%(refname)", "refs/orbit/rewind"]).unwrap();
+        assert_eq!(git::run(dir.path(), &["show", &format!("{kept}:work.txt")]).unwrap(), "after");
+        assert_eq!(git::run(dir.path(), &["show", &format!("{kept}:new.txt")]).unwrap(), "untracked");
+        assert!(!dir.path().join("new.txt").exists());
     }
 
     #[test]
