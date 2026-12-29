@@ -5,10 +5,11 @@ mod windows {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
     use std::sync::OnceLock;
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
-        QueryInformationJobObject, SetInformationJobObject, TerminateJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
+        JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
+        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     };
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE};
 
     fn create() -> std::io::Result<OwnedHandle> {
         // Null security attributes make the handle non-inheritable: only Orbit owns it.
@@ -65,15 +66,66 @@ mod windows {
         Ok(job)
     }
 
+    /// Longest `end` waits. What is left then ends by itself.
+    const END_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
+
     /// Ends every process in the job and waits until they are gone, usually a few milliseconds. Closing the
     /// handle alone returns before that, while they can still hold files open.
     pub(super) fn end(job: &OwnedHandle) {
+        let start = std::time::Instant::now();
+        // The job stops counting a process a moment before that process has closed its files, so the
+        // processes themselves are waited for, and the count then catches any started since the listing.
+        let members = members(job);
         // SAFETY: the handle is live for this call.
         unsafe { TerminateJobObject(job.as_raw_handle(), 1) };
-        let start = std::time::Instant::now();
-        while active(job) > 0 && start.elapsed() < std::time::Duration::from_secs(2) {
+        for process in &members {
+            let left = END_LIMIT.saturating_sub(start.elapsed()).as_millis() as u32;
+            // SAFETY: the handle is live for this call and was opened with the right to wait.
+            unsafe { WaitForSingleObject(process.as_raw_handle(), left) };
+        }
+        while active(job) > 0 && start.elapsed() < END_LIMIT {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
+    }
+
+    /// Handles to the processes in the job, to wait for them. A tree larger than the list is cut off there.
+    fn members(job: &OwnedHandle) -> Vec<OwnedHandle> {
+        // JOBOBJECT_BASIC_PROCESS_ID_LIST, whose list has no fixed length: two u32 counts, then the ids.
+        #[repr(C)]
+        struct Ids {
+            assigned: u32,
+            listed: u32,
+            ids: [usize; 256],
+        }
+        let mut found = Ids { assigned: 0, listed: 0, ids: [0; 256] };
+        // SAFETY: the buffer has the layout this information class writes and its real size is passed. When
+        // the job holds more than fits, the call fails but still fills in what does.
+        unsafe {
+            QueryInformationJobObject(
+                job.as_raw_handle(),
+                JobObjectBasicProcessIdList,
+                (&mut found as *mut Ids).cast(),
+                std::mem::size_of_val(&found) as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        found.ids[..(found.listed as usize).min(256)]
+            .iter()
+            .filter_map(|id| {
+                // SAFETY: opening by id has no preconditions; a null result is handled.
+                let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, *id as u32) };
+                if process.is_null() {
+                    return None;
+                }
+                // SAFETY: OpenProcess returned a new, valid handle owned by this function.
+                let process = unsafe { OwnedHandle::from_raw_handle(process) };
+                // The id may already belong to a program that has nothing to do with this job.
+                let mut ours = 0;
+                // SAFETY: both handles are live and `ours` outlives the call.
+                let known = unsafe { IsProcessInJob(process.as_raw_handle(), job.as_raw_handle(), &mut ours) };
+                (known != 0 && ours != 0).then_some(process)
+            })
+            .collect()
     }
 
     /// Processes still in the job; 0 when that cannot be told.
@@ -234,7 +286,7 @@ mod tree_tests {
     async fn the_processes_are_gone_when_the_drop_returns() {
         let mut cmd = tokio::process::Command::new("ping");
         cmd.args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null());
-        for _ in 0..10 {
+        for _ in 0..50 {
             let (mut child, tree) = super::spawn_tree(&mut cmd).unwrap();
             assert!(child.try_wait().unwrap().is_none());
             drop(tree);
