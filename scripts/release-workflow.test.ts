@@ -60,5 +60,5 @@ test.skipIf(!pwsh)("code signing is all or nothing", () => {
 
 test.skipIf(!pwsh)("the notes warn about an unsigned installer only", () => {
   const notes = (SIGN_CODE: string) => run("Release notes from CHANGELOG.md", { VERSION: "1.2.3", SIGN_CODE }, { "CHANGELOG.md": "## 1.2.3 - 2027-01-01\n\n- Fixed it\n" }).body;
-  expect([notes("false").includes("SmartScreen"), notes("true").includes("SmartScreen"), notes("true").includes("Requires Claude Code")]).toEqual([true, false, true]);
+  expect([notes("false").includes("SmartScreen"), notes("true").includes("SmartScreen"), notes("true").includes("gh attestation verify Orbit_1.2.3_x64-setup.exe")]).toEqual([true, false, true]);
 }, 60_000);

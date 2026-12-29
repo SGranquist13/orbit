@@ -77,6 +77,16 @@ To remove local data, first preserve uncommitted work, revoke devices and tokens
 
 The [release workflow](../.github/workflows/release.yml) generates [a lockfile inventory and SHA-256 checksums](../scripts/sbom.ts). The inventory includes optional and build packages. Checksums alone cannot authenticate the publisher. It also generates [the third-party licence texts](../scripts/licenses.ts), attaches them to the release and puts them in the installation folder.
 
+## Checking a release
+
+Each release is built by the [release workflow](../.github/workflows/release.yml) on GitHub, which attests the installer and the dependency list: a statement signed through GitHub that names the commit and workflow they came from. Check a download with the GitHub CLI:
+
+```text
+gh attestation verify Orbit_<version>_x64-setup.exe -R SGranquist13/orbit
+```
+
+It fails if the file was changed or built anywhere else. The release also has `SHA256SUMS`, `orbit.cdx.json` (every dependency and its version, in CycloneDX format) and `THIRD_PARTY_LICENSES.txt`. An attestation says where a file came from, not that the code is free of faults, and Windows does not look at it: an installer without Windows code signing still shows a SmartScreen warning. Releases made before this step was added have no attestation.
+
 ## Windows code signing
 
 For maintainers. The [release workflow](../.github/workflows/release.yml) signs `orbit.exe` and the installer with Azure Artifact Signing when all six of these are set in the repository's GitHub Actions settings, checks both signatures and stops if either is not valid. With none it builds unsigned; with only some it fails.

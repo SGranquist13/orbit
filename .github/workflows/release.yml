@@ -9,6 +9,9 @@ on:
 
 permissions:
   contents: write
+  # For the build attestation: a short-lived signing identity, and storing the result.
+  id-token: write
+  attestations: write
 
 jobs:
   installer:
@@ -98,7 +101,7 @@ jobs:
           if (-not $m.Success) { throw "no CHANGELOG.md section for $env:VERSION" }
           if (-not $m.Groups[1].Value.Trim()) { throw "the CHANGELOG.md section for $env:VERSION is empty" }
           $warning = if ($env:SIGN_CODE -eq "true") { "" } else { " The installer is not code-signed, so Windows SmartScreen shows a warning: click **More info → Run anyway**." }
-          $install = "**Install:** download ``Orbit_$($env:VERSION)_x64-setup.exe`` below.$warning Requires Claude Code and/or Codex CLI (logged in), git, and ``gh`` for the GitHub features."
+          $install = "**Install:** download ``Orbit_$($env:VERSION)_x64-setup.exe`` below.$warning Requires Claude Code and/or Codex CLI (logged in), git, and ``gh`` for the GitHub features.`n`n**Check it first (optional):** ``gh attestation verify Orbit_$($env:VERSION)_x64-setup.exe -R SGranquist13/orbit`` confirms that GitHub built this file from this repository's source. ``SHA256SUMS`` has the checksums."
           "$install`n`n$($m.Groups[1].Value.Trim())" | Out-File -Encoding utf8 notes.md
           # The in-app updater shows only the changes.
           $m.Groups[1].Value.Trim() | Out-File -Encoding utf8 changes.md
@@ -169,6 +172,15 @@ jobs:
             $extra = @("$exe.sig", "latest.json")
           }
           bun scripts/sbom.ts $exe . THIRD_PARTY_LICENSES.txt @extra
+
+      # Signed by GitHub: this installer was built by this workflow from this commit. Anyone can check it
+      # with "gh attestation verify". Needs no key of ours.
+      - name: Attest the build
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            src-tauri/target/release/bundle/nsis/Orbit_${{ env.VERSION }}_x64-setup.exe
+            orbit.cdx.json
 
       - name: Draft release
         shell: pwsh
