@@ -19,6 +19,39 @@ use tokio_tungstenite::WebSocketStream;
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const DEFAULT_PORT: u16 = 47821;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// The WebSocket upgrade is one short request, so a silent socket is dropped sooner.
+const UPGRADE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Unauthenticated connections one address may hold, so one device can't take every slot.
+const PENDING_PER_ADDRESS: usize = 4;
+
+type Pending = Arc<Mutex<std::collections::HashMap<IpAddr, usize>>>;
+
+/// One address's unauthenticated connection, counted until dropped.
+struct PendingSlot(Pending, IpAddr);
+
+impl PendingSlot {
+    fn take(pending: &Pending, ip: IpAddr) -> Option<Self> {
+        let mut map = crate::relock(pending);
+        let n = map.entry(ip).or_default();
+        if *n >= PENDING_PER_ADDRESS {
+            return None;
+        }
+        *n += 1;
+        Some(Self(pending.clone(), ip))
+    }
+}
+
+impl Drop for PendingSlot {
+    fn drop(&mut self) {
+        let mut map = crate::relock(&self.0);
+        if let Some(n) = map.get_mut(&self.1) {
+            *n -= 1;
+            if *n == 0 {
+                map.remove(&self.1);
+            }
+        }
+    }
+}
 const PING_EVERY: Duration = Duration::from_secs(20);
 pub const PAIRING_TTL: Duration = Duration::from_secs(5 * 60);
 
@@ -173,18 +206,20 @@ pub async fn start(cfg: ServerConfig, backend: Arc<dyn Backend>, hub: Arc<Hub>) 
     let cfg = Arc::new(cfg);
     let mut rate = crate::listener_limit::Limit::new(24);
     let slots = Arc::new(tokio::sync::Semaphore::new(32));
+    let pending = Pending::default();
     tokio::spawn(async move {
         loop {
             tokio::select! {
                 _ = stop.changed() => break,
                 accepted = listener.accept() => {
-                    let Ok((stream, _)) = accepted else { continue };
+                    let Ok((stream, from)) = accepted else { continue };
+                    let Some(waiting) = PendingSlot::take(&pending, from.ip()) else { continue };
                     if !rate.accept() { continue; }
                     let Ok(slot) = slots.clone().try_acquire_owned() else { continue };
                     let (cfg, backend, hub, stop) = (cfg.clone(), backend.clone(), hub.clone(), stop.clone());
                     tokio::spawn(async move {
                         let _slot = slot;
-                        let _ = handle_connection(stream, cfg, backend, hub, stop).await;
+                        let _ = handle_connection(stream, waiting, cfg, backend, hub, stop).await;
                     });
                 }
             }
@@ -229,6 +264,7 @@ struct Authed {
 
 async fn handle_connection(
     stream: TcpStream,
+    waiting: PendingSlot,
     cfg: Arc<ServerConfig>,
     backend: Arc<dyn Backend>,
     hub: Arc<Hub>,
@@ -236,7 +272,7 @@ async fn handle_connection(
 ) -> Result<(), ()> {
     let limits = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
         .max_message_size(Some(MAX_INBOUND)).max_frame_size(Some(MAX_INBOUND));
-    let mut ws = tokio::time::timeout(HANDSHAKE_TIMEOUT,
+    let mut ws = tokio::time::timeout(UPGRADE_TIMEOUT,
         tokio_tungstenite::accept_hdr_async_with_config(stream, check_path, Some(limits)))
         .await.map_err(|_| ())?.map_err(|_| ())?;
     let mut rate = crate::listener_limit::Limit::new(64);
@@ -263,6 +299,7 @@ async fn handle_connection(
         }
     };
     let Authed { device, peer } = authed;
+    drop(waiting);
     let ready = cfg.keypair.seal_json(&peer, &json!({ "deviceId": device.id, "orbit": { "name": cfg.name, "version": cfg.version } }));
     send_json(&mut ws, &json!({ "t": "ready", "box": ready })).await?;
 
@@ -646,6 +683,27 @@ mod tests {
         assert!(backend.devices()[0].push_error.is_some());
         register_push(&backend, &hub, "d", &json!({ "token": "b" })).unwrap();
         assert!(backend.devices()[0].push_error.is_none());
+    }
+
+    #[tokio::test]
+    async fn one_address_cannot_hold_every_waiting_slot() {
+        let r = rig().await;
+        let mut held = Vec::new();
+        for _ in 0..PENDING_PER_ADDRESS {
+            let mut ws = connect(&r, "/v1").await.unwrap();
+            recv_json(&mut ws).await;
+            held.push(ws);
+        }
+        assert!(connect(&r, "/v1").await.is_err());
+        drop(held);
+        // Freed once the server has seen them close.
+        for _ in 0..50 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if connect(&r, "/v1").await.is_ok() {
+                return;
+            }
+        }
+        panic!("the waiting slots were never freed");
     }
 
     #[tokio::test]
