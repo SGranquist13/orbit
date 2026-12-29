@@ -1,6 +1,7 @@
 import { actionFailure, errorDetail, recoveryHint } from "./lib/actionErrors";
 import { Button } from "./components/ui";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { FirstRun } from "./components/FirstRun";
 import { Postmortem } from "./components/Postmortem";
 import { TrustDialog } from "./components/ProjectTrust";
 import { ShareRun } from "./components/ShareRun";
@@ -44,28 +45,6 @@ function Lazy({ name, children, fallback }: { name: string; children: React.Reac
   return <ErrorBoundary key={name} name={name}><Suspense fallback={fallback === undefined ? <main className="flex-1 bg-bg" /> : fallback}>{children}</Suspense></ErrorBoundary>;
 }
 
-function AccessChoice() {
-  const [saving, setSaving] = useState(false);
-  const error = useApp(s => s.error);
-  return <main className="mx-auto flex h-full max-w-xl flex-col justify-center gap-3 overflow-y-auto p-6 text-[13px]">
-    <h1 className="text-[15px] font-semibold">Choose agent access</h1>
-    {([
-      ["Ask before risky actions", "Agents can edit the workspace and pause for actions that match your approval rules.", false, true],
-      ["Accept edits", "Agents can edit the workspace without asking for approval.", false, false],
-      ["Full access", "Agents can run commands and change files outside the workspace without asking.", true, false],
-    ] as const).map(([label, detail, full, ask]) =>
-      <button disabled={saving} data-access-choice={full ? "full" : ask ? "ask" : "edits"} key={label} className="rounded-md bg-panel p-4 text-left hover:bg-hover focus-visible:outline-2" onClick={() => {
-        setSaving(true);
-        void useApp.getState().updateSettings({
-          accessPending: false, claudePermissionMode: full ? "bypassPermissions" : "acceptEdits",
-          codexSandbox: full ? "danger-full-access" : "workspace-write", approvalsMode: ask ? "rules" : "off",
-        }).finally(() => setSaving(false));
-      }}><strong className="font-medium">{label}</strong><span className="mt-1 block text-dim">{detail}</span></button>)}
-    {saving && <p role="status">Saving your access choice…</p>}
-    {error && <p role="alert" className="selectable whitespace-pre-wrap break-words text-bad">{error}</p>}
-  </main>;
-}
-
 export default function App() {
   const pending = useApp(s => s.settings?.accessPending);
   const settingsError = useApp(s => s.settingsError);
@@ -99,7 +78,10 @@ export default function App() {
   }, []);
 
   const [chordHint, setChordHint] = useState("");
-  useEffect(() => pending === false ? installKeybindings(setChordHint) : undefined, [pending]);
+  const welcomeOpen = useApp(s => s.welcomeOpen);
+  // The pages stay up after the access choice is saved, until a project is added or they are closed.
+  useEffect(() => { if (pending) useApp.setState({ welcomeOpen: true }); }, [pending]);
+  useEffect(() => pending === false && !welcomeOpen ? installKeybindings(setChordHint) : undefined, [pending, welcomeOpen]);
   useEffect(() => initVoice(), []);
   useEffect(() => installDebugPaste(), []);
 
@@ -115,7 +97,7 @@ export default function App() {
       </Button>
     </main>;
   }
-  if (pending) return <AccessChoice />;
+  if (pending || (welcomeOpen && pending === false)) return <FirstRun />;
   if (pending == null) return <div role="status" className="grid h-full place-items-center text-dim">Loading settings…<ErrorToast /></div>;
   return (
     <div className="flex h-full">
@@ -160,7 +142,7 @@ export default function App() {
       <ErrorBoundary quiet name="The postmortem"><Postmortem /></ErrorBoundary>
       <ErrorBoundary quiet name="The release panel"><ReleasePanel /></ErrorBoundary>
       {ticketOpen && <Lazy name="New ticket" fallback={null}><NewTicket /></Lazy>}
-      {chordHint && <div role="status" className="fixed bottom-2 left-2 z-[70] rounded-[4px] border border-line bg-raised px-3 py-2 font-sans text-[12px] text-mute">{chordHint}</div>}
+      {chordHint && <div role="status" className="fixed bottom-2 left-2 z-[70] rounded-lg bg-raised px-3 py-2 shadow-pop text-[12px] text-mute">{chordHint}</div>}
       <ErrorBoundary quiet name="Voice setup"><VoiceSetup /></ErrorBoundary>
       <ErrorBoundary quiet name="The selection bar"><BulkBar /></ErrorBoundary>
       <ErrorToast />
@@ -173,7 +155,7 @@ function ErrorToast() {
   if (!error) return null;
   const hint = recoveryHint(error);
   return (
-    <div role="alert" data-action-error className="fixed bottom-4 right-4 z-[120] flex w-[min(440px,calc(100vw-2rem))] items-start gap-3 rounded-[6px] border border-bad bg-raised px-3.5 py-3 shadow-hard">
+    <div role="alert" data-action-error className="fixed bottom-4 right-4 z-[120] flex w-[min(440px,calc(100vw-2rem))] items-start gap-3 rounded-2xl bg-raised px-3.5 py-3 shadow-hard">
       <div className="selectable min-w-0 flex-1 text-[13px]">
         <p className="max-h-[36vh] overflow-y-auto whitespace-pre-wrap break-words text-bad">{error}</p>
         {hint && <p className="mt-1.5 text-dim">{hint}</p>}

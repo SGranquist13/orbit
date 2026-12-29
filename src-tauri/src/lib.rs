@@ -36,6 +36,7 @@ mod settings;
 mod editor;
 mod setup;
 mod signin;
+mod sample;
 mod preview;
 mod simplify;
 mod review;
@@ -700,6 +701,14 @@ async fn pick_repo(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Opti
         Some(path) => add_repo_at(&state, path).await.map(Some),
         None => Ok(None),
     }
+}
+
+/// A small project to try Orbit on, in the user's Documents (or home) folder. Added like a picked one.
+#[tauri::command]
+async fn create_sample_project(state: State<'_, AppState>) -> CmdResult<Repo> {
+    let parent = dirs::document_dir().or_else(dirs::home_dir).ok_or("Orbit couldn't find your home folder")?;
+    let dir = tauri::async_runtime::spawn_blocking(move || sample::create(&parent)).await.map_err(err)?.map_err(err)?;
+    add_repo_at(&state, dir.to_string_lossy().to_string()).await
 }
 
 #[tauri::command]
@@ -2556,6 +2565,7 @@ pub fn run() {
             list_repos,
             add_repo,
             pick_repo,
+            create_sample_project,
             pick_attach_folder,
             set_repo_trusted,
             trust::remove_repo,

@@ -1049,6 +1049,8 @@ export const api = {
   listRepos: () => invoke<Repo[]>("list_repos"),
   /** Native folder dialog, opened by the backend; null when cancelled. */
   pickRepo: () => invoke<Repo | null>("pick_repo"),
+  /** A new small repository to try Orbit on, added as a project. Never writes into an existing folder. */
+  createSampleProject: () => invoke<Repo>("create_sample_project"),
   removeRepo: (repoId: string) => invoke<void>("remove_repo", { repoId }),
   setRepoTrusted: (repoId: string, trusted: boolean) => invoke<Repo>("set_repo_trusted", { repoId, trusted }),
   listWorkspaces: () => invoke<Workspace[]>("list_workspaces"),

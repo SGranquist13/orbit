@@ -89,9 +89,13 @@ const panelButton = (label) => `[...(${shipPanel})?.querySelectorAll('button') ?
 console.log(`GitHub e2e — sandbox ${SANDBOX}, scratch ${scratch}`);
 await h.launch();
   if ((await h.invoke("get_settings")).accessPending) {
+    // Welcome comes first; Skip goes to the setup page, where the choice is.
+    await h.waitFor("welcome", `return !!document.querySelector('[data-testid="first-run"]')`, 10000);
+    await h.js(`[...document.querySelectorAll('[data-testid="first-run"] button')].find(b => b.textContent === "Skip")?.click()`);
     await h.waitFor("scratch access choice", `return !!document.querySelector('[data-access-choice="full"]')`, 10000);
     await h.js(`document.querySelector('[data-access-choice="full"]').click()`);
     await h.until("scratch access saved", async () => !(await h.invoke("get_settings")).accessPending, 10000, 200);
+    await h.js(`location.reload()`);
   }
 const added = await h.invoke("add_repo", { path: repo });
 await h.invoke("set_repo_trusted", { repoId: added.id, trusted: true });

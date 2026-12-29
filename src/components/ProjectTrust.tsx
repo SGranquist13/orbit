@@ -18,7 +18,7 @@ export function TrustDialog() {
   };
   return (
     <Dialog aria-label="Trust this project?" data-testid="trust-dialog" className="fixed inset-0 z-[90] grid place-items-center bg-overlay" onDismiss={close}>
-      <section className="w-[440px] space-y-3 rounded-md border border-line-strong bg-raised p-5 text-[13px] shadow-pop">
+      <section className="w-[440px] max-w-[calc(100vw-2rem)] space-y-3 rounded-2xl bg-raised p-5 text-[13px] shadow-pop">
         <h2 className="text-[15px] font-semibold">Trust this project?</h2>
         <div>
           <p className="font-medium">{repo.name}</p>

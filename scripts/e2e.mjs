@@ -119,9 +119,13 @@ await step("boots-real-backend", async () => {
   }
   if (!info.tauri) throw new Error(`not running inside Tauri (mock?): ${JSON.stringify(info)}`);
   if ((await invoke("get_settings")).accessPending) {
+    // Welcome comes first; Skip goes to the setup page, where the choice is.
+    await waitFor("welcome", `return !!document.querySelector('[data-testid="first-run"]')`, 10000);
+    await js(`[...document.querySelectorAll('[data-testid="first-run"] button')].find(b => b.textContent === "Skip")?.click()`);
     await waitFor("scratch access choice", `return !!document.querySelector('[data-access-choice="full"]')`, 10000);
     await js(`document.querySelector('[data-access-choice="full"]').click()`);
     await until("scratch access saved", async () => !(await invoke("get_settings")).accessPending, 10000, 200);
+    await js(`location.reload()`);
   }
   // The run has its own ORBIT_HOME, so these cheap defaults never touch your real settings.
   await invoke("update_settings", { patch: { defaultModelCodex: E2E_CODEX_MODEL, orchestratorCodexModel: E2E_CODEX_MODEL, orchestratorReviewCodexModel: E2E_CODEX_MODEL, orchestratorClaudeModel: "haiku", orchestratorReviewClaudeModel: "haiku", simplifyModel: "haiku", reviewModel: "haiku", suggestionModel: "haiku" } });

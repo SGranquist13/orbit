@@ -197,6 +197,9 @@ interface AppState {
   handoffWriting: Record<string, boolean>;
   newSession: (id: string, withBrief?: boolean) => Promise<void>;
   pickRepo: () => Promise<Repo | null>;
+  createSampleProject: () => Promise<Repo>;
+  /** The welcome and setup pages are showing: on first run, or replayed. */
+  welcomeOpen: boolean;
   /** The project the trust dialog is asking about. */
   trustRepoId: string | null;
   /** False when the change failed; the error is already shown. */
@@ -620,6 +623,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   trustRepoId: null,
+  welcomeOpen: false,
   setRepoTrusted: async (repoId, trusted) => {
     const shown = get().error;
     try {
@@ -662,6 +666,16 @@ export const useApp = create<AppState>((set, get) => ({
   pickRepo: async () => {
     const repo = await api.pickRepo();
     if (!repo) return null;
+    set((s) => ({
+      repos: s.repos.some((r) => r.id === repo.id)
+        ? s.repos
+        : [...s.repos, repo].sort((a, b) => a.name.localeCompare(b.name)),
+    }));
+    return repo;
+  },
+
+  createSampleProject: async () => {
+    const repo = await api.createSampleProject();
     set((s) => ({
       repos: s.repos.some((r) => r.id === repo.id)
         ? s.repos

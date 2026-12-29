@@ -1,3 +1,4 @@
+import { useApp } from "../../stores/app";
 // The smaller Settings sections: GitHub, Inbox, Keyboard shortcuts, About.
 import { showInFolder } from "../../lib/openExternal";
 import { reportProblem } from "../../lib/reportProblem";
@@ -65,6 +66,9 @@ export function About() {
         <Button variant="outline" onClick={() => reportProblem()}>Report a problem</Button>
       </Row>
       <Updates />
+      <Row label="Welcome" description="The short tour and the setup page.">
+        <Button variant="outline" onClick={() => useApp.setState({ welcomeOpen: true })}>Show again</Button>
+      </Row>
       <Row label="Data folder" description={<span className="selectable">{info?.orbitHome ?? "Locating…"}</span>}>
         <Button variant="outline" disabled={!info} onClick={() => info && open(info.orbitHome)}>
           <FolderOpen className="size-3.5" /> Open

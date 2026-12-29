@@ -1467,6 +1467,11 @@ export function installMockBackend() {
           if (!repo) repos.push(repo = { id: "r" + (repos.length + 1), name: "relay", path: "C:/code/relay", baseBranch: "main", trusted: false });
           return { ...repo };
         }
+        case "create_sample_project": {
+          let repo = repos.find(r => r.path === "C:/Users/you/Documents/orbit-sample");
+          if (!repo) repos.push(repo = { id: "r" + (repos.length + 1), name: "orbit-sample", path: "C:/Users/you/Documents/orbit-sample", baseBranch: "main", trusted: false });
+          return { ...repo };
+        }
         case "remove_repo": {
           const at = repos.findIndex((r) => r.id === a.repoId);
           if (at >= 0) repos.splice(at, 1);

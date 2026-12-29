@@ -172,6 +172,8 @@ input:focus-visible {
 }
 
 /* The working mark: a small planet going round. */
+@keyframes orbit-float { 50% { transform: translateY(-6px); } }
+.orbit-float { animation: orbit-float 5s ease-in-out infinite; }
 @keyframes orbit-turn { to { transform: rotate(1turn); } }
 .orbit-turn { transform-origin: 12px 12px; animation: orbit-turn 2.4s linear infinite; }
 /* The prompt box while its agent works. */
@@ -236,7 +238,7 @@ input:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dither-sweep, .dither-march, .animate-pulse-dot, .orbit-turn, .streaming-caret::after { animation: none; }
+  .dither-sweep, .dither-march, .animate-pulse-dot, .orbit-turn, .orbit-float, .streaming-caret::after { animation: none; }
 }
 
 /* â”€â”€ Markdown in assistant messages â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
