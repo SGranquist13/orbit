@@ -3,11 +3,13 @@ import { useEffect, useState } from "react";
 import { api, type EditorInfo } from "../../lib/ipc";
 import { useKeybindingLabels } from "../../lib/useKeybinding";
 import { useTheme, type ThemeMode } from "../../lib/theme";
+import { detailLevels, useDetail, type Detail } from "../../stores/detail";
 import { Advanced, Row, Segmented, Select, TextInput, Toggle, save, useSettings } from "./controls";
 
 export function Editor() {
   const keyLabel = useKeybindingLabels();
   const mode = useTheme((t) => t.mode);
+  const level = useDetail((d) => d.level);
   const s = useSettings();
   const [editors, setEditors] = useState<EditorInfo[]>([]);
   useEffect(() => {
@@ -30,6 +32,9 @@ export function Editor() {
           ]}
           onChange={(v) => useTheme.getState().setMode(v)}
         />
+      </Row>
+      <Row label="How much a chat shows" description={`${detailLevels.find((l) => l.id === level)!.hint}. ${keyLabel("chat.detail") ? `${keyLabel("chat.detail")} switches it in a chat.` : ""}`}>
+        <Segmented<Detail> label="How much a chat shows" value={level} options={detailLevels.map((l) => ({ value: l.id, label: l.label }))} onChange={(v) => useDetail.getState().set(v)} />
       </Row>
       <Row
         label="External editor"
