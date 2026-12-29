@@ -596,6 +596,41 @@ fn upgrading_from_4_adds_the_toolbox_tables_and_keeps_data() -> anyhow::Result<(
 }
 
 #[test]
+fn upgrading_from_5_adds_the_effort_column_and_keeps_data() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("state.db");
+    drop(Db::open(&path)?);
+    let old = Connection::open(&path)?;
+    old.execute_batch("ALTER TABLE workspaces DROP COLUMN effort;
+        INSERT INTO repos (id,name,path,base_branch,created_at) VALUES ('r','repo','path','main',0);
+        INSERT INTO workspaces(id,repo_id,name,branch,path,agent,created_at,updated_at) VALUES ('w','r','task','branch','dir','claude',1,2);
+        PRAGMA user_version=5;")?;
+    drop(old);
+    let db = Db::open(&path)?;
+    let ws = &db.workspaces()?[0];
+    assert_eq!((ws.name.as_str(), ws.effort.as_deref()), ("task", None));
+    assert_eq!(db.change_model("w", None, Some("high"))?.effort.as_deref(), Some("high"));
+    assert_eq!(std::fs::read_dir(path.with_extension("db.backups"))?.count(), 1);
+    Ok(())
+}
+
+/// Tables that change under the same version leave everyone's existing data without the change.
+#[test]
+fn a_table_change_raises_the_schema_version() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let db = Db::open(&tmp.path().join("state.db"))?;
+    let mut stmt = db.conn.prepare("SELECT m.name || '.' || c.name FROM sqlite_master m, pragma_table_info(m.name) c
+        WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT LIKE 'transcript_fts%' ORDER BY 1")?;
+    let columns = stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+    let now = format!("version {SCHEMA_VERSION}\n{}\n", columns.join("\n"));
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/db-schema.txt");
+    if std::env::var_os("ORBIT_WRITE_SCHEMA").is_some() { std::fs::write(&file, &now)?; }
+    let saved = include_str!("../tests/fixtures/db-schema.txt").replace('\r', "");
+    assert_eq!(saved, now, "Tables changed: raise SCHEMA_VERSION if the saved list has the same version, then run this test with ORBIT_WRITE_SCHEMA=1");
+    Ok(())
+}
+
+#[test]
 fn upgrade_040_preserves_data_and_rotates_snapshots() -> anyhow::Result<()> {
     let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("state.db");
@@ -632,7 +667,9 @@ fn upgrade_040_preserves_data_and_rotates_snapshots() -> anyhow::Result<()> {
     Ok(())
 }
 
-const SCHEMA_VERSION: i64 = 5;
+/// `open` runs `migrate` only for a database below this. Raise it with every change to a table, or
+/// Orbit cannot start on data the previous build has opened.
+const SCHEMA_VERSION: i64 = 6;
 
 fn backup_before_upgrade(conn: &Connection, path: &Path) -> anyhow::Result<()> {
     // SQLite includes committed WAL pages. Publish only a complete snapshot.
