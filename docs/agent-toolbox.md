@@ -43,7 +43,7 @@ A built-in toolbox reads the project's files to choose its setup and test comman
 | Project | Commands |
 |---|---|
 | JavaScript and TypeScript | The `typecheck`, `type-check` or `check-types` script, or `tsc --noEmit` for a TypeScript project without one. Then the `test` or `test:unit` script, run once rather than watching. Without either, Vitest or Jest if installed, or `bun test` for test files in a bun project. With no tests at all, the `build` script. |
-| Rust | `cargo test`, for a crate at the root or one folder down (such as `src-tauri`). |
+| Rust | `cargo test`, for a crate at the root or one folder down (such as `src-tauri`). For a Tauri app, whose first build is slow, the built-in toolbox allows 30 minutes a command and 60 a run. |
 | Python | pytest if the project is set up for it, else `unittest`, when there are test files. Through `uv` or Poetry when their lock file is there. |
 | Go, .NET | `go test ./...`, or `dotnet build` and `dotnet test`. |
 | Java | `test` with Maven or Gradle, through the project's wrapper if it has one. |
@@ -92,9 +92,9 @@ If the range reaches the token limit, Orbit says so and still lets you go ahead.
 
 The token limit is checked between steps, so one agent turn can go past it.
 
-While a run works, its Claude turns (writing, fixing, opening the PR) get the MCP servers set up in Orbit but not your own connectors or MCP servers, which would add to every request. Tick **Use my connected apps** in the toolbox, or for one run, if the implementer needs them; the planner and reviewers never get them. When the run lets go of the chat, your own messages have them again. The setting does nothing for Codex.
+While a run works, its Claude turns (writing, fixing, opening the PR) get the MCP servers set up in Orbit but not your own connectors or MCP servers, nor those that installed skill packs bring, which would add to every request. Tick **Use my connected apps** in the toolbox, or for one run, if the implementer needs them; the planner and reviewers never get them. When the run lets go of the chat, your own messages have them again. The setting does nothing for Codex: a Codex implementer always loads the MCP servers in its own configuration.
 
-Reviewers get the diff with the content of lock files, `*.min.js`, `*.min.css` and `*.map` files left out: they are told how many lines changed and can read the file in the workspace.
+Reviewers get the diff with the content of lock files, `*.min.js`, `*.min.css` and `*.map` files left out: they are told how many lines changed and can read the file in the workspace. For lock files they also get the added lines that name a download location, up to 4 KB a file. The run's summary names the files whose content was not sent.
 
 In the run monitor, **Where they went** splits the tokens into planning, writing and fixes, reviewing and opening the PR.
 

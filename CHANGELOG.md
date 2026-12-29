@@ -6,6 +6,8 @@ Track active agents in Mission control, start tasks from New chat and decide wha
 
 - Fixed: when the GitHub CLI fails, Orbit shows a short reason, such as not signed in or no network, instead of the command it ran.
 - Fixed: an open review of local changes now says when the files changed under it, and Refresh reloads it without losing the comment you are typing. "Mark reviewed" no longer records a state you haven't seen.
+- Fixed: Agent Toolbox can implement a project's own toolbox when you change options for one run.
+- Fixed: a wrong signed-out status no longer blocks a Toolbox run, which now offers Run anyway, and MCP or proxy errors are no longer taken for one. A Tauri project's built-in toolbox allows 60 minutes, and the run names generated files its reviewers were not sent.
 - Fixed: a file marked viewed in Review is shown as unviewed again after any edit, including one that keeps the line counts.
 - Fixed: archiving no longer deletes a worktree when git can't say whether it has unsaved work, for example with a damaged index or an unreachable remote target. Orbit says why and asks first. Untracked files now count even when git is set to hide them.
 - Fixed: the Ship panel and command palette now name the merge method set in Settings, instead of always saying "Squash & merge".
