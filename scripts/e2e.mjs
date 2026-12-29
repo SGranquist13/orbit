@@ -977,11 +977,11 @@ await step("archive-and-restore", async () => {
   await waitFor("sidebar row", `${DOM} return !!sidebarRow("archive me")`, 10_000);
   await selectWsInSidebar("archive me");
   await h.autoConfirm(true);
-  // UI path: palette > Archive workspace (confirm is auto-accepted).
+  // UI path: palette > Archive chat (confirm is auto-accepted).
   await key("p", { ctrl: true, shift: true });
   await waitFor("palette", `return !!document.querySelector('[cmdk-input]')`, 5000);
-  await type("Archive workspace");
-  await waitFor("archive item", `return [...document.querySelectorAll('[cmdk-item]')].some(i => i.innerText.includes('Archive workspace'))`, 5000);
+  await type("Archive chat");
+  await waitFor("archive item", `return [...document.querySelectorAll('[cmdk-item]')].some(i => i.innerText.includes('Archive chat'))`, 5000);
   await key("Enter");
   await until("workspace archived", async () => !(await invoke("list_workspaces")).some((w) => w.id === ws.id), 15_000, 500);
   await waitFor("gone from sidebar", `${DOM} return !sidebarRow("archive me")`, 5000);
@@ -1118,11 +1118,11 @@ await step("ui-shortcuts", async () => {
   await waitFor("first workspace selected", `return ${JSON.stringify(rowNames[0])}.includes(document.querySelector('header h1')?.innerText ?? '@@')`, 5000);
   if (rowNames.length > 1 && rowNames[0].includes(lastName)) throw new Error("test needs two distinct workspaces");
 
-  // Palette offers Archive workspace while one is selected.
+  // Palette offers Archive chat while one is selected.
   await key("p", { ctrl: true, shift: true });
   await waitFor("palette", `return !!document.querySelector('[cmdk-input]')`, 5000);
-  await type("Archive workspace");
-  await waitFor("Archive workspace item", `return [...document.querySelectorAll('[cmdk-item]')].some(i => i.innerText.includes('Archive workspace'))`, 5000);
+  await type("Archive chat");
+  await waitFor("Archive chat item", `return [...document.querySelectorAll('[cmdk-item]')].some(i => i.innerText.includes('Archive chat'))`, 5000);
   await key("Escape");
   await waitFor("palette closed", `return !document.querySelector('[cmdk-input]')`, 5000);
 

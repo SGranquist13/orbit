@@ -431,10 +431,10 @@ export function Palette() {
                 )}
                 <Command.Item
                   className={item}
-                  value="Archive workspace (delete its worktree)"
+                  value="Archive chat (archive workspace, delete its worktree)"
                   onSelect={run(() => void useApp.getState().archiveWorkspace(selectedId))}
                 >
-                  <Archive className="size-3.5" /> Archive workspace…
+                  <Archive className="size-3.5" /> Archive chat…
                 </Command.Item>
                 <Command.Item
                   className={item}

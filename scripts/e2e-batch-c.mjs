@@ -259,7 +259,7 @@ export async function batchC({ h, ui, mkWs, selectWsInSidebar, withSettings, ens
     const ws = await mkWs('E2E confirm archive', { repoId }); await open(ws); await ui.openShip();
     await h.autoConfirm(false); await js('window.__ORBIT_CONFIRMS__ = []');
     try {
-      await js(`document.querySelector('aside button[title="Archive workspace"]').click()`);
+      await js(`document.querySelector('aside button[title="Archive chat"]').click()`);
       await until('archive prompt recorded', async () => (await js('return window.__ORBIT_CONFIRMS__')).length === 1, 5000, 100);
       let pr = null;
       // pr_status rejects a repo with no remote; that is the normal local scratch setup.
