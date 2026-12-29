@@ -311,6 +311,7 @@ pub async fn toolbox_plan(app: AppHandle, state: State<'_, AppState>, repo_id: S
         tests: None,
         tokens_used: 0,
         tokens_by_step: Default::default(),
+        calls: vec![],
         max_tokens: t.limits.max_tokens,
         active_seconds: 0,
         max_minutes: t.limits.max_minutes,
@@ -414,6 +415,45 @@ fn lost_shipping(rec: &mut Record) {
     rec.run.shipping = false;
     let what = "Orbit stopped while it was opening the draft PR. Check the run's chat and GitHub before trying again.";
     rec.run.reason = Some(finish::shipping_reason(what, rec.run.reason.as_deref()));
+}
+
+/// What the plan screen needs to estimate the rest of a run: its toolbox, and the size of what the plan
+/// names.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanSize {
+    pub toolbox: config::Toolbox,
+    pub bytes: u64,
+    pub new_files: u32,
+}
+
+/// Most files of a plan that are looked at, and the most of one file that counts.
+const SIZED_FILES: usize = 50;
+const SIZED_BYTES: u64 = 200_000;
+
+/// Sizes only, of files inside `root`; a name that is absolute, climbs out or goes through a link out of
+/// it counts for nothing. One that is not there will be new.
+fn sized(root: &Path, files: &[String]) -> (u64, u32) {
+    let (mut bytes, mut new_files) = (0, 0);
+    let Ok(real_root) = dunce::canonicalize(root) else { return (0, 0) };
+    for file in files.iter().take(SIZED_FILES).filter(|f| config::safe_relative(f)) {
+        match dunce::canonicalize(root.join(file)) {
+            Ok(real) if real.starts_with(&real_root) => bytes += real.metadata().ok().filter(|m| m.is_file()).map_or(0, |m| m.len().min(SIZED_BYTES)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => new_files += 1,
+            _ => {}
+        }
+    }
+    (bytes, new_files)
+}
+
+#[tauri::command]
+pub async fn toolbox_plan_size(state: State<'_, AppState>, run_id: String) -> CmdResult<PlanSize> {
+    let state: AppState = state.inner().clone();
+    let rec = load(&state, &run_id)?;
+    let (_, path) = engine::worktree(&state, &rec)?;
+    let files = rec.run.plan.map(|p| p.files_to_modify).unwrap_or_default();
+    let (bytes, new_files) = tauri::async_runtime::spawn_blocking(move || sized(&path, &files)).await.map_err(err)?;
+    Ok(PlanSize { toolbox: rec.internal.toolbox, bytes, new_files })
 }
 
 /// Forgets a run. Its workspace and changes are kept.
@@ -845,6 +885,24 @@ mod open_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plan_is_sized_from_files_inside_the_workspace_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("work");
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src/a.rs"), vec![b'x'; 400]).unwrap();
+        std::fs::write(root.join("big.bin"), vec![0; 300_000]).unwrap();
+        std::fs::write(tmp.path().join("outside.txt"), "secret").unwrap();
+        let outside = tmp.path().join("outside.txt").to_string_lossy().into_owned();
+        let names: Vec<String> = ["src/a.rs", "big.bin", "src/new.rs", "../outside.txt", &outside, "src"].map(String::from).to_vec();
+        assert_eq!(sized(&root, &names), (400 + SIZED_BYTES, 1));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(tmp.path(), root.join("out")).unwrap();
+            assert_eq!(sized(&root, &["out/outside.txt".to_string()]), (0, 0));
+        }
+    }
 
     #[test]
     fn connected_apps_are_left_out_only_while_a_run_holds_the_chat() {

@@ -1,6 +1,6 @@
 //! Agent Toolbox through its real commands, with the stand-in Codex.
 use super::{node_present, Rig};
-use crate::toolbox::{self, config, runs::RunState, runs::ToolboxRun};
+use crate::toolbox::{self, config, runs, runs::RunState, runs::ToolboxRun};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -397,6 +397,8 @@ async fn a_passing_run_hands_off_with_teardown_and_no_ordinary_turn_handling() {
     let by = &run.tokens_by_step;
     assert!(by.planning > 0 && by.writing > 0, "{by:?}");
     assert_eq!(by.planning + by.writing + by.reviewing + by.shipping, run.tokens_used);
+    let samples: Vec<_> = run.calls.iter().map(|c| c.step).collect();
+    assert_eq!(samples, [runs::Spend::Planning, runs::Spend::Writing], "one for each step that completed");
     let reason = run.reason.unwrap();
     assert!(reason.contains("pass 1 of 3") && reason.contains("Review lanes run: none") && reason.contains("not proof") && !reason.contains("secure"), "{reason}");
     assert_eq!((b.marks("up.log"), b.marks("down.log")), (1, 1));

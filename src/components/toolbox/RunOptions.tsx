@@ -1,5 +1,6 @@
 // What can be changed for one run without touching the toolbox it starts from.
 import type { Toolbox } from "../../lib/ipc";
+import type { limitNote } from "../../lib/toolbox/estimate";
 import { laneName } from "../../lib/toolbox/view";
 import { preset, presetOf, type OptionsDraft, type Preset } from "../../lib/toolbox/options";
 import { Segmented } from "../settings/controls";
@@ -13,10 +14,12 @@ interface Props {
   /** Why the test commands are what they are, and the project's check command if it can be added. */
   notes: string[];
   checkCommand: string | null;
+  /** What to say beside the token limit when a run may reach it. */
+  limit: ReturnType<typeof limitNote>;
   onChange: (next: OptionsDraft) => void;
 }
 
-export function RunOptions({ toolbox, value, problems, notes, checkCommand, onChange }: Props) {
+export function RunOptions({ toolbox, value, problems, notes, checkCommand, limit, onChange }: Props) {
   const lines = value.test.split("\n").map((l) => l.trim());
   const set = (patch: Partial<OptionsDraft>) => onChange({ ...value, ...patch });
   const toggle = (id: string) => set({ lanes: value.lanes.includes(id) ? value.lanes.filter((l) => l !== id) : [...value.lanes, id] });
@@ -57,6 +60,7 @@ export function RunOptions({ toolbox, value, problems, notes, checkCommand, onCh
         {number("Token limit", "tokens", "No limit")}
         {number("Minutes, at most", "minutes", "No limit")}
       </div>
+      {limit && <p className={cn("text-[12px]", limit.warn ? "text-warn" : "text-mute")}>{limit.text}</p>}
       <Field label="Findings to fix">
         <select className={input} value={value.stopThreshold} onChange={(e) => set({ stopThreshold: e.target.value as OptionsDraft["stopThreshold"] })}>
           <option value="none">All of them, nits included</option>

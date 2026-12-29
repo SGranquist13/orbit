@@ -368,7 +368,7 @@ pub fn denied<'a>(command: &str, denylist: &'a [String]) -> Option<&'a str> {
     })
 }
 
-fn safe_relative(path: &str) -> bool {
+pub(super) fn safe_relative(path: &str) -> bool {
     let p = Path::new(path);
     !path.trim().is_empty() && !path.contains(':') && !path.starts_with(['/', '\\']) && !path.split(['/', '\\']).any(|c| c == "..") && p.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }

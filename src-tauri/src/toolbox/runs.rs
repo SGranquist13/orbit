@@ -1,6 +1,7 @@
 //! A toolbox run: what the window sees, what Orbit keeps to resume it, and the one-owner rule.
 use super::config::{HandoffAction, OnFailure, Severity, Source, Toolbox};
 use super::exec::Masker;
+use crate::agent::AgentKind;
 use crate::db::{now, Db};
 use crate::{relock, AppHandle, AppState};
 use rusqlite::{params, OptionalExtension};
@@ -135,7 +136,8 @@ pub struct TestResult {
 }
 
 /// The parts of a run that use tokens.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
 pub enum Spend {
     Planning,
     /// Implementing and fix passes.
@@ -143,6 +145,14 @@ pub enum Spend {
     Reviewing,
     /// Opening the draft PR.
     Shipping,
+}
+
+/// One call or turn that finished its work: what later estimates are made from.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct StepCall {
+    pub step: Spend,
+    pub agent: AgentKind,
+    pub tokens: u64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -175,6 +185,9 @@ pub struct ToolboxRun {
     /// `tokens_used` by step. A run saved before this was recorded has less here than it used.
     #[serde(default)]
     pub tokens_by_step: StepTokens,
+    /// The planning, writing and reviewer calls that completed.
+    #[serde(default)]
+    pub calls: Vec<StepCall>,
     pub max_tokens: Option<u64>,
     pub active_seconds: u64,
     pub max_minutes: Option<u32>,
@@ -297,6 +310,13 @@ impl ToolboxRun {
             Spend::Shipping => &mut by.shipping,
         };
         *slot = slot.saturating_add(tokens);
+    }
+
+    /// Notes a completed call, its tokens already counted by [`Self::spend`].
+    pub fn completed(&mut self, step: Spend, agent: AgentKind, tokens: u64) {
+        if tokens > 0 {
+            self.calls.push(StepCall { step, agent, tokens });
+        }
     }
 }
 

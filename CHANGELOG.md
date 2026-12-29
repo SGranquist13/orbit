@@ -24,6 +24,7 @@ Track active agents in Mission control, start tasks from New chat and decide wha
 - Toolbox planning and reviews no longer load your other MCP servers and skills, which they never used.
 - A signed-out Claude Code or Codex is now caught before an Agent Toolbox run starts, with a Sign in button there, on a failed run or chat turn and in Settings. Remote targets still sign in on their own.
 - Agent Toolbox and Orbit's own Claude calls, such as naming chats, use fewer tokens. A run no longer loads your connected apps unless you choose "Use my connected apps", reviewers aren't sent the content of lock and minified files, and the run shows where its tokens went.
+- Agent Toolbox gives a rough token range before you plan and again before you implement, learning from your finished runs, and says when your limit looks too low.
 - Fixed: when Claude could not run, for example because its sign-in had expired, Agent Toolbox, Review and Simplify gave no reason. They now say why and what to do.
 - A guide to Agent Toolbox with an example configuration, in `docs/agent-toolbox.md`.
 - You can remove a project from Orbit: right-click it in the sidebar, or use Settings. The repository and its branches stay.

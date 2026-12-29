@@ -296,7 +296,7 @@ export function createToolboxMock(host: ToolboxMockHost) {
     const run: ToolboxRun = {
       id: newId(), repoId, workspaceId: ws.id, toolboxId: toolbox.id, toolboxName: toolbox.name, task, state, resumeFrom: null,
       iteration: 0, maxIterations: toolbox.loop.maxIterations, plan: null, lanes: [], findings: [], tests: null,
-      tokensUsed: 0, tokensByStep: { planning: 0, writing: 0, reviewing: 0, shipping: 0 }, maxTokens: toolbox.loop.maxTokens, activeSeconds: 0, maxMinutes: toolbox.loop.maxMinutes,
+      tokensUsed: 0, tokensByStep: { planning: 0, writing: 0, reviewing: 0, shipping: 0 }, calls: [], maxTokens: toolbox.loop.maxTokens, activeSeconds: 0, maxMinutes: toolbox.loop.maxMinutes,
       additions: 0, deletions: 0, files: 0, reason: null, prUrl: null, createdAt: at, updatedAt: at, actions: [], canResume: false, markdownDiffers: false, shipping: false,
     };
     extras.set(run.id, { toolbox: structuredClone(toolbox), source });
@@ -360,6 +360,12 @@ export function createToolboxMock(host: ToolboxMockHost) {
       Object.assign(run, patch, { state });
       if (signedOut && state === "failed") Object.assign(run, { signIn: signedOut, reason: "Failed to authenticate: OAuth session expired and could not be refreshed. Resume to try that stage again." });
       run.tokensByStep = split(run.tokensUsed);
+      const reviewers = Math.max(1, run.lanes.length);
+      run.calls = (["planning", "writing", "reviewing"] as const).flatMap((step) => {
+        const n = step === "reviewing" ? reviewers : 1;
+        const tokens = Math.round(run.tokensByStep[step] / n);
+        return tokens ? Array.from({ length: n }, () => ({ step, agent: "claude" as const, tokens })) : [];
+      });
       publish(run);
       output(run.id, "Planning (read-only)...");
       if (run.tests) for (const line of [`$ ${run.tests.command}`, ...run.tests.tail.split("\n")]) output(run.id, line);
@@ -489,6 +495,8 @@ export function createToolboxMock(host: ToolboxMockHost) {
         }
         return structuredClone(run);
       }
+      case "toolbox_plan_size":
+        return { toolbox: structuredClone(extras.get(get(a.runId).id)!.toolbox), bytes: 14_000, newFiles: 1 };
       case "toolbox_dismiss": {
         const run = get(a.runId);
         if (timers.has(run.id) && !["awaitingApproval", "handoff", "complete", "stopped", "failed", "escaped"].includes(run.state)) throw "This run is busy. Wait for it, or stop it first.";

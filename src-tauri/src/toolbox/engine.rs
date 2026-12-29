@@ -133,6 +133,7 @@ async fn plan_steps(app: &AppHandle, state: &AppState, rec: &mut Record, calls: 
     let prompt = masker.mask(&prompts::planner(&prompts::context(&toolbox, &path), &toolbox.planner.instructions, &rec.run.task));
     let schema = prompts::plan_schema();
     let mut ask = prompt.clone();
+    let mut spent = 0;
     for attempt in 0..2 {
         runs::output(app, &rec.run.id, if attempt == 0 { "Planning (read-only)..." } else { "The plan could not be read; asking once more..." });
         let before = fingerprint(&path);
@@ -146,9 +147,11 @@ async fn plan_steps(app: &AppHandle, state: &AppState, rec: &mut Record, calls: 
             }
         };
         rec.run.spend(Spend::Planning, reply.tokens);
+        spent += reply.tokens;
         match prompts::parse_plan(&masker.mask(&reply.text)) {
             Ok(plan) => {
                 rec.run.plan = Some(plan);
+                rec.run.completed(Spend::Planning, toolbox.planner.agent, spent);
                 return Ok(());
             }
             Err(problem) if attempt == 0 => ask = prompts::repair(&prompt, &masker.mask(&reply.text), &problem),
@@ -407,6 +410,9 @@ pub async fn turn(cx: &mut Ctx, rec: &mut Record, message: Message) -> Stage<Tur
     }
     if let Some(error) = &turn.error {
         return Err(failed(cx.masker.mask(error)));
+    }
+    if step == Spend::Writing {
+        rec.run.completed(step, rec.internal.toolbox.implementer.agent, turn.tokens);
     }
     Ok(turn)
 }

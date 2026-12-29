@@ -79,6 +79,17 @@ A misspelled or unknown key is reported, not silently skipped.
 
 Every pass is one coding turn plus one review for each lane that runs, on your own Claude or Codex plan. New toolboxes have four of the eight built-in lanes on: correctness, security, test coverage and codebase standards. Turn on the others where they earn their cost. After a fix, only the lanes with a finding above your threshold run again, and correctness when source files changed, unless you choose a full review.
 
+### How many tokens
+
+The New run screen and the plan give a range, not a promise, rounded to two figures. Tokens are counted the way a run counts them: input, output and cache writes. Opening a PR is left out, since the token limit does not cover it.
+
+- **Low** is planning, one coding turn and one review from each reviewer.
+- **High** is every pass allowed, each after the first with a fix and a new review. With a targeted re-review about half the reviewers are assumed to run again.
+- On the plan screen, planning is already counted under **Used so far**, and the sizes of the files the plan names are added to **Still to come**.
+- Once a project has 3 finished runs, the range comes from the middle half of what their planning, coding and reviewer calls used with the same agent. Until then it is a rough guess from built-in figures: one real run for the coding turn; planning and reviewing have not yet been measured on a real run. Dismissed runs are forgotten.
+
+If the range reaches the token limit, Orbit says so and still lets you go ahead.
+
 The token limit is checked between steps, so one agent turn can go past it.
 
 While a run works, its Claude turns (writing, fixing, opening the PR) get the MCP servers set up in Orbit but not your own connectors or MCP servers, which would add to every request. Tick **Use my connected apps** in the toolbox, or for one run, if the implementer needs them; the planner and reviewers never get them. When the run lets go of the chat, your own messages have them again. The setting does nothing for Codex.

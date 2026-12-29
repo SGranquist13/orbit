@@ -275,6 +275,10 @@ pub async fn review(cx: &mut Ctx, rec: &mut Record) -> Result<(), End> {
         let Some(done) = done else { break };
         let done = done.map_err(|e| End::Failed(format!("A review lane crashed ({e}). Resume to try again.")))?;
         rec.run.spend(Spend::Reviewing, done.tokens);
+        if matches!(done.result, Some(Ok(_))) {
+            let own = toolbox.lanes.iter().find(|l| l.id == done.lane).and_then(|l| l.agent);
+            rec.run.completed(Spend::Reviewing, own.unwrap_or(toolbox.planner.agent), done.tokens);
+        }
         let entry = match done.result {
             None => {
                 over_budget = true;

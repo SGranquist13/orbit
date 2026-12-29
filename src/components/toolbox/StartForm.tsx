@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, toolboxApi, type ToolboxResolution } from "../../lib/ipc";
 import { errorDetail } from "../../lib/actionErrors";
 import { copyOf } from "../../lib/toolbox/draft";
+import { basis, estimate, limitNote, range } from "../../lib/toolbox/estimate";
 import { optionsOf, toOptions, withOptions } from "../../lib/toolbox/options";
 import { sourceLabel, worstCase } from "../../lib/toolbox/view";
 import { agentTitle, signedOutAgent, toolboxAgents, type AgentName } from "../../lib/signin";
@@ -33,6 +34,7 @@ export function StartForm() {
   const [approving, setApproving] = useState(false);
   const planning = useToolbox((s) => s.planning);
   const planError = useToolbox((s) => s.planError);
+  const runs = useToolbox((s) => s.runs);
   const approve = useAction();
   const saving = useAction();
   const request = useRef(0);
@@ -89,7 +91,8 @@ export function StartForm() {
   const draft = usable && (form.options ?? optionsOf(usable));
   const chosen = draft && toOptions(draft);
   const effective = usable && chosen && !chosen.problems.length ? withOptions(usable, chosen.options) : null;
-  const estimate = effective && worstCase(effective);
+  const worst = effective && worstCase(effective);
+  const usual = effective && estimate(effective, repo!.id, Object.values(runs));
   const changed = !!usable && !!effective && JSON.stringify(effective) !== JSON.stringify(withOptions(usable, toOptions(optionsOf(usable)).options));
   const canPlan = !!repo?.trusted && !!effective && !!found?.commandsApproved && !!task && !tooLong;
 
@@ -160,7 +163,7 @@ export function StartForm() {
                 <Button variant="primary" onClick={() => setApproving(true)}>Review project toolbox…</Button>
               </div>
             )}
-            {usable && draft && !approval && <RunOptions toolbox={usable} value={draft} problems={chosen!.problems} notes={found!.testNotes} checkCommand={found!.checkCommand} onChange={(options) => set({ options })} />}
+            {usable && draft && !approval && <RunOptions toolbox={usable} value={draft} problems={chosen!.problems} notes={found!.testNotes} checkCommand={found!.checkCommand} limit={usual && limitNote(usual, effective!.loop.maxTokens)} onChange={(options) => set({ options })} />}
             {changed && !approval && (
               <div className="flex flex-wrap items-center gap-2 text-[12px] text-mute">
                 <span>Changed for this run only.</span>
@@ -169,11 +172,11 @@ export function StartForm() {
               </div>
             )}
             {saving.error && <Problem>{saving.error}</Problem>}
-            {estimate && (
+            {worst && (
               <div className="rounded-md bg-panel px-3 py-2 text-[12px] text-dim" data-testid="estimate">
                 <p className="font-medium text-fg">Worst case</p>
-                <p className="tabular-nums">{estimate.text}</p>
-                <p className="tabular-nums text-mute">{estimate.limits}</p>
+                <p className="tabular-nums">{worst.text}</p>
+                <p className="tabular-nums text-mute">{worst.limits}</p>
               </div>
             )}
           </>
@@ -181,7 +184,12 @@ export function StartForm() {
         {planError && !signedOutAgent(planError) && <Problem>{planError}</Problem>}
         <div className="sticky bottom-0 -mx-4 flex items-center gap-3 border-t border-line bg-bg px-4 py-3">
           <ActionButton type="submit" variant={approval ? "outline" : "primary"} busy={planning} busyLabel="Creating the workspace…" disabled={!canPlan || planning}>Plan</ActionButton>
-          <span className="text-[12px] text-mute">Ctrl+Enter</span>
+          <span className="shrink-0 text-[12px] text-mute">Ctrl+Enter</span>
+          {usual && !approval && (
+            <span className="min-w-0 text-[12px] tabular-nums text-dim" data-testid="usual-tokens">
+              Likely {range(usual, effective!.loop.maxIterations)}. <span className="text-mute">{basis(usual)}</span>
+            </span>
+          )}
         </div>
       </form>
       {approving && found && (

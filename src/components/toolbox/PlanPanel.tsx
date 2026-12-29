@@ -1,5 +1,8 @@
 // The plan: read it, edit it, copy or save it, and approve it.
+import { useEffect, useState } from "react";
 import { toolboxApi, type ToolboxRun } from "../../lib/ipc";
+import { basis, estimate, limitNote, range } from "../../lib/toolbox/estimate";
+import { number } from "../../lib/toolbox/view";
 import { planDraft, planFrom, type PlanDraft } from "../../lib/toolbox/plan";
 import { reportFailure, useToolbox } from "../../stores/toolbox";
 import { hasHidden, visible } from "../../lib/toolbox/visible";
@@ -52,6 +55,29 @@ function PlanText({ run }: { run: ToolboxRun }) {
           <pre className={cn(wrap, "max-h-[320px] overflow-y-auto rounded bg-bg px-2 py-1.5 font-mono text-[12px]")} tabIndex={0}>{visible(plan.markdown)}</pre>
         </section>
       )}
+    </div>
+  );
+}
+
+/** What the run has used and, from the files the saved plan names, a range for the rest of it. */
+function StillToCome({ run }: { run: ToolboxRun }) {
+  const runs = useToolbox((s) => s.runs);
+  const [size, setSize] = useState<Awaited<ReturnType<typeof toolboxApi.planSize>>>();
+  const files = run.plan!.filesToModify.join("\n");
+  useEffect(() => {
+    let live = true;
+    setSize(undefined);
+    // Without the sizes there is no estimate to give; the plan and its buttons work as before.
+    void toolboxApi.planSize(run.id).then((next) => { if (live) setSize(next); }, () => {});
+    return () => { live = false; };
+  }, [run.id, files]);
+  if (!size) return null;
+  const rest = estimate(size.toolbox, run.repoId, Object.values(runs), size);
+  const note = limitNote(rest, run.maxTokens, run.tokensUsed);
+  return (
+    <div className="text-[12px] tabular-nums text-dim" data-testid="still-to-come">
+      <p>Used so far: {number(run.tokensUsed)} tokens. Still to come: {range(rest, size.toolbox.loop.maxIterations)}. <span className="text-mute">{basis(rest)}</span></p>
+      {note && <p className={note.warn ? "text-warn" : "text-mute"}>{note.text}</p>}
     </div>
   );
 }
@@ -109,6 +135,7 @@ export function PlanPanel({ run }: { run: ToolboxRun }) {
       {tools}
       {body}
       {error && <Problem>{error}</Problem>}
+      <StillToCome run={run} />
       {signIn && <SignInNotice agent={signIn} onRetry={implement} />}
       <div className="sticky bottom-0 -mx-3 -mb-3 flex flex-wrap items-center gap-2 rounded-b-md border-t border-line bg-panel px-3 py-2">
         {editing ? (

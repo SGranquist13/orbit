@@ -1822,6 +1822,8 @@ export interface ToolboxRun {
   tokensUsed: number;
   /** `tokensUsed` by step. A run from an older version has less here than it used. */
   tokensByStep: { planning: number; writing: number; reviewing: number; shipping: number };
+  /** The planning, writing and reviewer calls that completed; empty for runs from an older version. */
+  calls: { step: "planning" | "writing" | "reviewing"; agent: AgentKind; tokens: number }[];
   maxTokens: number | null;
   activeSeconds: number;
   maxMinutes: number | null;
@@ -1879,6 +1881,8 @@ export const toolboxApi = {
   runs: (repoId?: string) => invoke<ToolboxRun[]>("toolbox_runs", { repoId: repoId ?? null }),
   finish: (runId: string, action: HandoffAction, text?: string) => invoke<ToolboxRun>("toolbox_finish", { runId, action, text: text ?? null }),
   dismiss: (runId: string) => invoke<void>("toolbox_dismiss", { runId }),
+  /** The run's toolbox and the size of the files its plan names, for the estimate of what is left. */
+  planSize: (runId: string) => invoke<{ toolbox: Toolbox; bytes: number; newFiles: number }>("toolbox_plan_size", { runId }),
   onRun: (cb: (run: ToolboxRun) => void): Promise<UnlistenFn> => listen<ToolboxRun>("toolbox-run", (e) => cb(e.payload)),
   onOutput: (cb: (p: { runId: string; line: string }) => void): Promise<UnlistenFn> =>
     listen<{ runId: string; line: string }>("toolbox-output", (e) => cb(e.payload)),
