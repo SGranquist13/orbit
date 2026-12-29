@@ -6,7 +6,14 @@ import { Row, Toggle, TextInput, save, useSettings } from "./controls";
 export function OrbitMcpServer() {
   const s = useSettings();
   const [status, setStatus] = useState<OrbitServerStatus | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState(""), [copied, setCopied] = useState("");
-  useEffect(() => { let live = true; insightsApi.serverStatus().then(v => { if (live) setStatus(v); }).catch(e => { if (live) setError(String(e)); }); return () => { live = false; }; }, [s?.mcpServer, s?.mcpServerPort]);
+  // Polled like Settings > Mobile: the listener starts after the switch is flipped, so one read is too early.
+  useEffect(() => {
+    let live = true;
+    const read = () => insightsApi.serverStatus().then(v => { if (live) setStatus(v); }).catch(e => { if (live) setError(String(e)); });
+    void read();
+    const timer = window.setInterval(read, 3000);
+    return () => { live = false; window.clearInterval(timer); };
+  }, [s?.mcpServer, s?.mcpServerPort]);
   if (!s) return null;
   const snippet = status ? `claude mcp add --transport http orbit http://127.0.0.1:${s.mcpServerPort ?? 4399}/mcp --header "Authorization: Bearer ${status.token}"` : "";
   const copy = async (text: string, kind: string) => { try { await navigator.clipboard.writeText(text); setCopied(kind); } catch (e) { setError(String(e)); } };
