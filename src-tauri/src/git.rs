@@ -415,7 +415,8 @@ pub fn create_worktree(repo: &Path, path: &Path, branch: &str, base: &str) -> an
 }
 
 fn add_with_new_branch(repo: &Path, path: &Path, branch: &str, start: &str) -> anyhow::Result<()> {
-    let existed = branch_exists(repo, branch);
+    // Not `branch_exists`: it reads a failed lookup as "no", and the branch is deleted below on that answer.
+    let existed = !run(repo, &["for-each-ref", &format!("refs/heads/{branch}")]).is_ok_and(|refs| refs.is_empty());
     if let Err(error) = run(repo, &["worktree", "add", "-b", branch, &path.to_string_lossy(), start]) {
         // Git can create the branch and then fail on the folder. Don't leave it behind.
         if !existed {
@@ -491,11 +492,13 @@ pub fn remove_worktree(repo: &Path, path: &Path) -> anyhow::Result<()> {
     unreachable!()
 }
 
-/// Up to `limit` paths with uncommitted or untracked changes (empty when clean or unreadable).
-pub fn dirty_paths(worktree: &Path, limit: usize) -> Vec<String> {
-    run(worktree, &["status", "--porcelain"])
-        .map(|s| s.lines().filter(|l| l.len() > 3).map(|l| l[3..].trim().to_string()).take(limit).collect())
-        .unwrap_or_default()
+/// `git status` for deciding whether work would be lost. Untracked files always count, even when the
+/// user's `status.showUntrackedFiles` hides them.
+const STATUS: [&str; 3] = ["status", "--porcelain", "--untracked-files=normal"];
+
+/// Up to `limit` paths with uncommitted or untracked changes. An error means "could not tell", never clean.
+pub fn dirty_paths(worktree: &Path, limit: usize) -> anyhow::Result<Vec<String>> {
+    Ok(run(worktree, &STATUS)?.lines().filter(|l| l.len() > 3).map(|l| l[3..].trim().to_string()).take(limit).collect())
 }
 
 /// Re-attaches an existing branch as a worktree at `path` (used when restoring an archived workspace).
@@ -535,9 +538,9 @@ pub fn branch_has_own_commits(repo: &Path, branch: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// True when the worktree has no uncommitted or untracked changes.
+/// True when the worktree has no uncommitted or untracked changes; false when git can't tell.
 pub fn is_clean(worktree: &Path) -> bool {
-    run(worktree, &["status", "--porcelain"]).map(|s| s.is_empty()).unwrap_or(false)
+    run(worktree, &STATUS).map(|s| s.is_empty()).unwrap_or(false)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -898,9 +901,15 @@ mod tests {
         commit_all(&d);
         let wt = d.parent().unwrap().join(format!("orbit-wt-{}", uuid::Uuid::new_v4().simple()));
         run(&d, &["worktree", "add", "-b", "w", &wt.to_string_lossy()]).unwrap();
-        assert!(dirty_paths(&wt, 5).is_empty());
+        assert!(dirty_paths(&wt, 5).unwrap().is_empty());
+        // A setting that hides untracked files must not make them look safe to delete.
+        run(&d, &["config", "status.showUntrackedFiles", "no"]).unwrap();
         std::fs::write(wt.join("new.txt"), "x").unwrap();
-        assert_eq!(dirty_paths(&wt, 5), vec!["new.txt".to_string()]);
+        assert_eq!(dirty_paths(&wt, 5).unwrap(), vec!["new.txt".to_string()]);
+        assert!(!is_clean(&wt));
+        // Unreadable is not clean.
+        assert!(dirty_paths(&d.join("no-such-folder"), 5).is_err());
+        assert!(!is_clean(&d.join("no-such-folder")));
         std::fs::remove_file(wt.join("new.txt")).unwrap();
         // Folder deleted by hand: removal still succeeds and the stale record is pruned.
         std::fs::remove_dir_all(&wt).unwrap();

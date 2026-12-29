@@ -528,21 +528,30 @@ pub async fn after_merge(app: &AppHandle, state: &AppState, ws_id: &str) -> Merg
     MergeOutcome { archived }
 }
 
+/// Whether every commit on `branch` is also on its upstream (or, without one, on the base branch).
+/// `Some(false)`: there are unpushed commits. None: git can't say, so the branch must not be deleted.
+fn unpushed(repo: &Path, branch: &str, base: &str) -> Option<bool> {
+    if let Ok(n) = git::run(repo, &["rev-list", "--count", &format!("{branch}@{{u}}..refs/heads/{branch}")]) {
+        return Some(n.trim() == "0");
+    }
+    git::run(repo, &["merge-base", "--is-ancestor", &format!("refs/heads/{branch}"), &base_ref(repo, base)]).ok().map(|_| true)
+}
+
 /// Archives a merged workspace and removes its worktree (and, optionally, its local branch).
-/// Keeps everything when the worktree has uncommitted or unpushed work.
+/// Keeps everything when the worktree has uncommitted or unpushed work, and keeps the branch when
+/// git can't say whether its commits exist anywhere else.
 async fn archive_merged(state: &AppState, ws: &Workspace, repo: &crate::db::Repo, delete_branch: bool) -> bool {
     let (repo_path, wt, branch) = (PathBuf::from(&repo.path), PathBuf::from(&ws.path), ws.branch.clone());
-    let wt2 = wt.clone();
-    let safe = tauri::async_runtime::spawn_blocking(move || {
-        !wt2.is_dir()
-            || (git::is_clean(&wt2)
-                && git::run(&wt2, &["rev-list", "--count", "@{u}..HEAD"]).map(|n| n.trim() == "0").unwrap_or(true))
+    let (wt2, repo2, branch2, base) = (wt.clone(), repo_path.clone(), branch.clone(), repo.base_branch.clone());
+    let (safe, branch_is_elsewhere) = tauri::async_runtime::spawn_blocking(move || {
+        (!wt2.is_dir() || git::is_clean(&wt2), unpushed(&repo2, &branch2, &base))
     })
     .await
-    .unwrap_or(false);
-    if !safe {
+    .unwrap_or((false, None));
+    if !safe || branch_is_elsewhere == Some(false) {
         return false;
     }
+    let delete_branch = delete_branch && branch_is_elsewhere == Some(true);
     let taken = state.sessions_lock().remove(&ws.id);
     if let Some(h) = taken {
         h.send(Command::Shutdown);
@@ -811,6 +820,24 @@ mod tests {
 
     fn head_subject(d: &Path) -> String {
         g(d, &["log", "-1", "--format=%s"])
+    }
+
+    #[test]
+    fn a_branch_is_only_known_to_be_saved_when_git_says_so() {
+        let d = tempfile::tempdir().unwrap();
+        let d = d.path();
+        let g = |args: &[&str]| git::run(d, args).unwrap();
+        g(&["init", "-q", "-b", "main"]);
+        g(&["-c", "user.name=t", "-c", "user.email=t@e.x", "commit", "-qm", "init", "--allow-empty"]);
+        g(&["branch", "work"]);
+        // No upstream, but nothing on it that the base lacks.
+        assert_eq!(unpushed(d, "work", "main"), Some(true));
+        g(&["checkout", "-q", "work"]);
+        g(&["-c", "user.name=t", "-c", "user.email=t@e.x", "commit", "-qm", "more", "--allow-empty"]);
+        // No upstream and a commit of its own: unknown, so the branch is not deleted.
+        assert_eq!(unpushed(d, "work", "main"), None);
+        g(&["branch", "--set-upstream-to=main", "work"]);
+        assert_eq!(unpushed(d, "work", "main"), Some(false));
     }
 
     #[test]

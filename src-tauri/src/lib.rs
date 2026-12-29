@@ -1165,7 +1165,8 @@ async fn detach_folder(state: State<'_, AppState>, id: String) -> CmdResult<()> 
         let origin = PathBuf::from(&a.path);
         let name = a.name.clone();
         tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-            if !git::is_clean(&wt) {
+            let dirty = git::dirty_paths(&wt, 1).map_err(|e| format!("Couldn't check {name} for unsaved work, so its worktree was kept: {e:#}"))?;
+            if !dirty.is_empty() {
                 return Err(format!("{name} has uncommitted changes in its worktree; commit or discard them first"));
             }
             // `wt` may be a subfolder of the worktree; remove the whole worktree it belongs to.
@@ -1923,8 +1924,13 @@ pub(crate) fn dirty_error(paths: &[String]) -> String {
     format!("Uncommitted changes: {}", paths.join(", "))
 }
 
+/// The refusal when git can't say whether there is unsaved work (the UI keys on the prefix).
+pub(crate) fn unchecked_error(why: &str) -> String {
+    format!("Couldn't check for unsaved work: {why}")
+}
+
 /// Archives a workspace. Removing the worktree discards uncommitted/untracked files, so without
-/// `force` a dirty worktree is refused before anything (including the session) is touched.
+/// `force` a dirty worktree, or one that can't be checked, is refused before anything (including the session) is touched.
 pub(crate) async fn archive_inner(state: &AppState, id: &str, remove_worktree: bool, force: bool) -> CmdResult<()> {
     let id = id.to_string();
     let ws = state.db().workspace(&id).map_err(err)?;
@@ -1932,11 +1938,12 @@ pub(crate) async fn archive_inner(state: &AppState, id: &str, remove_worktree: b
     if remove_worktree && !force {
         let wt = PathBuf::from(&ws.path);
         let dirty = tauri::async_runtime::spawn_blocking(move || {
-            // A remote worktree is not on this disk; `dirty_paths` asks the target (an unreachable one reads as clean).
-            if remote || wt.exists() { git::dirty_paths(&wt, 6) } else { Vec::new() }
+            // A remote worktree is not on this disk; `dirty_paths` asks the target.
+            if remote || wt.exists() { git::dirty_paths(&wt, 6) } else { Ok(Vec::new()) }
         })
         .await
-        .map_err(err)?;
+        .map_err(err)?
+        .map_err(|e| unchecked_error(&format!("{e:#}")))?;
         if !dirty.is_empty() {
             return Err(dirty_error(&dirty));
         }
@@ -2787,6 +2794,38 @@ mod tests {
         archive_inner(&state, &ws.id, true, true).await.unwrap();
         assert!(!wt.exists());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn archive_refuses_a_worktree_it_cannot_check() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_path_buf();
+        let repo = root.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        git::run(&repo, &["init", "-q", "-b", "main"]).unwrap();
+        std::fs::write(repo.join("a.txt"), "1").unwrap();
+        git::run(&repo, &["add", "-A"]).unwrap();
+        git::run(&repo, &["-c", "user.name=t", "-c", "user.email=t@e.x", "commit", "-qm", "init"]).unwrap();
+        let wt = root.join("wt");
+        git::run(&repo, &["worktree", "add", "-b", "w", &wt.to_string_lossy()]).unwrap();
+        std::fs::write(wt.join("scratch.txt"), "precious").unwrap();
+        std::fs::write(repo.join(".git/worktrees/wt/index"), "not an index").unwrap();
+
+        let db = Db::memory();
+        db.insert_repo(&Repo { id: "r".into(), name: "repo".into(), base_branch: "main".into(), path: repo.to_string_lossy().to_string(), trusted: true }).unwrap();
+        let ws = Workspace {
+            id: "w".into(), repo_id: "r".into(), name: "task".into(), branch: "w".into(), path: wt.to_string_lossy().to_string(),
+            agent: "claude".into(), status: "idle".into(), ..Default::default()
+        };
+        db.insert_workspace(&ws).unwrap();
+        let state: AppState = Arc::new(Inner { db: Mutex::new(db), rate_limits: Mutex::default(), sessions: Mutex::default(), role_notices: Mutex::default(), home: root.clone() });
+
+        let e = archive_inner(&state, &ws.id, true, false).await.unwrap_err();
+        assert!(e.starts_with("Couldn't check for unsaved work: ") && e.contains("index"), "{e}");
+        assert!(wt.join("scratch.txt").exists(), "nothing was removed");
+        assert_eq!(state.db().workspaces().unwrap().len(), 1, "still live");
+        archive_inner(&state, &ws.id, true, true).await.unwrap();
+        assert!(!wt.exists());
     }
 
     #[test]

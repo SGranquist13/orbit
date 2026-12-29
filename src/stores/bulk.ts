@@ -6,6 +6,7 @@ import { conflictsSoon } from "../lib/forecast";
 import { api, type Workspace } from "../lib/ipc";
 import { useApp } from "./app";
 import { useToolbox, waitingRun } from "./toolbox";
+import { DIRTY, UNCHECKED } from "../lib/archive";
 
 type AppSnapshot = ReturnType<typeof useApp.getState>;
 
@@ -44,8 +45,9 @@ interface BulkRunState {
 }
 export const useBulkRun = create<BulkRunState>((set) => ({ progress: null, close: () => set({ progress: null }) }));
 
-/** The backend refuses to archive a worktree with unsaved work; bulk archive skips those instead of discarding them. */
-const isDirtyError = (e: unknown) => String(e).includes("Uncommitted changes:");
+/** The backend refuses to delete a worktree with unsaved work, or one it can't check; bulk archive skips those. */
+const skipReason = (e: unknown) =>
+  String(e).includes(DIRTY) ? "Uncommitted changes" : String(e).includes(UNCHECKED) ? "Couldn't check for unsaved work" : null;
 
 async function perform(action: BulkAction, ws: Workspace, text: string) {
   const app = useApp.getState();
@@ -81,7 +83,7 @@ export async function runBulk(action: BulkAction, text = "") {
   if (action === "archive" && eligible.length > 0) {
     const list = eligible.map((w) => `  ${w.name}`).join("\n");
     const note = skippedRows.length ? `\n\nSkipped: ${skippedRows.map((x) => `${x.name} (${x.reason})`).join(", ")}` : "";
-    const ok = await confirmAction(`Archive ${eligible.length} workspace${eligible.length === 1 ? "" : "s"} and delete their worktrees?\n\n${list}\n\nBranches are kept; workspaces with uncommitted changes are skipped.${note}`, "Archive");
+    const ok = await confirmAction(`Archive ${eligible.length} workspace${eligible.length === 1 ? "" : "s"} and delete their worktrees?\n\n${list}\n\nBranches are kept; workspaces with uncommitted changes, or that can't be checked, are skipped.${note}`, "Archive");
     if (!ok) return;
   }
   const progress = (p: Partial<BulkProgress>) =>
@@ -94,7 +96,8 @@ export async function runBulk(action: BulkAction, text = "") {
     try {
       await perform(action, ws, text);
     } catch (e) {
-      if (action === "archive" && isDirtyError(e)) skippedRows.push({ name: ws.name, reason: "Uncommitted changes" });
+      const reason = action === "archive" ? skipReason(e) : null;
+      if (reason) skippedRows.push({ name: ws.name, reason });
       else failures.push({ name: ws.name, error: String(e instanceof Error ? e.message : e) });
       failedIds.push(ws.id);
     }

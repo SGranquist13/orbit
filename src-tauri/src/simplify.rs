@@ -505,9 +505,11 @@ fn changed_since(wt: &Path, pre: &str) -> anyhow::Result<Vec<String>> {
 }
 
 /// Puts the worktree back exactly at `pre` (it was clean there), dropping any commits and new files.
-fn revert_to(wt: &Path, pre: &str) {
-    let _ = git::run(wt, &["reset", "--hard", pre]);
-    let _ = git::run(wt, &["clean", "-fd"]);
+/// Nothing is deleted unless the reset worked.
+fn revert_to(wt: &Path, pre: &str) -> anyhow::Result<()> {
+    git::run(wt, &["reset", "--hard", pre])?;
+    git::run(wt, &["clean", "-fd"])?;
+    Ok(())
 }
 
 /// Commits the staged result as one `refactor:` commit on top of `pre`; (short hash, lines removed).
@@ -623,7 +625,7 @@ fn finish_step(wt: &Path, pre: &str, title: &str, check: impl FnOnce() -> (Check
     let mut commit = None;
     match &decision {
         StepDecision::Commit { .. } => commit = Some(commit_step(wt, pre, title)?),
-        _ => revert_to(wt, pre),
+        _ => revert_to(wt, pre)?,
     }
     Ok((decision, result, commit))
 }
@@ -646,12 +648,14 @@ async fn apply_loop(app: AppHandle, state: AppState, ws_id: String, ids: Vec<Str
             continue;
         }
         let wt2 = wt.clone();
-        let pre = match tauri::async_runtime::spawn_blocking(move || head(&wt2)).await {
-            Ok(Ok(h)) => h,
+        // A step that fails is reverted to this point, so anything unsaved now would be lost.
+        let start = tauri::async_runtime::spawn_blocking(move || head(&wt2).ok().filter(|_| git::is_clean(&wt2)));
+        let pre = match start.await {
+            Ok(Some(h)) => h,
             _ => {
                 set_row(&app, &ws_id, &id, |r| {
                     r.status = "skipped".into();
-                    r.detail = Some("could not read the current commit".into());
+                    r.detail = Some("the worktree has unsaved changes or could not be read".into());
                 });
                 continue;
             }
@@ -704,7 +708,8 @@ async fn apply_loop(app: AppHandle, state: AppState, ws_id: String, ids: Vec<Str
             let (wt2, pre2) = (wt.clone(), pre.clone());
             let _ = tauri::async_runtime::spawn_blocking(move || {
                 let _g = trunk::lock();
-                revert_to(&wt2, &pre2);
+                // A failed revert leaves changes behind, and the next step is skipped because of them.
+                let _ = revert_to(&wt2, &pre2);
             })
             .await;
             set_row(&app, &ws_id, &id, |r| {
@@ -755,7 +760,7 @@ async fn apply_loop(app: AppHandle, state: AppState, ws_id: String, ids: Vec<Str
                 let (wt2, pre2) = (wt.clone(), pre.clone());
                 let _ = tauri::async_runtime::spawn_blocking(move || {
                     let _g = trunk::lock();
-                    revert_to(&wt2, &pre2);
+                    let _ = revert_to(&wt2, &pre2);
                 })
                 .await;
                 set_row(&app, &ws_id, &id, |r| {
@@ -1230,9 +1235,14 @@ mod tests {
         std::fs::write(d.join("junk.ts"), "z\n").unwrap();
         git::run(&d, &["commit", "-qam", "agent commit"]).unwrap();
         std::fs::write(d.join("more.ts"), "z\n").unwrap();
-        revert_to(&d, &pre3);
+        revert_to(&d, &pre3).unwrap();
         assert_eq!(head(&d).unwrap(), pre3);
         assert!(git::is_clean(&d) && !d.join("junk.ts").exists() && !d.join("more.ts").exists());
+
+        // A reset that fails deletes nothing.
+        std::fs::write(d.join("keep.ts"), "z\n").unwrap();
+        assert!(revert_to(&d, "no-such-commit").is_err());
+        assert!(d.join("keep.ts").exists());
     }
 
     #[test]
