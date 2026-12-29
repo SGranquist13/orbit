@@ -772,6 +772,10 @@ fn run_turn(app: &AppHandle, state: &AppState, mut g: Goal, events: Vec<AgentEve
                 transition(app, state, g, "failed", Some(error.to_string()))?;
             }
         } else {
+            // The turns of a running goal don't count as finishing; reaching it does.
+            if status == "done" {
+                crate::deps::on_turn_finished(app, state, &g.workspace_id, false, false);
+            }
             crate::notify_turn_done(
                 app,
                 &state.settings(),

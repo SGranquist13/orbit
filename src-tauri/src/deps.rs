@@ -38,6 +38,11 @@ pub fn decide(mode: &str, target: Option<TargetState>) -> WaitDecision {
     }
 }
 
+/// A clean turn is not "finished" while a goal or a split still has work to do there.
+pub fn unfinished(goal: Option<&str>, split: Option<&str>) -> bool {
+    matches!(goal, Some("running" | "blocked" | "budget" | "stuck")) || matches!(split, Some("running" | "merging" | "paused"))
+}
+
 /// The columns of a workspace that matter for dependency checks.
 #[derive(Debug, Clone)]
 pub struct Node {
@@ -127,6 +132,13 @@ fn prepare(ws: &Workspace, mode: &str, base: &str, target_branch: Option<&str>) 
 /// Starts every workspace waiting on `target_id` whose `mode` matches and whose condition `ts` meets.
 /// Safe to call repeatedly: a workspace is claimed once.
 fn start_dependents(app: &AppHandle, state: &AppState, target_id: &str, mode: &str, ts: TargetState) {
+    if mode == MODE_DONE {
+        let goal = state.db().goal_for_workspace(target_id).ok().flatten();
+        let split = state.db().orchestration_for_workspace(target_id).ok().flatten();
+        if unfinished(goal.as_ref().map(|g| g.status.as_str()), split.as_ref().map(|o| o.status.as_str())) {
+            return;
+        }
+    }
     let all = state.db().workspaces().unwrap_or_default();
     for w in all {
         let Some(dep_mode) = w.after_mode.as_deref() else { continue };
@@ -234,6 +246,17 @@ mod tests {
         // A target that is gone, or a mode we do not know, never starts anything.
         assert_eq!(decide(MODE_MERGED, None), WaitDecision::Wait);
         assert_eq!(decide("sometime", done), WaitDecision::Wait);
+    }
+
+    #[test]
+    fn a_goal_or_split_still_at_work_is_not_finished() {
+        assert!(!unfinished(None, None));
+        assert!(!unfinished(Some("done"), Some("done")));
+        assert!(!unfinished(Some("paused"), None), "you took over and finished it yourself");
+        for goal in ["running", "blocked", "budget", "stuck"] {
+            assert!(unfinished(Some(goal), None), "{goal}");
+        }
+        assert!(unfinished(None, Some("running")));
     }
 
     #[test]
