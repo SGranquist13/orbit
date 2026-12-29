@@ -45,12 +45,12 @@ function ExportDialog({ id }: { id: string }) {
 
   return (
     <Dialog aria-label="Share run as HTML" className="fixed inset-0 z-50 grid place-items-center bg-overlay" onDismiss={close}>
-      <section className="w-[440px] space-y-4 rounded-md border border-line-strong bg-raised p-5 text-[13px] shadow-pop">
-        <h2 className="text-[15px] font-semibold">Share run as HTML</h2>
+      <section className="w-[440px] space-y-4 rounded-2xl bg-raised p-5 text-[13px] shadow-pop">
+        <h2 className="text-[18px] font-semibold">Share run as HTML</h2>
         {!path ? (
           <>
             <p className="text-dim">Save an offline transcript. Orbit redacts common secret patterns. Review the file before sharing it.</p>
-            <fieldset disabled={busy} className="divide-y divide-line">
+            <fieldset disabled={busy} className="space-y-0.5">
               <legend className="sr-only">Export options</legend>
               {([
                 ["includeDiffs", "Include per-turn diffs"],

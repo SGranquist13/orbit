@@ -1,8 +1,8 @@
-import { Check, ChevronRight, LoaderCircle, Minus, Shrink, X } from "lucide-react";
+import { Check, ChevronRight, Minus, Shrink, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { SimplifyCandidate, SimplifyRisk, SimplifyRow, SimplifySignal, SimplifyState, Workspace } from "../lib/ipc";
 import { useApp } from "../stores/app";
-import { Button, cn } from "./ui";
+import { Button, WorkingMark, cn } from "./ui";
 
 const signalLabel: Record<SimplifySignal, string> = {
   nesting: "Deep nesting",
@@ -16,7 +16,7 @@ const signalLabel: Record<SimplifySignal, string> = {
   other: "Other",
 };
 
-const riskTone: Record<SimplifyRisk, string> = { low: "text-ok", medium: "text-warn", high: "text-bad" };
+const riskTone: Record<SimplifyRisk, string> = { low: "text-mute", medium: "text-fg", high: "text-bad" };
 
 /** What the finished run amounts to, in plain numbers. */
 export function summarize(rows: SimplifyRow[]) {
@@ -72,28 +72,24 @@ export function SimplifyPanel({ ws }: { ws: Workspace }) {
     });
 
   return (
-    <aside className="flex h-full w-[340px] shrink-0 flex-col border-l-[1.5px] border-line bg-panel">
+    <aside className="flex h-full w-[340px] shrink-0 flex-col border-l border-line bg-panel">
       <div className="flex h-12 shrink-0 items-center gap-1 px-3" data-tauri-drag-region>
-        <span className="label px-1 text-fg">Simplify</span>
+        <h2 className="px-1 text-[13px] font-semibold text-fg">Simplify</h2>
         <span className="flex-1" />
         <Button onClick={() => useApp.getState().setSimplifyOpen(false)} title="Close" className="px-1.5">
           <X className="size-3.5" />
         </Button>
       </div>
-      <div className="dither-rule bg-line-strong" />
 
       {st.phase === "idle" && <Intro ws={ws} st={st} running={running} />}
 
       {st.phase === "finding" && (
         <div className="space-y-3 px-4 py-5">
-          <div className="relative h-2 overflow-hidden">
-            <span className="dither-march absolute inset-0 bg-run" />
-          </div>
-          <p className="text-[12.5px] text-dim">Finding simplifications…</p>
+          <p className="flex items-center gap-2 text-[16px] font-semibold text-fg"><WorkingMark /> Finding simplifications…</p>
           <p className="text-[11.5px] leading-relaxed text-mute">
             A read-only pass over this workspace's changes. Nothing is edited until you apply.
           </p>
-          <Button variant="outline" className="justify-center" onClick={() => void useApp.getState().simplifyCancel(ws.id)}>
+          <Button variant="outline" onClick={() => void useApp.getState().simplifyCancel(ws.id)}>
             Cancel
           </Button>
         </div>
@@ -103,13 +99,13 @@ export function SimplifyPanel({ ws }: { ws: Workspace }) {
         <>
           {st.candidates.length === 0 ? (
             <div className="space-y-3 px-4 py-5">
-              <p className="text-[13px] font-medium text-fg">Nothing to simplify</p>
+              <p className="text-[16px] font-semibold text-fg">Nothing to simplify</p>
               <p className="text-[12px] leading-relaxed text-mute">
                 {st.scopeFiles === 0
                   ? "This workspace has no changed source files to look at."
                   : `The ${st.scopeFiles} changed ${st.scopeFiles === 1 ? "file looks" : "files look"} clean already.`}
               </p>
-              <Button variant="outline" className="justify-center" disabled={running} onClick={() => void useApp.getState().simplifyFind(ws.id)}>
+              <Button variant="outline" disabled={running} onClick={() => void useApp.getState().simplifyFind(ws.id)}>
                 Look again
               </Button>
             </div>
@@ -130,7 +126,6 @@ export function SimplifyPanel({ ws }: { ws: Workspace }) {
                   />
                 ))}
               </ul>
-              <div className="dither-rule bg-line-strong" />
               <Footer
                 st={st}
                 running={running}
@@ -152,14 +147,15 @@ export function SimplifyPanel({ ws }: { ws: Workspace }) {
 function Intro({ ws, st, running }: { ws: Workspace; st: SimplifyState; running: boolean }) {
   return (
     <div className="space-y-3 px-4 py-5">
-      <p className="text-[12.5px] leading-relaxed text-dim">
-        Orbit asks Claude to read this workspace's changes (read-only) and list code that can be simpler without changing what it does. You pick which to apply.
+      <p className="text-[16px] font-semibold text-fg">Make the changes simpler</p>
+      <p className="text-[13px] leading-relaxed text-dim">
+        Claude reads this workspace's changes without editing and lists what could be simpler. You pick what to apply.
       </p>
-      <p className="text-[11.5px] leading-relaxed text-mute">
-        Each one is a separate edit turn, then Orbit runs your checks and commits it as <span className="font-medium text-dim">refactor:</span>, or puts it back. Edits that touch tests are always put back.
+      <p className="text-[12px] leading-relaxed text-mute">
+        Each pick is checked and committed, or put back. Edits that touch tests are always put back.
       </p>
       {st.error && <p className="whitespace-pre-wrap break-words text-[12px] text-bad">{st.error}</p>}
-      <Button variant="primary" className="w-full justify-center" disabled={running} onClick={() => void useApp.getState().simplifyFind(ws.id)}>
+      <Button variant="primary" disabled={running} onClick={() => void useApp.getState().simplifyFind(ws.id)}>
         <Shrink className="size-3.5" /> Find simplifications
       </Button>
       {running && <p className="text-[11.5px] text-mute">Available when the agent is idle.</p>}
@@ -176,7 +172,7 @@ function Summary({ st }: { st: SimplifyState }) {
         {started ? (
           <>
             <span className={cn("font-medium", sum.applied > 0 ? "text-ok" : "text-mute")}>{sum.applied} applied</span>
-            {sum.skipped > 0 && <span className="font-medium text-warn">{sum.skipped} skipped</span>}
+            {sum.skipped > 0 && <span className="font-medium text-dim">{sum.skipped} skipped</span>}
             {sum.noop > 0 && <span className="text-mute">{sum.noop} unchanged</span>}
             <span className="flex-1" />
             {sum.applied > 0 && (
@@ -208,7 +204,7 @@ function RowStatus({ row }: { row: SimplifyRow | undefined }) {
     case "checking":
       return (
         <span className="flex shrink-0 items-center gap-1 text-[11px] font-medium text-run">
-          <LoaderCircle className="size-3 animate-spin" /> {row.status === "editing" ? "Editing" : "Checking"}
+          <WorkingMark /> {row.status === "editing" ? "Editing" : "Checking"}
         </span>
       );
     case "applied":
@@ -218,7 +214,7 @@ function RowStatus({ row }: { row: SimplifyRow | undefined }) {
         </span>
       );
     case "skipped":
-      return <span className="shrink-0 text-[11px] font-medium text-warn">Skipped</span>;
+      return <span className="shrink-0 text-[11px] font-medium text-dim">Skipped</span>;
     case "noop":
       return <span className="shrink-0 text-[11px] font-medium text-mute">No change</span>;
     default:
@@ -246,8 +242,7 @@ function CandidateRow({
   const working = row?.status === "editing" || row?.status === "checking";
   const lines = c.endLine > c.startLine ? `${c.startLine}-${c.endLine}` : `${c.startLine}`;
   return (
-    <li className={cn("relative overflow-hidden rounded-md px-2 py-2", working && "bg-hover", expanded && !working && "bg-hover/60")}>
-      {working && <span className="dither-sweep bg-run opacity-[0.14]" />}
+    <li className={cn("relative overflow-hidden rounded-lg px-2 py-2", working && "bg-hover", expanded && !working && "bg-hover/60")}>
       <div className="relative flex items-start gap-2">
         <button
           role="checkbox"
@@ -285,7 +280,7 @@ function CandidateRow({
         <div className="relative mt-2 space-y-2 pl-[22px] text-[12px] leading-relaxed">
           <p className="text-dim">{c.rationale}</p>
           <div>
-            <p className="label mb-0.5 text-mute">Proposed change</p>
+            <p className="label mb-0.5">Proposed change</p>
             <p className="whitespace-pre-wrap text-dim">{c.proposedChange}</p>
           </div>
         </div>
@@ -300,7 +295,7 @@ function SkipDetail({ detail }: { detail: string }) {
   const output = rest.join("\n").trim();
   return (
     <div className="relative mt-1 space-y-1 pl-[22px]">
-      <p className="text-[11.5px] text-warn">{reason}</p>
+      <p className="text-[11.5px] text-dim">{reason}</p>
       {output && (
         <pre className="max-h-24 overflow-auto rounded-md border border-line bg-bg p-1.5 font-mono text-[10.5px] leading-snug text-mute">{output}</pre>
       )}

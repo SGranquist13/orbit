@@ -33,10 +33,9 @@ export function StackSection({ ws }: { ws: Workspace }) {
   if (!shouldSuggestStack(changed, threshold, false)) return null;
   return (
     <>
-      <div className="dither-rule bg-line-strong" />
-      <section className="shrink-0 space-y-2 px-4 py-3.5" aria-label="Stack">
-        <p className="text-[12px] text-mute">{changed} changed lines. Split it into a stack of small PRs that are reviewed in order.</p>
-        <Button variant="outline" className="w-full justify-center text-[11.5px]" disabled={running || planning} onClick={() => void useStacks.getState().plan(ws.id)}>
+      <section className="shrink-0 space-y-2 border-t border-line px-4 py-4" aria-label="Stack">
+        <p className="text-[13px] text-mute">{changed} changed lines. Smaller PRs are easier to review.</p>
+        <Button variant="outline" disabled={running || planning} onClick={() => void useStacks.getState().plan(ws.id)}>
           {planning ? <LoaderCircle className="size-3.5 animate-spin" /> : <Layers className="size-3.5" />}
           {planning ? "Planning the split..." : "Split into stack"}
         </Button>
@@ -48,10 +47,9 @@ export function StackSection({ ws }: { ws: Workspace }) {
 function StackView({ ws, layers, base, note, busy, summary }: { ws: Workspace; layers: StackLayer[]; base: string; note: string | null; busy?: string; summary: string }) {
   return (
     <>
-      <div className="dither-rule bg-line-strong" />
-      <section data-stack className="max-h-[40%] shrink-0 space-y-2.5 overflow-y-auto px-4 py-3.5" aria-label="Stack">
+      <section data-stack className="max-h-[40%] shrink-0 space-y-2.5 overflow-y-auto border-t border-line px-4 py-4" aria-label="Stack">
         <div className="flex items-center gap-2">
-          <span className="label text-fg">Stack</span>
+          <h3 className="text-[13px] font-semibold text-fg">Stack</h3>
           <span className="text-[11px] text-mute">{summary}</span>
           <span className="flex-1" />
           <button className="text-mute hover:text-fg" title="Refresh the stack" onClick={() => void useStacks.getState().load(ws.id, true)}>
@@ -71,7 +69,7 @@ function StackView({ ws, layers, base, note, busy, summary }: { ws: Workspace; l
                     <span className={STATE_TONE[st]}>{st}</span>
                     <span className={cn("size-1.5 shrink-0 rounded-full", CHECK_TONE[checksTone(l)])} title={`${l.checksPassed} passed, ${l.checksFailed} failed, ${l.checksPending} pending`} />
                     {l.reviewDecision === "APPROVED" && <span className="text-ok">approved</span>}
-                    {l.reviewDecision === "CHANGES_REQUESTED" && <span className="text-warn">changes requested</span>}
+                    {l.reviewDecision === "CHANGES_REQUESTED" && <span className="text-fg">changes requested</span>}
                   </span>
                 </div>
                 {l.url && (
@@ -85,12 +83,12 @@ function StackView({ ws, layers, base, note, busy, summary }: { ws: Workspace; l
         </ol>
         {note ? (
           <div className="space-y-1.5">
-            <p className="text-[11.5px] leading-snug text-warn">Stack needs a rebase. {note}</p>
-            <div className="grid grid-cols-2 gap-1.5">
-              <Button variant="outline" className="justify-center px-2 text-[11.5px]" disabled={ws.status === "running" || !!busy} onClick={() => void useStacks.getState().resolve(ws.id)}>
+            <p className="text-[13px] leading-snug text-fg">Stack needs a rebase. {note}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" disabled={ws.status === "running" || !!busy} onClick={() => void useStacks.getState().resolve(ws.id)}>
                 {busy === "resolve" && <LoaderCircle className="size-3.5 animate-spin" />} Ask agent
               </Button>
-              <Button variant="outline" className="justify-center px-2 text-[11.5px]" disabled={ws.status === "running" || !!busy} onClick={() => void useStacks.getState().restack(ws.id)}>
+              <Button variant="outline" disabled={ws.status === "running" || !!busy} onClick={() => void useStacks.getState().restack(ws.id)}>
                 {busy === "restack" && <LoaderCircle className="size-3.5 animate-spin" />} Retry
               </Button>
             </div>
@@ -98,7 +96,7 @@ function StackView({ ws, layers, base, note, busy, summary }: { ws: Workspace; l
         ) : (
           <div className="flex items-center gap-2 text-[11px] text-mute">
             <span className="min-w-0 flex-1 truncate">Kept on {base} as lower PRs merge.</span>
-            <Button variant="outline" className="px-2 text-[11.5px]" disabled={ws.status === "running" || !!busy} onClick={() => void useStacks.getState().restack(ws.id)}>
+            <Button variant="outline" disabled={ws.status === "running" || !!busy} onClick={() => void useStacks.getState().restack(ws.id)}>
               {busy === "restack" && <LoaderCircle className="size-3.5 animate-spin" />} Restack now
             </Button>
           </div>
@@ -118,10 +116,9 @@ function PlanEditor({ ws, busy }: { ws: Workspace; busy: boolean }) {
 
   return (
     <>
-      <div className="dither-rule bg-line-strong" />
-      <section data-stack-plan className="max-h-[55%] shrink-0 space-y-2.5 overflow-y-auto px-4 py-3.5" aria-label="Split into stack">
+      <section data-stack-plan className="max-h-[55%] shrink-0 space-y-2.5 overflow-y-auto border-t border-line px-4 py-4" aria-label="Split into stack">
         <div className="flex items-center gap-2">
-          <span className="label text-fg">Split into stack</span>
+          <h3 className="text-[13px] font-semibold text-fg">Split into stack</h3>
           <span className="text-[11px] text-mute">{draft.totalLines} lines</span>
           <span className="flex-1" />
           <button className="text-mute hover:text-fg" title="Cancel" onClick={() => useStacks.getState().discard(ws.id)}>
@@ -131,7 +128,7 @@ function PlanEditor({ ws, busy }: { ws: Workspace; busy: boolean }) {
         {draft.fallback && <p className="text-[11.5px] text-mute">The model's split was unusable, so this is one layer per folder.</p>}
         <ol className="space-y-2">
           {layers.map((l, i) => (
-            <li key={i} data-plan-layer className="space-y-1 rounded-lg border-[1.5px] border-line-strong bg-bg p-2">
+            <li key={i} data-plan-layer className="space-y-1 rounded-2xl bg-bg p-3">
               <div className="flex items-center gap-1">
                 <span className="w-3 shrink-0 text-right text-[11px] tabular-nums text-mute">{i + 1}</span>
                 <input
@@ -164,19 +161,19 @@ function PlanEditor({ ws, busy }: { ws: Workspace; busy: boolean }) {
                     </li>
                   );
                 })}
-                {l.files.length === 0 && <li className="text-[11.5px] text-warn">Empty: move a file here or remove the layer.</li>}
+                {l.files.length === 0 && <li className="text-[11.5px] text-bad">Empty: move a file here or remove the layer.</li>}
               </ul>
             </li>
           ))}
         </ol>
         <div className="flex items-center gap-1.5">
-          <Button variant="outline" className="px-2 text-[11.5px]" disabled={layers.length >= 6} onClick={() => set(addLayer(layers))}><Plus className="size-3.5" /> Layer</Button>
+          <Button variant="outline" disabled={layers.length >= 6} onClick={() => set(addLayer(layers))}><Plus className="size-3.5" /> Layer</Button>
           <span className="flex-1" />
-          <Button variant="primary" className="px-2.5 text-[11.5px]" disabled={!!problem || busy || ws.status === "running"} title={problem ?? "Creates the branches and opens one PR per layer"} onClick={() => void useStacks.getState().create(ws.id)}>
+          <Button variant="primary" disabled={!!problem || busy || ws.status === "running"} title={problem ?? "Creates the branches and opens one PR per layer"} onClick={() => void useStacks.getState().create(ws.id)}>
             {busy && <LoaderCircle className="size-3.5 animate-spin" />} {busy ? "Creating..." : `Create ${layers.length} PRs`}
           </Button>
         </div>
-        {problem && <p className="text-[11.5px] text-warn">{problem}</p>}
+        {problem && <p className="text-[12px] text-bad">{problem}</p>}
       </section>
     </>
   );

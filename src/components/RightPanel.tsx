@@ -7,8 +7,7 @@ import { bufferKey, useCode } from "../stores/code";
 import { openLink, showInFolder } from "../lib/openExternal";
 import {
   Archive,
-  Check,
-  CircleDot,
+  Ellipsis,
   FolderOpen,
   GitBranch,
   GitMerge,
@@ -29,7 +28,7 @@ import type { AutoAddressMode, PrStatus, ReviewFinding, Workspace } from "../lib
 import { api } from "../lib/ipc";
 import { conflictLine } from "../lib/forecast";
 import { diffTotals, useApp } from "../stores/app";
-import { Button, DiffStat, cn } from "./ui";
+import { Button, DiffStat, Menu, WorkingMark, cn } from "./ui";
 
 export function RightPanel({ ws }: { ws: Workspace }) {
   const preview = usePreview(s => !!s.tabs[ws.id]);
@@ -66,10 +65,10 @@ export function RightPanel({ ws }: { ws: Workspace }) {
   };
 
   return (
-    <aside className={cn("flex h-full shrink-0 flex-col border-l-[1.5px] border-line bg-panel", preview ? "w-[48vw] max-w-[720px]" : "w-[304px]")}>
+    <aside className={cn("flex h-full shrink-0 flex-col border-l border-line bg-panel", preview ? "w-[48vw] max-w-[720px]" : "w-[304px]")}>
       <div className="flex h-12 items-center gap-1 px-3" data-tauri-drag-region>
-        <button className={cn("label rounded-md px-2 py-1 hover:bg-hover", !preview && "bg-hover text-fg")} aria-pressed={!preview} onClick={() => usePreview.getState().setTab(ws.id, false)}>Ship</button>
-        <button disabled={!!ws.targetId} title={ws.targetId ? REMOTE_NOTE : undefined} className={cn("label rounded-md px-2 py-1 hover:bg-hover disabled:pointer-events-none disabled:opacity-40", preview && "bg-hover text-fg")} aria-pressed={preview} onClick={() => usePreview.getState().setTab(ws.id, true)}>Preview</button>
+        <button className={cn("rounded-lg px-2.5 py-1 text-[13px] text-mute hover:bg-hover", !preview && "bg-hover font-medium text-fg")} aria-pressed={!preview} onClick={() => usePreview.getState().setTab(ws.id, false)}>Ship</button>
+        <button disabled={!!ws.targetId} title={ws.targetId ? REMOTE_NOTE : undefined} className={cn("rounded-lg px-2.5 py-1 text-[13px] text-mute hover:bg-hover disabled:pointer-events-none disabled:opacity-40", preview && "bg-hover font-medium text-fg")} aria-pressed={preview} onClick={() => usePreview.getState().setTab(ws.id, true)}>Preview</button>
         <span className="flex-1" />
         <Button disabled={!!ws.targetId} onClick={() => void showInFolder(ws.path)} title={ws.targetId ? REMOTE_NOTE : "Open worktree folder"} className="px-1.5">
           <FolderOpen className="size-3.5" />
@@ -82,22 +81,20 @@ export function RightPanel({ ws }: { ws: Workspace }) {
         </Button>
       </div>
 
-      <div className="dither-rule bg-line-strong" />
       {preview ? <PreviewPanel key={ws.id} ws={ws} /> : <>
       <ShipSection ws={ws} />
       <StackSection ws={ws} />
       <ReviewSection ws={ws} />
 
-      <div className="dither-rule bg-line-strong" />
-      <div className="flex items-center gap-2 px-4 pb-2 pt-3">
-        <span className="label text-fg">Changes</span>
-        <span className=" text-[11px] text-mute">{files?.length ?? 0}</span>
+      <div className="flex items-center gap-2 border-t border-line px-4 pb-1 pt-4">
+        <h3 className="text-[13px] font-semibold text-fg">Changes</h3>
+        <span className="text-[12px] text-mute">{files?.length ?? 0}</span>
         <span className="flex-1" />
         <DiffStat {...totals} />
       </div>
-      <div className="flex items-center gap-1.5 px-4 pb-2 text-[11px] text-mute">
+      <div className="flex items-center gap-1.5 px-4 pb-2 text-[12px] text-mute">
         <GitBranch className="size-3" />
-        <span className="truncate" title={repo?.baseBranch ?? "main"}>→ {repo?.baseBranch ?? "main"}</span>
+        <span className="truncate" title={repo?.baseBranch ?? "main"}>into {repo?.baseBranch ?? "main"}</span>
       </div>
 
       {alsoEdited.map((o) =>
@@ -118,7 +115,7 @@ export function RightPanel({ ws }: { ws: Workspace }) {
         {files?.map((f) => {
           const slash = f.path.lastIndexOf("/");
           return (
-            <li key={f.path}><button className="flex h-7 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-hover" title={ws.targetId ? `${f.path} (${REMOTE_NOTE})` : f.path} onClick={() => void (async () => {
+            <li key={f.path}><button className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left hover:bg-hover" title={ws.targetId ? `${f.path} (${REMOTE_NOTE})` : f.path} onClick={() => void (async () => {
               if (ws.targetId) return;
               await useCode.getState().openRoot(ws.path, { workspaceId: ws.id });
               const root = useCode.getState().activeRoot;
@@ -127,7 +124,7 @@ export function RightPanel({ ws }: { ws: Workspace }) {
               useCode.setState((s) => ({ agentDiff: null, diffTabs: { ...s.diffTabs, [bufferKey(root, f.path)]: "base" } }));
               useApp.getState().setView("code");
             })()}>
-              <span className={cn("size-1.5 shrink-0", f.untracked ? "bg-ok" : "bg-warn")} />
+              <span className={cn("size-1.5 shrink-0", "rounded-full", f.untracked ? "bg-ok" : "bg-dim")} />
               <span className="min-w-0 flex-1 truncate text-[12px]">
                 <span className="font-medium text-fg">{f.path.slice(slash + 1)}</span>
                 {slash > 0 && <span className="ml-1.5 text-mute">{f.path.slice(0, slash)}</span>}
@@ -166,16 +163,17 @@ function ShipSection({ ws }: { ws: Workspace }) {
   if (pr === undefined) {
     return (
       <div className="flex items-center gap-2 px-4 py-4 text-[12px] text-mute">
-        <span className="dither-march h-2 w-8 bg-mute" /> <span className="label">Checking for a PR</span>
+        <WorkingMark /> Checking for a pull request
       </div>
     );
   }
 
   if (pr === null) {
     return (
-      <div className="space-y-2.5 px-4 py-4">
-        <p className="text-[12px] text-mute">No pull request for this branch yet.</p>
-        <Button variant="primary" className="w-full justify-center" disabled={running || shipping} onClick={() => void useApp.getState().ship(ws.id)}>
+      <div className="space-y-2 px-4 py-4">
+        <h3 className="text-[16px] font-semibold text-fg">Not shipped yet</h3>
+        <p className="text-[13px] text-mute">No pull request for this branch yet.</p>
+        <Button variant="primary" className="mt-1" disabled={running || shipping} onClick={() => void useApp.getState().ship(ws.id)}>
           {shipping ? <LoaderCircle className="size-3.5 animate-spin" /> : <Rocket className="size-3.5" />} {shipping ? "Running checks…" : "Ship: commit, push, draft PR"}
         </Button>
       </div>
@@ -210,11 +208,11 @@ function AutoAddressLine({ ws }: { ws: Workspace }) {
     api.setRepoAutoAddress(ws.repoId, next).then(() => setOverride(next), (e) => useApp.getState().setError(String(e)));
   };
   return (
-    <div data-auto-address className="flex items-center gap-2 text-[11.5px] text-mute">
+    <div data-auto-address className="flex items-center gap-2 text-[12px] text-mute">
       <span>Auto-address: {on ? "on" : mode === "off" ? "off" : "suggest"}</span>
       <span className="flex-1" />
-      <button role="switch" aria-checked={on} aria-label="Auto-address review comments" onClick={toggle} className={cn("h-4 w-7 rounded-full border-[1.5px] border-line-strong p-px transition-colors", on ? "bg-fg" : "bg-transparent")}>
-        <span className={cn("block size-2.5 rounded-full transition-transform", on ? "translate-x-3 bg-bg" : "bg-mute")} />
+      <button role="switch" aria-checked={on} aria-label="Auto-address review comments" onClick={toggle} className={cn("h-4 w-7 rounded-full p-0.5 motion-safe:transition-colors", on ? "bg-fg" : "bg-line-strong")}>
+        <span className={cn("block size-3 rounded-full motion-safe:transition-transform", on ? "translate-x-3 bg-bg" : "bg-fg")} />
       </button>
     </div>
   );
@@ -227,6 +225,7 @@ function PrCard({ ws, pr, running, shipping, run }: { ws: Workspace; pr: PrStatu
   const conflicting = pr.mergeable === "CONFLICTING";
   const canMerge = open && !pr.isDraft && !conflicting && failed === 0 && pending === 0;
   const mergeMethod = useApp((s) => s.settings?.mergeMethod);
+  const [menu, setMenu] = useState(false);
 
   const act = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);
@@ -245,63 +244,91 @@ function PrCard({ ws, pr, running, shipping, run }: { ws: Workspace; pr: PrStatu
   const stateColor =
     pr.state === "MERGED" ? "text-merged" : pr.state === "CLOSED" ? "text-bad" : pr.isDraft ? "text-mute" : "text-ok";
 
+  // The one thing to do next, most blocking first. Nothing to press while checks run.
+  const next = conflicting ? "rebase" : failed > 0 ? "fix" : pr.isDraft ? "ready" : pr.reviewDecision === "CHANGES_REQUESTED" ? "comments" : canMerge ? "merge" : null;
+  const headline = !open
+    ? pr.state === "MERGED" ? "Merged" : "Closed without merging"
+    : shipping ? "Running checks…"
+    : conflicting ? "Conflicts with the base branch"
+    : failed > 0 ? (failed === 1 ? "One check fails" : `${failed} checks fail`)
+    : pending > 0 ? "Checks are running"
+    : pr.isDraft ? "Still a draft"
+    : pr.reviewDecision === "CHANGES_REQUESTED" ? "Changes requested"
+    : "Ready to merge";
+  const address = () => void act("comments", () => api.addressComments(ws.id));
+  const fix = () => run("shipkit:fix-ci");
+  const rebase = () => run("shipkit:rebase");
+  const item = "w-full justify-start";
+  const pick = (fn: () => void) => () => { setMenu(false); fn(); };
+
   return (
-    <div className="space-y-3 px-4 py-3.5">
-      <div className="flex items-start gap-2">
+    <div className="space-y-3 px-4 py-4">
+      <div className="relative flex items-start gap-2">
         <StateIcon className={cn("mt-0.5 size-4 shrink-0", stateColor)} />
         <button onClick={() => void openLink(pr.url)} className="min-w-0 flex-1 text-left" title="Open on GitHub">
-          <span className="line-clamp-2 text-[13px] font-semibold leading-snug text-fg hover:underline">{pr.title}</span>
-          <span className=" text-[11px] text-mute">
-            #{pr.number} · <span className={stateColor}>{stateLabel}</span>
-          </span>
+          <span className="line-clamp-2 text-[13px] font-medium leading-snug text-fg hover:underline">{pr.title}</span>
+          <span className="text-[12px] text-mute">#{pr.number} · {stateLabel}</span>
         </button>
         <button
           onClick={() => void act("refresh", () => useApp.getState().refreshPr(ws.id, true))}
           title="Refresh"
-          className="text-mute hover:text-fg"
+          aria-label="Refresh"
+          className="rounded-md p-1 text-mute hover:bg-hover hover:text-fg"
         >
           <RefreshCw className={cn("size-3.5", busy === "refresh" && "animate-spin")} />
         </button>
+        {open && (
+          <button aria-label="Ship actions" title="Ship actions" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)} className="rounded-md p-1 text-mute hover:bg-hover hover:text-fg">
+            {busy === "comments" ? <LoaderCircle className="size-3.5 animate-spin" /> : <Ellipsis className="size-3.5" />}
+          </button>
+        )}
+        {menu && (
+          <Menu aria-label="Ship actions" onDismiss={() => setMenu(false)} className="absolute right-0 top-8 z-30 w-52 rounded-[14px] bg-raised p-1.5 shadow-pop">
+            {next !== "comments" && <Button role="menuitem" className={item} disabled={running || !!busy} onClick={pick(address)}>Address comments</Button>}
+            <Button role="menuitem" className={item} disabled={running || shipping} onClick={pick(() => void useApp.getState().ship(ws.id))}>Push updates</Button>
+            {failed > 0 && next !== "fix" && <Button role="menuitem" className={item} disabled={running} onClick={pick(fix)}>Fix CI</Button>}
+            <Button role="menuitem" className={item} onClick={pick(() => void openLink(pr.url))}>Open on GitHub</Button>
+          </Menu>
+        )}
+      </div>
+
+      <div className="space-y-1">
+        <h3 className="flex items-center gap-2 text-[16px] font-semibold text-fg">
+          {shipping && <WorkingMark />}
+          {headline}
+        </h3>
+        {open && (
+          <p className="flex flex-wrap items-center gap-x-3 text-[12px] tabular-nums text-mute">
+            {passed + failed + pending === 0 ? (
+              <span>No checks</span>
+            ) : (
+              <>
+                <span><span className="text-ok">{passed}</span> passed</span>
+                {failed > 0 && <span><span className="text-bad">{failed}</span> failed</span>}
+                {pending > 0 && <span><span className="text-warn">{pending}</span> running</span>}
+              </>
+            )}
+            {pr.reviewDecision === "APPROVED" && <span>Approved</span>}
+          </p>
+        )}
+        {open && failing.length > 0 && <p className="truncate text-[12px] text-bad" title={failing.join(", ")}>Failing: {failing.join(", ")}</p>}
       </div>
 
       {open && (
-        <div className="space-y-1.5 rounded-lg border-[1.5px] border-line-strong bg-bg px-3 py-2 text-[11.5px] font-medium">
-          <div className="flex items-center gap-3 tabular-nums">
-            {passed + failed + pending === 0 ? (
-              <span className="text-mute">No checks</span>
-            ) : (
-              <>
-                <span className="flex items-center gap-1 text-ok"><Check className="size-3" />{passed}</span>
-                {failed > 0 && <span className="flex items-center gap-1 text-bad"><X className="size-3" />{failed}</span>}
-                {pending > 0 && <span className="flex items-center gap-1 text-warn"><CircleDot className="size-3 animate-pulse-dot" />{pending}</span>}
-              </>
-            )}
-            <span className="flex-1" />
-            {pr.reviewDecision === "APPROVED" && <span className="text-ok">approved</span>}
-            {pr.reviewDecision === "CHANGES_REQUESTED" && <span className="text-warn">changes requested</span>}
-          </div>
-          {failing.length > 0 && <p className="truncate text-bad/90">Failing: {failing.join(", ")}</p>}
-          {conflicting && <p className="text-warn">Conflicts with base branch</p>}
-        </div>
-      )}
-
-      {open && <AutoAddressLine ws={ws} />}
-
-      {open && (
-        <div className="grid grid-cols-2 gap-1.5">
-          {failed > 0 && <Action icon={<X className="size-3.5" />} label="Fix CI" disabled={running} onClick={() => run("shipkit:fix-ci")} />}
-          {conflicting && <Action label="Rebase" disabled={running} onClick={() => run("shipkit:rebase")} />}
-          <Action label="Address comments" disabled={running} busy={busy === "comments"} onClick={() => void act("comments", () => api.addressComments(ws.id))} />
-          <Action icon={<Rocket className="size-3.5" />} label={shipping ? "Running checks…" : "Push updates"} busy={shipping} disabled={running || shipping} onClick={() => void useApp.getState().ship(ws.id)} />
-          {pr.isDraft && (
+        <div className="flex flex-wrap items-center gap-2">
+          {next === "rebase" && <Action primary label="Rebase" disabled={running} onClick={rebase} />}
+          {next === "fix" && <Action primary label="Fix CI" disabled={running} onClick={fix} />}
+          {next === "comments" && <Action primary label="Address comments" disabled={running} busy={busy === "comments"} onClick={address} />}
+          {next === "ready" && (
             <Action
+              primary
               label="Ready for review"
               busy={busy === "ready"}
               onClick={() => void act("ready", () => api.markPrReady(ws.id, pr.number))}
             />
           )}
           <Action
-            primary
+            primary={next === "merge"}
             icon={<GitMerge className="size-3.5" />}
             label={mergeLabel(mergeMethod)}
             disabled={!canMerge}
@@ -319,6 +346,8 @@ function PrCard({ ws, pr, running, shipping, run }: { ws: Workspace; pr: PrStatu
           />
         </div>
       )}
+
+      {open && <AutoAddressLine ws={ws} />}
     </div>
   );
 }
@@ -332,14 +361,15 @@ function Action({
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string; icon?: React.ReactNode; primary?: boolean; busy?: boolean }) {
   return (
     // A second click while the first is on its way would send or merge twice.
-    <Button variant={primary ? "primary" : "outline"} className="justify-center px-2 text-[11.5px]" {...props} disabled={busy || props.disabled}>
+    <Button variant={primary ? "primary" : "outline"} {...props} disabled={busy || props.disabled}>
       {busy ? <LoaderCircle className="size-3.5 animate-spin" /> : icon}
       {label}
     </Button>
   );
 }
 
-const SEVERITY_TONE: Record<ReviewFinding["severity"], string> = { bug: "text-bad", risk: "text-warn", nit: "text-mute" };
+const SEVERITY_TONE: Record<ReviewFinding["severity"], string> = { bug: "bg-bad", risk: "bg-fg", nit: "bg-line-strong" };
+const SEVERITY_ORDER: Record<ReviewFinding["severity"], number> = { bug: 0, risk: 1, nit: 2 };
 
 /** The AI review of the shipped branch: findings to send back to the agent or post on the PR. */
 function ReviewSection({ ws }: { ws: Workspace }) {
@@ -386,25 +416,22 @@ function ReviewSection({ ws }: { ws: Workspace }) {
 
   return (
     <>
-      <div className="dither-rule bg-line-strong" />
-      <section className="max-h-[42%] shrink-0 space-y-2.5 overflow-y-auto px-4 py-3.5" aria-label="Review">
+      <section className="max-h-[42%] shrink-0 space-y-2.5 overflow-y-auto border-t border-line px-4 py-4" aria-label="Review">
         <div className="flex items-center gap-2">
-          <span className="label text-fg">Review</span>
-          {review && <span className="text-[11px] text-mute">{review.findings.length}</span>}
-          {bugs > 0 && <span className="text-[11px] font-medium text-bad">{bugs} bug{bugs === 1 ? "" : "s"}</span>}
+          <h3 className="text-[13px] font-semibold text-fg">Review</h3>
+          {review && <span className="text-[12px] text-mute">{review.findings.length}</span>}
+          {bugs > 0 && <span className="text-[12px] font-medium text-bad">{bugs} bug{bugs === 1 ? "" : "s"}</span>}
           <span className="flex-1" />
           <Button
             variant="outline"
-            className="px-2 text-[11.5px]"
             disabled={running || ws.status === "running" || !openPr}
             title={openPr ? "Read-only AI review of this branch against its base" : "Needs an open pull request"}
             onClick={() => void useApp.getState().runReview(ws.id)}
           >
-            {running ? <LoaderCircle className="size-3.5 animate-spin" /> : <ScanSearch className="size-3.5" />}
+            {running ? <WorkingMark /> : <ScanSearch className="size-3.5" />}
             {running ? "Reviewing…" : review ? "Run again" : "Run review"}
           </Button>
         </div>
-        {running && <div className="dither-march h-2 w-full bg-run" />}
         {state?.status === "failed" && state.error && <p className="text-[11.5px] text-bad">{state.error}</p>}
         {!review && !running && state?.status !== "failed" && (
           <p className="text-[12px] text-mute">
@@ -414,10 +441,10 @@ function ReviewSection({ ws }: { ws: Workspace }) {
         {review && (
           <>
             <p className="text-[12px] leading-snug text-dim">{review.summary}</p>
-            {stale && <p className="text-[11px] text-warn">This review is for an earlier pull request.</p>}
+            {stale && <p className="text-[12px] text-dim">This review is for an earlier pull request.</p>}
             {review.findings.length === 0 && <p className="text-[12px] text-mute">No findings.</p>}
             <ul className="space-y-2">
-              {review.findings.map((f, i) => (
+              {review.findings.map((f, i) => ({ f, i })).sort((a, b) => SEVERITY_ORDER[a.f.severity] - SEVERITY_ORDER[b.f.severity]).map(({ f, i }) => (
                 <li key={`${f.path}:${f.line}:${i}`} className="flex gap-2">
                   <input
                     type="checkbox"
@@ -428,7 +455,7 @@ function ReviewSection({ ws }: { ws: Workspace }) {
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline gap-1.5">
-                      <span className={cn("label shrink-0", SEVERITY_TONE[f.severity])}>{f.severity}</span>
+                      <span className="flex shrink-0 items-center gap-1 text-[12px] text-mute"><span className={cn("size-1.5 rounded-full", SEVERITY_TONE[f.severity])} />{f.severity}</span>
                       <span className="min-w-0 text-[12px] font-medium text-fg">{f.title}</span>
                     </div>
                     <button
@@ -444,7 +471,7 @@ function ReviewSection({ ws }: { ws: Workspace }) {
               ))}
             </ul>
             {review.findings.length > 0 && (
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 <Action
                   label={`Send to agent${picked.size ? ` (${picked.size})` : ""}`}
                   disabled={picked.size === 0 || ws.status === "running" || !!busy}

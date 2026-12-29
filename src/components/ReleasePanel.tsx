@@ -27,10 +27,10 @@ export function ReleasePanel() {
     <Dialog aria-label="Release" className="fixed inset-0 z-50 grid place-items-center bg-overlay " onDismiss={() => useRelease.getState().close()}>
       <div
         data-release
-        className="flex w-[640px] flex-col rounded-md border border-line-strong bg-raised shadow-pop [overflow-wrap:anywhere]"
+        className="flex w-[640px] flex-col max-h-[90vh] rounded-2xl bg-raised shadow-pop [overflow-wrap:anywhere]"
       >
-        <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-3">
-          <h2 className="text-[15px] font-semibold">Release{info ? ` ${info.repoName}` : ""}</h2>
+        <div className="flex shrink-0 items-center gap-2 px-5 pt-4">
+          <h2 className="text-[18px] font-semibold">Release{info ? ` ${info.repoName}` : ""}</h2>
           <span className="flex-1" />
           <button className="text-mute hover:text-fg disabled:opacity-30" title="Close" disabled={busy} onClick={() => useRelease.getState().close()}>
             <X className="size-4" />
@@ -76,7 +76,7 @@ function ReleaseForm({ info }: { info: ReleaseInfo }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-[12px]">
           <dt className="text-mute">Last release</dt>
           <dd data-release-last className="text-fg">{info.lastTag ?? "none yet"}</dd>
@@ -99,10 +99,10 @@ function ReleaseForm({ info }: { info: ReleaseInfo }) {
           </dd>
         </dl>
 
-        {!info.clean && <p className="rounded-lg border-[1.5px] border-warn px-3 py-2 text-[12px] text-warn">The base checkout has uncommitted changes. Commit or stash them before releasing.</p>}
+        {!info.clean && <p className="flex items-center gap-2 text-[13px] text-fg"><span className="size-1.5 shrink-0 rounded-full bg-fg" />The base checkout has uncommitted changes. Commit or stash them before releasing.</p>}
 
         <section className="space-y-1.5">
-          <span className="label text-fg">Version</span>
+          <h3 className="text-[13px] font-semibold text-fg">Version</h3>
           <div className="flex flex-wrap items-center gap-1.5">
             {(["patch", "minor", "major"] as const).map((l) => (
               <button
@@ -112,8 +112,8 @@ function ReleaseForm({ info }: { info: ReleaseInfo }) {
                 data-release-bump={l}
                 onClick={() => setVersion(bumpVersion(from, l))}
                 className={cn(
-                  "h-7 rounded-lg border-[1.5px] px-2.5 text-[12px] font-medium tabular-nums disabled:opacity-50",
-                  level === l ? "border-line-strong bg-accent text-accent-fg" : "border-line-strong text-dim hover:bg-hover hover:text-fg",
+                  "h-7 rounded-lg px-2.5 text-[12px] font-medium tabular-nums disabled:opacity-50",
+                  level === l ? "bg-accent text-accent-fg" : "bg-panel text-dim hover:bg-hover hover:text-fg",
                 )}
               >
                 {l} <span>{bumpVersion(from, l)}</span>
@@ -126,7 +126,7 @@ function ReleaseForm({ info }: { info: ReleaseInfo }) {
               disabled={locked}
               value={version}
               onChange={(e) => setVersion(e.target.value.trim())}
-              className="h-7 w-28 rounded-lg border-[1.5px] border-line-strong bg-bg px-2 text-[12px] tabular-nums focus:outline-none"
+              className="h-7 w-28 rounded-lg border border-line bg-bg px-2 text-[12px] tabular-nums"
             />
           </div>
           <p className="text-[11.5px] text-mute">
@@ -136,7 +136,7 @@ function ReleaseForm({ info }: { info: ReleaseInfo }) {
 
         <section className="space-y-1.5">
           <div className="flex items-center gap-2">
-            <span className="label text-fg">Release notes</span>
+            <h3 className="text-[13px] font-semibold text-fg">Release notes</h3>
             <span className="flex-1" />
             {polishOn && (
               <Button variant="outline" className="px-2 text-[11.5px]" disabled={locked || !notes.trim()} onClick={() => void polish()}>
@@ -152,13 +152,13 @@ function ReleaseForm({ info }: { info: ReleaseInfo }) {
             onChange={(e) => setNotes(e.target.value)}
             rows={7}
             spellCheck={false}
-            className="w-full resize-y rounded-lg border-[1.5px] border-line-strong bg-bg p-2.5 font-mono text-[11.5px] leading-relaxed focus:outline-none disabled:opacity-60"
+            className="w-full resize-y rounded-lg border border-line bg-bg p-2.5 font-mono text-[11.5px] leading-relaxed disabled:opacity-60"
           />
           <p className="text-[11.5px] text-mute">{SOURCE[info.source]} Added to CHANGELOG.md under "## {version} - date".</p>
         </section>
 
         <section className="space-y-1.5">
-          <span className="label text-fg">After tagging</span>
+          <h3 className="text-[13px] font-semibold text-fg">After tagging</h3>
           <Check1 label={info.hasRemote ? "Push the commit and tag to origin" : "Push the commit and tag (no remote configured)"} checked={options.push} disabled={locked || !info.hasRemote} onChange={(v) => setOpt(v ? { push: true } : { push: false, githubRelease: false })} dataKey="push" />
           <Check1 label="Create a GitHub release (needs the push)" checked={options.githubRelease} disabled={locked || !info.hasRemote} onChange={(v) => setOpt(v ? { githubRelease: true, push: true } : { githubRelease: false })} dataKey="github" />
           <div className="pl-5">
@@ -175,8 +175,8 @@ function ReleaseForm({ info }: { info: ReleaseInfo }) {
         )}
 
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line px-4 py-3">
-        {problem && !result && <span role="alert" className="min-w-0 flex-1 text-[12px] text-warn">{problem}</span>}
+      <div className="flex shrink-0 flex-wrap items-center gap-2 px-5 pb-4 pt-2">
+        {problem && !result && <span role="alert" className="min-w-0 flex-1 text-[12px] text-dim">{problem}</span>}
         <span className="flex-1" />
         {result ? (
           <Button variant="primary" onClick={() => useRelease.getState().close()}>Close</Button>
@@ -204,7 +204,7 @@ function Check1({ label, checked, disabled, onChange, dataKey }: { label: string
 
 function Done({ result }: { result: NonNullable<ReturnType<typeof useRelease.getState>["result"]> }) {
   return (
-    <div data-release-done className="space-y-1 rounded-lg border-[1.5px] border-line-strong bg-bg p-3 text-[12px]">
+    <div data-release-done className="space-y-1 rounded-2xl bg-panel p-4 text-[13px]">
       <p className="flex items-center gap-1.5 font-medium text-ok">
         <Check className="size-3.5" /> Tagged <span data-release-tag>{result.tag}</span> at {result.commit.slice(0, 8)}
       </p>

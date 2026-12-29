@@ -85,13 +85,14 @@ export function PreviewPanel({ ws }: { ws: Workspace }) {
       <div className="min-h-0 flex-1 overflow-auto bg-bg">
         <iframe key={`${ws.id}:${url}:${reload}`} title="Workspace preview" data-preview-frame onLoad={e => { e.currentTarget.dataset.previewLoaded = "true"; }} {...{ credentialless: "true" }} src={isTauri() ? url : "about:blank"} srcDoc={isTauri() ? undefined : mockPage} sandbox="allow-scripts allow-same-origin allow-forms" className="block h-full min-h-[400px] border-0 bg-panel" style={{ width: target.width }} />
       </div>
-    </> : <div className="space-y-3 px-4 py-6 text-[12px] text-mute">
+    </> : <div className="space-y-3 px-4 py-6 text-[13px] text-mute">
+      <p className="text-[16px] font-semibold text-fg">See your app here</p>
       <p>Run this workspace's app to see it beside the chat.</p>
       {hasScript === null ? <p>Checking run script...</p> : hasScript ? <Button variant="primary" disabled={starting} onClick={() => {
         setStarting(true); setError("");
         void startDevServer(ws.id, setError).finally(() => setStarting(false));
       }}>{starting ? "Starting..." : "Start"}</Button> : <button className="text-fg underline underline-offset-2" onClick={() => { useApp.getState().openSettings(); useApp.setState({ settingsSection: "repos" }); }}>Add a run script in Settings &gt; Repos</button>}
     </div>}
-    {error && <p role="status" className="px-3 py-2 text-[12px] text-warn">{error}</p>}
+    {error && <p role="status" className="px-3 py-2 text-[12px] text-bad">{error}</p>}
   </section>;
 }

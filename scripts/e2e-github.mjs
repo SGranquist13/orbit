@@ -316,6 +316,8 @@ await h.step("address-comments", async () => {
     const seq = (await h.invoke("workspace_summary", { id: ws.id })).lastTurnSeq;
     await ui.openShip();
     await h.js(`[...(${shipPanel}).querySelectorAll('button')].find(b => b.title === 'Refresh')?.click()`);
+    // It is in the "Ship actions" menu unless changes were requested, when it is the main button.
+    await h.js(`if (!(${panelButton("Address comments")})) (${shipPanel}).querySelector('button[aria-label="Ship actions"]').click()`);
     await h.waitFor("Address comments button", `const b = ${panelButton("Address comments")}; return !!b && !b.disabled`, 60_000);
     await h.js(`(${panelButton("Address comments")}).click()`);
     await h.waitFor("skill in transcript", `return [...document.querySelectorAll('[data-user-message]')].some((e) => e.innerText.includes('address-comments') || e.innerText.includes('Addressing'))`, 15_000);

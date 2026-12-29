@@ -7,6 +7,7 @@ Track active agents in Mission control, start tasks from New chat and decide wha
 - Settings shows one section at a time, in four groups, with rare choices under Advanced.
 - Agent Toolbox: a new run is the project, the task and Quick, Standard or Thorough, with the rest under Customize; live output starts closed.
 - Review: the header keeps one main button; merge, reviewers, check out, reload and the diff view options are in menus.
+- Ship panel: it says whether the pull request is ready, shows the next step as the main button and keeps Address comments, Push updates and Open on GitHub in a menu.
 - New look across the app: simpler screens, plain wording, one calm style for questions, failures and results, no yellow, and the agents' own logos.
 - Costs of Claude chats count each turn once. They added up Claude's running session total, so longer chats looked far more expensive than they were. Costs recorded before this update stay as they were.
 - The limit warning under the prompt box names the plan and window it means ("Claude weekly limit 89%") and only covers the agent this chat uses.
