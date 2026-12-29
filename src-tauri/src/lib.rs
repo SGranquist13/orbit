@@ -1968,7 +1968,14 @@ pub(crate) async fn archive_inner(state: &AppState, id: &str, remove_worktree: b
     let remote = ws.target_id.is_some();
     if remove_worktree && !force {
         let wt = PathBuf::from(&ws.path);
+        let target = ws.target_id.as_deref().and_then(|t| state.db().target(t).ok());
+        let ws2 = ws.clone();
         let dirty = tauri::async_runtime::spawn_blocking(move || {
+            // A sandbox stopped by an earlier archive or a reboot has to run before git can ask it.
+            // If it won't start, the check below fails and says so.
+            if let Some(t) = &target {
+                let _ = targets::ensure_ready(t, &ws2);
+            }
             // A remote worktree is not on this disk; `dirty_paths` asks the target.
             if remote || wt.exists() { git::dirty_paths(&wt, 6) } else { Ok(Vec::new()) }
         })
@@ -1991,12 +1998,16 @@ pub(crate) async fn archive_inner(state: &AppState, id: &str, remove_worktree: b
         let repo = state.db().repo(&ws.repo_id).map_err(err)?;
         if let Some(Ok(target)) = found {
             let ws2 = ws.clone();
-            tauri::async_runtime::spawn_blocking(move || {
+            let done = tauri::async_runtime::spawn_blocking(move || {
                 if remove_worktree { targets::remove_workspace(&target, &ws2, &repo) } else { targets::stop_sandbox(&ws2.id); Ok(()) }
             })
             .await
-            .map_err(err)?
             .map_err(err)?;
+            // Forced: a machine that can't be reached must not keep the workspace in the list forever.
+            // Its folder stays there.
+            if !force {
+                done.map_err(err)?;
+            }
         }
         agent::transport::unregister(&ws.path);
     } else if remove_worktree {
@@ -2862,6 +2873,23 @@ mod tests {
         assert_eq!(state.db().workspaces().unwrap().len(), 1, "still live");
         archive_inner(&state, &ws.id, true, true).await.unwrap();
         assert!(!wt.exists());
+    }
+
+    #[tokio::test]
+    async fn forced_archive_works_when_the_remote_machine_cannot_be_reached() {
+        let db = Db::memory();
+        db.insert_repo(&Repo { id: "r".into(), name: "repo".into(), base_branch: "main".into(), path: "/nowhere".into(), trusted: true }).unwrap();
+        // A port ssh refuses to parse, so nothing leaves this machine.
+        db.save_target(&targets::Target { id: "t".into(), kind: "ssh".into(), name: "gone".into(), ssh_host: Some("orbit.invalid".into()), ssh_port: Some(0), docker_image: None, remote_root: "~/orbit".into(), created_at: 0 }).unwrap();
+        let ws = Workspace {
+            id: "w".into(), repo_id: "r".into(), name: "task".into(), branch: "w".into(), path: "/nowhere/wt".into(),
+            agent: "claude".into(), status: "idle".into(), target_id: Some("t".into()), ..Default::default()
+        };
+        db.insert_workspace(&ws).unwrap();
+        let state: AppState = Arc::new(Inner { db: Mutex::new(db), rate_limits: Mutex::default(), sessions: Mutex::default(), role_notices: Mutex::default(), home: std::env::temp_dir() });
+        assert!(archive_inner(&state, &ws.id, true, false).await.is_err(), "unforced archive reports the failure");
+        archive_inner(&state, &ws.id, true, true).await.unwrap();
+        assert!(state.db().workspaces().unwrap().is_empty());
     }
 
     #[test]
