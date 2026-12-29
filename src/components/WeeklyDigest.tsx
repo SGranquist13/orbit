@@ -55,7 +55,7 @@ function RunList({ rows, postmortem = false }: { rows: InsightRun[]; postmortem?
           {r.pr?.url && /^https:\/\//.test(r.pr.url) && (
             <a href={r.pr.url} onClick={(e) => { e.preventDefault(); void openLink(r.pr!.url!); }} className="text-info underline">PR #{r.pr.number}</a>
           )}
-          {r.attention && <p className="text-warn">{r.attention}</p>}
+          {r.attention && <p className="text-dim">{r.attention}</p>}
           {postmortem && <Button onClick={() => openPostmortem(r.id)}>Why did this run go wrong?</Button>}
         </li>
       ))}
@@ -80,7 +80,7 @@ function DigestView({ digest, close, dismissed }: { digest: WeeklyDigest; close:
   }
   return createPortal(
     <Dialog onDismiss={() => { if (!busy) close(); }} aria-label="Weekly digest" className="fixed inset-0 z-[60] grid place-items-center bg-overlay">
-      <article className="flex max-h-[88vh] w-[min(650px,92vw)] flex-col rounded-md border border-line-strong bg-raised text-[13px] shadow-pop">
+      <article className="flex max-h-[88vh] w-[min(650px,92vw)] flex-col rounded-xl bg-raised text-[13px] shadow-pop">
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3">
           <h2 className="text-[15px] font-semibold">Weekly digest</h2>
           <p className="text-[12px] text-mute">Seven days through {new Date(digest.generatedAt).toLocaleDateString()}</p>

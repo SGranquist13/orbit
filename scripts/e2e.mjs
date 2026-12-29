@@ -770,6 +770,8 @@ await step("agent-model-lists", async () => {
     await waitFor("model refresh finished", `return [...document.querySelectorAll('#settings-agents button')].some(b => b.innerText === 'Refresh models' && !b.disabled)`, 15_000);
     await closeSettingsView();
     await key("p", { ctrl: true, shift: true });
+    await waitFor("palette", `return !!document.querySelector('[cmdk-input]')`, 5000);
+    await type("Refresh model lists");
     await waitFor("refresh palette action", `return [...document.querySelectorAll('[cmdk-item]')].some(el => el.innerText.includes('Refresh model lists'))`, 5000);
     await js(`[...document.querySelectorAll('[cmdk-item]')].find(el => el.innerText.includes('Refresh model lists')).click()`);
     await waitFor("palette closed", `return !document.querySelector('[cmdk-root]')`, 5000);

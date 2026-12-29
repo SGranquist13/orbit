@@ -43,14 +43,14 @@ export function TranscriptSearch({ search, setSearch, close, children }: {
       useApp.getState().select(hit.workspaceId); close();
     } catch (e) { setError(String(e)); }
   };
-  const control = "min-w-0 rounded-md border border-line bg-panel px-2 py-1 text-[12px] text-dim";
+  const control = "min-w-0 rounded-lg bg-panel px-2.5 py-1.5 text-[12px] text-dim";
   function changeScope() {
     setSearch(onlyHistory ? query : "?" + query);
     input.current?.focus();
   }
   return <Dialog aria-label="Search" className="fixed inset-0 z-50 grid place-items-center bg-overlay " onDismiss={close}>
     <Command filter={searchScore}
-      loop label="Search workspaces, commands and conversations" onMouseDown={e => e.stopPropagation()} onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); if (archived) setArchived(null); else close(); } }} className="flex max-h-[min(680px,88vh)] w-[680px] max-w-[95vw] flex-col overflow-hidden rounded-md border border-line bg-raised shadow-pop">
+      loop label="Search workspaces, commands and conversations" onMouseDown={e => e.stopPropagation()} onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); if (archived) setArchived(null); else close(); } }} className="flex max-h-[min(680px,88vh)] w-[680px] max-w-[95vw] flex-col overflow-hidden rounded-xl bg-raised shadow-pop">
       {archived ? <>
         <div onKeyDown={e => { if (e.key === "Enter") e.stopPropagation(); }} className="flex shrink-0 items-center gap-3 border-b border-line p-3 text-[13px]"><Button autoFocus onClick={() => setArchived(null)}>Back</Button><span className="flex-1 truncate">{archived.hit.workspaceName} - Archived, read-only</span><Button onClick={() => { shareRun(archived.hit.workspaceId); close(); }}>Share</Button><Button onClick={() => void api.restoreWorkspace(archived.hit.workspaceId).then(ws => { useApp.setState(s => ({ workspaces: [...s.workspaces.filter(w => w.id !== ws.id), ws] })); useApp.getState().select(ws.id); close(); }).catch(e => setError(String(e)))}>Restore</Button></div>
         <div className="min-h-0 overflow-auto p-4">{archived.events.map(e => {
@@ -64,7 +64,7 @@ export function TranscriptSearch({ search, setSearch, close, children }: {
           <Command.Input autoFocus ref={input} aria-label="Search" value={query}
             onValueChange={value => setSearch((onlyHistory ? "?" : "") + value)}
             placeholder={onlyHistory ? "Search conversations or type who touched src/file.ts" : "Search workspaces, commands and conversations"}
-            className="h-12 min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-mute" />
+            className="h-12 min-w-0 flex-1 bg-transparent text-[15px] outline-none focus-visible:!outline-none placeholder:text-mute" />
           <Button onKeyDown={e => { if (e.key === "Enter") e.stopPropagation(); }} aria-pressed={onlyHistory} onClick={changeScope} className={onlyHistory ? "bg-hover" : ""}>
             {onlyHistory ? "Show all" : "Conversations"}
           </Button>

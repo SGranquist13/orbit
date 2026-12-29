@@ -14,7 +14,7 @@ export function ReportProblem() {
   return useReportProblem((s) => s.open) ? <ReportDialog /> : null;
 }
 
-const field = "selectable mt-1 w-full resize-none rounded-lg border border-line bg-bg px-2.5 py-1.5 text-[13px] placeholder:text-mute";
+const field = "selectable mt-1 w-full resize-none rounded-lg bg-panel px-2.5 py-1.5 text-[13px] placeholder:text-mute";
 
 function ReportDialog() {
   const happened = useReportProblem((s) => s.happened);
@@ -61,7 +61,7 @@ function ReportDialog() {
 
   return (
     <Dialog aria-label="Report a problem" className="fixed inset-0 z-[110] grid place-items-center bg-overlay p-4" onDismiss={close}>
-      <section className="flex max-h-[calc(100vh-32px)] w-full max-w-[640px] flex-col gap-3 overflow-y-auto rounded-md border border-line-strong bg-raised p-5 text-[13px] shadow-pop">
+      <section className="flex max-h-[calc(100vh-32px)] w-full max-w-[640px] flex-col gap-3 overflow-y-auto rounded-xl bg-raised p-5 text-[13px] shadow-pop">
         <div>
           <h2 className="text-[15px] font-semibold">Report a problem</h2>
           <p className="mt-1 text-dim">Orbit sends nothing. Read the report, then copy or save it and give it to the maintainer.</p>

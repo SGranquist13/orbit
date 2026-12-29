@@ -74,12 +74,12 @@ export function Palette() {
   const item =
     "flex min-h-9 cursor-default items-center gap-2.5 rounded px-3 py-1 text-[13px] text-dim data-[selected=true]:bg-hover data-[selected=true]:text-fg";
   const heading =
-    "[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-[10.5px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-mute";
+    "[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-[12px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-mute";
   return (
     <TranscriptSearch search={search} setSearch={setSearch} close={close}>
           {workspaces.length > 0 && (
-            <Command.Group heading="Workspaces" className={heading}>
-              {(search ? workspaces : workspaces.slice(0, 6)).map((w) => (
+            <Command.Group heading={search ? "Chats" : "Recent"} className={heading}>
+              {(search ? workspaces : workspaces.slice(0, 5)).map((w) => (
                 <Command.Item
                   key={w.id}
                   value={"workspace:" + w.id} keywords={[w.name, w.branch]}
@@ -94,6 +94,23 @@ export function Palette() {
               ))}
             </Command.Group>
           )}
+          {/* Before anything is typed, only the likely commands; typing searches all of them. */}
+          {!search && (
+            <Command.Group heading="Suggested" className={heading}>
+              {pendingApproval && <>
+                <Command.Item className={item} value="Allow pending action" onSelect={run(() => void useApp.getState().decideApproval(pendingApproval.id, "allow"))}>Allow pending action</Command.Item>
+                <Command.Item className={item} value="Deny pending action" onSelect={run(() => void useApp.getState().decideApproval(pendingApproval.id, "deny"))}>Deny pending action</Command.Item>
+              </>}
+              {commands.filter((c) => ["workbench.newWorkspace", "views.inbox", "views.control", "workbench.settings"].includes(c.id)).map((c) => (
+                <Command.Item key={c.id} value={c.title} className={item} onSelect={run(() => { window.setTimeout(() => executeCommand(c.id), 0); })}>
+                  <span className="min-w-0 flex-1">{c.title}</span><span className="text-[11px] text-mute">{keyLabel(c.id)}</span>
+                </Command.Item>
+              ))}
+              <Command.Item className={item} value="Search all transcripts" onSelect={() => setSearch("?")}>Search all transcripts</Command.Item>
+              <p className="px-3 py-2 text-[12px] text-mute">Type to find every other command.</p>
+            </Command.Group>
+          )}
+          {search && <>
           <Command.Group heading="Commands" className={heading}>
             <Command.Item className={item} onSelect={() => setSearch("?")}>Search all transcripts</Command.Item>
             {selectedId && <Command.Item className={item} onSelect={run(() => shareRun(selectedId))}>Share run as HTML...</Command.Item>}
@@ -124,6 +141,7 @@ export function Palette() {
             })}>Change workspace model</Command.Item>}
             {selected && <Command.Item className={item} value={selected.pinned ? "Unpin workspace" : "Pin workspace"} onSelect={run(() => void togglePin(selected))}>{selected.pinned ? "Unpin workspace" : "Pin workspace"}</Command.Item>}
             <Command.Item className={item} value="Copy diagnostics" onSelect={run(() => void api.diagnostics().then(text => navigator.clipboard.writeText(text)).catch(e => useApp.getState().setError(String(e))))}>Copy diagnostics</Command.Item>
+            <Command.Item className={item} value="Show welcome (tour and setup again)" onSelect={run(() => useApp.setState({ welcomeOpen: true }))}>Show welcome</Command.Item>
             <Command.Item className={item} value="Report a problem (bug, feedback, issue)" onSelect={run(() => reportProblem())}>Report a problem</Command.Item>
             <Command.Item className={item} value="Weekly digest settings" onSelect={run(() => openSettingsAt("general:weeklyDigest"))}>Weekly digest settings</Command.Item>
             <Command.Item className={item} value="Orbit MCP server settings" onSelect={run(() => useApp.getState().openPlugins("MCP servers"))}>Orbit MCP server settings</Command.Item>
@@ -547,6 +565,7 @@ export function Palette() {
               ))}
             </Command.Group>
           )}
+          </>}
     </TranscriptSearch>
   );
 }
