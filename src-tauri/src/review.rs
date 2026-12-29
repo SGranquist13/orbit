@@ -171,7 +171,11 @@ async fn execute(app: &AppHandle, state: &AppState, id: &str, automatic: bool) -
     .map_err(err)?;
     state.db().save_review(&review).map_err(err)?;
     if settings.review_on_ship == "post" {
-        post(state, review.clone()).await?;
+        // The review is saved; a failed post must not hide it behind "Run again".
+        if let Err(e) = post(state, review.clone()).await {
+            emit(app, id, "failed", Some(&review), Some(&format!("The review finished but could not be posted to the PR: {e}")));
+            return Ok(review);
+        }
     }
     emit(app, id, "done", Some(&review), None);
     Ok(review)

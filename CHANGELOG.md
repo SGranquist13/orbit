@@ -5,6 +5,7 @@
 Track active agents in Mission control, start tasks from New chat and decide what agents can do before the first run.
 
 - New prompt box in chats and New chat: model and role above it, history of earlier prompts, grey completion, Plan first (one read-only message), and a wand that improves a draft.
+- Fixed: when posting an AI review to the PR fails, the finished review is still shown.
 - Fixed: "Sync now" says why when it could not bring a branch up to date, instead of doing nothing.
 - Fixed: archiving a workspace now stops its dev server and closes the terminals inside its folder, which on Windows could keep the folder from being removed.
 - Fixed: splitting into a stack now refuses a branch name that already exists on the remote, and a failed split no longer deletes remote branches it did not push.
