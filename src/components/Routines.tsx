@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronRight, Clock, LoaderCircle, Play, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ChevronRight, LoaderCircle, Play, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { confirmAction } from "../lib/confirm";
 import { api, type AgentKind, type Routine, type RoutineMode, type RoutineRun, type RunStatus, type Schedule } from "../lib/ipc";
@@ -9,7 +9,7 @@ import { useApp } from "../stores/app";
 import { Segmented, Select, Toggle } from "./settings/controls";
 import { WhenControl, SchedulePreview, field } from "./ScheduleControls";
 import { Backlog } from "./Backlog";
-import { Button, PageTitle, Tabs, ErrorState, Skeleton, agentLabel, cn } from "./ui";
+import { Button, PageColumn, PageHeader, PageTitle, Tabs, ErrorState, Skeleton, agentLabel, cn } from "./ui";
 
 const runTone: Record<RunStatus, string> = {
   running: "bg-run animate-pulse-dot",
@@ -45,22 +45,22 @@ export function Routines() {
 
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-bg">
-      <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-4 px-6 py-2.5" data-tauri-drag-region>
-        <Tabs value={tab === "routines" ? "Routines" : "Backlog"} options={["Routines","Backlog"] as const}
-          onChange={next => useApp.getState().setRoutinesTab(next === "Routines" ? "routines" : "backlog")} />
+      <PageHeader title="Routines" tabs={<Tabs value={tab === "routines" ? "Routines" : "Backlog"} options={["Routines","Backlog"] as const}
+        onChange={next => useApp.getState().setRoutinesTab(next === "Routines" ? "routines" : "backlog")} />}>
+        {tab === "routines" && open && (
+          <Button onClick={() => useApp.getState().setSelectedRoutine(null)}><ArrowLeft className="size-3.5" />All routines</Button>
+        )}
         {tab === "routines" && routines.length > 0 && (
-          <Button variant="primary" className="ml-auto" onClick={() => useApp.getState().newRoutine()}>
+          <Button variant="primary" onClick={() => useApp.getState().newRoutine()}>
             <Plus className="size-3.5" /> New routine
           </Button>
         )}
-      </header>
+      </PageHeader>
       {tab === "backlog" ? (
         <Backlog />
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[808px] px-6 pb-8 pt-4">
+        <PageColumn scroll>
             {open ? <>
-              <Button className="-ml-3 mb-2" onClick={() => useApp.getState().setSelectedRoutine(null)}><ArrowLeft className="size-3.5" />All routines</Button>
               <PageTitle>{current ? current.name : "New routine"}</PageTitle>
               {current ? <Editor key={current.id} routine={current} /> : <Editor key="new" routine={null} />}
             </> : routines.length === 0 ? <>
@@ -76,8 +76,7 @@ export function Routines() {
                 ))}
               </ul>
             </>}
-          </div>
-        </div>
+        </PageColumn>
       )}
     </div>
   );
@@ -198,7 +197,7 @@ function Editor({ routine }: { routine: Routine | null }) {
   };
 
   const remove = async () => {
-    if (!routine || !(await confirmAction(`Delete "${routine.name}" and its run history? Workspaces it created are kept.`, "Delete"))) return;
+    if (!routine || !(await confirmAction(`Delete "${routine.name}" and its run history? Chats it created are kept.`, "Delete"))) return;
     try {
       await api.deleteRoutine(routine.id);
       await useApp.getState().refreshRoutines();
@@ -231,6 +230,15 @@ function Editor({ routine }: { routine: Routine | null }) {
           ))}
         </div>
       )}
+
+      <input
+        aria-label="Name"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        spellCheck={false}
+        placeholder={what === "simplify" ? `Name (optional): ${SIMPLIFY_NAME}` : prompt.trim() ? `Name (optional): ${autoName(prompt)}` : "Name (optional)"}
+        className={cn(field, "h-9 w-full shrink-0 placeholder:text-mute")}
+      />
 
       <div className="flex items-center gap-2.5">
         <span className="text-[13px] font-medium text-dim">What</span>
@@ -276,15 +284,6 @@ function Editor({ routine }: { routine: Routine | null }) {
         <SchedulePreview schedule={schedule} />
       </div>
 
-      <input
-        aria-label="Name"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        spellCheck={false}
-        placeholder={what === "simplify" ? `Name (optional): ${SIMPLIFY_NAME}` : prompt.trim() ? `Name (optional): ${autoName(prompt)}` : "Name (optional)"}
-        className={cn(field, "w-full placeholder:text-mute")}
-      />
-
       <div>
         <button aria-expanded={advanced} onClick={() => setAdvanced((a) => !a)} className="flex items-center gap-1 text-[12px] font-medium text-mute hover:text-dim">
           <ChevronRight className={cn("size-3.5 transition-transform", advanced && "rotate-90")} /> Advanced
@@ -326,7 +325,7 @@ function Editor({ routine }: { routine: Routine | null }) {
             <p className="text-[12px] leading-relaxed text-mute">
               {mode === "fresh"
                 ? "Each run gets its own worktree and branch. Runs that change nothing archive themselves."
-                : "Every run continues in the same workspace, so the agent sees earlier runs. Skipped if the last run is still going."}
+                : "Every run continues in the same chat, so the agent sees earlier runs. Skipped if the last run is still going."}
             </p>
             <Labeled label="Cron">
               <input
@@ -347,7 +346,7 @@ function Editor({ routine }: { routine: Routine | null }) {
 
       <div className="flex items-center gap-2 pt-1">
         <Button variant="primary" onClick={() => void save()} disabled={!canSave}>
-          {saving ? <LoaderCircle className="size-3.5 animate-spin" /> : <Clock className="size-3.5" />}
+          {saving && <LoaderCircle className="size-3.5 animate-spin" />}
           {routine ? "Save" : "Create routine"}
         </Button>
         {routine && (

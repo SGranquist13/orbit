@@ -50,7 +50,7 @@ export function WhenControl({ schedule, onChange }: { schedule: Schedule; onChan
             aria-label="Time"
             value={schedule.time ?? "09:00"}
             onChange={(e) => e.target.value && onChange({ ...schedule, time: e.target.value })}
-            className={cn(field, "w-[96px] tabular-nums")}
+            className={cn(field, "w-[120px] tabular-nums")}
           />
         </>
       )}

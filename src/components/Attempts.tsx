@@ -3,7 +3,7 @@ import { attemptLetter, attemptsReady, formatCost, formatDuration, rankAttempts 
 import { confirmAction } from "../lib/confirm";
 import { api, type Attempt } from "../lib/ipc";
 import { useApp } from "../stores/app";
-import { AgentIcon, Button, DiffStat, StatusDot, WorkingMark, agentLabel, cn } from "./ui";
+import { AgentIcon, Button, DiffStat, PageHeader, StatusDot, WorkingMark, agentLabel, cn } from "./ui";
 
 const checksLabel = { pass: "Checks passed", fail: "Checks failed", timedOut: "Checks timed out", none: "No checks" } as const;
 const checksTone = { pass: "text-ok", fail: "text-bad", timedOut: "text-bad", none: "text-mute" } as const;
@@ -105,19 +105,18 @@ export function Attempts() {
   const status = group.status === "picked" ? `Kept ${letterOf(group.winnerWorkspaceId ?? "")}` : group.status === "cancelled" ? "Cancelled" : ready ? "Ready to compare" : "Running";
   return (
     <main className="flex min-w-0 flex-1 flex-col bg-bg" data-testid="attempts-view">
-      <header className="flex h-14 shrink-0 items-center gap-3 px-6" data-tauri-drag-region>
-        <h1 className="min-w-0 truncate text-[15px] font-semibold tracking-[-0.02em]">{group.prompt.split("\n")[0]}</h1>
+      <PageHeader title={group.prompt.split("\n")[0]} tabs={<>
         <span className="shrink-0 text-[13px] text-mute">Best of {group.workspaceIds.length}</span>
         <span className="shrink-0 rounded-full bg-panel px-2.5 py-1 text-[12px] text-dim" data-testid="attempts-status">{status}</span>
-        <span className="flex-1" />
+      </>}>
         {live && (
           <Button variant="outline" onClick={() => void cancel()} disabled={busy}>
             Cancel all
           </Button>
         )}
-      </header>
+      </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="grid gap-3 px-6 py-4" style={{ gridTemplateColumns: `repeat(${group.attempts.length}, minmax(0, 1fr))` }}>
+        <div className="grid gap-3 px-5 py-4" style={{ gridTemplateColumns: `repeat(${group.attempts.length}, minmax(0, 1fr))` }}>
           {group.attempts.map((att) => {
             const ws = workspaces.find((w) => w.id === att.workspaceId);
             // Cut off (Orbit closed, say): no turn is coming, so it can still be kept.

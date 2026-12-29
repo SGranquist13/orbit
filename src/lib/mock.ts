@@ -312,7 +312,7 @@ function validateMcpServer(server: McpServer) {
 }
 
 const packs: Pack[] = [
-  { name: "shipkit", plugin: "shipkit", description: "Ship work from an Orbit workspace.", path: "", source: null, builtin: true, enabled: true, skillCount: 0, commandCount: 6 },
+  { name: "shipkit", plugin: "shipkit", description: "Ship work from an Orbit chat.", path: "", source: null, builtin: true, enabled: true, skillCount: 0, commandCount: 6 },
   { name: "team-skills", plugin: "team", description: "Team conventions: TDD, release notes and build fixes.", path: "", source: "https://github.com/acme/team-skills.git", builtin: false, enabled: true, skillCount: 2, commandCount: 1 },
 ];
 const sk = (id: string, kind: Skill["kind"], description: string, argumentHint: string | null = null): Skill => ({

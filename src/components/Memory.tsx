@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { memoryApi, type MemoryProposal } from "../lib/ipc";
 import { useApp } from "../stores/app";
 import { useMemory } from "../stores/memory";
-import { Button, ErrorState, ListRow, Skeleton, cn, PageTitle } from "./ui";
+import { Button, ErrorState, ListRow, Skeleton, cn, PageColumn, PageHeader, PageTitle } from "./ui";
 
 type Draft = { text: string; saved: string; changed: boolean };
 
@@ -53,12 +53,10 @@ export function Memory() {
   const rows = [{ id: null, name: "You" }, ...repos.map((r) => ({ id: r.id, name: r.name }))];
   const lines = draft?.text.split("\n").filter((line) => query && line.toLowerCase().includes(query.toLowerCase())) ?? [];
   return <div data-memory className="@container flex min-w-0 flex-1 flex-col">
-    <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-3 px-6 py-2.5">
-      <h1 className="text-[15px] font-semibold">Memory</h1>
-      <span className="text-[13px] text-mute"><span data-memory-count>{proposals.length}</span> to review</span>
+    <PageHeader title="Memory" note={<><span data-memory-count>{proposals.length}</span> to review</>}>
       <input aria-label="Search notes" value={query} onChange={e => setQuery(e.target.value)}
-        type="search" placeholder="Search notes" className="ml-auto h-8 w-56 rounded-lg bg-panel px-3 text-[13px]" />
-    </header>
+        type="search" placeholder="Search notes" className="h-8 w-56 rounded-lg bg-panel px-3 text-[13px]" />
+    </PageHeader>
     <div className="flex min-h-0 flex-1">
       <nav aria-label="Note scope" className="w-48 shrink-0 overflow-y-auto p-2 @min-[980px]:w-64">
         {rows.map(row => {
@@ -66,15 +64,15 @@ export function Memory() {
           const id = row.id ?? "user";
           return <ListRow key={id} data-memory-scope={id} aria-pressed={scope === row.id}
             onClick={() => useMemory.getState().selectScope(row.id)}
-            className={cn("w-full py-2 text-dim", scope === row.id && "bg-hover font-medium text-fg")}>
+            className={cn("w-full rounded-lg py-2 text-dim", scope === row.id && "bg-hover font-medium text-fg")}>
             <span className="min-w-0 flex-1 break-words">{row.name}</span>
             {drafts[id] && drafts[id].text !== drafts[id].saved && <span aria-label="Unsaved" className="size-1.5 rounded-full bg-fg" />}
             {count > 0 && <span className="tabular-nums text-mute">{count}</span>}
           </ListRow>;
         })}
       </nav>
-      <main className="min-w-0 flex-1 overflow-auto">
-        <div className="mx-auto max-w-[808px] space-y-4 px-6 py-4">
+      <main className="flex min-w-0 flex-1 flex-col">
+        <PageColumn scroll className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
             <div className="min-w-[240px] flex-1 break-words">
               <PageTitle sub="Agents read these notes when they start a chat.">
@@ -104,7 +102,7 @@ export function Memory() {
               }
             }}
             className="min-h-[min(46vh,460px)] w-full resize-y rounded-2xl bg-raised p-4 text-[14px] leading-relaxed" />}
-        </div>
+        </PageColumn>
       </main>
     </div>
   </div>;

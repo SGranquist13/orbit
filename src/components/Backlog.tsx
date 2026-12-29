@@ -5,9 +5,9 @@ import { backlogApi, type AgentKind, type BacklogItem } from "../lib/ipc";
 import { timeAgo } from "../lib/attention";
 import { fill, placeholders } from "../lib/templates";
 import { useApp } from "../stores/app";
-import { Button, PageTitle, agentLabel, cn } from "./ui";
+import { Button, PageColumn, PageTitle, agentLabel, cn } from "./ui";
 
-const inputCls = "rounded-lg bg-bg px-2 py-1 text-[13px] text-fg placeholder:text-mute";
+const inputCls = "rounded-lg border border-transparent bg-raised px-2.5 py-1.5 text-[13px] text-fg placeholder:text-mute";
 const statusTone: Record<BacklogItem["status"], string> = { queued: "border border-line-strong", started: "bg-run", done: "bg-ok", dropped: "bg-mute/50" };
 const statusLabel: Record<BacklogItem["status"], string> = { queued: "Queued", started: "Running", done: "Done", dropped: "Dropped" };
 
@@ -80,34 +80,33 @@ export function Backlog() {
   const auto = settings?.backlogAutoStart;
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="backlog">
-      <div className="flex flex-wrap items-center gap-3 px-6 pb-1 text-[13px] text-mute">
-        <select
-          aria-label="Repository"
-          value={repoId ?? ""}
-          onChange={(e) => useApp.setState({ backlogRepo: e.target.value })}
-          className="h-8 rounded-lg bg-panel px-2 text-[13px] font-medium text-fg"
-        >
-          {repos.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.name}
-            </option>
-          ))}
-        </select>
-        <span>
-          {auto
-            ? `Starts the top item by itself after ${settings?.backlogIdleMinutes ?? 20} idle minutes.`
-            : "Auto-start is off: items run when you press Start now."}
-        </span>
-        <button className="font-medium text-dim underline-offset-2 hover:text-fg hover:underline" onClick={() => useApp.getState().openSettingsAt("agents:backlogAutoStart")}>
-          Change
-        </button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+      <PageColumn scroll>
         {!repoId ? (
-          <div className="mx-auto max-w-[760px]"><PageTitle sub="The backlog holds tasks for later, one list per project.">Add a project first</PageTitle></div>
+          <PageTitle sub="The backlog holds tasks for later, one list per project.">Add a project first</PageTitle>
         ) : (
-          <div className="mx-auto max-w-[760px] space-y-5">
-            <PageTitle sub="Tasks for later. Orbit can start them when you and your agents are quiet.">
+          <div className="space-y-5">
+            <PageTitle sub={
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <select
+                  aria-label="Repository"
+                  value={repoId}
+                  onChange={(e) => useApp.setState({ backlogRepo: e.target.value })}
+                  className="h-7 max-w-48 rounded-lg bg-panel px-2 text-[13px] text-fg"
+                >
+                  {repos.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-[13px]">
+                  {auto ? `Starts the top task after ${settings?.backlogIdleMinutes ?? 20} idle minutes.` : "Auto-start is off."}
+                </span>
+                <button className="text-[13px] font-medium text-dim underline-offset-2 hover:text-fg hover:underline" onClick={() => useApp.getState().openSettingsAt("agents:backlogAutoStart")}>
+                  Change
+                </button>
+              </span>
+            }>
               {queued.length === 0 ? "Nothing in the backlog" : queued.length === 1 ? "1 task is waiting" : `${queued.length} tasks are waiting`}
             </PageTitle>
             <AddItem repoId={repoId} onAdded={() => void refresh()} />
@@ -187,7 +186,7 @@ export function Backlog() {
             )}
           </div>
         )}
-      </div>
+      </PageColumn>
     </div>
   );
 }
@@ -234,7 +233,7 @@ function EditItem({ item, onDone }: { item: BacklogItem; onDone: () => void }) {
 
 function AgentSelect({ value, onChange }: { value: AgentKind | ""; onChange: (v: AgentKind | "") => void }) {
   return (
-    <select aria-label="Agent" value={value} onChange={(e) => onChange(e.target.value as AgentKind | "")} className={cn(inputCls, "h-7")}>
+    <select aria-label="Agent" value={value} onChange={(e) => onChange(e.target.value as AgentKind | "")} className={cn(inputCls, "h-8 py-0")}>
       <option value="">Default agent</option>
       <option value="claude">{agentLabel.claude}</option>
       <option value="codex">{agentLabel.codex}</option>
@@ -281,11 +280,11 @@ function AddItem({ repoId, onAdded }: { repoId: string; onAdded: () => void }) {
   };
 
   return (
-    <div className="rounded-2xl bg-raised p-3" data-testid="backlog-add">
+    <div className="rounded-2xl bg-panel p-4" data-testid="backlog-add">
       {templates.length > 0 && (
         <div className="mb-2 flex items-center gap-2">
           <span className="text-[13px] text-mute">From</span>
-          <select aria-label="Template" value={templateId} onChange={(e) => pick(e.target.value)} className={cn(inputCls, "h-7 min-w-0 flex-1")}>
+          <select aria-label="Template" value={templateId} onChange={(e) => pick(e.target.value)} className={cn(inputCls, "h-8 min-w-0 flex-1 py-0")}>
             <option value="">Plain text</option>
             {templates.map((t) => (
               <option key={t.id} value={t.id}>

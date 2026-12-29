@@ -1,5 +1,5 @@
 import { pickRepo } from "./Sidebar";
-import { Dialog, PageTitle } from "./ui";
+import { Dialog, PageColumn, PageHeader, PageTitle } from "./ui";
 import { CircleDot, LoaderCircle, MessageSquare, Plus, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { timeAgo } from "../lib/attention";
@@ -159,14 +159,12 @@ function GitHubIssues({ switcher }: { switcher: React.ReactNode }) {
 
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-bg">
-      <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-3 px-6 py-2.5" data-tauri-drag-region>
-        <h1 className="text-[15px] font-semibold tracking-[-0.02em]">Issues</h1>
-        {switcher}
+      <PageHeader title="Issues" tabs={switcher}>
         {repos.length > 1 && (
           <select aria-label="Issues project"
             value={repoId}
             onChange={(e) => setRepoId(e.target.value)}
-            className="h-8 min-w-0 max-w-40 rounded bg-panel px-2 text-[13px] text-fg"
+            className="h-8 min-w-0 max-w-40 rounded-lg bg-panel px-2 text-[13px] text-fg"
           >
             {repos.map((r) => (
               <option key={r.id} value={r.id}>
@@ -195,12 +193,11 @@ function GitHubIssues({ switcher }: { switcher: React.ReactNode }) {
         <Button variant="primary" disabled={!repoId} onClick={() => useApp.getState().setTicketOpen(true, repoId)}>
           <Plus className="size-3.5" /> New ticket
         </Button>
-      </header>
+      </PageHeader>
 
-
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <PageColumn scroll>
         {!repoId ? (
-          <Message title="Add a project to see its issues" body="Issues come from the project’s GitHub repository."
+          <Message title="Add a project to see its issues" body="Issues come from the project on GitHub."
             action={<Button variant="primary" onClick={() => void pickRepo()}>Add project</Button>} />
         ) : loaded === undefined ? (
           <Message title="Loading issues…" body="" />
@@ -218,8 +215,8 @@ function GitHubIssues({ switcher }: { switcher: React.ReactNode }) {
               : <Button variant="outline" onClick={() => useApp.getState().setTicketOpen(true, repoId)}>Write a ticket</Button>}
           />
         ) : (
-          <div className="mx-auto max-w-[808px] px-6 pb-6 pt-4">
-            <div className="mb-5 px-4">
+          <>
+            <div className="mb-6">
               <PageTitle sub="Start one and an agent works on it in its own copy of your code.">
                 {visible.length === 1 ? "1 open issue" : `${visible.length} open issues`}
               </PageTitle>
@@ -239,16 +236,16 @@ function GitHubIssues({ switcher }: { switcher: React.ReactNode }) {
               />
             ))}
             </ul>
-          </div>
+          </>
         )}
-      </div>
+      </PageColumn>
     </div>
   );
 }
 
 function Message({ title, body, action }: { title: string; body: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="mx-auto max-w-[808px] px-10 pt-8 [overflow-wrap:anywhere]">
+    <div className="[overflow-wrap:anywhere]">
       <PageTitle sub={body || undefined}>{title}</PageTitle>
       {action && <div className="mt-5">{action}</div>}
     </div>
@@ -303,8 +300,8 @@ function IssueRow({
       {(focused || starting) && (
         <div className="mt-3 flex items-center gap-2 pl-[24px]">
           {workspaceId ? (
-            <Button title="Open workspace (Enter)" onClick={() => useApp.getState().select(workspaceId)}>
-              Open workspace
+            <Button variant="outline" title="Open chat (Enter)" onClick={() => useApp.getState().select(workspaceId)}>
+              Open chat
             </Button>
           ) : (
             <>

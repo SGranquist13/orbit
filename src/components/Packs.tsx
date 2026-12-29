@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { confirmAction } from "../lib/confirm";
 import { api, type McpServer, type Pack, type Workspace } from "../lib/ipc";
 import { useApp } from "../stores/app";
-import { Button, cn, PageTitle } from "./ui";
+import { Button, cn, PageColumn, PageHeader, PageTitle } from "./ui";
 
 export function Packs() {
   const packs = useApp((s) => s.packs);
@@ -60,14 +60,12 @@ export function Packs() {
 
   return (
     <main data-testid="plugins" className="flex min-w-0 flex-1 flex-col">
-      <header className="flex shrink-0 flex-wrap items-center gap-4 px-6 py-3">
-        <h1 className="mr-auto text-[15px] font-semibold">Plugins</h1>
-        <Tabs value={tab} options={["Skills", "MCP servers", "Installed packs"] as const}
-          onChange={next => useApp.getState().openPlugins(next)} />
+      <PageHeader title="Plugins" tabs={<Tabs value={tab} options={["Skills", "MCP servers", "Installed packs"] as const}
+        onChange={next => useApp.getState().openPlugins(next)} />}>
         <IconButton label="Close Plugins" onClick={close} />
-      </header>
-      {tab === "Installed packs" && <section className="min-h-0 flex-1 overflow-auto">
-          <div className="mx-auto max-w-[808px] space-y-3 p-6">
+      </PageHeader>
+      {tab === "Installed packs" && <section className="flex min-h-0 flex-1 flex-col">
+          <PageColumn scroll className="space-y-3">
             <div className="pb-2">
               <PageTitle sub="A pack adds skills and commands to your agents.">
                 {packs.length ? `${count(packsOn, "pack")} on` : "No packs yet"}
@@ -101,10 +99,10 @@ export function Packs() {
               </Button>
             </form>
             <p className="px-1 text-[12px] leading-relaxed text-mute">Only add packs you trust: they can run commands on your computer in Claude chats.</p>
-          </div>
+          </PageColumn>
         </section>}
-      {tab === "MCP servers" && <section className="min-h-0 flex-1 overflow-auto">
-        <div className="mx-auto max-w-[808px] space-y-2 p-6">
+      {tab === "MCP servers" && <section className="flex min-h-0 flex-1 flex-col">
+        <PageColumn scroll className="space-y-2">
           <div className="pb-2">
             <PageTitle sub="Servers give agents extra tools, like a browser or a database.">
               {serversOn ? `${count(serversOn, "server")} on` : "No servers on"}
@@ -133,9 +131,10 @@ export function Packs() {
               </>
             )}
 
-        </div>
+        </PageColumn>
       </section>}
-      {tab === "Skills" && <section className="mx-auto flex min-h-0 w-full max-w-[808px] flex-1 flex-col px-6 pt-6">
+      {tab === "Skills" && <section className="flex min-h-0 flex-1 flex-col">
+        <PageColumn scroll>
           <div className="pb-4">
             <PageTitle sub="Pin the ones you use to keep them by the message box.">
               {skills.length ? `${count(skills.length, "thing")} your agents can do` : "No skills yet"}
@@ -156,11 +155,11 @@ export function Packs() {
                   className="h-full min-w-0 flex-1 bg-transparent text-[13px] outline-none focus-visible:!outline-none placeholder:text-mute"
                 />
               </label>
-              <ul className="min-h-0 flex-1 overflow-y-auto py-2">
+              <ul className="py-2">
                 {filtered.map((s) => {
                   const pinned = pins.includes(s.id);
                   return (
-                    <li key={s.id} className="group flex items-start gap-3 rounded-lg px-3 py-2.5 hover:bg-hover">
+                    <li key={s.id} className="group flex items-start gap-3 rounded-lg px-4 py-2.5 hover:bg-hover">
                       <div className="min-w-0 flex-1">
                         <p className="line-clamp-2 text-[13px] leading-relaxed text-fg" title={s.description}>{s.description || `/${s.id}`}</p>
                         <p className="mt-0.5 break-all text-[12px] text-mute">
@@ -192,7 +191,8 @@ export function Packs() {
               </ul>
             </>
           )}
-        </section>}
+        </PageColumn>
+      </section>}
     </main>
   );
 }
@@ -200,7 +200,7 @@ export function Packs() {
 function PackRow({ pack, workspace, busy, act }: { pack: Pack; workspace?: Workspace; busy: string | null; act: (key: string, fn: () => Promise<unknown>) => Promise<void> }) {
   const key = (k: string) => `${k}:${pack.name}`;
   return (
-    <div data-pack={pack.name} className="rounded-lg bg-panel p-4">
+    <div data-pack={pack.name} className="rounded-2xl bg-panel p-4">
       <div className="flex items-center gap-2">
         <span className="min-w-0 truncate text-[14px] font-semibold">{pack.name}</span>
         {pack.builtin && <span className="shrink-0 text-[12px] text-mute">Built in</span>}
@@ -226,8 +226,8 @@ function PackRow({ pack, workspace, busy, act }: { pack: Pack; workspace?: Works
       </div>
       {pack.description && <p className="mt-1 text-[13px] leading-relaxed text-dim">{pack.description}</p>}
       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 text-[12px] text-mute">
-        <span>{pack.skillCount} skills</span>
-        <span>{pack.commandCount} commands</span>
+        <span>{pack.skillCount} {pack.skillCount === 1 ? "skill" : "skills"}</span>
+        <span>{pack.commandCount} {pack.commandCount === 1 ? "command" : "commands"}</span>
         <span className="font-mono">/{pack.plugin}:…</span>
         {pack.source && (
           <button className="truncate hover:text-dim" onClick={() => void openLink(pack.source!.replace(/\.git$/, ""))}>

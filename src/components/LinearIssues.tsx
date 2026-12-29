@@ -4,7 +4,7 @@ import { timeAgo } from "../lib/attention";
 import { api, type LinearIssue, type LinearTeam } from "../lib/ipc";
 import { defaultAgentModel } from "../lib/settings";
 import { useApp } from "../stores/app";
-import { Button, IconButton, cn, PageTitle } from "./ui";
+import { Button, IconButton, cn, PageColumn, PageHeader, PageTitle } from "./ui";
 
 const PLANNER = "shipkit:planner";
 
@@ -146,9 +146,7 @@ export function LinearIssues({ switcher }: { switcher: React.ReactNode }) {
   const select = "h-8 min-w-0 max-w-40 rounded bg-panel px-2 text-[13px] text-fg";
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-bg" data-linear-issues>
-      <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-3 px-6 py-2.5" data-tauri-drag-region>
-        <h1 className="text-[15px] font-semibold tracking-[-0.02em]">Issues</h1>
-        {switcher}
+      <PageHeader title="Issues" tabs={switcher}>
         <select aria-label="Linear team" value={team} onChange={(e) => setTeam(e.target.value)} className={select}>
           <option value="">All teams</option>
           {teams.map((t) => (
@@ -180,9 +178,8 @@ export function LinearIssues({ switcher }: { switcher: React.ReactNode }) {
           placeholder="Search title or ENG-123…"
           className="h-8 min-w-40 flex-1 rounded-lg bg-panel px-3 text-[13px] placeholder:text-mute"
         />
-        <span className="flex-1" />
         {repos.length > 1 && (
-          <select aria-label="Repository for unmapped issues" title="Repository used when no mapping covers the issue" value={fallbackRepo} onChange={(e) => setFallbackRepo(e.target.value)} className={select}>
+          <select aria-label="Repository for unmapped issues" title="Project used when no mapping covers the issue" value={fallbackRepo} onChange={(e) => setFallbackRepo(e.target.value)} className={select}>
             {repos.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.name}
@@ -198,21 +195,18 @@ export function LinearIssues({ switcher }: { switcher: React.ReactNode }) {
         >
           <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
         </IconButton>
-      </header>
+      </PageHeader>
 
-
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <PageColumn scroll>
         {loaded === undefined ? (
           <Message title="Loading issues…" body="" />
         ) : loaded.error ? (
-          <div className="grid h-full place-items-center px-6">
-            <p className="selectable max-w-[520px] whitespace-pre-wrap text-center text-[13px] font-medium text-bad">{loaded.error}</p>
-          </div>
+          <p className="selectable whitespace-pre-wrap text-[13px] font-medium text-bad">{loaded.error}</p>
         ) : visible.length === 0 ? (
           <Message title={query ? "No matching issues" : "No open issues"} body={query ? "Try a different search." : mine ? "Nothing open is assigned to you. Try Everyone." : "Open issues of the team show up here."} />
         ) : (
-          <ul className="mx-auto max-w-[808px] space-y-1 px-6 pb-6 pt-4">
-            <li className="mb-5 px-4"><PageTitle sub="Start one and an agent works on it in its own copy of your code.">{visible.length === 1 ? "1 open issue" : `${visible.length} open issues`}</PageTitle></li>
+          <ul className="space-y-1">
+            <li className="mb-6"><PageTitle sub="Start one and an agent works on it in its own copy of your code.">{visible.length === 1 ? "1 open issue" : `${visible.length} open issues`}</PageTitle></li>
             {visible.map((issue) => (
               <LinearRow
                 key={issue.id}
@@ -228,16 +222,14 @@ export function LinearIssues({ switcher }: { switcher: React.ReactNode }) {
             ))}
           </ul>
         )}
-      </div>
+      </PageColumn>
     </div>
   );
 }
 
 function Message({ title, body }: { title: string; body: string }) {
   return (
-    <div className="mx-auto max-w-[808px] px-10 pt-8">
-      <PageTitle sub={body || undefined}>{title}</PageTitle>
-    </div>
+    <PageTitle sub={body || undefined}>{title}</PageTitle>
   );
 }
 
@@ -284,8 +276,8 @@ function LinearRow({
       {(focused || starting) && (
         <div className="mt-3 flex items-center gap-2 pl-[24px]">
           {workspaceId ? (
-            <Button title="Open workspace (Enter)" onClick={() => useApp.getState().select(workspaceId)}>
-              Open workspace
+            <Button variant="outline" title="Open chat (Enter)" onClick={() => useApp.getState().select(workspaceId)}>
+              Open chat
             </Button>
           ) : (
             <>
@@ -293,7 +285,7 @@ function LinearRow({
                 {starting && <LoaderCircle className="size-3.5 animate-spin" />}
                 Start
               </Button>
-              <Button title="Plan (P)" disabled={disabled} onClick={onPlan}>
+              <Button title="Plan (P)" variant="outline" disabled={disabled} onClick={onPlan}>
                 Plan
               </Button>
             </>
