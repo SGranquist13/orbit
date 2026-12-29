@@ -4,7 +4,7 @@ import { Check, ChevronDown, ChevronRight, Circle, LoaderCircle, Minus, Pause, S
 import { toolboxApi, type ToolboxRun } from "../../lib/ipc";
 import {
   activeSecondsNow, countsLabel, formatSeconds, atWork, isWorking, laneName, laneStatusLabel, number, openFindings, runTitle,
-  severityLabel, severityTone, stageStatusLabel, stages, type StageStatus,
+  severityLabel, severityTone, stageStatusLabel, stages, tokenSplit, type StageStatus,
 } from "../../lib/toolbox/view";
 import { useApp } from "../../stores/app";
 import { useToolbox } from "../../stores/toolbox";
@@ -52,6 +52,7 @@ function Metrics({ run }: { run: ToolboxRun }) {
     return () => clearInterval(timer);
   }, [working]);
   const over = run.maxTokens != null && run.tokensUsed > run.maxTokens;
+  const split = tokenSplit(run);
   const items: [string, React.ReactNode][] = [
     ["Pass", run.iteration ? `${run.iteration} of ${run.maxIterations}` : `Up to ${run.maxIterations}`],
     ["Active time", `${formatSeconds(activeSecondsNow(run, now))}${run.maxMinutes == null ? "" : ` of ${run.maxMinutes}m`}`],
@@ -64,6 +65,16 @@ function Metrics({ run }: { run: ToolboxRun }) {
         <div key={label}>
           <dt className="text-[11px] text-mute">{label}</dt>
           <dd className="text-[13px] tabular-nums">{value}</dd>
+          {label === "Tokens" && split.length > 0 && (
+            <dd>
+              <details className="text-[12px]">
+                <summary className="cursor-pointer text-mute hover:text-fg">Where they went</summary>
+                <dl aria-label="Tokens by step" className="mt-1 grid grid-cols-[auto_auto] justify-start gap-x-3 gap-y-0.5">
+                  {split.map(([step, n]) => <div key={step} className="contents"><dt className="text-mute">{step}</dt><dd className="text-right tabular-nums text-dim">{number(n)}</dd></div>)}
+                </dl>
+              </details>
+            </dd>
+          )}
         </div>
       ))}
     </dl>

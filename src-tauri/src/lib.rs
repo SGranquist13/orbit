@@ -503,10 +503,11 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: 
     state.db().require_trusted_repo(&ws.repo_id, "starting an agent")?;
     let mut settings = state.settings();
     let capped = cap_automation(&mut settings, automated);
+    let own_mcp_only = ws.agent == "claude" && toolbox::own_mcp_only(&ws.id);
     {
         let mut sessions = state.sessions_lock();
         if let Some(h) = sessions.get(&ws.id) {
-            if h.capped == capped { return Ok(h.clone()); }
+            if h.fits(capped, own_mcp_only, ws.status == "running") { return Ok(h.clone()); }
             anyhow::ensure!(ws.status != "running", "Wait for this turn to finish before switching access");
             h.send(Command::Shutdown);
             sessions.remove(&ws.id);
@@ -576,6 +577,7 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: 
         plugin_dirs,
         add_dirs,
         instructions: Some(workspace_context(ws, &repo, &attachments, profile.as_ref(), readonly, &memory)),
+        own_mcp_only,
         readonly,
         permission_mode: settings.claude_permission_mode,
         sandbox: settings.codex_sandbox,
@@ -660,6 +662,7 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: 
     )
     .inspect_err(|_| diagnostics::note(&state.home, "agent session failed to start"))?;
     handle.capped = capped;
+    handle.own_mcp_only = own_mcp_only;
     state.sessions_lock().insert(ws.id.clone(), handle.clone());
     Ok(handle)
 }

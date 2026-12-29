@@ -1761,6 +1761,8 @@ export interface Toolbox {
   context: { includeFiles: string[]; excludeGlobs: string[] };
   planner: ToolboxStage;
   implementer: ToolboxStage;
+  /** The implementer also gets the connectors of the user's Claude setup. Left out when off. */
+  useConnectedApps?: boolean;
   environment: { setup: string[]; test: string[]; teardown: string[]; timeoutSeconds: number; retryFailedOnce: boolean };
   lanes: ToolboxLane[];
   loop: { stopThreshold: "none" | "nit" | "low" | "medium"; maxIterations: number; reReview: "targeted" | "full"; maxTokens: number | null; maxMinutes: number | null };
@@ -1779,6 +1781,7 @@ export interface RunOptions {
   extraCheck: string;
   planner: { agent: AgentKind; model: string | null };
   implementer: { agent: AgentKind; model: string | null };
+  useConnectedApps: boolean;
   test: string[];
 }
 
@@ -1817,6 +1820,8 @@ export interface ToolboxRun {
   findings: ToolboxFinding[];
   tests: { ok: boolean; command: string; tail: string } | null;
   tokensUsed: number;
+  /** `tokensUsed` by step. A run from an older version has less here than it used. */
+  tokensByStep: { planning: number; writing: number; reviewing: number; shipping: number };
   maxTokens: number | null;
   activeSeconds: number;
   maxMinutes: number | null;

@@ -11,6 +11,7 @@ export interface Draft {
   excludeGlobs: string;
   planner: Toolbox["planner"];
   implementer: Toolbox["implementer"];
+  useConnectedApps: boolean;
   setup: string;
   test: string;
   teardown: string;
@@ -44,6 +45,7 @@ export function toDraft(t: Toolbox): Draft {
     excludeGlobs: t.context.excludeGlobs.join("\n"),
     planner: { ...t.planner },
     implementer: { ...t.implementer },
+    useConnectedApps: !!t.useConnectedApps,
     setup: t.environment.setup.join("\n"),
     test: t.environment.test.join("\n"),
     teardown: t.environment.teardown.join("\n"),
@@ -73,6 +75,7 @@ export function fromDraft(d: Draft): Toolbox {
     context: { includeFiles: lines(d.includeFiles), excludeGlobs: lines(d.excludeGlobs) },
     planner: stage(d.planner),
     implementer: stage(d.implementer),
+    useConnectedApps: d.useConnectedApps || undefined,
     environment: { setup: lines(d.setup), test: lines(d.test), teardown: lines(d.teardown), timeoutSeconds: whole(d.timeoutSeconds), retryFailedOnce: d.retryFailedOnce },
     lanes: d.lanes.map((l) => ({ id: l.id, enabled: l.enabled, prompt: l.prompt, agent: l.agent, model: l.model?.trim() || null })),
     loop: {

@@ -139,6 +139,15 @@ export function formatSeconds(total: number) {
 export const number = (n: number) => n.toLocaleString("en-US");
 
 /** The same message the engine would write (toolbox/finish.rs), so it can be edited first. */
+/** Where a run's tokens went, for the monitor. Empty for a run that never recorded it. */
+export function tokenSplit({ tokensUsed, tokensByStep: by }: Pick<ToolboxRun, "tokensUsed" | "tokensByStep">): [string, number][] {
+  const rows: [string, number][] = [["Planning", by.planning], ["Writing and fixes", by.writing], ["Reviewing", by.reviewing], ["Opening the PR", by.shipping]];
+  const known = rows.reduce((sum, [, n]) => sum + n, 0);
+  if (!known) return [];
+  // A run begun by an older version used some before the steps were recorded.
+  return [...rows, ["Not recorded by step", Math.max(0, tokensUsed - known)] as [string, number]].filter(([, n]) => n > 0);
+}
+
 export function commitMessage(task: string, conventional: boolean) {
   const line = Array.from((task.trim().split("\n")[0] || "toolbox changes").replace(/\.+$/, "").trim()).slice(0, 66).join("");
   const lower = line.toLowerCase();

@@ -18,6 +18,8 @@ implementer:
   agent: claude
   instructions: "Implement the approved plan with no unrelated changes."
 
+use_connected_apps: false # true: the implementer also gets your own Claude connectors (costs more tokens)
+
 environment:
   setup_commands: ["dotnet restore"]
   test_commands: ["dotnet build --no-restore", "dotnet test --no-build"]

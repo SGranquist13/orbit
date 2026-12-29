@@ -59,6 +59,9 @@ pub fn args(cfg: &SessionConfig) -> Vec<String> {
     if let Some(path) = &cfg.mcp_config {
         a.extend(["--mcp-config".into(), path.display().to_string()]);
     }
+    if cfg.own_mcp_only {
+        a.push("--strict-mcp-config".into());
+    }
     if let Some(model) = &cfg.model {
         a.extend(["--model".into(), super::local_model(model).unwrap_or(model).to_string()]);
     }
@@ -621,6 +624,9 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
     for (k, v) in local_env(&cfg) {
         cmd.env(k, v);
     }
+    if cfg.own_mcp_only {
+        cmd.env(crate::simplify::NO_CONNECTORS.0, crate::simplify::NO_CONNECTORS.1);
+    }
     let (mut child, tree) = process::spawn_tree(&mut cmd)?;
     let mut stdin = child.stdin.take().expect("piped stdin");
     let stdout = child.stdout.take().expect("piped stdout");
@@ -1072,6 +1078,7 @@ mod tests {
             plugin_dirs: vec![],
             add_dirs: vec![],
             instructions: None,
+            own_mcp_only: false,
             readonly: false,
             permission_mode: "bypassPermissions".into(),
             sandbox: "danger-full-access".into(),
@@ -1110,7 +1117,7 @@ mod tests {
         let png = dir.join("red.png");
         std::fs::write(&png, base64::engine::general_purpose::STANDARD.decode(crate::images::RED_PNG_B64).unwrap()).unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let cfg = SessionConfig { kind: super::super::AgentKind::Claude, cwd: dir, model: Some("haiku".into()), resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None };
+        let cfg = SessionConfig { kind: super::super::AgentKind::Claude, cwd: dir, model: Some("haiku".into()), resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, own_mcp_only: false, readonly: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None };
         let handle = super::super::spawn(cfg, 0, std::sync::Arc::new(move |ev| { let _ = tx.send(ev); })).unwrap();
         handle.send(Command::User {
             text: "What colour is this image? One word.".into(),
@@ -1229,6 +1236,7 @@ mod tests {
             plugin_dirs: vec!["/packs/ecc".into()],
             add_dirs: vec!["/code/shared-ui".into()],
             instructions: Some("ctx".into()),
+            own_mcp_only: false,
             readonly: false,
             permission_mode: "bypassPermissions".into(),
             sandbox: "danger-full-access".into(),
@@ -1253,6 +1261,19 @@ mod tests {
         let accept = SessionConfig { permission_mode: "acceptEdits".into(), ..base_cfg() };
         assert!(args(&accept).windows(2).any(|p| p == ["--permission-mode", "acceptEdits"]));
         assert!(!args(&accept).iter().any(|a| a.contains("permission-prompt")));
+    }
+
+    #[test]
+    fn a_session_without_connected_apps_still_gets_orbits_own_servers() {
+        let strict = SessionConfig { own_mcp_only: true, ..base_cfg() };
+        let mut with = args(&strict);
+        let at = with.iter().position(|a| a == "--strict-mcp-config").expect("the flag");
+        assert_eq!(with[at - 2..at], ["--mcp-config", "/mcp/workspace.json"]);
+        with.remove(at);
+        assert_eq!(with, args(&base_cfg()), "nothing else changes");
+        // With no server of Orbit's own, the flag alone leaves none at all.
+        let none = SessionConfig { mcp_config: None, ..strict };
+        assert!(args(&none).iter().any(|a| a == "--strict-mcp-config"));
     }
 
     #[test]
@@ -1344,6 +1365,7 @@ mod tests {
             plugin_dirs: vec!["/packs/ecc".into()],
             add_dirs: vec!["/code/shared-ui".into(), "/code/api".into()],
             instructions: Some("ctx".into()),
+            own_mcp_only: false,
             readonly: false,
             permission_mode: "bypassPermissions".into(),
             sandbox: "danger-full-access".into(),

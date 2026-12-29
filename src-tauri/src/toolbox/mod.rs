@@ -310,6 +310,7 @@ pub async fn toolbox_plan(app: AppHandle, state: State<'_, AppState>, repo_id: S
         findings: vec![],
         tests: None,
         tokens_used: 0,
+        tokens_by_step: Default::default(),
         max_tokens: t.limits.max_tokens,
         active_seconds: 0,
         max_minutes: t.limits.max_minutes,
@@ -740,6 +741,11 @@ pub fn mask_input(workspace_id: &str, mut input: serde_json::Value) -> serde_jso
 }
 
 /// Called once the hub has finished with a workspace's event: a run waiting for that turn goes on.
+/// True while the chat's session belongs to a run that leaves the user's connected apps out.
+pub fn own_mcp_only(workspace_id: &str) -> bool {
+    runs::control_for_workspace(workspace_id).is_some_and(|c| c.cancelled() != Some(Cancel::TookOver) && c.own_mcp_only.load(Ordering::SeqCst))
+}
+
 pub fn turn_over(workspace_id: &str) {
     if let Some(control) = runs::control_for_workspace(workspace_id) {
         engine::turn_over(&control);
@@ -833,5 +839,22 @@ mod open_tests {
         assert!(read("secrets.env", b"KEY=1").unwrap_err().contains(".yaml"));
         std::fs::create_dir(dir.path().join("d.yaml")).unwrap();
         assert!(read_yaml(&dir.path().join("d.yaml")).unwrap_err().contains("not a folder"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connected_apps_are_left_out_only_while_a_run_holds_the_chat() {
+        let claim = runs::claim("apps-run", Some("apps-ws")).unwrap();
+        assert!(!own_mcp_only("apps-ws"));
+        claim.control.own_mcp_only.store(true, Ordering::SeqCst);
+        assert!(own_mcp_only("apps-ws") && !own_mcp_only("another"));
+        claim.control.cancel(Cancel::TookOver);
+        assert!(!own_mcp_only("apps-ws"));
+        drop(claim);
+        assert!(!own_mcp_only("apps-ws"));
     }
 }

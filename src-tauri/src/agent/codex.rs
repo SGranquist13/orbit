@@ -756,7 +756,7 @@ mod tests {
     fn cfg_with(approvals: bool, readonly: bool) -> SessionConfig {
         SessionConfig {
             kind: super::super::AgentKind::Codex, cwd: ".".into(), model: None, resume: None,
-            plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly,
+            plugin_dirs: vec![], add_dirs: vec![], instructions: None, own_mcp_only: false, readonly,
             permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), local_url: None, transport: Default::default(),
             mcp_servers: vec![], mcp_config: None,
             approvals: approvals.then(|| -> super::super::ApprovalGate { std::sync::Arc::new(|_| Box::pin(async { ApprovalDecision::Allow })) }),
@@ -885,7 +885,7 @@ mod tests {
         })).unwrap();
         let cfg = SessionConfig {
             kind: super::super::AgentKind::Codex, cwd: ".".into(), model: None, resume: None,
-            plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly: true,
+            plugin_dirs: vec![], add_dirs: vec![], instructions: None, own_mcp_only: false, readonly: true,
             permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), local_url: None, transport: Default::default(), approvals: None,
             mcp_servers: vec![server.clone()], mcp_config: None,
         };
@@ -1001,7 +1001,7 @@ mod tests {
         let dir = std::env::temp_dir().join("orbit_codex_live");
         std::fs::create_dir_all(&dir).unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let cfg = SessionConfig { kind: super::super::AgentKind::Codex, cwd: dir, model: None, resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None };
+        let cfg = SessionConfig { kind: super::super::AgentKind::Codex, cwd: dir, model: None, resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, own_mcp_only: false, readonly: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None };
         let handle = super::super::spawn(cfg, 0, std::sync::Arc::new(move |ev| { let _ = tx.send(ev); })).unwrap();
         handle.send(Command::User { text: "Reply with the single word: pong".into(), images: vec![] });
         let mut seen = Vec::new();
@@ -1032,7 +1032,7 @@ mod tests {
         let png = dir.join("red.png");
         std::fs::write(&png, base64::engine::general_purpose::STANDARD.decode(crate::images::RED_PNG_B64).unwrap()).unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let cfg = SessionConfig { kind: super::super::AgentKind::Codex, cwd: dir, model: None, resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None };
+        let cfg = SessionConfig { kind: super::super::AgentKind::Codex, cwd: dir, model: None, resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, own_mcp_only: false, readonly: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None };
         let handle = super::super::spawn(cfg, 0, std::sync::Arc::new(move |ev| { let _ = tx.send(ev); })).unwrap();
         handle.send(Command::User {
             text: "What colour is this image? One word.".into(),

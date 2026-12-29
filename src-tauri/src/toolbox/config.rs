@@ -152,6 +152,10 @@ pub struct Toolbox {
     pub context: Context,
     pub planner: Stage,
     pub implementer: Stage,
+    /// The implementer also gets the connectors of the user's own Claude setup, not only Orbit's MCP
+    /// servers. Left out when off, so approvals of earlier toolboxes still hold.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub use_connected_apps: bool,
     pub environment: Environment,
     pub lanes: Vec<Lane>,
     #[serde(rename = "loop")]
@@ -175,6 +179,8 @@ pub struct RunOptions {
     pub extra_check: String,
     pub planner: StageAgent,
     pub implementer: StageAgent,
+    #[serde(default)]
+    pub use_connected_apps: bool,
     pub test: Vec<String>,
 }
 
@@ -200,6 +206,7 @@ impl RunOptions {
         }
         (t.planner.agent, t.planner.model) = (self.planner.agent, self.planner.model);
         (t.implementer.agent, t.implementer.model) = (self.implementer.agent, self.implementer.model);
+        t.use_connected_apps = self.use_connected_apps;
         t.environment.test = self.test;
     }
 }
@@ -236,6 +243,7 @@ fn base(id: &str, name: &str) -> Toolbox {
         context: Context { include_files: strings(&["AGENTS.md", "README.md"]), exclude_globs: strings(&["**/node_modules/**"]) },
         planner: stage("Read the relevant code and list the affected files, the approach, the risks and how to test it."),
         implementer: stage("Implement the approved plan cleanly, with no unrelated changes."),
+        use_connected_apps: false,
         environment: Environment { setup: vec![], test: vec![], teardown: vec![], timeout_seconds: 300, retry_failed_once: true },
         lanes: LANES.iter().map(|(id, on, prompt)| Lane { id: id.to_string(), enabled: *on, prompt: prompt.to_string(), agent: None, model: None }).collect(),
         limits: Limits { stop_threshold: StopThreshold::Low, max_iterations: 3, re_review: ReReview::Targeted, max_tokens: Some(750_000), max_minutes: Some(30) },
@@ -605,6 +613,7 @@ pub fn parse_yaml(text: &str) -> Result<(Toolbox, Vec<String>), String> {
     }
     r.stage(&mut root, "planner", &mut t.planner);
     r.stage(&mut root, "implementer", &mut t.implementer);
+    r.flag(&mut root, "use_connected_apps", "", &mut t.use_connected_apps);
     if let Some(mut m) = r.section(&mut root, "environment") {
         let e = &mut t.environment;
         r.list(&mut m, "setup_commands", "environment.", &mut e.setup);
@@ -764,6 +773,7 @@ pub fn to_yaml(t: &Toolbox) -> Result<String, String> {
         context: Ctx<'a>,
         planner: YamlStage<'a>,
         implementer: YamlStage<'a>,
+        use_connected_apps: bool,
         environment: Env<'a>,
         review_lanes: Vec<YamlLane<'a>>,
         #[serde(rename = "loop")]
@@ -781,6 +791,7 @@ pub fn to_yaml(t: &Toolbox) -> Result<String, String> {
         context: Ctx { include_files: &t.context.include_files, exclude_globs: &t.context.exclude_globs },
         planner: YamlStage { agent: planner.0, model: planner.1.as_deref(), instructions: &planner.2 },
         implementer: YamlStage { agent: implementer.0, model: implementer.1.as_deref(), instructions: &implementer.2 },
+        use_connected_apps: t.use_connected_apps,
         environment: Env {
             setup_commands: &t.environment.setup,
             test_commands: &t.environment.test,
@@ -947,6 +958,7 @@ mod tests {
         t.lanes[0].model = Some("m".into());
         t.limits = Limits { stop_threshold: StopThreshold::None, max_iterations: 3, re_review: ReReview::Full, max_tokens: None, max_minutes: None };
         t.on_failure = OnFailure::WipBranch;
+        t.use_connected_apps = true;
         t.handoff = Handoff { actions: vec![HandoffAction::CommitLocal], conventional_commits: false };
         let text = to_yaml(&t).unwrap();
         let (back, warnings) = parse_yaml(&text).unwrap();
@@ -955,6 +967,14 @@ mod tests {
         for key in ["global_guidance", "setup_commands", "retry_failed_tests_once", "review_lanes", "max_wall_time_minutes", "on_failure: wip_branch"] {
             assert!(text.contains(key), "{key} missing from {text}");
         }
+    }
+
+    #[test]
+    fn a_toolbox_saved_before_connected_apps_loads_with_them_off() {
+        let t = template(Stack::Rust, None);
+        let saved = serde_json::to_value(&t).unwrap();
+        assert!(saved.get("useConnectedApps").is_none(), "unchanged while off, so earlier command approvals still hold");
+        assert_eq!(serde_json::from_value::<Toolbox>(saved).unwrap(), t);
     }
 
     const SPEC: &str = r#"
@@ -1010,7 +1030,7 @@ extra: 1
         let options: RunOptions = serde_json::from_value(serde_json::json!({
             "stopThreshold": "medium", "maxIterations": 1, "maxTokens": null, "maxMinutes": 10, "lanes": ["performance"],
             "extraCheck": " Check the wording. ", "planner": { "agent": "codex", "model": null }, "implementer": { "agent": "claude", "model": "haiku" },
-            "test": ["make test"],
+            "test": ["make test"], "useConnectedApps": true,
         }))
         .unwrap();
         options.apply(&mut t);
@@ -1018,6 +1038,7 @@ extra: 1
         let on: Vec<_> = t.lanes.iter().filter(|l| l.enabled).map(|l| (l.id.as_str(), l.prompt.starts_with("Check the wording."))).collect();
         assert_eq!(on, [("performance", false), ("your_check", true)]);
         assert_eq!((t.planner.agent, t.implementer.model.as_deref(), &t.environment.test[..]), (AgentKind::Codex, Some("haiku"), &["make test".to_string()][..]));
+        assert!(t.use_connected_apps && !base.use_connected_apps);
         assert_eq!((&t.guidance, &t.implementer.instructions, &t.environment.setup, t.on_failure), (&base.guidance, &base.implementer.instructions, &base.environment.setup, base.on_failure));
         assert_eq!(validate(&t), Vec::<String>::new());
     }

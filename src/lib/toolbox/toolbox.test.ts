@@ -9,11 +9,12 @@ import type { ToolboxRun } from "../ipc";
 import { fromDraft, isDirty, sectionOf, toDraft, copyOf } from "./draft";
 import { createToolboxMock, mockPlan, mockTemplates } from "./mock";
 import { droppedByToolbox, findProfile, findRun, isToolboxCommand, parseToolbox } from "./slash";
-import { activeSecondsNow, atWork, commitMessage, countsLabel, needsUser, openFindings, severityCounts, stages, worstCase } from "./view";
+import { activeSecondsNow, atWork, commitMessage, countsLabel, needsUser, openFindings, severityCounts, stages, tokenSplit, worstCase } from "./view";
+import { optionsOf, toOptions, withOptions } from "./options";
 
 const run = (patch: Partial<ToolboxRun> = {}): ToolboxRun => ({
   id: "aaaa1111-x", repoId: "r1", workspaceId: "w1", toolboxId: "builtin:rust", toolboxName: "Rust", task: "Add a thing", state: "planning",
-  resumeFrom: null, iteration: 1, maxIterations: 5, plan: null, lanes: [], findings: [], tests: null, tokensUsed: 0, maxTokens: null,
+  resumeFrom: null, iteration: 1, maxIterations: 5, plan: null, lanes: [], findings: [], tests: null, tokensUsed: 0, tokensByStep: { planning: 0, writing: 0, reviewing: 0, shipping: 0 }, maxTokens: null,
   activeSeconds: 0, maxMinutes: null, additions: 0, deletions: 0, files: 0, reason: null, prUrl: null, createdAt: 1, updatedAt: 1,
   actions: [], canResume: false, markdownDiffers: false, shipping: false, ...patch,
 });
@@ -252,4 +253,23 @@ test("New chat refuses a /toolbox command that would drop something chosen", () 
 
 test("the window marks the same hidden characters the backend refuses", () => {
   for (const c of hiddenCases) expect([c.name, firstHidden(c.text)]).toEqual([c.name, c.hidden]);
+});
+
+describe("where a run's tokens went", () => {
+  const by = (planning: number, writing: number, reviewing: number, shipping: number) => ({ planning, writing, reviewing, shipping });
+  test("lists the steps that used any, and they add up to the total", () => {
+    expect(tokenSplit({ tokensUsed: 60, tokensByStep: by(10, 20, 30, 0) })).toEqual([["Planning", 10], ["Writing and fixes", 20], ["Reviewing", 30]]);
+  });
+  test("says what an older run never recorded", () => {
+    expect(tokenSplit({ tokensUsed: 100, tokensByStep: by(0, 0, 0, 0) })).toEqual([]);
+    expect(tokenSplit({ tokensUsed: 100, tokensByStep: by(0, 40, 0, 0) })).toEqual([["Writing and fixes", 40], ["Not recorded by step", 60]]);
+  });
+});
+
+test("connected apps stay off unless ticked, in the editor and for one run", () => {
+  const base = mockTemplates()[0];
+  expect(fromDraft(toDraft(base)).useConnectedApps).toBe(undefined);
+  expect(fromDraft({ ...toDraft(base), useConnectedApps: true }).useConnectedApps).toBe(true);
+  expect(toOptions(optionsOf(base)).options.useConnectedApps).toBe(false);
+  expect(withOptions(base, toOptions({ ...optionsOf(base), useConnectedApps: true }).options).useConnectedApps).toBe(true);
 });

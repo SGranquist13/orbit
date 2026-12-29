@@ -61,6 +61,7 @@ The New run screen shows what the run will use, and you can change it for that r
 - Which findings are worth another pass.
 - The agent and model for planning and for the change.
 - The test commands.
+- **Use my connected apps**, for a Claude implementer.
 
 **Save as a toolbox** keeps your choices for later runs. The worst case above the Plan button follows every change.
 
@@ -79,6 +80,12 @@ A misspelled or unknown key is reported, not silently skipped.
 Every pass is one coding turn plus one review for each lane that runs, on your own Claude or Codex plan. New toolboxes have four of the eight built-in lanes on: correctness, security, test coverage and codebase standards. Turn on the others where they earn their cost. After a fix, only the lanes with a finding above your threshold run again, and correctness when source files changed, unless you choose a full review.
 
 The token limit is checked between steps, so one agent turn can go past it.
+
+While a run works, its Claude turns (writing, fixing, opening the PR) get the MCP servers set up in Orbit but not your own connectors or MCP servers, which would add to every request. Tick **Use my connected apps** in the toolbox, or for one run, if the implementer needs them; the planner and reviewers never get them. When the run lets go of the chat, your own messages have them again. The setting does nothing for Codex.
+
+Reviewers get the diff with the content of lock files, `*.min.js`, `*.min.css` and `*.map` files left out: they are told how many lines changed and can read the file in the workspace.
+
+In the run monitor, **Where they went** splits the tokens into planning, writing and fixes, reviewing and opening the PR.
 
 ## How it differs from specification 1.1
 

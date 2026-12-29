@@ -234,10 +234,15 @@ export function createToolboxMock(host: ToolboxMockHost) {
   const say = (run: ToolboxRun, text: string) => run.workspaceId && host.chat(run.workspaceId, { type: "message", text });
   const busyWorkspace = (run: ToolboxRun, busy: boolean) => run.workspaceId && host.setStatus(run.workspaceId, busy ? "running" : "done");
 
+  const spend = (run: ToolboxRun, step: keyof ToolboxRun["tokensByStep"], n: number) => ({
+    tokensUsed: run.tokensUsed + n,
+    tokensByStep: { ...run.tokensByStep, [step]: run.tokensByStep[step] + n },
+  });
+
   function planScript(run: ToolboxRun) {
     script(run.id, [
       [200, () => output(run.id, "Planning (read-only)...")],
-      [1400, () => step(run, { state: "awaitingApproval", plan: mockPlan(run.task), tokensUsed: 8_420, reason: "Read the plan, edit it if you like, then implement it. Nothing has been changed yet." })],
+      [1400, () => step(run, { state: "awaitingApproval", plan: mockPlan(run.task), ...spend(run, "planning", 8_420), reason: "Read the plan, edit it if you like, then implement it. Nothing has been changed yet." })],
     ]);
   }
 
@@ -259,17 +264,17 @@ export function createToolboxMock(host: ToolboxMockHost) {
       [1800, () => {
         say(run, "Added `rotateRefreshToken` and the `/auth/refresh` route, with tests.");
         busyWorkspace(run, false);
-        step(run, { state: "testing", tests: null, additions: 148, deletions: 22, files: 3, tokensUsed: run.tokensUsed + 41_200 }, `$ ${TEST_PASS.command}`, ...TEST_PASS.tail.split("\n"));
+        step(run, { state: "testing", tests: null, additions: 148, deletions: 22, files: 3, ...spend(run, "writing", 41_200) }, `$ ${TEST_PASS.command}`, ...TEST_PASS.tail.split("\n"));
       }],
       [1500, () => step(run, { state: "reviewing", tests: TEST_PASS, lanes: running })],
       [2200, () => {
         const findings = polish ? [] : [first, ...minor];
-        step(run, { findings: polish ? run.findings.map((f) => ({ ...f, status: "fixed" as const })) : findings, lanes: doneLanes(findings), tokensUsed: run.tokensUsed + 52_800 },
+        step(run, { findings: polish ? run.findings.map((f) => ({ ...f, status: "fixed" as const })) : findings, lanes: doneLanes(findings), ...spend(run, "reviewing", 52_800) },
           ...enabled.map((id) => `${id} review: ${findings.filter((f) => f.lane === id).length} findings`));
       }],
       ...(polish ? [] : [
         [900, () => { busyWorkspace(run, true); step(run, { state: "implementing" as const, iteration: run.iteration + 1 }, "Fix pass for 1 blocking finding."); }],
-        [1600, () => { busyWorkspace(run, false); step(run, { state: "testing" as const, additions: 171, deletions: 29, tokensUsed: run.tokensUsed + 24_600 }, `$ ${TEST_PASS.command}`, ...TEST_PASS.tail.split("\n")); }],
+        [1600, () => { busyWorkspace(run, false); step(run, { state: "testing" as const, additions: 171, deletions: 29, ...spend(run, "writing", 24_600) }, `$ ${TEST_PASS.command}`, ...TEST_PASS.tail.split("\n")); }],
         [1400, () => step(run, { state: "reviewing" as const, lanes: doneLanes([first, ...minor]).map((l) => (l.id === "security" || l.id === "correctness" ? { ...l, status: "running" as const } : { ...l, summary: "Not run again after the last fix: it had found nothing blocking." })) })],
       ] as [number, () => void][]),
       [1600, () => {
@@ -278,7 +283,7 @@ export function createToolboxMock(host: ToolboxMockHost) {
         step(run, {
           state: "handoff", findings,
           lanes: doneLanes(findings).map((l) => (l.id === "test_coverage" || l.id === "codebase_standards" ? { ...l, summary: "Not run again after the last fix: it had found nothing blocking." } : l)),
-          tokensUsed: run.tokensUsed + 18_300,
+          ...spend(run, "reviewing", 18_300),
           reason: `Tests passed on pass ${run.iteration} of ${run.maxIterations}. Review lanes run: ${enabled.join(", ")}. ${left ? `${left} minor findings remain. ` : ""}A clean pass is not proof of correctness: read the diff, then choose what to do next.`,
         });
       }],
@@ -291,7 +296,7 @@ export function createToolboxMock(host: ToolboxMockHost) {
     const run: ToolboxRun = {
       id: newId(), repoId, workspaceId: ws.id, toolboxId: toolbox.id, toolboxName: toolbox.name, task, state, resumeFrom: null,
       iteration: 0, maxIterations: toolbox.loop.maxIterations, plan: null, lanes: [], findings: [], tests: null,
-      tokensUsed: 0, maxTokens: toolbox.loop.maxTokens, activeSeconds: 0, maxMinutes: toolbox.loop.maxMinutes,
+      tokensUsed: 0, tokensByStep: { planning: 0, writing: 0, reviewing: 0, shipping: 0 }, maxTokens: toolbox.loop.maxTokens, activeSeconds: 0, maxMinutes: toolbox.loop.maxMinutes,
       additions: 0, deletions: 0, files: 0, reason: null, prUrl: null, createdAt: at, updatedAt: at, actions: [], canResume: false, markdownDiffers: false, shipping: false,
     };
     extras.set(run.id, { toolbox: structuredClone(toolbox), source });
@@ -344,10 +349,17 @@ export function createToolboxMock(host: ToolboxMockHost) {
       ["awaitingApproval", "Add refresh token rotation to the auth service", { plan, tokensUsed: 8_420, activeSeconds: 41, reason: "Read the plan, edit it if you like, then implement it. Nothing has been changed yet." }],
       ["planning", "TICKET-482: paginate the audit log so that the settings page stops timing out for large organisations with years of history", {}],
     ];
+    // Seeded runs: planning first, then about half each to the change and the reviews.
+    const split = (total: number) => {
+      const planning = Math.min(total, 8_420);
+      const writing = Math.round((total - planning) * 0.45);
+      return { planning, writing, reviewing: total - planning - writing, shipping: 0 };
+    };
     for (const [state, task, patch] of rows) {
       const run = create("r1", task, toolbox, "binding", state);
       Object.assign(run, patch, { state });
       if (signedOut && state === "failed") Object.assign(run, { signIn: signedOut, reason: "Failed to authenticate: OAuth session expired and could not be refreshed. Resume to try that stage again." });
+      run.tokensByStep = split(run.tokensUsed);
       publish(run);
       output(run.id, "Planning (read-only)...");
       if (run.tests) for (const line of [`$ ${run.tests.command}`, ...run.tests.tail.split("\n")]) output(run.id, line);

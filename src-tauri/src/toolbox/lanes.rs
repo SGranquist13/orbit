@@ -4,7 +4,7 @@ use super::agent::{self, CallError, Calls};
 use super::config::{Lane, ReReview, Severity};
 use super::engine::{self, Ctx, End};
 use super::prompts;
-use super::runs::{Counts, Finding, FindingStatus, LaneRun, LaneStatus, Record, RunState};
+use super::runs::{Counts, Finding, FindingStatus, LaneRun, LaneStatus, Record, RunState, Spend};
 use crate::{git, trunk, AppState};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -106,6 +106,48 @@ fn prompt(lane: &Lane, guidance: &str, plan: &str, diff: &str) -> String {
     )
 }
 
+/// Files a tool writes. Reviewers are told they changed, not sent their content.
+fn is_generated(name: &str) -> bool {
+    const LOCKS: [&str; 12] = [
+        "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "Cargo.lock", "poetry.lock", "uv.lock",
+        "Gemfile.lock", "composer.lock", "go.sum", "packages.lock.json",
+    ];
+    LOCKS.contains(&name) || [".min.js", ".min.css", ".map"].iter().any(|end| name.ends_with(end))
+}
+
+/// One file's part of a diff, header line first, or a line in its place when the file is generated.
+fn shorten(section: &str) -> String {
+    let header = section.lines().next().unwrap_or_default();
+    // Renames are off, so the header ends with the file's name; git quotes a path with unusual characters.
+    let name = header.rsplit('/').next().unwrap_or_default().trim_end_matches('"');
+    if !header.starts_with("diff --git ") || !is_generated(name) {
+        return section.to_string();
+    }
+    let (mut added, mut removed, mut in_hunk) = (0, 0, false);
+    for line in section.lines() {
+        in_hunk |= line.starts_with("@@");
+        added += usize::from(in_hunk && line.starts_with('+'));
+        removed += usize::from(in_hunk && line.starts_with('-'));
+    }
+    let short = format!("{header}\nThis generated file changed by +{added}/-{removed} lines, not shown here. Read it in the workspace if you need to.\n");
+    if short.len() < section.len() { short } else { section.to_string() }
+}
+
+/// The diff as reviewers get it. Only a file header starts a line with `diff --git`: every line of a
+/// file's content starts with a space, `+`, `-`, `@` or a backslash.
+fn for_review(diff: &str) -> String {
+    let (mut out, mut from, mut at) = (String::new(), 0, 0);
+    for line in diff.split_inclusive('\n') {
+        if at > from && line.starts_with("diff --git ") {
+            out.push_str(&shorten(&diff[from..at]));
+            from = at;
+        }
+        at += line.len();
+    }
+    out.push_str(&shorten(&diff[from..]));
+    out
+}
+
 struct Done {
     lane: String,
     /// `None` when the token budget was gone before it could start.
@@ -183,7 +225,9 @@ pub async fn review(cx: &mut Ctx, rec: &mut Record) -> Result<(), End> {
         })
         .collect();
     let too_big = "The change was too large to send to reviewers whole, so read the diff with extra care.";
-    if diff.text.len() > DIFF_BYTES && !rec.internal.notes.iter().any(|n| n == too_big) {
+    // Only what reviewers read is shortened; the hash, counts and file list are of the whole change.
+    let shown = for_review(&diff.text);
+    if shown.len() > DIFF_BYTES && !rec.internal.notes.iter().any(|n| n == too_big) {
         rec.internal.notes.push(too_big.into());
     }
     cx.save(rec);
@@ -196,7 +240,7 @@ pub async fn review(cx: &mut Ctx, rec: &mut Record) -> Result<(), End> {
     let before = engine::fingerprint(&cx.path);
     let mut tasks = JoinSet::new();
     for lane in lanes {
-        let prompt = cx.masker.mask(&prompt(&lane, &toolbox.guidance, &plan, &diff.text));
+        let prompt = cx.masker.mask(&prompt(&lane, &toolbox.guidance, &plan, &shown));
         let (state, path, masker, permits, spent) = (cx.state.clone(), cx.path.clone(), cx.masker.clone(), permits.clone(), spent.clone());
         let (fallback, calls) = (toolbox.planner.agent, cx.control.calls.clone());
         tasks.spawn(async move {
@@ -230,7 +274,7 @@ pub async fn review(cx: &mut Ctx, rec: &mut Record) -> Result<(), End> {
         };
         let Some(done) = done else { break };
         let done = done.map_err(|e| End::Failed(format!("A review lane crashed ({e}). Resume to try again.")))?;
-        rec.run.tokens_used += done.tokens;
+        rec.run.spend(Spend::Reviewing, done.tokens);
         let entry = match done.result {
             None => {
                 over_budget = true;
@@ -306,6 +350,42 @@ mod tests {
         ] {
             assert!(parse("x", &bad).unwrap_err().contains(want), "{bad}");
         }
+    }
+
+    fn section(path: &str, body: &str) -> String {
+        format!("diff --git a/{path} b/{path}\nindex 1111111..2222222 100644\n--- a/{path}\n+++ b/{path}\n@@ -1,3 +1,3 @@\n{body}")
+    }
+
+    #[test]
+    fn reviewers_are_not_sent_generated_files() {
+        let noise = format!(" kept\n{}-old\n\\ No newline at end of file\n", "+resolved = 1234567890\n".repeat(20));
+        for path in [
+            "package-lock.json", "web/npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "src-tauri/Cargo.lock", "poetry.lock", "uv.lock",
+            "Gemfile.lock", "composer.lock", "go.sum", "a b/packages.lock.json", "dist/app.min.js", "dist/app.min.css", "dist/app.js.map",
+        ] {
+            let short = for_review(&section(path, &noise));
+            assert_eq!(
+                short,
+                format!("diff --git a/{path} b/{path}\nThis generated file changed by +20/-1 lines, not shown here. Read it in the workspace if you need to.\n")
+            );
+        }
+        for path in ["src/app.js", "src/lock.rs", "notes-Cargo.lock", "package.json", "map", "src/sitemap.ts"] {
+            let whole = section(path, &noise);
+            assert_eq!(for_review(&whole), whole, "{path}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_quotes_a_diff_does_not_confuse_the_split() {
+        // A line of content that reads like a header keeps its +, - or space in front.
+        let tricky = "+diff --git a/x/Cargo.lock b/x/Cargo.lock\n-diff --git a/y b/y\n diff --git a/z/go.sum b/z/go.sum\n";
+        let code = section("docs/diffs.md", tricky);
+        let lock = section("Cargo.lock", &"+name = \"a-dependency\"\n".repeat(20));
+        let after = section("src/main.rs", "+fn main() {}\n");
+        let shown = for_review(&format!("{code}{lock}{after}"));
+        assert!(shown.starts_with(&code) && shown.ends_with(&after), "{shown}");
+        assert!(shown.contains("+20/-0") && !shown.contains("a-dependency"));
+        assert_eq!(for_review(""), "");
     }
 
     #[test]

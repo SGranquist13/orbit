@@ -7,7 +7,7 @@ use super::config::{self, OnFailure, Source};
 use super::exec::{self, Ended, Masker};
 use super::lanes;
 use super::prompts;
-use super::runs::{self, Cancel, Claim, Control, FindingStatus, LaneStatus, Record, RunState, Step, TestResult, Turn, TurnWaiter};
+use super::runs::{self, Cancel, Claim, Control, FindingStatus, LaneStatus, Record, RunState, Spend, Step, TestResult, Turn, TurnWaiter};
 use crate::agent::{AgentEvent, Command};
 use crate::{emit_workspace, git, goals, relock, rewind, setup, trunk, AppHandle, AppState};
 use sha2::{Digest, Sha256};
@@ -141,11 +141,11 @@ async fn plan_steps(app: &AppHandle, state: &AppState, rec: &mut Record, calls: 
         let reply = match reply {
             Ok(r) => r,
             Err(e) => {
-                rec.run.tokens_used += e.tokens;
+                rec.run.spend(Spend::Planning, e.tokens);
                 return Err(failed(masker.mask(&e.message)));
             }
         };
-        rec.run.tokens_used += reply.tokens;
+        rec.run.spend(Spend::Planning, reply.tokens);
         match prompts::parse_plan(&masker.mask(&reply.text)) {
             Ok(plan) => {
                 rec.run.plan = Some(plan);
@@ -338,6 +338,11 @@ pub async fn turn(cx: &mut Ctx, rec: &mut Record, message: Message) -> Stage<Tur
         crate::reset_session(&cx.app, &cx.state, &id).map_err(failed)?;
     }
     let (done, mut ended) = tokio::sync::oneshot::channel();
+    let step = match message {
+        Message::Prompt { .. } => Spend::Writing,
+        Message::Skill { .. } => Spend::Shipping,
+    };
+    cx.control.own_mcp_only.store(!rec.internal.toolbox.use_connected_apps, Ordering::SeqCst);
     // Shipping is not part of the budgeted loop.
     let limit = rec.run.max_tokens.filter(|_| matches!(message, Message::Prompt { .. })).map(|max| max.saturating_sub(rec.run.tokens_used));
     *relock(&cx.control.turn) = Some(TurnWaiter { done, turn: Turn::default(), ended: false, limit });
@@ -371,7 +376,7 @@ pub async fn turn(cx: &mut Ctx, rec: &mut Record, message: Message) -> Stage<Tur
                 }
                 let waited = tokio::time::timeout(Duration::from_secs(5), &mut ended).await;
                 if let Ok(Ok(t)) = waited {
-                    rec.run.tokens_used += t.tokens;
+                    rec.run.spend(step, t.tokens);
                 }
                 // Ends the agent's process tree, and the turn if it would not stop.
                 let taken = cx.state.sessions_lock().remove(&id);
@@ -383,12 +388,16 @@ pub async fn turn(cx: &mut Ctx, rec: &mut Record, message: Message) -> Stage<Tur
                     crate::on_agent_event(&cx.app, &cx.state, &id, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: false, error: None, interrupted: true });
                 }
             }
-            relock(&control.turn).take();
+            // What a turn that never ended has reported so far.
+            let unfinished = relock(&control.turn).take();
+            if let Some(w) = unfinished {
+                rec.run.spend(step, w.turn.tokens);
+            }
             return Err(End::Cancelled(why));
         }
     };
     let turn = outcome.ok_or_else(|| failed("The agent stopped without finishing its turn."))?;
-    rec.run.tokens_used += turn.tokens;
+    rec.run.spend(step, turn.tokens);
     // Whatever cancels the run also ends its turn, and both can be ready at once: the cancel says why.
     if let Some(why) = cx.control.cancelled() {
         return Err(End::Cancelled(why));

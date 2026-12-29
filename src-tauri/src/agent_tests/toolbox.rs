@@ -394,6 +394,9 @@ async fn a_passing_run_hands_off_with_teardown_and_no_ordinary_turn_handling() {
     assert_eq!(run.state, RunState::Handoff, "{:?}", run.reason);
     assert_eq!((run.iteration, run.files, run.additions), (1, 1, 1));
     assert!(run.tests.as_ref().unwrap().ok);
+    let by = &run.tokens_by_step;
+    assert!(by.planning > 0 && by.writing > 0, "{by:?}");
+    assert_eq!(by.planning + by.writing + by.reviewing + by.shipping, run.tokens_used);
     let reason = run.reason.unwrap();
     assert!(reason.contains("pass 1 of 3") && reason.contains("Review lanes run: none") && reason.contains("not proof") && !reason.contains("secure"), "{reason}");
     assert_eq!((b.marks("up.log"), b.marks("down.log")), (1, 1));

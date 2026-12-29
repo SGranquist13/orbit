@@ -50,6 +50,9 @@ export function ApproveDialog({ project, found, busy, error, onApprove, onClose 
       <Part title="Guidance">{text(t.guidance)}</Part>
       <Part title={`Planner instructions (${stage(t.planner)})`}>{text(t.planner.instructions)}</Part>
       <Part title={`Implementer instructions (${stage(t.implementer)})`}>{text(t.implementer.instructions)}</Part>
+      {t.useConnectedApps && t.implementer.agent === "claude" && (
+        <Part title="Connected apps"><p className="text-[12px] text-warn">The implementer can use the connectors in your own Claude setup.</p></Part>
+      )}
       <Part title="Review lanes">
         {t.lanes.some((l) => l.enabled) ? (
           <ul className="space-y-1">

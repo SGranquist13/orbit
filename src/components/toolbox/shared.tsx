@@ -55,6 +55,19 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
   );
 }
 
+/** Only Claude has connectors to leave out, so this is offered for a Claude implementer. */
+export function ConnectedApps({ checked, onChange }: { checked: boolean; onChange: (next: boolean) => void }) {
+  return (
+    <label className="flex cursor-pointer items-start gap-2 text-[13px]">
+      <input type="checkbox" className="mt-0.5 size-3.5 accent-[var(--accent)]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        Use my connected apps
+        <span className="block text-[12px] text-mute">Lets the implementer use the connectors in your own Claude setup. Costs more tokens.</span>
+      </span>
+    </label>
+  );
+}
+
 export function AgentModel({ label, agent, model, onChange, inherit }: { label: string; agent: AgentKind | null; model: string | null; onChange: (agent: AgentKind | null, model: string | null) => void; inherit?: string }) {
   const settings = useApp((s) => s.settings);
   const lists = useApp((s) => s.agentModels);

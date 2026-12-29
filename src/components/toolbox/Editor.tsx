@@ -10,7 +10,7 @@ import { useToolbox } from "../../stores/toolbox";
 import { askToTrust } from "../ProjectTrust";
 import { Segmented } from "../settings/controls";
 import { Button, IconButton, cn } from "../ui";
-import { ActionButton, AgentModel, CopyButton, Field, Problem, input, quiet, saveText, useAction } from "./shared";
+import { ActionButton, AgentModel, ConnectedApps, CopyButton, Field, Problem, quiet, saveText, useAction, input } from "./shared";
 
 const update = (patch: Partial<Draft>) => useToolbox.setState((s) => ({ editor: s.editor ? { ...s.editor, ...patch } : null }));
 
@@ -228,6 +228,7 @@ export function Editor({ draft }: { draft: Draft }) {
           </Section>
           <Section step={3} title="Implementer" problems={of("implementer")}>
             <AgentModel label="Implementer" agent={draft.implementer.agent} model={draft.implementer.model} onChange={(agent, model) => update({ implementer: { ...draft.implementer, agent: agent!, model } })} />
+            {draft.implementer.agent === "claude" && <ConnectedApps checked={draft.useConnectedApps} onChange={(useConnectedApps) => update({ useConnectedApps })} />}
             {area("Implementer instructions", draft.implementer.instructions, (instructions) => update({ implementer: { ...draft.implementer, instructions } }))}
           </Section>
           <Section step={4} title="Environment and tests" problems={of("environment")} hint="Commands run on this PC, one per line, in the run's workspace.">

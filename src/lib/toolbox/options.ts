@@ -19,6 +19,7 @@ export function optionsOf(t: Toolbox): OptionsDraft {
     extraCheck: "",
     planner: { agent: t.planner.agent, model: t.planner.model },
     implementer: { agent: t.implementer.agent, model: t.implementer.model },
+    useConnectedApps: !!t.useConnectedApps,
     test: t.environment.test.join("\n"),
   };
 }
@@ -53,11 +54,11 @@ export function toOptions(d: OptionsDraft): { options: RunOptions; problems: str
     tokens !== null && !(tokens >= 1000) && "Set the token limit to 1,000 or more, or leave it empty for none.",
     minutes !== null && !(minutes >= 1 && minutes <= 1440) && "Set the time limit to 1 to 1,440 minutes, or leave it empty for none.",
   ].filter((p): p is string => !!p);
-  const { stopThreshold, lanes, planner, implementer } = d;
+  const { stopThreshold, lanes, planner, implementer, useConnectedApps } = d;
   return {
     problems,
     options: {
-      stopThreshold, lanes, planner, implementer, maxIterations: passes, maxTokens: tokens, maxMinutes: minutes,
+      stopThreshold, lanes, planner, implementer, useConnectedApps, maxIterations: passes, maxTokens: tokens, maxMinutes: minutes,
       extraCheck: d.extraCheck.trim(), test: d.test.split("\n").map((l) => l.trim()).filter(Boolean),
     },
   };
@@ -72,6 +73,7 @@ export function withOptions(t: Toolbox, o: RunOptions): Toolbox {
     lanes: o.extraCheck ? [...lanes.filter((l) => l.id !== "your_check"), { id: "your_check", enabled: true, prompt: o.extraCheck, agent: null, model: null }] : lanes,
     planner: { ...t.planner, ...o.planner },
     implementer: { ...t.implementer, ...o.implementer },
+    useConnectedApps: o.useConnectedApps || undefined,
     environment: { ...t.environment, test: o.test },
   };
 }

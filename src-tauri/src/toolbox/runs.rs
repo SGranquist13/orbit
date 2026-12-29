@@ -134,6 +134,26 @@ pub struct TestResult {
     pub tail: String,
 }
 
+/// The parts of a run that use tokens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spend {
+    Planning,
+    /// Implementing and fix passes.
+    Writing,
+    Reviewing,
+    /// Opening the draft PR.
+    Shipping,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct StepTokens {
+    pub planning: u64,
+    pub writing: u64,
+    pub reviewing: u64,
+    pub shipping: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolboxRun {
@@ -152,6 +172,9 @@ pub struct ToolboxRun {
     pub findings: Vec<Finding>,
     pub tests: Option<TestResult>,
     pub tokens_used: u64,
+    /// `tokens_used` by step. A run saved before this was recorded has less here than it used.
+    #[serde(default)]
+    pub tokens_by_step: StepTokens,
     pub max_tokens: Option<u64>,
     pub active_seconds: u64,
     pub max_minutes: Option<u32>,
@@ -259,6 +282,21 @@ impl Internal {
             ms_base: 0,
             notes: vec![],
         }
+    }
+}
+
+impl ToolboxRun {
+    /// The only way tokens are added, so the steps add up to the total.
+    pub fn spend(&mut self, step: Spend, tokens: u64) {
+        self.tokens_used = self.tokens_used.saturating_add(tokens);
+        let by = &mut self.tokens_by_step;
+        let slot = match step {
+            Spend::Planning => &mut by.planning,
+            Spend::Writing => &mut by.writing,
+            Spend::Reviewing => &mut by.reviewing,
+            Spend::Shipping => &mut by.shipping,
+        };
+        *slot = slot.saturating_add(tokens);
     }
 }
 
@@ -406,6 +444,8 @@ pub struct Control {
     pub turn: Mutex<Option<TurnWaiter>>,
     /// Set while the run itself sends a message, so it is not taken for the user's.
     pub sending: AtomicBool,
+    /// The run's chat turns leave the user's connected apps out.
+    pub own_mcp_only: AtomicBool,
     /// Masks what the run's own agent turns write into the chat.
     pub masker: Mutex<Option<Arc<Masker>>>,
     /// Planner and reviewer processes, to wait for before the run lets go.
@@ -467,6 +507,7 @@ pub fn claim(run_id: &str, workspace_id: Option<&str>) -> Result<Claim, String> 
         workspace_id: Mutex::new(workspace_id.map(String::from)),
         turn: Mutex::default(),
         sending: AtomicBool::new(false),
+        own_mcp_only: AtomicBool::new(false),
         masker: Mutex::default(),
         calls: Default::default(),
     });

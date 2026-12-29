@@ -4,7 +4,7 @@ import { laneName } from "../../lib/toolbox/view";
 import { preset, presetOf, type OptionsDraft, type Preset } from "../../lib/toolbox/options";
 import { Segmented } from "../settings/controls";
 import { Button, cn } from "../ui";
-import { AgentModel, Field, Problem, input, quiet } from "./shared";
+import { AgentModel, ConnectedApps, Field, Problem, input, quiet } from "./shared";
 
 interface Props {
   toolbox: Toolbox;
@@ -67,6 +67,7 @@ export function RunOptions({ toolbox, value, problems, notes, checkCommand, onCh
       </Field>
       <AgentModel label="Planner" agent={value.planner.agent} model={value.planner.model} onChange={(agent, model) => set({ planner: { agent: agent!, model } })} />
       <AgentModel label="Implementer" agent={value.implementer.agent} model={value.implementer.model} onChange={(agent, model) => set({ implementer: { agent: agent!, model } })} />
+      {value.implementer.agent === "claude" && <ConnectedApps checked={value.useConnectedApps} onChange={(useConnectedApps) => set({ useConnectedApps })} />}
       <Field label="Test commands, one per line" hint={value.test.trim() ? "They run on this PC in the run's workspace after each change." : "Without one, nothing is built or tested. Only the reviewers check the change."}>
         <textarea className={cn(input, "font-mono text-[12px]")} rows={Math.min(6, Math.max(2, lines.length))} spellCheck={false} value={value.test} onChange={(e) => set({ test: e.target.value })} />
       </Field>

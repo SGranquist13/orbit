@@ -212,6 +212,9 @@ pub struct SessionConfig {
     pub add_dirs: Vec<PathBuf>,
     /// Workspace context appended to the agent's system prompt.
     pub instructions: Option<String>,
+    /// Claude loads only the MCP servers in `mcp_config`, not the user's own connectors. Set for the turns
+    /// of a toolbox run, which would otherwise pay for every connector's tools.
+    pub own_mcp_only: bool,
     /// Read-only role: Claude may edit only scratch files; Codex uses a read-only sandbox.
     pub readonly: bool,
     /// Claude permission mode for non-readonly sessions (`bypassPermissions` | `acceptEdits`).
@@ -246,6 +249,8 @@ pub type EventSink = Arc<dyn Fn(AgentEvent) + Send + Sync>;
 #[derive(Clone)]
 pub struct SessionHandle {
     pub capped: bool,
+    /// Started without the user's own connectors (`SessionConfig::own_mcp_only`).
+    pub own_mcp_only: bool,
     tx: mpsc::UnboundedSender<Command>,
     /// Distinguishes successive sessions of one workspace, so a late exit from an old process
     /// can't evict the session that replaced it.
@@ -260,6 +265,13 @@ pub fn next_generation() -> u64 {
 }
 
 impl SessionHandle {
+    /// Whether the next message can go to this session. A toolbox run's session has no connected apps,
+    /// so the chat gets a new one (resuming the conversation) once the run lets go. A turn still going
+    /// keeps the session it has.
+    pub fn fits(&self, capped: bool, own_mcp_only: bool, running: bool) -> bool {
+        self.capped == capped && (self.own_mcp_only == own_mcp_only || running)
+    }
+
     /// Returns false if the session task has already exited.
     pub fn send(&self, cmd: Command) -> bool {
         self.tx.send(cmd).is_ok()
@@ -278,7 +290,7 @@ pub fn spawn(cfg: SessionConfig, generation: u64, sink: EventSink) -> anyhow::Re
         AgentKind::Claude => claude::spawn(cfg, sink, rx)?,
         AgentKind::Codex => codex::spawn(cfg, sink, rx)?,
     }
-    Ok(SessionHandle { tx, generation, capped: false })
+    Ok(SessionHandle { tx, generation, capped: false, own_mcp_only: false })
 }
 
 /// Runs a session's task. If it fails with an internal error the session counts as exited, so its turn
@@ -313,5 +325,21 @@ mod session_tests {
         run_session(sink, async {});
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         assert!(rx.try_recv().is_err(), "a normal end says nothing of its own");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_session_without_connected_apps_is_not_reused_once_the_run_lets_go() {
+        let handle = |own_mcp_only| SessionHandle { tx: mpsc::unbounded_channel().0, generation: 0, capped: false, own_mcp_only };
+        let (run, chat) = (handle(true), handle(false));
+        assert!(run.fits(false, true, false) && chat.fits(false, false, false));
+        assert!(!run.fits(false, false, false), "the user's own chat gets its connected apps back");
+        assert!(!chat.fits(false, true, false));
+        assert!(run.fits(false, false, true), "a message into a running turn goes to it");
+        assert!(!chat.fits(true, false, true), "an access change never reuses");
     }
 }
