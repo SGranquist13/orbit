@@ -116,6 +116,15 @@ pub fn check_send_paths(home: &Path, images: &[ImageRef]) -> Result<(), String> 
     Ok(())
 }
 
+/// The images of a message from the window: inline data dropped, and every path checked.
+pub fn from_window(home: &Path, images: Option<Vec<ImageRef>>) -> Result<Vec<ImageRef>, String> {
+    let images: Vec<ImageRef> = images.unwrap_or_default().into_iter().map(|i| ImageRef { data: None, ..i }).collect();
+    if !images.is_empty() {
+        check_send_paths(home, &images)?;
+    }
+    Ok(images)
+}
+
 /// Reads `path` (relative paths resolve against `base`) as a data URL, if it is an image inside
 /// one of `roots`.
 pub fn read_data_url(roots: &[PathBuf], base: &Path, path: &str) -> Result<String, String> {
@@ -265,6 +274,17 @@ mod tests {
         assert_eq!(sanitize_name("con.txt"), "_con.txt");
         assert_eq!(sanitize_name("a..b.txt"), "ab.txt");
         assert!(sanitize_name(&"x".repeat(500)).len() <= 120);
+    }
+
+    #[test]
+    fn an_image_from_the_window_must_be_one_orbit_stored() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(images_dir(home.path())).unwrap();
+        let outside = home.path().join("secret.png");
+        std::fs::write(&outside, b"x").unwrap();
+        let image = ImageRef { path: outside.to_string_lossy().into(), media_type: "image/png".into(), data: None };
+        assert!(from_window(home.path(), Some(vec![image])).is_err());
+        assert!(from_window(home.path(), None).unwrap().is_empty());
     }
 
     #[test]

@@ -79,7 +79,8 @@ fn publish(app: &AppHandle, state: &AppState, id: &str) {
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn start_attempts(app: AppHandle, state: State<'_, AppState>, repo_id: String, prompt: String, attempts: Vec<AttemptInput>, profile: Option<String>, images: Option<Vec<ImageRef>>) -> CmdResult<AttemptGroup> {
-    let args = StartArgs { repo_id, prompt, attempts, profile, images: images.unwrap_or_default() };
+    let images = crate::images::from_window(&state.home, images)?;
+    let args = StartArgs { repo_id, prompt, attempts, profile, images };
     let _guard = LIFECYCLE.lock().await;
     if !(2..=4).contains(&args.attempts.len()) { return Err("Choose 2–4 attempts".into()); }
     if args.prompt.trim().is_empty() { return Err("Prompt is required".into()); }

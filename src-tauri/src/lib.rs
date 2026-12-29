@@ -1483,10 +1483,7 @@ async fn send_message(app: AppHandle, state: State<'_, AppState>, id: String, te
     if !files.is_empty() {
         images::check_file_paths(&state.home, &files)?;
     }
-    let images: Vec<ImageRef> = images.unwrap_or_default().into_iter().map(|i| ImageRef { data: None, ..i }).collect();
-    if !images.is_empty() {
-        images::check_send_paths(&state.home, &images)?;
-    }
+    let images = images::from_window(&state.home, images)?;
     if plan_only != Some(true) {
         return send_with_images(&app, &state, &id, text.clone(), None, text, images, files).map_err(err);
     }
