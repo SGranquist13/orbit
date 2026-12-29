@@ -47,7 +47,7 @@ export function Git() {
       {repos.map((r) => (
         <CheckCommandRow key={r.id} repo={r} />
       ))}
-      {repos.length === 0 && <p className="py-3 text-[13px] text-mute">Add a repository to set its check command.</p>}
+      {repos.length === 0 && <p className="py-3 text-[13px] text-mute">Add a project to set its check command.</p>}
 
       <SubHeading>Merging</SubHeading>
       <Row label="Merge method" field="mergeMethod" description="Used by the Merge button.">
@@ -80,7 +80,7 @@ export function Git() {
         field="branchPrefix"
         description={
           <>
-            Prepended to the branch of every new workspace, for example{" "}
+            Prepended to the branch of every new chat, for example{" "}
             <span className="font-medium text-dim">{prefix}fix-login-3fa2</span>. Leave empty for none.
           </>
         }
@@ -123,7 +123,7 @@ export function Git() {
       <Row
         label="Delete local branch after merge"
         field="deleteLocalBranch"
-        description="Also deletes the local branch when archiving. Off keeps it so the workspace can be restored from Settings > Data."
+        description="Also deletes the local branch when archiving. Off keeps it so the chat can be restored from Settings > Data."
       >
         <Toggle
           label="Delete local branch after merge"
@@ -137,7 +137,7 @@ export function Git() {
       <Row label="Test globs" field="testGlobs" description="Test first goals may only change these files while writing a failing test. One glob per line.">
         <textarea aria-label="Test globs" rows={5} spellCheck={false} value={testGlobsDraft ?? s.testGlobs.join("\n")} onChange={e => setTestGlobsDraft(e.target.value)} onBlur={() => { if (testGlobsDraft !== null) { void save({ testGlobs: testGlobsDraft.split("\n").map(x => x.trim()).filter(Boolean) }); setTestGlobsDraft(null); } }} className="w-full resize-y rounded-lg border border-transparent bg-raised px-2 py-1.5 font-mono text-[12px] text-fg focus:border-line-strong" />
       </Row>
-      <Row label="Checks after each turn" field="turnChecks" description="Opt in to run the repo check after file changes. Fix sends failures back to the agent, using additional time and agent usage.">
+      <Row label="Checks after each turn" field="turnChecks" description="Opt in to run the project check after file changes. Fix sends failures back to the agent, using additional time and agent usage.">
         <Segmented<Settings["turnChecks"]> label="Checks after each turn" value={s.turnChecks} options={[{ value: "off", label: "Off" }, { value: "report", label: "Report" }, { value: "fix", label: "Fix" }]} onChange={(v) => void save({ turnChecks: v })} />
       </Row>
       <Row label="Automatic fix retries" field="turnCheckRetries" description="Maximum fix messages per user request, including timeouts and install failures.">
@@ -178,7 +178,7 @@ export function Git() {
           onChange={(v) => void save({ reviewOnShip: v })}
         />
       </Row>
-      <Row label="Review model" field="reviewModel" description="Always runs through Claude, whichever agent the workspace uses.">
+      <Row label="Review model" field="reviewModel" description="Always runs through Claude, whichever agent the chat uses.">
         <Segmented<Settings["reviewModel"]>
           label="Review model"
           value={s.reviewModel}
@@ -201,7 +201,7 @@ export function Git() {
       <Row
         label="Model for finding simplifications"
         field="simplifyModel"
-        description="The read-only pass that looks over a workspace's changes always runs through Claude, whichever agent the workspace uses. The edits themselves go to the workspace's own agent."
+        description="The read-only pass that looks over a chat's changes always runs through Claude, whichever agent the chat uses. The edits themselves go to the chat's own agent."
       >
         <Segmented<Settings["simplifyModel"]>
           label="Model for finding simplifications"
@@ -240,7 +240,7 @@ export function Git() {
       <Row
         label="Keep branches in sync with base"
         field="syncMode"
-        description="Automatic rebases idle, clean workspaces onto the base branch when it moves (never while an agent is running; conflicts go to the inbox). Suggest only records how far behind each branch is and leaves the rebase to you. Off does nothing."
+        description="Automatic rebases idle, clean chats onto the base branch when it moves (never while an agent is running; conflicts go to the inbox). Suggest only records how far behind each branch is and leaves the rebase to you. Off does nothing."
       >
         <Segmented<Settings["syncMode"]>
           label="Keep branches in sync with base"
@@ -253,7 +253,7 @@ export function Git() {
           onChange={(v) => void save({ syncMode: v })}
         />
       </Row>
-      <Row label="Sync interval" field="syncIntervalMinutes" description="How often Orbit fetches the base branch. It also syncs right after one of your workspaces merges.">
+      <Row label="Sync interval" field="syncIntervalMinutes" description="How often Orbit fetches the base branch. It also syncs right after one of your chats merges.">
         <Select
           label="Sync interval"
           value={String(s.syncIntervalMinutes)}
@@ -280,7 +280,7 @@ export function Git() {
       <Row
         label="Address new review comments"
         field="autoAddressComments"
-        description="When reviewers leave comments on a workspace's PR. Suggest adds an inbox row; Auto has the agent fix them, reply on each thread and resolve the ones it addressed, but only when the workspace is idle and its work is pushed. After 5 automatic rounds on one PR it only suggests, until you use Address comments."
+        description="When reviewers leave comments on a chat's PR. Suggest adds an inbox row; Auto has the agent fix them, reply on each thread and resolve the ones it addressed, but only when the chat is idle and its work is pushed. After 5 automatic rounds on one PR it only suggests, until you use Address comments."
       >
         <Segmented<AutoAddressMode>
           label="Address new review comments"
@@ -309,7 +309,7 @@ function AutoAddressRow({ repo }: { repo: Repo }) {
     api.getRepoAutoAddress(repo.id).then((m) => setMode(m ?? "")).catch((e) => setError(String(e)));
   }, [repo.id, setError]);
   return (
-    <Row label={`Review comments: ${repo.name}`} description="Overrides the setting above for this repository.">
+    <Row label={`Review comments: ${repo.name}`} description="Overrides the setting above for this project.">
       <Segmented<AutoAddressMode | "">
         label={`Review comments for ${repo.name}`}
         value={mode}

@@ -24,7 +24,7 @@ export function GitHub() {
         : "GitHub CLI (gh) not found on PATH";
   return (
     <>
-      <Row label="GitHub CLI" description="Used for pull requests, checks and issues.">
+      <Row label="GitHub CLI">
         <span className="flex items-center gap-2 text-[12px] font-medium text-dim">
           <Dot tone={tone} /> {status}
         </span>
@@ -73,7 +73,7 @@ export function About() {
           <FolderOpen className="size-3.5" /> Open
         </Button>
       </Row>
-      <Row label="Worktrees folder" description="Every workspace lives in its own worktree here.">
+      <Row label="Worktrees folder" description="Every chat lives in its own copy here.">
         <Button variant="outline" disabled={!info} onClick={() => info && open(`${info.orbitHome}/worktrees`)}>
           <FolderOpen className="size-3.5" /> Open
         </Button>

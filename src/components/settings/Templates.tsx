@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { confirmAction } from "../../lib/confirm";
+import { chipLabel } from "../../lib/completion";
 import { templateApi, type AgentKind, type Template } from "../../lib/ipc";
 import { placeholders } from "../../lib/templates";
 import { useApp } from "../../stores/app";
@@ -22,7 +23,7 @@ interface Draft {
 const blank: Draft = { id: null, name: "", body: "", agent: "", model: "", profile: "", runAsGoal: false, checks: "" };
 const toDraft = (t: Template): Draft => ({ id: t.id, name: t.name, body: t.body, agent: t.agent ?? "", model: t.model ?? "", profile: t.profile ?? "", runAsGoal: t.runAsGoal, checks: t.goalChecks.join("\n") });
 
-/** Saved prompts with blanks: `{{name}}` or `{{name:default}}`. Used by New workspace, the composer's # and the backlog. */
+/** Saved prompts with blanks: `{{name}}` or `{{name:default}}`. Used by New chat, the message box's # and the backlog. */
 export function Templates() {
   const templates = useApp((s) => s.templates);
   const profiles = useApp((s) => s.profiles);
@@ -64,28 +65,27 @@ export function Templates() {
 
   return (
     <>
-      <Row stacked label="Templates" description="Pick one in New chat, or type # in the chat box.">
-        <div className="flex flex-wrap items-center gap-1.5" data-testid="template-list">
-          {templates.map((t) => (
-            <button
-              key={t.id}
-              data-template={t.id}
-              onClick={() => (setSaved(false), setDraft(toDraft(t)))}
-              className={cn(
-                "h-8 rounded-[10px] px-3 text-[13px] transition-colors",
-                draft.id === t.id ? "bg-fg text-bg" : "bg-raised hover:bg-hover",
-              )}
-            >
-              {t.name}
-            </button>
-          ))}
-          <Button variant="outline" data-action="template-new" onClick={() => (setSaved(false), setDraft(blank))}>
-            <Plus className="size-3.5" /> New template
-          </Button>
-        </div>
-      </Row>
+      <div className="flex flex-wrap items-center gap-1.5 py-2.5" data-testid="template-list">
+        {templates.map((t) => (
+          <button
+            key={t.id}
+            data-template={t.id}
+            title={t.name}
+            onClick={() => (setSaved(false), setDraft(toDraft(t)))}
+            className={cn(
+              "h-8 rounded-[10px] px-3 text-[13px] transition-colors",
+              draft.id === t.id ? "bg-fg text-bg" : "bg-raised hover:bg-hover",
+            )}
+          >
+            {chipLabel(t.name)}
+          </button>
+        ))}
+        <Button variant="outline" data-action="template-new" onClick={() => (setSaved(false), setDraft(blank))}>
+          <Plus className="size-3.5" /> New template
+        </Button>
+      </div>
       <Row stacked label={draft.id ? "Edit template" : "New template"} description="Write {{name}} for a blank, or {{name:default}} to give it a default.">
-        <div className="space-y-2" data-testid="template-editor">
+        <div className="w-full space-y-2" data-testid="template-editor">
           <input aria-label="Template name" value={draft.name} onChange={(e) => patch({ name: e.target.value })} placeholder="Name, for example Add tests for {{path}}" className={cn(input, "block w-full")} />
           <textarea aria-label="Template body" rows={6} value={draft.body} onChange={(e) => patch({ body: e.target.value })} placeholder="What the agent should do. Use {{blanks}} for the parts you fill in each time." className={cn(input, "block w-full resize-y text-[13px]")} />
           {slots.length > 0 && (
@@ -115,7 +115,7 @@ export function Templates() {
             </label>
           </div>
           {draft.runAsGoal && (
-            <textarea aria-label="Goal checks" rows={2} value={draft.checks} onChange={(e) => patch({ checks: e.target.value })} placeholder="Acceptance checks, one per line (empty = the repo's checks)" className={cn(input, "block w-full resize-y")} />
+            <textarea aria-label="Goal checks" rows={2} value={draft.checks} onChange={(e) => patch({ checks: e.target.value })} placeholder="Acceptance checks, one per line (empty = the project's checks)" className={cn(input, "block w-full resize-y")} />
           )}
           <div className="flex items-center gap-2">
             <Button variant="primary" data-action="template-save" disabled={!draft.name.trim() || !draft.body.trim()} onClick={() => void save()}>

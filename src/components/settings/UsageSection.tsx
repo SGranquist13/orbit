@@ -65,7 +65,7 @@ function UsageDetails() {
               aria-selected={period === p.id}
               onClick={() => setPeriod(p.id)}
               className={cn(
-                "h-7 whitespace-nowrap rounded-lg px-2.5 text-[12px] font-medium",
+                "h-7 whitespace-nowrap rounded-lg px-2.5 text-[13px] font-medium",
                 period === p.id ? "bg-raised text-fg shadow-hard-sm" : "text-mute hover:text-fg",
               )}
             >

@@ -92,7 +92,7 @@ export function Editor() {
       <Row
         label="Follow the agent while it works"
         field="editorFollowAgent"
-        description="Workspace folders open in Watch mode while their agent runs"
+        description="Chat folders open in Watch mode while their agent runs"
       >
         <Toggle
           label="Follow the agent while it works"

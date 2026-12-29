@@ -1,4 +1,5 @@
 import { PreviewPanel } from "./PreviewPanel";
+import { Toggle } from "./settings/controls";
 import { REMOTE_NOTE } from "./TargetBadge";
 import { StackSection } from "./StackPanel";
 import { usePreview } from "../stores/preview";
@@ -183,7 +184,7 @@ function ShipSection({ ws }: { ws: Workspace }) {
   return <PrCard ws={ws} pr={pr} running={running} shipping={shipping} run={run} />;
 }
 
-/** "Auto-address: on" with a switch for this workspace's repo (writes the per-repo override). */
+/** A switch for this workspace's repo (writes the per-repo override). */
 function AutoAddressLine({ ws }: { ws: Workspace }) {
   const setting = useApp((s) => s.settings?.autoAddressComments ?? "suggest");
   const [override, setOverride] = useState<AutoAddressMode | null>();
@@ -198,9 +199,9 @@ function AutoAddressLine({ ws }: { ws: Workspace }) {
     return () => { live = false; };
   }, [ws.repoId, retry]);
   if (error) return <div role="alert" className="break-words text-xs text-bad">
-    Couldn’t check auto-address. {error} <Button onClick={() => setRetry(n => n + 1)}>Retry</Button>
+    Couldn’t check the review comment setting. {error} <Button onClick={() => setRetry(n => n + 1)}>Retry</Button>
   </div>;
-  if (override === undefined) return <span className="text-xs text-dim">Checking auto-address…</span>;
+  if (override === undefined) return <span className="text-xs text-dim">Checking…</span>;
   const mode = override ?? setting;
   const on = mode === "auto";
   const toggle = () => {
@@ -209,11 +210,8 @@ function AutoAddressLine({ ws }: { ws: Workspace }) {
   };
   return (
     <div data-auto-address className="flex items-center gap-2 text-[12px] text-mute">
-      <span>Auto-address: {on ? "on" : mode === "off" ? "off" : "suggest"}</span>
-      <span className="flex-1" />
-      <button role="switch" aria-checked={on} aria-label="Auto-address review comments" onClick={toggle} className={cn("h-4 w-7 rounded-full p-0.5 motion-safe:transition-colors", on ? "bg-fg" : "bg-line-strong")}>
-        <span className={cn("block size-3 rounded-full motion-safe:transition-transform", on ? "translate-x-3 bg-bg" : "bg-fg")} />
-      </button>
+      <span className="min-w-0 flex-1">Fix review comments by itself</span>
+      <Toggle label="Auto-address review comments" checked={on} onChange={toggle} />
     </div>
   );
 }

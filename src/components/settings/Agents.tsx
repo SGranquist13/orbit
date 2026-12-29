@@ -44,6 +44,7 @@ export function Agents() {
   return (
     <>
       <Approvals />
+      <div className="pt-4">
       <Row
         stacked
         field="claudePermissionMode"
@@ -60,6 +61,8 @@ export function Agents() {
           onChange={(v) => void save({ claudePermissionMode: v })}
         />
       </Row>
+      </div>
+      <div className="pt-4">
       <Row
         stacked
         field="codexSandbox"
@@ -71,11 +74,12 @@ export function Agents() {
           value={s.codexSandbox}
           options={[
             { value: "danger-full-access", label: "Full access", hint: "No sandbox, network included. Needed to push from inside the agent." },
-            { value: "workspace-write", label: "Workspace write", hint: "Writes stay in the chat's folder. Pushing may fail." },
+            { value: "workspace-write", label: "Chat folder only", hint: "Writes stay in the chat's folder. Pushing may fail." },
           ]}
           onChange={(v) => void save({ codexSandbox: v })}
         />
       </Row>
+      </div>
       <p className="flex items-center gap-1.5 py-2 text-[12px] text-mute">
         <Lock className="size-3 shrink-0" /> Planner, Reviewer and Ticket writer can only read, whatever you choose.
       </p>
@@ -130,7 +134,7 @@ export function Agents() {
         <Select label="Orchestrator part turns" value={String(s.orchestratorPartTurns)} options={[...new Set([1, 4, 8, 12, 20, s.orchestratorPartTurns])].sort((a, b) => a - b).map(n => ({ value: String(n), label: String(n) }))} onChange={v => void save({ orchestratorPartTurns: Number(v) })} />
       </Row>
 
-      <Row field="orchestratorCrossReview" label="Cross-review" description="Have the other available agent review each part in a read-only workspace before merging.">
+      <Row field="orchestratorCrossReview" label="Cross-review" description="Have the other available agent review each part in a read-only copy before merging.">
         <Toggle label="Orchestrator cross-review" checked={s.orchestratorCrossReview} onChange={v => void save({ orchestratorCrossReview: v })} />
       </Row>
       <Row field="orchestratorReviewRounds" label="Review rounds" description="Maximum reviews per part. Findings go back to the part for fixes; zero skips review.">
@@ -162,7 +166,7 @@ export function Agents() {
       </Row>
 
       <SubHeading>Backlog</SubHeading>
-      <Row field="backlogAutoStart" label="Start backlog tasks by itself" description="When nothing is running and you have been away, start the top task of a repo's backlog in its own workspace. Waits while either agent is over 85% of its 5-hour limit.">
+      <Row field="backlogAutoStart" label="Start backlog tasks by itself" description="When nothing is running and you have been away, start the top task of a project's backlog in its own chat. Waits while either agent is over 85% of its 5-hour limit.">
         <Toggle label="Start backlog tasks by itself" checked={s.backlogAutoStart} onChange={(v) => void save({ backlogAutoStart: v })} />
       </Row>
       <Row field="backlogIdleMinutes" label="Idle time before starting" description="Minutes since you last wrote to an agent (or opened Orbit).">
@@ -174,7 +178,7 @@ export function Agents() {
           onChange={(v) => void save({ backlogIdleMinutes: Number(v) })}
         />
       </Row>
-      <Row field="backlogConcurrency" label="Backlog tasks at once" description="Backlog workspaces allowed to run together.">
+      <Row field="backlogConcurrency" label="Backlog tasks at once" description="Backlog chats allowed to run together.">
         <Select
           label="Backlog tasks at once"
           className="min-w-[80px]"

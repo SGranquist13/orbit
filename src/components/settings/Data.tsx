@@ -60,7 +60,7 @@ export function Data() {
     if (!candidates?.length) return;
     const n = candidates.length;
     const ok = await confirmAction(
-      `Archive ${n} merged workspace${n === 1 ? "" : "s"} and remove ${n === 1 ? "its" : "their"} worktree${n === 1 ? "" : "s"}? Branches are kept and you can restore them from Settings.`,
+      `Archive ${n} merged chat${n === 1 ? "" : "s"} and remove ${n === 1 ? "its" : "their"} worktree${n === 1 ? "" : "s"}? Branches are kept and you can restore them from Settings.`,
       "Clean up",
     );
     if (!ok) return;
@@ -83,14 +83,13 @@ export function Data() {
     }
   };
 
-  const repoName = (id: string) => repos.find((r) => r.id === id)?.name ?? "unknown repo";
+  const repoName = (id: string) => repos.find((r) => r.id === id)?.name ?? "unknown project";
 
   return (
     <>
-      <SubHeading>Clean up merged worktrees</SubHeading>
       <Row
-        label="Find merged branches"
-        description="Workspaces whose branch is merged into the base branch (or whose PR is merged) and whose worktree has no uncommitted changes."
+        label="Clean up merged chats"
+        description="Chats whose branch is merged into the base branch (or whose PR is merged) and whose worktree has no uncommitted changes."
       >
         <Button variant="outline" onClick={() => void scan()} disabled={scanning || cleaning}>
           {scanning && <LoaderCircle className="size-3.5 animate-spin" />} {scanning ? "Scanning…" : "Scan"}
@@ -122,10 +121,10 @@ export function Data() {
         </div>
       )}
 
-      <SubHeading>Archived workspaces</SubHeading>
+      <SubHeading>Archived chats</SubHeading>
       <div>
         {archived === null && <p className="py-2.5 text-[12px] text-mute">Loading…</p>}
-        {archived?.length === 0 && <p className="py-2.5 text-[12px] text-mute">No archived workspaces.</p>}
+        {archived?.length === 0 && <p className="py-2.5 text-[12px] text-mute">No archived chats.</p>}
         {archived?.map((w) => (
           <div key={w.id} data-archived-row className="flex items-center gap-3 py-2 text-[13px]">
             <Archive className="size-3.5 shrink-0 text-mute" />
@@ -157,10 +156,10 @@ export function Data() {
           <FolderOpen className="size-3.5" /> Open folder
         </Button>
       </Row>
-      <Row label="Database size" description="Workspaces, transcripts and settings (state.db).">
+      <Row label="Database size" description="Chats, their history and settings (state.db).">
         <span className="text-[12px] font-medium tabular-nums text-dim">{info ? formatBytes(info.dbSizeBytes) : "…"}</span>
       </Row>
-      <Row label="Worktrees on disk" description="Folders under worktrees/, including those of archived workspaces.">
+      <Row label="Worktrees on disk" description="Folders under worktrees/, including those of archived chats.">
         <span className="text-[12px] font-medium tabular-nums text-dim">{info ? info.worktreeCount : "…"}</span>
       </Row>
 

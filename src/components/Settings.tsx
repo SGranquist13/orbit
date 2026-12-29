@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useApp } from "../stores/app";
 import { Search } from "lucide-react";
 import { settingsGroups, matchesSettings, type SectionId } from "../lib/settingsNavigation";
-import { Button, cn, ListRow, ErrorState, Skeleton } from "./ui";
+import { Button, cn, IconButton, ListRow, ErrorState, PageColumn, Skeleton } from "./ui";
 import { Editor } from "./settings/Editor";
 import { Agents } from "./settings/Agents";
 import { Section } from "./settings/controls";
@@ -22,26 +22,26 @@ import { UsageSection } from "./settings/UsageSection";
 import { Voice } from "./settings/Voice";
 
 const SECTIONS: SectionIdAndBody[] = [
-  { id: "general", title: "General", body: <General /> },
-  { id: "editor", title: "Appearance and editor", body: <Editor /> },
+  { id: "general", title: "General", body: <General />, description: "Which agent starts new work, and when Orbit tells you." },
+  { id: "editor", title: "Appearance and editor", body: <Editor />, description: "How Orbit and the code editor look." },
   { id: "agents", title: "Permissions and tools", body: <Agents />, description: "What agents may do on this PC." },
-  { id: "repos", title: "Repositories", body: <WorktreeSetup />, description: "What to run when a chat starts in a repository." },
+  { id: "repos", title: "Project setup", body: <WorktreeSetup />, description: "What to run when a chat starts in a project." },
   { id: "git", title: "Git", body: <Git />, description: "How work is saved, checked and merged." },
-  { id: "github", title: "GitHub", body: <GitHub /> },
+  { id: "github", title: "GitHub", body: <GitHub />, description: "Pull requests, checks and issues." },
   { id: "integrations", title: "Linear and Slack", body: <Integrations />, description: "Start work from a Linear issue or a Slack message." },
   { id: "review", title: "Review", body: <ReviewSettings />, description: "How changes look, and which pull requests you see." },
-  { id: "skills", title: "Skills & profiles", body: <Skills /> },
-  { id: "templates", title: "Templates", body: <Templates />, description: "Saved prompts for tasks you repeat." },
+  { id: "skills", title: "Skills & roles", body: <Skills />, description: "Extra commands and ways of working for your agents." },
+  { id: "templates", title: "Templates", body: <Templates />, description: "Saved prompts. Pick one in New chat, or type # in the message box." },
   { id: "mcp", title: "MCP servers", body: <Mcp />, description: "Extra tools your agents can use." },
-  { id: "inbox", title: "Inbox", body: <InboxSettings /> },
+  { id: "inbox", title: "Inbox", body: <InboxSettings />, description: "What to suggest next." },
   { id: "models", title: "Models", body: <Models />, description: "For Orbit's small background tasks. Coding stays on Claude or Codex." },
   { id: "voice", title: "Voice", body: <Voice />, description: "Talk instead of typing. Speech stays on this computer." },
   { id: "remote", title: "Remote", body: <Remote />, description: "Run agents on another machine or in Docker." },
   { id: "mobile", title: "Mobile", body: <Mobile />, description: "Follow and steer chats from your phone." },
-  { id: "usage", title: "Usage", body: <UsageSection /> },
-  { id: "data", title: "Storage", body: <Data /> },
-  { id: "shortcuts", title: "Keyboard shortcuts", body: <Shortcuts /> },
-  { id: "about", title: "About", body: <About /> },
+  { id: "usage", title: "Usage", body: <UsageSection />, description: "What your agents have used." },
+  { id: "data", title: "Storage", body: <Data />, description: "Archived chats and the space Orbit takes." },
+  { id: "shortcuts", title: "Keyboard shortcuts", body: <Shortcuts />, description: "Select a shortcut to change it." },
+  { id: "about", title: "About", body: <About />, description: "Version, updates and folders." },
 ];
 
 type SectionIdAndBody = { id: SectionId; title: string; body: React.ReactNode; description?: string };
@@ -139,10 +139,12 @@ export function Settings() {
   }, []);
 
   return (
-    <main className="@container/settings flex min-w-0 flex-1 flex-col bg-bg">
-      <header className="flex h-12 shrink-0 items-center gap-4 px-4" data-tauri-drag-region>
-        <h1 className="text-[14px] font-semibold">Settings</h1>
-        <label className="flex h-8 min-w-0 max-w-md flex-1 items-center gap-2 rounded-lg bg-raised px-2.5">
+    <main className="@container/settings flex min-w-0 flex-1 bg-bg">
+      <div className="flex w-52 shrink-0 flex-col @min-[960px]/settings:w-60">
+        <header className="flex min-h-14 shrink-0 items-center px-4" data-tauri-drag-region>
+          <h1 className="text-[15px] font-semibold">Settings</h1>
+        </header>
+        <label className="mx-2 flex h-8 shrink-0 items-center gap-2 rounded-lg bg-raised px-2">
           <Search className="size-3.5 shrink-0 text-mute" />
           <input type="search" aria-label="Search settings" placeholder="Search settings"
             disabled={!settingsLoaded} value={query} onChange={(e) => search(e.target.value)}
@@ -158,10 +160,7 @@ export function Settings() {
             }}
             className="min-w-0 flex-1 bg-transparent text-[13px] placeholder:text-mute" />
         </label>
-        <Button className="ml-auto" title="Close (Esc)" onClick={() => useApp.getState().closeSettings()}>Close</Button>
-      </header>
-      <div className="flex min-h-0 flex-1">
-        <nav ref={navigation} aria-label="Settings sections" className="w-48 shrink-0 space-y-5 overflow-y-auto px-2 py-4 @min-[960px]/settings:w-56">
+        <nav ref={navigation} aria-label="Settings sections" className="min-h-0 flex-1 space-y-6 overflow-y-auto px-2 py-4">
           {groups.map(({ title, items }) => items.some(visible) && (
             <div key={title}>
               <h2 className="mb-1 px-2 text-[12px] font-medium text-mute">{title}</h2>
@@ -169,15 +168,20 @@ export function Settings() {
                 <ListRow key={s.id} data-settings-nav={s.id} aria-controls={`settings-${s.id}`}
                   onClick={(e) => jump(s.id, e.detail === 0)}
                   aria-current={shown === s.id ? "true" : undefined}
-                  className={cn("pl-4", shown === s.id ? "bg-hover font-medium text-fg" : "text-dim")}>
+                  className={cn("rounded-[8px]", shown === s.id ? "bg-raised font-medium text-fg" : "text-dim hover:text-fg")}>
                   {s.title}
                 </ListRow>
               ))}
             </div>
           ))}
         </nav>
-        <div ref={scroller} className="min-w-0 flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-[760px] px-4 pb-24 pt-5 @min-[960px]/settings:px-8">
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex min-h-14 shrink-0 items-center justify-end px-5" data-tauri-drag-region>
+          <IconButton label="Close" title="Close (Esc)" onClick={() => useApp.getState().closeSettings()} />
+        </header>
+        <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]">
+          <PageColumn className="pb-24">
             {!settingsLoaded && !settingsError && <Skeleton label="Loading settings" />}
             {!settingsLoaded && settingsError && (
               <div className="flex items-start gap-3 py-6">
@@ -196,7 +200,7 @@ export function Settings() {
                 <Section id={s.id} title={s.title} description={s.description}>{s.body}</Section>
               </div>
             ))}
-          </div>
+          </PageColumn>
         </div>
       </div>
     </main>

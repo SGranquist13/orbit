@@ -23,7 +23,7 @@ export function Skills() {
     <>
       <Row
         label="Skill packs"
-        description={`${packs.length} installed, ${enabled} enabled. ${skills.length} skills and ${profiles.length} profiles available.`}
+        description={`${packs.length} installed, ${enabled} enabled. ${skills.length} skills and ${profiles.length} roles available.`}
       >
         <Button variant="outline" onClick={() => useApp.getState().openPlugins("Installed packs")}>
           <Package className="size-3.5" /> Manage packs…
@@ -39,7 +39,7 @@ export function Skills() {
       ))}
 
       <SubHeading>Pinned skills</SubHeading>
-      <p className="pb-2 text-[11.5px] text-mute">Shown as one-click chips above the composer, in this order.</p>
+      <p className="pb-2 text-[11.5px] text-mute">Shown as one-click chips above the message box, in this order.</p>
       <div>
         {pins.length === 0 && <p className="py-2.5 text-[12px] text-mute">Nothing pinned.</p>}
         {pins.map((id, i) => (

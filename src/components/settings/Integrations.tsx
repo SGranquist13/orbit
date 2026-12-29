@@ -38,10 +38,10 @@ function SecretField({ kind, label, info, placeholder, onChanged }: { kind: Secr
   };
   return (
     <>
-      <span className="text-[11.5px] text-mute" data-secret-state={kind}>
+      <span className="shrink-0 text-[11.5px] text-mute" data-secret-state={kind}>
         {info?.set ? (info.last4 ? `Set, ending ${info.last4}` : "Set") : "Not set"}
       </span>
-      <TextInput key={nonce} type="password" label={label} value="" placeholder={info?.set ? "Paste to replace" : placeholder} onCommit={(v) => v.trim() && write(v.trim())} />
+      <TextInput key={nonce} type="password" label={label} value="" className="min-w-0 flex-1" placeholder={info?.set ? "Paste to replace" : placeholder} onCommit={(v) => v.trim() && write(v.trim())} />
       {info?.set && (
         <Button variant="outline" onClick={() => write("")}>
           Clear
@@ -164,7 +164,7 @@ export function Integrations() {
     <>
       {problem && <p role="alert" className="break-words text-bad">{problem}</p>}
       <SubHeading>Linear</SubHeading>
-      <Row label="API key" description={<>A personal API key from Linear (Settings, Security and access, Personal API keys). It stays on this computer. With a key set, the Issues view can switch between GitHub and Linear.</>}>
+      <Row label="API key" stacked description={<>A personal API key from Linear (Settings, Security and access, Personal API keys). It stays on this computer. With a key set, the Issues view can switch between GitHub and Linear.</>}>
         <SecretField kind="linear" label="Linear API key" info={status?.linear} placeholder="lin_api_…" onChanged={setStatus} />
         <TestButton kind="linear" disabled={!linearSet} />
       </Row>
@@ -176,7 +176,7 @@ export function Integrations() {
           options={[{ value: "", label: "All teams" }, ...teams.map((t) => ({ value: t.key, label: `${t.name} (${t.key})` })), ...(s.linearDefaultTeam && !teams.some((t) => t.key === s.linearDefaultTeam) ? [{ value: s.linearDefaultTeam, label: s.linearDefaultTeam }] : [])]}
         />
       </Row>
-      <Row label="Repository for each team or project" field="linearRepoMap" stacked description="Starting a Linear issue uses the repository mapped here. A project name wins over its team.">
+      <Row label="Project for each Linear team" field="linearRepoMap" stacked description="Where a Linear issue starts. A Linear project name wins over its team.">
         <RepoMap />
       </Row>
       <Row label="Comment when the pull request opens" field="linearReportBack" description="Orbit adds a comment with the PR link to the Linear issue.">
@@ -187,17 +187,17 @@ export function Integrations() {
       </Row>
 
       <SubHeading>Slack</SubHeading>
-      <Row label="Slack intake" field="slackEnabled" description="Mention the Orbit app or message it to start a workspace; the result comes back in the thread. Uses Socket Mode, so no public URL is needed.">
+      <Row label="Slack intake" field="slackEnabled" description="Mention the Orbit app or message it to start a chat; the result comes back in the thread. Uses Socket Mode, so no public URL is needed.">
         <span className="flex items-center gap-2 text-[12px] font-medium text-dim" data-slack-status={slack}>
           {slackTone(slack) ? <Dot tone={slackTone(slack)!} /> : <span className="size-2 shrink-0 bg-line-strong" />} {slackLabel(slack)}
         </span>
         <Toggle label="Enable Slack intake" checked={s.slackEnabled} onChange={(v) => void save({ slackEnabled: v })} />
       </Row>
-      <Row label="Bot token" description="The xoxb- token of your Slack app (scopes: app_mentions:read, chat:write, im:history, im:read, channels:history).">
+      <Row label="Bot token" stacked description="The xoxb- token of your Slack app (scopes: app_mentions:read, chat:write, im:history, im:read, channels:history).">
         <SecretField kind="slackBot" label="Slack bot token" info={status?.slackBot} placeholder="xoxb-…" onChanged={setStatus} />
         <TestButton kind="slack" disabled={!status?.slackBot.set} />
       </Row>
-      <Row label="App-level token" description="The xapp- token with connections:write, which opens the Socket Mode connection.">
+      <Row label="App-level token" stacked description="The xapp- token with connections:write, which opens the Socket Mode connection.">
         <SecretField kind="slackApp" label="Slack app-level token" info={status?.slackApp} placeholder="xapp-…" onChanged={setStatus} />
       </Row>
       <Row label="Allowed channels" field="slackChannels" stacked description={<>Channel ids (C0123ABCD) Orbit may take instructions from. Add <b>dm</b> to allow direct messages. Empty means Orbit ignores everyone.</>}>

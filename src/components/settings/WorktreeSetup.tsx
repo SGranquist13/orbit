@@ -84,7 +84,6 @@ export function WorktreeSetup() {
     <>
       {repos.length > 0 && (
         <>
-          <SubHeading>Projects</SubHeading>
           {repos.map((r) => (
             <Row key={r.id} label={r.name} description={r.trusted ? "Trusted: its agents, checks and scripts can run." : "Not trusted: files can be read and edited, but nothing from it runs."}>
               <Button variant="outline" data-testid={`trust-${r.id}`} title={r.trusted ? "Also stops its agents, run scripts and terminals" : r.path}
@@ -98,12 +97,12 @@ export function WorktreeSetup() {
           ))}
         </>
       )}
-      <SubHeading>Worktree setup</SubHeading>
+      <SubHeading>Scripts</SubHeading>
       {repos.length === 0 ? (
         <p className="py-3 text-[12px] text-mute">Add a repository to set up its worktrees.</p>
       ) : (
         <>
-          <Row label="Repository" description="Setup and run scripts belong to one repository.">
+          <Row label="Project" description="Each project has its own scripts.">
             <Select label="Repository" value={id ?? ""} options={repos.map((r) => ({ value: r.id, label: r.name }))} onChange={setRepoId} />
           </Row>
           <Row

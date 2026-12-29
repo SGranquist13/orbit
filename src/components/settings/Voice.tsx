@@ -165,7 +165,6 @@ export function Voice() {
 
   return (
     <>
-      <SubHeading>Speech recognition</SubHeading>
       <Row
         label="Speech model"
         field="voiceModel"
@@ -201,7 +200,7 @@ export function Voice() {
       </Row>
 
       <SubHeading>Dictation</SubHeading>
-      <Row label="Send after dictating" field="voiceAutoSend" description="Send the message as soon as the transcript is inserted. Off leaves it in the composer for you to edit.">
+      <Row label="Send after dictating" field="voiceAutoSend" description="Send the message as soon as the transcript is inserted. Off leaves it in the message box for you to edit.">
         <Toggle label="Send after dictating" checked={s.voiceAutoSend} onChange={(v) => void save({ voiceAutoSend: v })} />
       </Row>
       <Row label="Clean up dictation" description="Remove filler words and fix punctuation and file names with a model before inserting. Choose the model in Settings > Models > Voice tidy-up; it is off until you pick one.">
@@ -211,7 +210,6 @@ export function Voice() {
       </Row>
 
       <Advanced label="Hands-free and read aloud" hint="Talking back and forth, and the voice that reads replies">
-      <SubHeading>Hands-free</SubHeading>
       <Row label="Stop speaking when I talk" field="voiceBargeIn" description="Orbit stops talking the moment you start. Off lets it finish its reply; you can still interrupt by saying stop.">
         <Toggle label="Stop speaking when I talk" checked={s.voiceBargeIn} onChange={(v) => void save({ voiceBargeIn: v })} />
       </Row>
@@ -223,7 +221,7 @@ export function Voice() {
       </Row>
 
       <SubHeading>Read aloud</SubHeading>
-      <Row label="Read replies aloud" field="voiceReadAloud" description="Hands-free only speaks the reply to what you just said. Always reads every finished reply in the workspace you are viewing.">
+      <Row label="Read replies aloud" field="voiceReadAloud" description="Hands-free only speaks the reply to what you just said. Always reads every finished reply in the chat you are viewing.">
         <Segmented
           label="Read replies aloud"
           value={s.voiceReadAloud}

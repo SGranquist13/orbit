@@ -175,7 +175,7 @@ export function Mobile() {
         </Button>
       </Row>
       {pairing && <PairingPanel pairing={pairing} onRefresh={() => void showPairing()} onClose={() => setPairing(null)} />}
-      <div className="border-b border-line">
+      <div>
         {devices.length === 0 && !loadError && <p className="py-2.5 text-[12px] text-mute">No phones paired yet.</p>}
         {devices.length === 0 && loadError && <p className="selectable py-2.5 text-[12px] text-bad">Couldn't load paired phones: {loadError}</p>}
         {devices.map((d) => (
@@ -202,7 +202,7 @@ export function Mobile() {
       <Row
         label="Push notifications"
         field="remotePush"
-        description="Notify paired phones when a turn finishes. Only the workspace name and whether it finished or failed are sent, through Expo's push service."
+        description="Notify paired phones when a turn finishes. Only the chat name and whether it finished or failed are sent, through Expo's push service."
       >
         <Toggle label="Push notifications" checked={s.remotePush} onChange={(v) => void save({ remotePush: v })} />
       </Row>

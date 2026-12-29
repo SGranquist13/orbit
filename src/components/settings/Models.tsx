@@ -17,13 +17,13 @@ const TASKS: { field: TaskField; label: string; description: string; optional: b
   { field: "modelPairReview", label: "Pair review", description: "Short warnings while the agent edits. Default uses Claude Haiku.", optional: true },
   { field: "modelGoalJudge", label: "Goal completion", description: "Confirms completion when a goal has no acceptance checks. Off trusts the agent DONE marker.", optional: true },
   { field: "modelStackPlan", label: "Stack plans", description: "Proposes how to split a large change into a stack of small PRs. An unusable answer falls back to one layer per folder.", optional: false },
-  { field: "modelPostmortem", label: "Run postmortems", description: "Explains failure evidence and proposes lessons for repo memory.", optional: true },
+  { field: "modelPostmortem", label: "Run postmortems", description: "Explains failure evidence and proposes lessons for project memory.", optional: true },
   { field: "modelDigest", label: "Weekly digest summary", description: "Adds one factual paragraph to the weekly digest. Off by default.", optional: true },
   { field: "modelReleaseNotes", label: "Release notes", description: "Tidies the drafted changelog in the Release panel on request. Off keeps the notes exactly as drafted.", optional: true },
   { field: "modelHandoffBrief", label: "Session hand-off brief", description: "Preserves goals, decisions and remaining work when starting a fresh session.", optional: false },
   { field: "modelMemorySuggest", label: "Memory suggestions", description: "Durable notes proposed after substantial agent turns.", optional: true },
   { field: "modelSuggestions", label: "Inbox suggestions", description: "Next-prompt ideas on each inbox item.", optional: true },
-  { field: "modelWorkspaceName", label: "Workspace names", description: "A short name from your first prompt. Off keeps the first line of the prompt.", optional: true },
+  { field: "modelWorkspaceName", label: "Chat names", description: "A short name from your first prompt. Off keeps the first line of the prompt.", optional: true },
   { field: "modelImprovePrompt", label: "Improve a prompt", description: "The wand in the prompt box, which rewrites your draft when you press it.", optional: true },
   { field: "modelCommitMessage", label: "Commit messages", description: "Save-point messages, when Settings > Git > Save-point messages is Written by a model.", optional: false },
   { field: "modelRoutineSummary", label: "Routine summaries", description: "The one-line summary of each routine run, and whether it had nothing to do.", optional: false },
@@ -275,7 +275,7 @@ export function Models() {
         <Row
           label="Run agents on local models"
           field="localAgents"
-          description="Adds Local models to the model picker in New workspace, for both Claude Code and Codex, through Ollama only. Agents need tool use and a big context window: pick a tool-capable model and start Ollama with OLLAMA_CONTEXT_LENGTH=16384 or more. Small models often fail to call tools."
+          description="Adds Local models to the model picker in New chat, for both Claude Code and Codex, through Ollama only. Agents need tool use and a big context window: pick a tool-capable model and start Ollama with OLLAMA_CONTEXT_LENGTH=16384 or more. Small models often fail to call tools."
         >
           <Toggle label="Run agents on local models" checked={s.localAgents} onChange={(v) => void save({ localAgents: v })} />
         </Row>

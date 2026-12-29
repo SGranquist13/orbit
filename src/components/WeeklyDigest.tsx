@@ -5,9 +5,10 @@ import { insightsApi, type WeeklyDigest, type InsightRun } from "../lib/insights
 import { formatCost, formatTokens } from "../lib/transcript";
 import { isTauri } from "../lib/env";
 import { useApp } from "../stores/app";
-import { agentLabel, Button, Dialog, ErrorState, ListRow } from "./ui";
+import { Button, Dialog, ErrorState, ListRow } from "./ui";
 import { openPostmortem } from "./Postmortem";
 import { openLink } from "../lib/openExternal";
+import { byAxis, plainLabel } from "../lib/plainLabel";
 
 export function DigestInboxItem() {
   const [digest, setDigest] = useState<WeeklyDigest | null>(null);
@@ -45,11 +46,6 @@ export function DigestInboxItem() {
   );
 }
 
-/** "repo: orbit" reads as "orbit", "agent: claude" as "Claude". */
-const plainName = (label: string) => {
-  const name = label.replace(/^(repo|agent): /, "");
-  return label.startsWith("agent: ") ? agentLabel[name as keyof typeof agentLabel] ?? name : name;
-};
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 function RunList({ rows, postmortem = false }: { rows: InsightRun[]; postmortem?: boolean }) {
@@ -58,7 +54,7 @@ function RunList({ rows, postmortem = false }: { rows: InsightRun[]; postmortem?
     <ul className="divide-y divide-line">
       {rows.map((r) => (
         <li key={r.id} className="space-y-1 py-2">
-          <p>{r.name} <span className="text-mute">{r.repo} · {plainName(`agent: ${r.agent}`)}</span></p>
+          <p>{r.name} <span className="text-mute">{r.repo} · {plainLabel(`agent: ${r.agent}`).name}</span></p>
           {r.pr?.url && /^https:\/\//.test(r.pr.url) && (
             <a href={r.pr.url} onClick={(e) => { e.preventDefault(); void openLink(r.pr!.url!); }} className="text-info underline">PR #{r.pr.number}</a>
           )}
@@ -103,17 +99,22 @@ function DigestView({ digest, close, dismissed }: { digest: WeeklyDigest; close:
             <table className="w-full text-left tabular-nums">
               <caption className="sr-only">Weekly usage by project and agent</caption>
               <thead className="text-[12px] text-mute"><tr>
-                <th className="font-medium">Group</th>
+                <th className="font-medium"><span className="sr-only">Group</span></th>
                 <th className="text-right font-medium">Tokens</th>
                 <th className="text-right font-medium">Cost</th>
               </tr></thead>
-              <tbody>{digest.usage.map((r) => (
-                <tr key={r.label} className="border-t border-line">
-                  <td className="py-1">{plainName(r.label)}</td>
-                  <td className="text-right">{formatTokens(r.tokens)}</td>
-                  <td className="text-right">{formatCost(r.cost)}</td>
-                </tr>
-              ))}</tbody>
+              {byAxis(digest.usage).map(({ group, rows }) => (
+                <tbody key={group}>
+                  <tr><th colSpan={3} scope="rowgroup" className="pb-1 pt-3 text-[12px] font-medium text-mute">{group}</th></tr>
+                  {rows.map((r) => (
+                    <tr key={r.label} className="border-t border-line">
+                      <td className="py-1">{r.name}</td>
+                      <td className="text-right">{formatTokens(r.tokens)}</td>
+                      <td className="text-right">{formatCost(r.cost)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              ))}
             </table>
           ) : <p className="text-mute">No usage this week.</p>}
           <h3 className="font-medium">Longest-running chats</h3>

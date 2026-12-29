@@ -15,7 +15,7 @@ const EMPTY: TargetInput = { kind: "ssh", name: "", sshHost: "", sshPort: null, 
 function detail(t: Target) {
   return t.kind === "ssh"
     ? `${t.sshHost}${t.sshPort ? `:${t.sshPort}` : ""}  ·  ${t.remoteRoot}`
-    : `${t.dockerImage}  ·  one container per workspace`;
+    : `${t.dockerImage}  ·  one container per chat`;
 }
 
 function TargetForm({ initial, onSave, onCancel }: { initial: TargetInput; onSave: (t: TargetInput) => Promise<void>; onCancel: () => void }) {
@@ -129,7 +129,7 @@ export function Remote() {
   return (
     <>
       <Row
-        label="Remote and sandboxed workspaces"
+        label="Remote and sandboxed chats"
         description="Preview. Run an agent over SSH or in Docker. Sign in there yourself: Orbit never copies credentials."
       >
         <Button variant="outline" data-testid="target-add" onClick={() => setEditing("new")}>
@@ -137,7 +137,7 @@ export function Remote() {
         </Button>
       </Row>
       {editing === "new" && <TargetForm initial={EMPTY} onSave={save} onCancel={() => setEditing(null)} />}
-      {targets.length === 0 && editing !== "new" && <p className="py-3 text-[13px] text-mute">No targets yet. New workspaces run on this PC.</p>}
+      {targets.length === 0 && editing !== "new" && <p className="py-3 text-[13px] text-mute">No targets yet. New chats run on this PC.</p>}
       {targets.map((t) =>
         editing !== "new" && editing?.id === t.id ? (
           <TargetForm key={t.id} initial={{ kind: t.kind, name: t.name, sshHost: t.sshHost, sshPort: t.sshPort, dockerImage: t.dockerImage, remoteRoot: t.remoteRoot }} onSave={save} onCancel={() => setEditing(null)} />
