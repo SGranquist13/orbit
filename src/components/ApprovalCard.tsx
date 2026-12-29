@@ -46,7 +46,8 @@ export function ApprovalCard({ approval, className }: { approval: Approval; clas
         <Button variant="outline" disabled={busy} onClick={() => void decide("deny")}>Deny</Button>
         {always ? (
           <Button variant="ghost" disabled={busy || !pattern.trim()} onClick={() => void decide("always")}>Always allow this</Button>
-        ) : (
+        ) : approval.detail.suggestedPattern && (
+          // No suggestion means no single rule would stop this being asked again.
           <Button variant="ghost" disabled={busy} onClick={() => setAlways(true)}>Always allow…</Button>
         )}
       </div>

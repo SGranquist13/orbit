@@ -138,22 +138,36 @@ pub fn describe(tool: &str, input: &Value) -> (String, String) {
     }
 }
 
-/// The pattern "Always allow" proposes (the user can edit it): the first three words of a command,
-/// or the exact file path. A destructive command whose first words don't name the danger gets the
-/// whole line, so that the rule it proposes really applies.
-pub fn suggest_pattern(tool: &str, input: &Value) -> String {
-    match target(tool, input) {
+/// The pattern "Always allow" proposes (the user can edit it), or nothing when no single rule would stop
+/// this request from asking. For a command it is about the part that asks, not the line or the shell
+/// around it: its first three words, else all of it, else the whole line. For a write, the file that
+/// asks. Every proposal is tried with the matcher itself. `shown` is `input` with secrets masked: the
+/// pattern is built from it, so it never stores one.
+pub fn suggest_pattern(rules: &[Rule], tool: &str, shown: &Value, input: &Value, worktree: &Path) -> String {
+    let (kind, candidates) = match target(tool, shown) {
         Target::Command(c) => {
-            let prefix = c.split_whitespace().take(3).collect::<Vec<_>>().join(" ");
-            let pattern = format!("^{}(\\s|$)", regex::escape(&prefix));
             let line = c.trim();
-            // No worktree is known here, so any absolute path counts as outside.
-            let covers = ["gitForce", "outsideWorktree"].iter().all(|k| names_danger(&pattern, k, line, "/no-worktree"));
-            if covers { pattern } else { format!("^{}$", regex::escape(line)) }
+            let units: Vec<String> = parts(line).map_or_else(|| vec![line.to_string()], |p| p.0).iter().map(|p| innermost(p)).collect();
+            let exact = |text: &str| format!("^{}$", regex::escape(text));
+            let mut out: Vec<String> = units.iter().map(|u| format!("^{}(\\s|$)", regex::escape(&u.split_whitespace().take(3).collect::<Vec<_>>().join(" ")))).collect();
+            out.extend(units.iter().map(|u| exact(u)));
+            out.push(exact(line));
+            ("command", out)
         }
-        Target::Writes(paths) => paths.first().map(|p| p.replace('\\', "/")).unwrap_or_default(),
-        Target::Other => String::new(),
-    }
+        Target::Writes(paths) => {
+            let root = norm_path(&worktree.to_string_lossy(), "");
+            ("write", paths.iter().flat_map(|p| [p.replace('\\', "/"), norm_path(p, &root)]).collect())
+        }
+        Target::Other => return String::new(),
+    };
+    let covers = |pattern: &String| {
+        always_rule(kind, pattern).is_ok_and(|added| {
+            let mut all = rules.to_vec();
+            all.push(added);
+            classify(&all, tool, input, worktree).is_none()
+        })
+    };
+    candidates.into_iter().find(covers).unwrap_or_default()
 }
 
 // ------------------------------------------------------------------ paths
@@ -259,12 +273,12 @@ fn path_matches(glob: &str, path: &str, worktree: &str) -> bool {
 static SEGMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"&&|\|\||\s&\s|[;|\n]").unwrap());
 static GIT_SUB: LazyLock<Regex> = LazyLock::new(|| {
     // A quoted `-C` path may hold spaces ("C:\My Projects\app").
-    Regex::new(r#"(?i)\bgit\s+(?:-[Cc]\s+(?:[^\s"']|"[^"]*"|'[^']*')+\s+|--\S+\s+)*(push|reset)\b(.*)"#).unwrap()
+    Regex::new(r#"(?i)\bgit(?:\.exe)?["']?\s+(?:-[Cc]\s+(?:[^\s"']|"[^"]*"|'[^']*')+\s+|--\S+\s+)*(push|reset)\b(.*)"#).unwrap()
 });
 static HEAD_RELATIVE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(?:HEAD|@)(?:[~^]\d*)*$").unwrap());
 static NETWORK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
-        r#"(?i)(?:^|[\s;&|(])(?:curl|wget|invoke-webrequest|invoke-restmethod|iwr|irm)(?:\.exe)?(?:$|[\s;&|)])|{PUBLISH}|\bgit\s+(?:-C\s+(?:"[^"]*"|'[^']*'|\S+)\s+)?push\b"#
+        r#"(?i)(?:^|[\s;&|(])(?:curl|wget|invoke-webrequest|invoke-restmethod|iwr|irm)(?:\.exe)?(?:$|[\s;&|)])|{PUBLISH}|\bgit(?:\.exe)?["']?\s+(?:-C\s+(?:"[^"]*"|'[^']*'|\S+)\s+)?push\b"#
     ))
     .unwrap()
 });
@@ -307,7 +321,8 @@ fn forced_args(cmd: &str) -> Vec<(&'static str, String)> {
     let mut out = vec![];
     for seg in segments(cmd) {
         let Some(caps) = GIT_SUB.captures(seg) else { continue };
-        let args = words(caps.get(2).map_or("", |m| m.as_str()));
+        // `$(git push -f)`, `(git push -f)` and backticks leave their closer on the last word.
+        let args: Vec<String> = words(caps.get(2).map_or("", |m| m.as_str())).iter().map(|a| a.trim_end_matches([')', '}', '`']).to_string()).collect();
         if caps[1].eq_ignore_ascii_case("push") {
             out.extend(args.into_iter().filter(|a| {
                 a == "--force"
@@ -441,7 +456,7 @@ fn names_danger(pattern: &str, kind: &str, cmd: &str, worktree: &str) -> bool {
         "outsideWorktree" => {
             // Every argument that would be outside if written to, and what the detector itself found
             // (it also looks inside shell wrappers).
-            let args = segments(cmd).flat_map(words).filter_map(|w| {
+            let args = segments(cmd).flat_map(|s| words(s).into_iter().skip(1)).filter_map(|w| {
                 let w = w.trim_start_matches(|c: char| c.is_ascii_digit() || c == '>');
                 let w = w.strip_prefix("of=").unwrap_or(w);
                 (!w.is_empty() && !is_switch(w) && command_escapes(&format!("rm \"{w}\""), worktree, 0).is_some()).then(|| w.to_string())
@@ -457,7 +472,8 @@ static HARMLESS_REDIRECT: LazyLock<Regex> =
 
 /// The commands chained on a line (`&&`, `||`, `;`, `|`, `&`, new lines), leaving quoted text alone,
 /// and whether the line also redirects to a file or substitutes another command. None when the
-/// quoting can't be followed.
+/// quoting can't be followed, or the line holds a comment, group or block (unquoted `#`, `(`, `{`),
+/// which can hide or run a command.
 fn parts(cmd: &str) -> Option<(Vec<String>, bool)> {
     if cmd.contains("\\\"") || cmd.contains("\\'") {
         return None;
@@ -478,6 +494,7 @@ fn parts(cmd: &str) -> Option<(Vec<String>, bool)> {
                 continue;
             }
             (None, '>' | '<') => extra = true,
+            (None, '#' | '(' | '{') => return None,
             _ => {}
         }
         cur.push(c);
@@ -490,21 +507,50 @@ fn parts(cmd: &str) -> Option<(Vec<String>, bool)> {
     Some((out.iter().map(|p| p.trim().to_string()).collect(), extra))
 }
 
+fn is_shell(cmd: &str) -> bool {
+    words(cmd).first().is_some_and(|w| SHELLS.contains(&verb_of(w).as_str()))
+}
+
+/// The command a shell wrapper runs: `x` for `bash -lc "x"` or `powershell.exe -Command "x"`.
+fn unwrap_shell(cmd: &str) -> Option<String> {
+    let ws = words(cmd);
+    if !is_shell(cmd) {
+        return None;
+    }
+    let flag = ws.iter().position(|w| matches!(w.to_lowercase().as_str(), "-c" | "-lc" | "-ic" | "-command" | "/c" | "/k"))?;
+    Some(ws[flag + 1..].join(" ")).filter(|inner| !inner.is_empty())
+}
+
+fn innermost(cmd: &str) -> String {
+    let mut cmd = cmd.to_string();
+    for _ in 0..3 {
+        let Some(inner) = unwrap_shell(&cmd) else { break };
+        cmd = inner;
+    }
+    cmd
+}
+
 /// One command and nothing else, also inside a `bash -c "..."` wrapper.
 fn single(cmd: &str, depth: u8) -> bool {
     let Some((list, extra)) = parts(cmd) else { return false };
     if extra || list.len() > 1 {
         return false;
     }
-    let ws = words(cmd);
-    if !ws.first().is_some_and(|w| SHELLS.contains(&verb_of(w).as_str())) {
-        return true;
-    }
-    let flag = ws.iter().position(|w| {
-        let w = w.to_lowercase();
-        matches!(w.as_str(), "-c" | "-lc" | "-ic" | "-command" | "/c" | "/k")
-    });
-    flag.is_some_and(|i| depth < 3 && single(&ws[i + 1..].join(" "), depth + 1))
+    !is_shell(cmd) || (depth < 3 && unwrap_shell(cmd).is_some_and(|inner| single(&inner, depth + 1)))
+}
+
+/// On a shell's own command line, an allow rule must reach as far as what asks: `^powershell -Command`
+/// or `^bash -lc 'git` would otherwise allow nearly anything the shell is given.
+fn reaches(end: usize, text: &str, hits: &[RuleMatch]) -> bool {
+    !is_shell(text)
+        || hits.iter().all(|h| {
+            let asked = match h.rule.kind.as_str() {
+                "command" => command_regex(&h.rule.pattern).ok().and_then(|re| re.find(text)),
+                "network" => NETWORK.find(text),
+                _ => None,
+            };
+            asked.is_none_or(|m| m.start() + m.as_str().trim_end().len() <= end)
+        })
 }
 
 /// The ask rule that still stands for a command. An "always allow" answer is about one command: it
@@ -529,10 +575,16 @@ fn command_ask(rules: &[Rule], cmd: &str, worktree: &str) -> Option<RuleMatch> {
     if cmd.contains("$(") || cmd.contains('`') {
         return Some(first);
     }
+    // One command that an allow rule names and reaches.
+    let covered = |text: &str, hits: &[RuleMatch]| {
+        single(text, 0) && allows.iter().any(|(re, p)| re.find(text).is_some_and(|m| names(p, hits, text) && reaches(m.end(), text, hits)))
+    };
     let mut explained = vec![];
     for part in &list {
         let hits = asking(part);
-        if !hits.is_empty() && !(single(part, 0) && allows.iter().any(|(re, p)| re.is_match(part) && names(p, &hits, part))) {
+        // A rule may be written for a shell's command line, or for the command inside it.
+        let inner = innermost(part);
+        if !hits.is_empty() && !(covered(part, &hits) || (inner != *part && covered(&inner, &hits))) {
             return Some(hits[0].clone());
         }
         explained.extend(hits.into_iter().map(|h| h.rule));
@@ -578,7 +630,8 @@ pub fn classify(rules: &[Rule], tool: &str, input: &Value, worktree: &Path) -> O
     let root = norm_path(&worktree.to_string_lossy(), "");
     // A deny also applies to each command of a chain, so `^rm` catches `ls && rm x`.
     let chained: Vec<Target> = match &t {
-        Target::Command(c) => parts(c).map(|p| p.0).unwrap_or_default().into_iter().map(Target::Command).collect(),
+        // Both splits: `parts` gives up on lines it can't vouch for, and a deny must still see those.
+        Target::Command(c) => parts(c).map(|p| p.0).unwrap_or_default().into_iter().chain(segments(c).map(String::from)).map(Target::Command).collect(),
         _ => vec![],
     };
     let deny = rules.iter().filter(|r| r.action == "deny").find_map(|r| {
@@ -666,6 +719,7 @@ pub async fn request(app: AppHandle, state: AppState, ws_id: String, agent: Agen
         return ApprovalDecision::Allow;
     };
     let shown = crate::toolbox::mask_input(&ws_id, req.input.clone());
+    let suggested = suggest_pattern(&settings.approval_rules, &req.tool, &shown, &req.input, Path::new(&ws.path));
     let (kind, summary) = describe(&req.tool, &shown);
     let mut row = Approval {
         id: uuid::Uuid::new_v4().to_string(),
@@ -673,7 +727,7 @@ pub async fn request(app: AppHandle, state: AppState, ws_id: String, agent: Agen
         agent: match agent { AgentKind::Claude => "claude", AgentKind::Codex => "codex" }.into(),
         kind,
         summary,
-        detail: json!({ "tool": req.tool, "why": hit.why, "suggestedPattern": suggest_pattern(&req.tool, &shown) }),
+        detail: json!({ "tool": req.tool, "why": hit.why, "suggestedPattern": suggested }),
         rule: rule_label(&hit),
         status: "pending".into(),
         note: None,
@@ -827,7 +881,7 @@ mod tests {
     #[test]
     fn an_always_allow_rule_does_not_carry_what_is_chained_after_it() {
         let mut rules = default_rules();
-        rules.push(always_rule("command", &suggest_pattern("Bash", &json!({ "command": "npm publish --tag next" }))).unwrap());
+        rules.push(always_rule("command", &suggest(&rules, "npm publish --tag next")).unwrap());
         for cmd in ["npm publish --tag next", "npm publish --tag next 2>&1", "cd pkg && npm publish --tag next", "npm publish --tag next | tee log.txt"] {
             assert_eq!(bash(&rules, cmd), None, "{cmd}");
         }
@@ -1060,12 +1114,74 @@ mod tests {
         assert!(bash(&allowing("^rm "), "rm -rf /tmp/x").is_some());
         assert!(bash(&allowing("^rm -rf /tmp/build"), "rm -rf /tmp/build /etc/x").is_some());
         assert_eq!(bash(&allowing("^rm -rf /tmp/build"), "rm -rf /tmp/build"), None);
-        // What "Always allow" proposes covers the command it was asked about.
-        for cmd in ["git push origin main --force", r"Remove-Item -Recurse -Force C:\Temp\x", "git push --force origin"] {
+    }
+
+    fn suggest(rules: &[Rule], cmd: &str) -> String {
+        let input = json!({ "command": cmd });
+        suggest_pattern(rules, "Bash", &input, &input, Path::new(WT))
+    }
+
+    #[test]
+    fn accepting_the_suggestion_stops_that_question_and_no_other() {
+        for cmd in [
+            "git push origin main --force",
+            "git push --force origin",
+            "cd pkg && git push --force-with-lease",
+            "git add -A && git commit -m x && git push --force",
+            "git fetch; git push -f",
+            "npm publish > out.log",
+            "npm publish && git push --force",
+            "npm publish (Remove-Item x)",
+            "bash -lc 'git fetch && git push --force'",
+            r#""C:\Program Files\PowerShell\7\pwsh.exe" -Command 'git push --force'"#,
+            r#"powershell.exe -Command "git push --force""#,
+            r#""C:\Program Files\Git\cmd\git.exe" push --force"#,
+            "git.exe push --force",
+            r"Remove-Item -Recurse -Force C:\Temp\x",
+            "cd .. && rm notes.txt",
+            "echo $(git push --force)",
+        ] {
             let mut rules = default_rules();
-            rules.push(always_rule("command", &suggest_pattern("Bash", &json!({ "command": cmd }))).unwrap());
-            assert_eq!(bash(&rules, cmd), None, "{cmd}");
+            assert!(bash(&rules, cmd).is_some(), "asks: {cmd}");
+            let pattern = suggest(&rules, cmd);
+            rules.push(always_rule("command", &pattern).unwrap());
+            assert_eq!(bash(&rules, cmd), None, "{cmd} with {pattern}");
+            for other in ["git push --force elsewhere +main", "rm -rf /etc/other", r#"powershell.exe -Command "rm -rf /etc/other""#, "cargo publish (rm -rf /etc/other)"] {
+                assert!(bash(&rules, other).is_some(), "{cmd} with {pattern} lets {other} through");
+            }
         }
+        // A shell's own command line is never what gets allowed.
+        assert_eq!(suggest(&default_rules(), r#"powershell.exe -Command "git push --force""#), r"^git push \-\-force(\s|$)");
+        assert_eq!(suggest(&default_rules(), &format!("echo $(git push --force) {}", "x".repeat(600))), "", "no rule can be saved");
+        // A patch: one file gets its rule, wherever it stands; two that ask can't share one.
+        let rules = default_rules();
+        let patch = json!({ "files": ["a.txt", "/etc/hosts"] });
+        let pattern = suggest_pattern(&rules, "Edit", &patch, &patch, Path::new(WT));
+        assert_eq!(pattern, "/etc/hosts");
+        let two = json!({ "files": ["/etc/hosts", "/etc/passwd"] });
+        assert_eq!(suggest_pattern(&rules, "Edit", &two, &two, Path::new(WT)), "");
+    }
+
+    #[test]
+    fn comments_blocks_and_broad_shell_rules_do_not_get_dangerous_commands_through() {
+        let allowing = |pattern: &str| {
+            let mut rules = default_rules();
+            rules.push(rule("command", pattern, "allow"));
+            rules
+        };
+        let force = allowing(r"^git push --force(\s|$)");
+        assert!(bash(&force, "git push --force # don't\nrm -rf ../other # it's").is_some());
+        assert!(bash(&allowing("^npm publish"), "npm publish (Remove-Item x)").is_some());
+        assert!(bash(&allowing("^npm publish"), "npm publish { rm -rf /tmp/x }").is_some());
+        for broad in [r"^powershell\.exe -Command", r#"^powershell\.exe -Command "git"#, "^bash -lc"] {
+            for cmd in [r#"powershell.exe -Command "git push --force""#, r#"powershell.exe -Command "npm publish""#, "bash -lc 'cargo publish'", "bash -lc 'rm -rf /tmp/x'"] {
+                assert!(bash(&allowing(broad), cmd).is_some(), "{broad} lets {cmd} through");
+            }
+        }
+        // The command inside a wrapper is what a rule is about.
+        assert_eq!(bash(&force, r#"powershell.exe -Command "git push --force""#), None);
+        // A deny still sees each command of a line with a comment.
+        assert_eq!(bash(&[rule("command", "^rm", "deny")], "ls && rm x # tidy"), Some(("deny".into(), "command".into())));
     }
 
     #[test]
@@ -1102,13 +1218,13 @@ mod tests {
         assert_eq!(describe("Bash", &json!({ "command": "git push --force" })), ("command".into(), "git push --force".into()));
         let (kind, s) = describe("Edit", &json!({ "files": ["a", "b", "c", "d", "e"] }));
         assert_eq!((kind.as_str(), s.as_str()), ("write", "a, b, c (+2 more)"));
-        assert_eq!(suggest_pattern("Write", &json!({ "file_path": r"C:\Temp\x.txt" })), "C:/Temp/x.txt");
-        let pattern = suggest_pattern("Bash", &json!({ "command": "git push --force origin main --tags" }));
+        assert_eq!(suggest_pattern(&default_rules(), "Write", &json!({ "file_path": r"C:\Temp\x.txt" }), &json!({ "file_path": r"C:\Temp\x.txt" }), Path::new(WT)), "C:/Temp/x.txt");
+        let pattern = suggest(&default_rules(), "git push --force origin main --tags");
         assert_eq!(pattern, format!("^{}(\\s|$)", regex::escape("git push --force")));
         let re = command_regex(&pattern).unwrap();
         assert!(re.is_match("git push --force origin main"));
         assert!(!re.is_match("git push --forceful"));
-        assert!(command_regex(&suggest_pattern("Bash", &json!({ "command": "echo a(b" }))).is_ok());
+        assert!(command_regex(&suggest(&[rule("command", "echo", "ask")], "echo a(b")).is_ok());
     }
 
     #[test]
