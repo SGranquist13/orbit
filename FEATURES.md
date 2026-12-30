@@ -250,4 +250,5 @@ What Orbit does today and where it's heading. For how features were designed, an
 | "Why did this run go wrong?" postmortem, with lessons saved to repo memory | 🧪 | Palette |
 | Weekly digest in the inbox: what merged, what's stuck, where tokens went | 🧪 | Off by default |
 | Share a run as one self-contained HTML file, with secrets and home paths redacted | 🧪 | Palette "Share chat as HTML" |
+| Change record: who asked, the approved plan, what Orbit tested and reviewed, approval requests and what is still open, saved as Markdown or copied for a pull request | 🧪 | Chat menu or palette "Change record" |
 | Orbit as a local MCP server: other Claude sessions can list workspaces and send messages | 🧪 | Off by default; localhost only, token-protected |
