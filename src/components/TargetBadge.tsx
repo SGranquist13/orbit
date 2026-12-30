@@ -4,7 +4,7 @@ import { useTargets } from "../stores/targets";
 import { cn } from "./ui";
 
 /** Why a local-only button is off for a workspace that runs on a target. */
-export const REMOTE_NOTE = "Not available for remote workspaces yet";
+export const REMOTE_NOTE = "Not available for remote chats yet";
 
 /** Server (ssh) or box (Docker) icon plus the target's name, for workspaces that do not run on this PC. */
 export function TargetBadge({ targetId, compact, className }: { targetId: string | null; compact?: boolean; className?: string }) {

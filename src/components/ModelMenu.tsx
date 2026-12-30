@@ -123,7 +123,7 @@ export function ModelMenu({ agent, model, effort, onChange, local = [], classNam
           {efforts.length > 0 && (
             <div role="group" aria-label="Effort" className="mt-1 shrink-0 border-t border-line px-2.5 pb-1.5 pt-2">
               <p className="mb-1 text-[11px] font-medium text-mute">Effort</p>
-              <div className="flex gap-1">
+              <div className="flex flex-wrap gap-1">
                 {["", ...efforts].map((level) => (
                   <button type="button" key={level} role="menuitemradio" aria-checked={level === shown} data-effort={level}
                     onClick={() => { onChange(model, level); close(); }}

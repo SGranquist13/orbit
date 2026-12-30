@@ -81,7 +81,7 @@ export function AskSelection({ selection, close }: { selection: SelectionQuestio
           className="min-w-0 max-w-52 rounded-md border border-line bg-panel px-2 py-1 text-fg"
         >
           {workspace && <option value={workspace.id}>{workspace.name}</option>}
-          <option value="new">New workspace</option>
+          <option value="new">New chat</option>
         </select>
       </div>
       <textarea

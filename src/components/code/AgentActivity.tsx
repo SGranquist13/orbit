@@ -66,7 +66,7 @@ export function AgentStrip() {
           </>
         ) : (
           <>
-            No agent on this folder<Button onClick={() => useApp.getState().setNewWorkspaceOpen(true)}>New workspace</Button>
+            No agent on this folder<Button onClick={() => useApp.getState().setNewWorkspaceOpen(true)}>New chat</Button>
           </>
         )}
       </div>

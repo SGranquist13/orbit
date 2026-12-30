@@ -280,7 +280,7 @@ function RepoMenu({ repo, x, y, onClose }: { repo: Repo; x: number; y: number; o
   const items: MenuItem[] = [
     { label: "Backlog...", run: () => useApp.getState().openBacklog(repo.id) },
     { label: "Release...", run: () => void useRelease.getState().open(repo.id) },
-    { label: "Open repository folder", run: () => void revealItemInDir(repo.path).catch((e) => useApp.getState().setError(String(e))) },
+    { label: "Open project folder", run: () => void revealItemInDir(repo.path).catch((e) => useApp.getState().setError(String(e))) },
     "sep",
     { label: "Remove from Orbit…", danger: true, run: () => void useApp.getState().removeRepo(repo.id) },
   ];
@@ -291,7 +291,7 @@ function RepoMenu({ repo, x, y, onClose }: { repo: Repo; x: number; y: number; o
 function WorkspaceMenu({ ws, x, y, onRename, onClose }: { ws: Workspace; x: number; y: number; onRename: () => void; onClose: () => void }) {
   const fail = (e: unknown) => useApp.getState().setError(String(e));
   const items: MenuItem[] = [
-    { label: ws.pinned ? "Unpin workspace" : "Pin workspace", run: () => void togglePin(ws) },
+    { label: ws.pinned ? "Unpin chat" : "Pin chat", run: () => void togglePin(ws) },
     { label: "Rename", run: onRename },
     { label: "Reveal in Explorer", run: () => void revealItemInDir(ws.path).catch(fail) },
     { label: "Copy branch name", run: () => void navigator.clipboard.writeText(ws.branch).catch(fail) },

@@ -416,7 +416,7 @@ textarea[data-composer-input]:focus-visible { outline: none !important; }
     flex: none;
     width: 6px;
     height: 6px;
-    margin: -3px 3px 0 8px;
+    margin: -3px 3px 0 auto;
     border: solid var(--mute);
     border-width: 0 1.5px 1.5px 0;
     transform: rotate(45deg);
@@ -436,6 +436,10 @@ textarea[data-composer-input]:focus-visible { outline: none !important; }
     box-shadow: var(--pop-shadow);
     overflow-y: auto;
   }
+  select { column-gap: 8px; }
+  ::picker(select) { text-align: left; }
+  select optgroup { padding-top: 6px; color: var(--mute); font-size: 12px; font-weight: 500; }
+  select optgroup option { padding-left: 10px; color: var(--fg); }
   select option {
     min-height: 32px;
     padding: 0 10px;
