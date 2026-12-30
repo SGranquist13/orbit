@@ -15,7 +15,9 @@ pub mod runs;
 mod store;
 pub(crate) use exec::Masker;
 pub(crate) use config::Severity;
-pub(crate) use engine::diff as change_diff;
+pub(crate) use engine::peek_diff as change_diff;
+#[cfg(test)]
+pub(crate) use engine::diff as engine_diff;
 
 use crate::agent::{AgentEvent, AgentKind};
 use crate::signin::{self, SignIn};

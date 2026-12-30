@@ -791,7 +791,7 @@ function mockChangeRecord(id: string): ChangeRecord {
     row("tested", "check", "2 commands run by Orbit passed on the current change."),
     row("reviewed", "check", "Reviewed on the current change by a different agent."),
     row("decisions", "check", "2 requests: 1 allowed, 1 refused."),
-  ], ["No person other than the one who started it has approved it."]);
+  ], ["Orbit has no record of another person approving it."]);
   return record([
     row("plan", "none", "No approved plan is recorded."),
     row("tested", "bad", "1 command failed the last time Orbit ran it."),
@@ -804,7 +804,7 @@ function mockChangeRecord(id: string): ChangeRecord {
     "There are uncommitted changes.",
     "No approved plan is recorded.",
     "The agent had full access, so its commands were not held for approval.",
-    "No person other than the one who started it has approved it.",
+    "Orbit has no record of another person approving it.",
     "Reported by the agent, not checked by Orbit: 1 test command.",
   ]);
 }

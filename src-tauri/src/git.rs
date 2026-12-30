@@ -11,15 +11,20 @@ pub fn run(cwd: &Path, args: &[&str]) -> anyhow::Result<String> {
 
 /// Like `run`, preserving trailing whitespace for editor revision buffers.
 pub fn run_raw(cwd: &Path, args: &[&str]) -> anyhow::Result<String> {
-    exec_raw("git", cwd, args)
+    exec_raw("git", cwd, args, None)
+}
+
+/// Like `run_raw`, on another index file, so a read leaves the real one alone. Local folders only.
+pub fn run_raw_on(cwd: &Path, args: &[&str], index: Option<&Path>) -> anyhow::Result<String> {
+    exec_raw("git", cwd, args, index)
 }
 
 /// Runs a CLI without a console window; errors carry its stderr.
 pub fn exec(program: &str, cwd: &Path, args: &[&str]) -> anyhow::Result<String> {
-    Ok(exec_raw(program, cwd, args)?.trim_end().to_string())
+    Ok(exec_raw(program, cwd, args, None)?.trim_end().to_string())
 }
 
-fn exec_raw(program: &str, cwd: &Path, args: &[&str]) -> anyhow::Result<String> {
+fn exec_raw(program: &str, cwd: &Path, args: &[&str], index: Option<&Path>) -> anyhow::Result<String> {
     // A workspace on an ssh host / sandbox: the same git or gh call, run on the target.
     if let Some(t) = crate::agent::transport::lookup(cwd) {
         let owned: Vec<String> = args.iter().map(|a| a.to_string()).collect();
@@ -51,6 +56,9 @@ fn exec_raw(program: &str, cwd: &Path, args: &[&str]) -> anyhow::Result<String> 
         }
     }
     cmd.args(shimmed_args).current_dir(cwd);
+    if let Some(index) = index {
+        cmd.env("GIT_INDEX_FILE", index);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

@@ -510,7 +510,7 @@ fn still_open(r: &ChangeRecord) -> Vec<String> {
     if covering.is_empty() {
         out.push("No review Orbit ran covers the current change.".into());
     } else if covering.iter().all(|v| v.same_agent != Some(false)) {
-        out.push("No agent other than the one that wrote the change has reviewed it.".into());
+        out.push("Orbit has no review of the current change by a different agent.".into());
     }
     if r.change.uncommitted == Some(true) {
         out.push("There are uncommitted changes.".into());
@@ -524,7 +524,7 @@ fn still_open(r: &ChangeRecord) -> Vec<String> {
     if r.access.is_empty() {
         out.push("The access level during the work was not recorded.".into());
     }
-    out.push("No person other than the one who started it has approved it.".into());
+    out.push("Orbit has no record of another person approving it.".into());
     if !r.agent_test_commands.is_empty() {
         out.push(format!("Reported by the agent, not checked by Orbit: {}.", plural(r.agent_test_commands.len(), "test command")));
     }

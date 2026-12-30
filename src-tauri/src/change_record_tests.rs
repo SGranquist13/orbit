@@ -79,7 +79,7 @@ fn tests_and_reviews_stop_counting_when_the_change_moves() {
     assert_eq!((now.change.file_count, now.change.additions, now.change.deletions, now.change.uncommitted), (1, 1, 1, Some(false)));
     assert!(now.change.head_is_save_point);
     assert_eq!(now.decisions[0].by, "you");
-    assert!(says(&now.open, "No person other than"));
+    assert!(says(&now.open, "no record of another person"));
     assert!(says(&now.open, "Reported by the agent, not checked by Orbit: 1 test command."));
     let file = markdown(&now, 1_790_000_200_000);
     assert!(!file.contains("test output that must not appear"));
@@ -97,6 +97,19 @@ fn tests_and_reviews_stop_counting_when_the_change_moves() {
     for gap in ["No test Orbit ran covers", "No review Orbit ran covers", "uncommitted changes"] {
         assert!(says(&later.open, gap), "{gap}: {:?}", later.open);
     }
+}
+
+#[test]
+fn reading_the_change_leaves_the_folder_as_it_was() {
+    let (rig, work, start) = fixture();
+    std::fs::write(work.join("new.txt"), "new\n").unwrap();
+    let status = || crate::git::run(&work, &["status", "--porcelain"]).unwrap();
+    let before = status();
+    let peeked = crate::toolbox::change_diff(&work, &start, &[]).unwrap();
+    assert!(peeked.files.contains(&"new.txt".to_string()));
+    read(&rig);
+    assert!(before.contains("?? new.txt") && status() == before, "{before}");
+    assert_eq!(crate::toolbox::engine_diff(&work, &start, &[]).unwrap().hash, peeked.hash);
 }
 
 #[test]
@@ -120,7 +133,7 @@ fn a_chat_with_nothing_recorded_says_so() {
     let r = read(&rig);
     assert!(r.empty);
     assert!(r.rows.iter().all(|row| row.state == "none"), "{:?}", r.rows);
-    for gap in ["could not be read", "No test Orbit ran", "No review Orbit ran", "No approved plan", "access level during the work was not recorded", "No person other than"] {
+    for gap in ["could not be read", "No test Orbit ran", "No review Orbit ran", "No approved plan", "access level during the work was not recorded", "no record of another person"] {
         assert!(says(&r.open, gap), "{gap}: {:?}", r.open);
     }
 }

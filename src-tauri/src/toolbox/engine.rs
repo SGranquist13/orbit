@@ -464,10 +464,30 @@ pub fn diff(path: &Path, since: &str, excludes: &[String]) -> anyhow::Result<Dif
         let _git = trunk::save_lock();
         git::run(path, &["add", "-A", "--intent-to-add"])?;
     }
+    read_diff(path, since, excludes, None)
+}
+
+/// The same diff and hash as [`diff`], without touching the folder's own index.
+pub fn peek_diff(path: &Path, since: &str, excludes: &[String]) -> anyhow::Result<Diff> {
+    let real = path.join(git::run(path, &["rev-parse", "--git-path", "index"])?);
+    let copy = std::env::temp_dir().join(format!("orbit-index-{}", uuid::Uuid::new_v4()));
+    let read = || {
+        if real.exists() {
+            std::fs::copy(&real, &copy)?;
+        }
+        git::run_raw_on(path, &["add", "-A", "--intent-to-add"], Some(&copy))?;
+        read_diff(path, since, excludes, Some(&copy))
+    };
+    let found = read();
+    let _ = std::fs::remove_file(&copy);
+    found
+}
+
+fn read_diff(path: &Path, since: &str, excludes: &[String], index: Option<&Path>) -> anyhow::Result<Diff> {
     let matcher = setup::matcher(Path::new("."), excludes)?;
     let skip = |file: &str| matcher.matched(Path::new(file), false).is_whitelist();
     let flags = ["-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color"];
-    let numstat = git::run_raw(path, &[&flags[..], &["--numstat", "-z", since, "--"]].concat())?;
+    let numstat = git::run_raw_on(path, &[&flags[..], &["--numstat", "-z", since, "--"]].concat(), index)?;
     let (mut additions, mut deletions, mut files) = (0u32, 0u32, vec![]);
     for row in numstat.split('\0') {
         let mut parts = row.splitn(3, '\t');
@@ -484,7 +504,7 @@ pub fn diff(path: &Path, since: &str, excludes: &[String]) -> anyhow::Result<Dif
     let literals: Vec<String> = files.iter().map(|file| format!(":(literal){file}")).collect();
     for batch in batches(&literals) {
         let paths: Vec<&str> = batch.iter().map(String::as_str).collect();
-        text.push_str(&git::run_raw(path, &[&flags[..], &[since, "--"], &paths].concat())?);
+        text.push_str(&git::run_raw_on(path, &[&flags[..], &[since, "--"], &paths].concat(), index)?);
     }
     let hash = format!("{:x}", Sha256::digest(text.as_bytes()));
     Ok(Diff { text, hash, additions, deletions, files })
