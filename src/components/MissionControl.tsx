@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useShallow } from "zustand/react/shallow";
 import { reasonMeta, timeAgo, type Reason } from "../lib/attention";
@@ -13,7 +13,7 @@ import { sortedRuns, useToolbox } from "../stores/toolbox";
 import { atWork, stateLabel } from "../lib/toolbox/view";
 import { usePrReview } from "../stores/prReview";
 import { usePreview } from "../stores/preview";
-import { agentLabel, Button, DiffStat, PageColumn, PageTitle, Skeleton, StatusDot, WorkingMark } from "./ui";
+import { agentLabel, Button, DiffStat, EmptyState, Skeleton } from "./ui";
 import { ArrowUpRight } from "lucide-react";
 import { SignalMatrix } from "./SignalMatrix";
 import { elapsed, progressFor, type Progress, type Signal } from "../lib/matrix";
@@ -41,6 +41,7 @@ type Entry = {
 };
 
 type ControlProps = {
+  controls: ReactNode;
   repoId: string;
   repoName: Record<string, string>;
   backlog: BacklogItem[];
@@ -185,6 +186,8 @@ export function MissionControl(props: ControlProps) {
       const since = before && before.station !== station ? now : before?.since ?? Number(node.dataset.since);
       next.set(id, { station, since, node });
       if (before && before.station !== station && motion) {
+        if (station === "ready") node.querySelector("canvas")?.animate(
+          [{ opacity: 0.4 }, { opacity: 1 }], { duration: 540, easing: "ease-out" });
         const rect = node.getBoundingClientRect();
         const origin = coordinates.current.get(id);
         if (origin) node.animate([{ transform: "translate(" + (origin.left - rect.left) + "px," + (origin.top - rect.top) + "px)" },
@@ -216,30 +219,39 @@ export function MissionControl(props: ControlProps) {
     </section>;
   };
   const counts = [["needs", "Needs you"], ["running", "Running"], ["ready", "Review"], ["backlog", "Backlog"], ["done", "Done"]] as const;
-  const rest = (["needs", "running", "ready", "backlog", "done"] as const).map(station => <Fragment key={station}>{section(station)}</Fragment>);
   return <div ref={root} className="mission-control" onKeyDown={moveFocus}>
-    <PageColumn scroll>
-      {props.loading ? <Skeleton label="Loading chats" /> : !all ? <>
-        <PageTitle sub="Start a chat and you can follow it from here.">Nothing running or waiting</PageTitle>
-        <Button variant="primary" className="mt-5" onClick={() => {
+    <header className="mission-control-header">
+      <h1>Mission control</h1>
+      <div className="station-counts" aria-label="Workspace counts" role="group">
+        {counts.map(([key, text]) => <button key={key} data-count={key} disabled={props.loading || !groups[key].length}
+          aria-label={stations[key] + ", " + groups[key].length} onClick={() => {
+            const first = root.current?.querySelector<HTMLButtonElement>(".station-" + key + " [data-task]");
+            first?.focus({ preventScroll: true });
+            first?.closest("li")?.scrollIntoView({ block: "nearest" });
+          }}>
+          <strong>{props.loading ? "–" : groups[key].length}</strong>{text}
+        </button>)}
+      </div>
+      <div className="mission-control-controls">{props.controls}</div>
+    </header>
+    {props.loading ? <div className="p-6"><Skeleton label="Loading chats" /></div> :
+      !all ? <div className="m-auto"><EmptyState>
+        <SignalMatrix id="empty" signal="queued" />
+        <h2 className="mb-1 mt-4 text-[24px] font-semibold tracking-tight text-fg">Nothing running or waiting</h2>
+        <p className="mb-4">Start a chat and you can follow it from here.</p>
+        <Button variant="primary" onClick={() => {
           if (props.repoId) useApp.setState({ newWorkspacePrefill: { repoId: props.repoId, prompt: "" } });
           useApp.getState().setNewWorkspaceOpen(true);
         }}>New chat</Button>
-      </> : <>
-        <PageTitle>{headline(groups.needs.length, groups.running.length)}</PageTitle>
-        <div className="station-counts" aria-label="Workspace counts" role="group">
-          {counts.map(([key, text]) => <button key={key} data-count={key} disabled={!groups[key].length}
-            aria-label={stations[key] + ", " + groups[key].length} onClick={() => {
-              const first = root.current?.querySelector<HTMLButtonElement>(".station-" + key + " [data-task]");
-              first?.focus({ preventScroll: true });
-              first?.closest("li")?.scrollIntoView({ block: "nearest" });
-            }}>
-            <strong>{groups[key].length}</strong>{text}
-          </button>)}
-        </div>
-        {rest}
+      </EmptyState></div> : <>
+        {section("needs")}
+        {(groups.running.length + groups.ready.length + groups.backlog.length + groups.done.length) > 0 && <div className="mission-control-rest">
+          {section("running")}
+          {section("ready")}
+          {section("backlog")}
+          {section("done")}
+        </div>}
       </>}
-    </PageColumn>
   </div>;
 }
 
@@ -316,7 +328,9 @@ function Task({ entry, since, refresh }: { entry: Entry; since: number; refresh:
   const source = <span className="task-source"><span className="truncate" title={entry.repo}>{entry.repo}</span>
     <span aria-hidden>·</span><span>{entry.agent}</span></span>;
   const stats = files?.length ? <DiffStat className="task-diff" {...totals} /> : null;
+  const matrix = <SignalMatrix id={id} signal={signal} wide={running} lastActivity={entry.lastActivity} />;
   const title = <span className="task-title">{entry.name}</span>;
+  const ageLabel = <span className="task-age">{age}</span>;
   return <li data-entry={id} data-station={station} data-since={since} data-signal={signal}
     className={running ? "agent-card" : "task-row"}>
     <button ref={button} type="button" data-task={id} disabled={busy} onClick={open}
@@ -326,19 +340,27 @@ function Task({ entry, since, refresh }: { entry: Entry; since: number; refresh:
       onFocus={() => setPeek(true)} onBlur={() => setPeek(false)} onKeyDown={e => { if (e.key === "Escape") setPeek(false); }}
       className="task-main">
       {running ? <>
-        <span className="agent-top"><span className="task-status"><WorkingMark />{status === "Running" ? "Working" : status}</span>
+        <span className="agent-top"><span className="task-status">{status === "Running" ? "Working" : status}</span>
           {entry.started ? <Elapsed from={entry.started} /> : <span className="task-age">Active {age === "now" ? age : age + " ago"}</span>}
         </span>
-        <SignalMatrix id={id} signal={signal} wide lastActivity={entry.lastActivity} />
+        {matrix}
         {title}
         <span className="task-meta">{source}{stats}</span>
         <span className="task-activity">{step}</span>
-      </> : <>
-        <StatusDot status={signal === "failed" ? "error" : signal === "ready" ? "done" : "idle"} needsYou={signal === "waiting"} />
+      </> : station === "needs" ? <>
+        {matrix}
         <span className="task-copy">{title}
-          {station === "needs" && subtitle && <span title={subtitle} className="task-detail">{subtitle}</span>}
-          <span className="task-meta">{source}<span className="task-status">{status}</span>{station !== "needs" && stats}<span className="task-age">{age}</span></span>
+          {subtitle && <span title={subtitle} className="task-detail">{subtitle}</span>}
         </span>
+        {source}
+        <span className="task-status">{status}</span>
+        {ageLabel}
+      </> : <>
+        {matrix}
+        <span className="task-copy">{title}
+          <span className="task-meta">{source}<span className="task-status">{status}</span>{stats}</span>
+        </span>
+        {ageLabel}
       </>}
     </button>
     {peek && button.current && <Peek anchor={button.current} entry={entry} details={details} />}

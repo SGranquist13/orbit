@@ -1,3 +1,4 @@
+import { BackForward } from "./BackForward";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useApp } from "../stores/app";
 import { Search } from "lucide-react";
@@ -141,8 +142,9 @@ export function Settings() {
   return (
     <main className="@container/settings flex min-w-0 flex-1 bg-bg">
       <div className="flex w-52 shrink-0 flex-col @min-[960px]/settings:w-60">
-        <header className="flex min-h-14 shrink-0 items-center px-4" data-tauri-drag-region>
-          <h1 className="text-[15px] font-semibold">Settings</h1>
+        <header className="flex min-h-14 shrink-0 items-center pl-4 pr-2" data-tauri-drag-region>
+          <h1 className="flex-1 text-[15px] font-semibold">Settings</h1>
+          <BackForward />
         </header>
         <label className="mx-2 flex h-8 shrink-0 items-center gap-2 rounded-lg bg-raised px-2">
           <Search className="size-3.5 shrink-0 text-mute" />

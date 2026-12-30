@@ -1,3 +1,4 @@
+import { go } from "../stores/navigation";
 import { workspaceShortcutOrder } from "./recents";
 import { useDetail } from "../stores/detail";
 import { openTranscriptSearch } from "../stores/transcriptNavigation";
@@ -99,6 +100,9 @@ export function installKeybindings(hint: (message: string) => void) {
     const s = useApp.getState();
     s.setShipOpen(!s.shipOpen);
   });
+  // A terminal keeps these keys for moving by word.
+  add("workbench.back", () => document.activeElement?.closest(".xterm") ? false : go(-1));
+  add("workbench.forward", () => document.activeElement?.closest(".xterm") ? false : go(1));
   add("workbench.toggleSidebar", () => {
     if (useApp.getState().view === "code") useCode.setState((s) => ({ explorerHidden: !s.explorerHidden }));
     else {

@@ -405,3 +405,57 @@ textarea[data-composer-input]:focus-visible { outline: none !important; }
 .orbit-field:focus { border-color: var(--line-strong); }
 .orbit-dialog .orbit-field, .orbit-popover .orbit-field { background: var(--panel); }
 }
+
+/* Drop-down lists are drawn by Orbit, not Windows. Where the web view can't, the system list opens. */
+@supports (appearance: base-select) {
+  select:not([multiple]), ::picker(select) { appearance: base-select !important; }
+  select:not([multiple]) { align-items: center; min-block-size: 0; }
+  select.appearance-none::picker-icon { display: none; }
+  select:not(.appearance-none)::picker-icon {
+    content: "";
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin: -3px 3px 0 8px;
+    border: solid var(--mute);
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+  }
+  ::picker(select) {
+    box-sizing: border-box;
+    min-width: max(anchor-size(width), 160px);
+    max-width: min(360px, calc(100vw - 16px));
+    max-height: min(340px, 60vh);
+    margin-block: 6px;
+    position-try-order: normal;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--raised);
+    color: var(--fg);
+    box-shadow: var(--pop-shadow);
+    overflow-y: auto;
+  }
+  select option {
+    min-height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+    gap: 8px;
+    align-items: center;
+    font-size: 13px;
+    font-weight: 400;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  select option:is(:hover, :focus-visible) { background: var(--hover); outline: none; }
+  select option:disabled { color: var(--mute); cursor: default; }
+  select option::checkmark { order: 1; margin-left: auto; color: var(--dim); }
+}
+@supports (appearance: base-select) {
+  /* Lines the list up with the chip that holds it. */
+  .orbit-chip select::picker(select) { margin: 13px 0 13px -31px; }
+}
+/* The ring goes round the whole chip, not the text inside it. */
+.orbit-chip:has(select:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.orbit-chip select:focus-visible { outline: none; }

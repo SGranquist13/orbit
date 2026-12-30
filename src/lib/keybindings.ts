@@ -33,6 +33,8 @@ export const commands: Command[] = [
   command("code.quickOpen", "Quick open file", "Code", "global", "ctrl+p"),
   command("code.focusExplorer", "Code view + focus explorer", "Code", "global", "ctrl+shift+e"),
   command("workbench.openInEditor", "Open in external editor", "General", "global"),
+  command("workbench.back", "Go back", "General", "global", "alt+arrowleft"),
+  command("workbench.forward", "Go forward", "General", "global", "alt+arrowright"),
   command("workbench.toggleSidebar", "Toggle sidebar", "General", "global", "ctrl+b"),
   command("code.toggleActivity", "Toggle Activity column", "Code", "global", "ctrl+alt+b"),
   command("workbench.togglePreview", "Toggle preview", "General", "global", "ctrl+k p"),

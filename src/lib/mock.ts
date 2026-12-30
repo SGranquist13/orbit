@@ -35,6 +35,8 @@ const mockPreviewTargets: Record<string, { path: string; width: number }> = {};
 const now = Date.now();
 const repos: Repo[] = [
   { id: "r1", name: "relay", path: "C:/code/relay", baseBranch: "main", trusted: true },
+  { id: "r2", name: "orbit_market", path: "C:/code/orbit_market", baseBranch: "main", trusted: true },
+  { id: "r3", name: "patient-portal-web", path: "C:/code/patient-portal-web", baseBranch: "develop", trusted: true },
 ];
 
 /** Shaped like the two agents' own catalogs. */

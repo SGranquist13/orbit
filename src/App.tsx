@@ -17,6 +17,7 @@ import { RightPanel } from "./components/RightPanel";
 import { Sidebar } from "./components/Sidebar";
 import { installKeybindings } from "./lib/keybindingRuntime";
 import { VoiceSetup } from "./components/voice/VoiceSetup";
+import { initNavigation } from "./stores/navigation";
 import { initVoice } from "./stores/voice";
 import { useApp } from "./stores/app";
 import { initMemory } from "./stores/memory";
@@ -87,6 +88,15 @@ export default function App() {
   // The pages stay up after the access choice is saved, until a project is added or they are closed.
   useEffect(() => { if (pending) useApp.setState({ welcomeOpen: true }); }, [pending]);
   useEffect(() => pending === false && !welcomeOpen ? installKeybindings(setChordHint) : undefined, [pending, welcomeOpen]);
+  useEffect(() => initNavigation(), []);
+  useEffect(() => {
+    // Escape closes an open drop-down list and nothing behind it. The list itself still gets the key.
+    const onlyTheList = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && (e.target as Element | null)?.closest?.("select option")) e.stopImmediatePropagation();
+    };
+    window.addEventListener("keydown", onlyTheList, true);
+    return () => window.removeEventListener("keydown", onlyTheList, true);
+  }, []);
   useEffect(() => initVoice(), []);
   useEffect(() => installDebugPaste(), []);
 
@@ -105,7 +115,7 @@ export default function App() {
   if (pending || (welcomeOpen && pending === false)) return <FirstRun />;
   if (pending == null) return <div role="status" className="grid h-full place-items-center text-dim">Loading settings…<ErrorToast /></div>;
   return (
-    <div className="flex h-full">
+    <div data-app-frame className="flex h-full">
       {/* Settings has a list of its own; two side by side is one too many. */}
       {!focusMode && (view !== "settings" || newOpen) && <ErrorBoundary name="The sidebar"><Sidebar /></ErrorBoundary>}
       {(codeLoaded || view === "code") && (

@@ -46,7 +46,7 @@ Paper and Void use independently tuned neutral surfaces. Keep the dark core and 
 
 Show New chat (Ctrl+N), Search, Inbox (Alt+1), Mission control (Alt+4) and Agent Toolbox, with plain muted counts. The footer has Add project, then small icons for Plugins, Settings and the theme. A neutral dot on Settings, named "Settings, update available", marks a waiting update; no popup. Search includes commands, workspaces and transcripts; before typing it shows recent chats and a few likely commands. Preserve shortcuts and palette routes to every view.
 
-Chats are listed under Needs you, Working and Recent. Each chat appears once, empty groups are hidden, and pinned chats lead their group. Needs you holds an approval, a question, a failure or a failing check: a white dot, or a red one when something broke. Inbox counts the same chats. Working rows show the planet and how long the turn has run. Recent holds pinned chats and up to eight others. Unread names are brighter. A small Projects switch shows the expandable tree with attempts and split parts. Number shortcuts follow visible rows first. Use Ctrl+B for the compact sidebar.
+Chats are listed under Needs you, Working and Recent. Each chat appears once, empty groups are hidden, and pinned chats lead their group. Needs you holds an approval, a question, a failure or a failing check: a white dot, or a red one when something broke. Inbox counts the same chats. Working rows show the planet and how long the turn has run. Recent holds pinned chats and up to eight others. Unread names are brighter. A small Projects switch shows the expandable tree with attempts and split parts. Number shortcuts follow visible rows first. Use Ctrl+B for the compact sidebar. Back and Forward sit at its top (and at the top of Settings) and bring a page back where it was left.
 
 Keep one quiet detail per row. Right-click for pinning and other actions. Inbox includes a Library for finished and archived work. Plugins includes Skills, MCP servers and Installed packs.
 
@@ -114,7 +114,7 @@ At 960x600 the header chips truncate, the action names collapse to icons, sugges
 
 ## Mission control
 
-Open the dashboard with Alt+4. Keep the title, clickable state counts, project filter and Live / Board switcher together. Put Needs you first in full-width rows with actions in reach. Use a responsive grid for Running. Stack Needs you, Running, Ready for review, Backlog and Done today in the one page column. Show recent history under Done today.
+Open the dashboard with Alt+4. Keep the title, clickable state counts, project filter and Live / Board switcher together. Put Needs you first in full-width rows with actions in reach. Use a responsive grid for Running. Place Ready for review and Backlog side by side when space allows and stack them at narrow widths. Show recent history under Done today.
 
 Each task appears once. Expand a split to see its parts. A part that needs intervention gets its own actionable row.
 
@@ -130,7 +130,7 @@ The names match the Board columns, so one word means one thing in both views. De
 
 Show the task, project, agent and status in text. Active cards add elapsed time when known, current activity and diff counts. Show progress only from the agent's plan, goal checks or merged parts. Omit it if the total is unknown.
 
-Rows use the same status dot as everywhere else. Only running cards carry the dot-matrix wave, kept quiet, with the working blue flowing. Never yellow. Activity can influence intensity. Pause motion outside the viewport and honor reduced motion throughout.
+Use a regular matrix of small dots in place of illustrations, kept quiet. Use compact 28–40 px signals in rows and 60–80 px strips on active cards. Neutral dots breathe slowly for requests, red crosses for failures, violet flows for active agents, green settles on completion and dim dots indicate queued work. This page keeps its own layout and colors: the owner prefers them. Activity can influence intensity. Pause motion outside the viewport and honor reduced motion throughout.
 
 - Click or press Enter to open a workspace or inspect a split. Hover or focus for details. Arrow keys move between tasks. Each task has a complete accessible name.
 - Keep Allow, Deny, Open, Review, Ship and Start next to the task they affect.

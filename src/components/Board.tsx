@@ -158,11 +158,7 @@ export function Board() {
     else s.select(card.ws.id);
   };
 
-  const done = columns.review.filter((c) => c.kind === "ws" && !!c.reason && finished.has(c.reason)).length;
-  return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid={liveView ? "mission-control" : "board"}>
-      <PageHeader title="Mission control" tabs={<Tabs value={liveView ? "Live" : "Board"} options={["Live", "Board"] as const}
-        onChange={tab => useApp.getState().setView(tab === "Live" ? "control" : "board")} />}>
+  const project = (
         <select
           aria-label="Repository"
           value={repoId}
@@ -176,8 +172,14 @@ export function Board() {
             </option>
           ))}
         </select>
-      </PageHeader>
-      {liveView ? <MissionControl repoId={repoId} repoName={repoName} archived={archived} backlog={backlog}
+  );
+  const tabs = <Tabs value={liveView ? "Live" : "Board"} options={["Live", "Board"] as const}
+    onChange={tab => useApp.getState().setView(tab === "Live" ? "control" : "board")} />;
+  const done = columns.review.filter((c) => c.kind === "ws" && !!c.reason && finished.has(c.reason)).length;
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid={liveView ? "mission-control" : "board"}>
+      {!liveView && <PageHeader title="Mission control" tabs={tabs}>{project}</PageHeader>}
+      {liveView ? <MissionControl controls={<>{project}{tabs}</>} repoId={repoId} repoName={repoName} archived={archived} backlog={backlog}
         loading={!archivesReady || !backlogReady} refresh={refreshBacklog} /> : <>
       <div className="shrink-0 px-6 pb-2 pt-6">
         <PageTitle sub={[done && `${done} finished, ready for a look`, hidden && `${hidden} idle not shown`].filter(Boolean).join(" · ") || undefined}>{headline(columns.needs.length, columns.running.length)}</PageTitle>

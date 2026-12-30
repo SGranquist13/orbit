@@ -134,6 +134,7 @@ VS Code keybindings throughout, including the editor and `Ctrl+K` chords.
 | `Alt+4` | Mission control | `Alt+8` | Board |
 | `Ctrl+P` | Quick open file | `Alt+7` | Memory |
 | `Ctrl+K Ctrl+F` | Search transcripts | `Ctrl+,` | Settings |
+| `Alt+←` | Back | `Alt+→` | Forward |
 | `Ctrl+B` | Toggle sidebar | `Ctrl+K Z` | Focus mode |
 | `Ctrl+K Ctrl+T` | Dark / light theme | `Esc` | Stop the running turn |
 | `Ctrl+Shift+Space` | Dictate (hold to talk) | `Alt+6` | Review |

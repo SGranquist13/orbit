@@ -270,8 +270,9 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
   const stick = useRef(true);
   const target = useTranscriptNavigation(s => s.target);
   const [reading, setReading] = useState<TranscriptRange | null>(null);
-  const jump = useMemo(() => target?.workspaceId === wsId && !loading
-    ? historyWindow(blocks, target.seq) : null, [blocks, loading, target, wsId]);
+  const comeBack = useTranscriptNavigation(s => s.reading);
+  const wanted = target?.workspaceId === wsId ? target : comeBack?.workspaceId === wsId ? comeBack : null;
+  const jump = useMemo(() => wanted && !loading ? historyWindow(blocks, wanted.seq) : null, [blocks, loading, wanted]);
   const range = jump ?? (reading && reading.start < blocks.length ? reading : historyWindow(blocks));
   const start = range.start;
   const end = Math.min(range.end ?? blocks.length, blocks.length);
@@ -289,7 +290,16 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
       setReading(jump);
       useTranscriptNavigation.setState({ target: null });
     }
-  }, [jump, target, start]);
+    if (jump && comeBack && comeBack === wanted && ref.current) {
+      const row = ref.current.querySelector(`[data-event-seq="${comeBack.seq}"]`);
+      if (row) {
+        stick.current = false;
+        ref.current.scrollTop += row.getBoundingClientRect().top - ref.current.getBoundingClientRect().top - comeBack.top;
+        setReading(jump);
+      }
+      useTranscriptNavigation.setState({ reading: null });
+    }
+  }, [jump, target, start, comeBack, wanted]);
 
   const earlier = () => {
     const row = ref.current?.querySelector<HTMLElement>("[data-event-seq]");
@@ -301,7 +311,7 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
   // Follow the stream only while the user is already at the bottom.
   useLayoutEffect(() => {
     const el = ref.current;
-    if (el && atLatest && stick.current && target?.workspaceId !== wsId) el.scrollTop = el.scrollHeight;
+    if (el && atLatest && stick.current && !wanted) el.scrollTop = el.scrollHeight;
   }, [blocks, live, running, atLatest, reading, toolboxRun?.state, level, split]);
 
   const onScroll = () => {
@@ -314,7 +324,7 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
   };
 
   return (
-    <div ref={ref} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-[max(0px,calc(1rem-var(--scrollbar,0px)))] [scrollbar-gutter:stable_both-edges]">
+    <div ref={ref} data-transcript onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-[max(0px,calc(1rem-var(--scrollbar,0px)))] [scrollbar-gutter:stable_both-edges]">
       {/* The same edges as the message box: the scrollbar's room is kept on both sides and taken off the padding. */}
       <div className="mx-auto max-w-[760px] space-y-5 py-6">
         <SetupRow wsId={wsId} />

@@ -2,7 +2,7 @@ import { ChevronDown } from "lucide-react";
 import { cn } from "../ui";
 
 /** A chip in the prompt box's header bar. Give it to the element that holds the control. */
-export const chip = "flex h-8 min-w-0 items-center gap-1.5 rounded-[10px] border border-line bg-raised px-2.5 text-[12.5px] font-medium text-fg";
+export const chip = "orbit-chip flex h-8 min-w-0 items-center gap-1.5 rounded-[10px] border border-line bg-raised px-2.5 text-[12.5px] font-medium text-fg";
 /** The chevron every chip that opens something carries. */
 export const chipChevron = "size-3 shrink-0 text-mute";
 

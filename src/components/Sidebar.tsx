@@ -1,3 +1,4 @@
+import { BackForward } from "./BackForward";
 import { updateWaiting } from "../lib/updates";
 import { broke, sidebarGroups } from "../lib/sidebar";
 import { menuRow } from "../lib/menuRow";
@@ -58,7 +59,8 @@ export function Sidebar() {
   const repos = useApp((s) => s.repos);
   const workspaces = useApp((s) => s.workspaces);
 
-  const view = useApp((s) => s.view);
+  // New chat covers the page behind it, so nothing else is marked as open.
+  const view = useApp((s) => s.newWorkspaceOpen ? null : s.view);
   const goals = useApp((s) => s.goals);
   const toolboxRuns = useToolbox(s => s.runs);
   // One letter per chat, so the list only re-renders when a chat changes group.
@@ -81,13 +83,14 @@ export function Sidebar() {
     { label: "Agent Toolbox", icon: Wrench, shortcut: "views.toolbox", count: toolboxWaiting, active: view === "toolbox", run: () => useApp.getState().setView("toolbox") },
   ];
   return (
-    <aside className={cn("flex h-full shrink-0 flex-col bg-panel", collapsed ? "w-[52px]" : "w-[232px]")}>
-      <div className={cn("flex h-14 shrink-0 items-center gap-2", collapsed ? "justify-center" : "pl-4 pr-2")} data-tauri-drag-region>
-        {!collapsed && <><OrbitMark size={26} /><span className="flex-1 text-[15px] font-semibold tracking-tight">orbit</span></>}
+    <aside data-sidebar className={cn("flex h-full shrink-0 flex-col bg-panel", collapsed ? "w-[52px]" : "w-[232px]")}>
+      <div className={cn("flex shrink-0 items-center", collapsed ? "flex-col gap-1 pb-2 pt-3.5" : "h-14 gap-1 pl-4 pr-2")} data-tauri-drag-region>
+        {!collapsed && <><OrbitMark size={26} /><span className="ml-1 flex-1 text-[15px] font-semibold tracking-tight">orbit</span><BackForward /></>}
         <button aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={`${collapsed ? "Expand" : "Collapse"} sidebar (${keyLabel("workbench.toggleSidebar")})`}
           className="grid size-7 place-items-center rounded-lg text-mute hover:bg-hover hover:text-fg" onClick={() => useApp.getState().setSidebarCollapsed(!collapsed)}>
           <PanelLeft className="size-4" />
         </button>
+        {collapsed && <BackForward stacked />}
       </div>
       <nav aria-label="Main" className="shrink-0 px-2">
         {nav.map(({icon: Icon, label, shortcut, active, count, run}) =>
