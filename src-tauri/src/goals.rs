@@ -624,9 +624,12 @@ fn run_turn(app: &AppHandle, state: &AppState, mut g: Goal, events: Vec<AgentEve
                     attempt: g.turns_used,
                     max: g.max_turns,
                     duration_ms: None,
+                    change: None,
                 },
             );
+            let before = crate::change_record::fingerprint(state, &ws);
             let result = crate::turn_checks::run_check(state, Path::new(&ws.path), command);
+            let change = before.filter(|b| crate::change_record::fingerprint(state, &ws).as_ref() == Some(b));
             let tail = failure_tail(&result.output_tail, 60, TAIL_BYTES);
             results.push(Check {
                 command: command.clone(),
@@ -647,6 +650,7 @@ fn run_turn(app: &AppHandle, state: &AppState, mut g: Goal, events: Vec<AgentEve
                     attempt: g.turns_used,
                     max: g.max_turns,
                     duration_ms: Some(result.duration_ms),
+                    change,
                 },
             );
         }

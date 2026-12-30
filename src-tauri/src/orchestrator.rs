@@ -1463,6 +1463,8 @@ async fn advance_locked(app: &AppHandle, state: &AppState, id: &str) {
                         attempt: 1,
                         max: 1,
                         duration_ms: Some(c.duration_ms),
+                        // Ran on the integrated branch, not this chat's folder.
+                        change: None,
                     },
                 );
                 (

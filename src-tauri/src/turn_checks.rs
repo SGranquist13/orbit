@@ -277,10 +277,13 @@ fn run_job(app: &AppHandle, state: &AppState, id: &str, job: Job) {
                 attempt: attempts,
                 max,
                 duration_ms: None,
+                change: None,
             },
         );
     }
+    let before = crate::change_record::fingerprint(state, &ws);
     let result = run_check(state, wt, &command);
+    let change = before.filter(|b| crate::change_record::fingerprint(state, &ws).as_ref() == Some(b));
     // Serialize the stale check and send against composer sends and rewind operations.
     let _operation = crate::rewind::operation_lock(id);
     if !current(id, job.generation) {
@@ -329,6 +332,7 @@ fn run_job(app: &AppHandle, state: &AppState, id: &str, job: Job) {
             attempt,
             max: settings.turn_check_retries as u32,
             duration_ms: Some(result.duration_ms),
+            change,
         },
     );
     let updated = state.db().set_checks(id, !result.ok, &command, &tail).ok();
@@ -369,6 +373,7 @@ mod tests {
                 attempt: 1,
                 max: 2,
                 duration_ms: Some(12000),
+                change: None,
             };
             assert!(event.is_persistent());
             let json = serde_json::to_string(&event).unwrap();

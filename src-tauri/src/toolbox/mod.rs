@@ -14,6 +14,8 @@ mod prompts;
 pub mod runs;
 mod store;
 pub(crate) use exec::Masker;
+pub(crate) use config::Severity;
+pub(crate) use engine::diff as change_diff;
 
 use crate::agent::{AgentEvent, AgentKind};
 use crate::signin::{self, SignIn};
@@ -484,6 +486,7 @@ pub async fn toolbox_implement(app: AppHandle, state: State<'_, AppState>, run_i
     }
     idle_workspace(&state, &rec)?;
     signed_in(&state, &rec.internal.toolbox, anyway).await?;
+    rec.internal.approved = rec.run.plan.clone().map(|plan| runs::Approved { at: crate::db::now(), plan });
     start(app, state, claim, &mut rec);
     Ok(())
 }

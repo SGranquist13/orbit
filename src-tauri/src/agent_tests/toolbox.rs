@@ -425,6 +425,9 @@ async fn a_passing_run_hands_off_with_teardown_and_no_ordinary_turn_handling() {
     let events = b.rig.state.db().events(run.workspace_id.as_deref().unwrap()).unwrap();
     assert!(!events.iter().any(|e| matches!(e.event, crate::AgentEvent::Checks { .. })), "{events:#?}");
     assert_eq!(b.prompts()[1].1, "danger-full-access", "the implementer gets the user's own access setting");
+    let rec = b.rig.state.db().toolbox_run(&run.id).unwrap();
+    assert!(rec.internal.approved.is_some_and(|a| Some(a.plan) == run.plan), "the approved plan and its time are kept");
+    assert!(b.rig.state.db().setting(&format!("change_access:{}", run.workspace_id.as_deref().unwrap())).unwrap().is_some_and(|a| a.contains("Full access")));
 }
 
 #[cfg(unix)]

@@ -12,6 +12,7 @@ mod code;
 mod db;
 mod diagnostics;
 mod problem_report;
+mod change_record;
 mod secrets;
 mod transcript_search;
 mod run_export;
@@ -631,6 +632,7 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: 
             }));
         }
     }
+    change_record::note_access(state, &ws.id, &cfg);
     let mut handle = agent::spawn(
         cfg,
         generation,
@@ -2526,6 +2528,7 @@ pub fn run() {
             let normal: fn(tauri::ipc::Invoke<Runtime>) -> bool = tauri::generate_handler![
               diagnostics::copy_diagnostics,
               problem_report::problem_report_details, problem_report::problem_report,
+              change_record::change_record, change_record::save_change_record,
             toolbox::toolbox_list, toolbox::toolbox_save, toolbox::toolbox_delete, toolbox::toolbox_validate, toolbox::toolbox_import, toolbox::toolbox_export, toolbox::toolbox_save_text, toolbox::toolbox_open_text,
             toolbox::toolbox_bind, toolbox::toolbox_resolve, toolbox::toolbox_approve_commands,
             toolbox::toolbox_plan, toolbox::toolbox_plan_save, toolbox::toolbox_runs, toolbox::toolbox_stop, toolbox::toolbox_dismiss, toolbox::toolbox_plan_size,

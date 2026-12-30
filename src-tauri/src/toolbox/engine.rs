@@ -673,6 +673,7 @@ async fn test(cx: &mut Ctx, rec: &mut Record) -> Stage<()> {
         }
         cx.check()?;
         let ok = ran.ended == Ended::Passed;
+        rec.internal.tested_at = Some(crate::db::now());
         rec.run.tests = Some(TestResult { ok, command: cx.masker.mask(line), tail: ran.tail });
         if !ok {
             return Ok(());

@@ -235,6 +235,12 @@ pub struct LaneMemory {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Approved {
+    pub at: i64,
+    pub plan: Plan,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Internal {
     /// Taken when the run was planned: later edits to the toolbox or the project do not change it.
     pub toolbox: Toolbox,
@@ -255,6 +261,11 @@ pub struct Internal {
     /// Hash of the change the test commands last passed on.
     #[serde(default)]
     pub tested: Option<String>,
+    #[serde(default)]
+    pub tested_at: Option<i64>,
+    /// The plan as it was when the user approved it. None for runs from before this was kept.
+    #[serde(default)]
+    pub approved: Option<Approved>,
     #[serde(default)]
     pub signatures: Vec<String>,
     #[serde(default)]
@@ -290,6 +301,8 @@ impl Internal {
             teardown_owed: false,
             repo_setup_started: false,
             tested: None,
+            tested_at: None,
+            approved: None,
             signatures: vec![],
             diff_hashes: vec![],
             lanes: HashMap::new(),

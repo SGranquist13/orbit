@@ -103,7 +103,12 @@ pub enum AgentEvent {
     },
     Orchestration { status: String, part: Option<u32>, title: Option<String>, detail: Option<String> },
     Goal { status: String, reason: Option<String>, turn: u32, max_turns: u32 },
-    Checks { status: String, command: String, tail: Option<String>, attempt: u32, max: u32, duration_ms: Option<u64> },
+    Checks {
+        status: String, command: String, tail: Option<String>, attempt: u32, max: u32, duration_ms: Option<u64>,
+        /// Hash of the change the command ran on, if it held still while it ran (change_record.rs).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        change: Option<String>,
+    },
     Preview {
         image: ImageRef, url: String, width: u32,
         /// Anchors delayed screenshots to their completed turn, even if another turn has begun.

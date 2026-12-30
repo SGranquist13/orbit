@@ -907,6 +907,13 @@ impl Db {
         Ok(())
     }
 
+    /// The pull request reviews of a chat, oldest first. One that cannot be read is skipped.
+    pub fn reviews_for(&self, workspace_id: &str) -> anyhow::Result<Vec<crate::review::Review>> {
+        let mut stmt = self.conn.prepare("SELECT json FROM reviews WHERE workspace_id = ?1 ORDER BY created_at")?;
+        let rows = stmt.query_map([workspace_id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows.iter().filter_map(|json| serde_json::from_str(json).ok()).collect())
+    }
+
     pub fn review(&self, workspace_id: &str, head_sha: Option<&str>) -> anyhow::Result<Option<crate::review::Review>> {
         let json: Option<String> = self.conn.query_row(
             "SELECT json FROM reviews WHERE workspace_id = ?1 AND (?2 IS NULL OR head_sha = ?2) ORDER BY created_at DESC, rowid DESC LIMIT 1",
@@ -1842,6 +1849,13 @@ impl Db {
     pub fn pending_approvals(&self) -> anyhow::Result<Vec<crate::approvals::Approval>> {
         let mut stmt = self.conn.prepare(&format!("SELECT {APPROVAL_COLS} FROM approvals WHERE status = 'pending' ORDER BY created_at, id"))?;
         let rows = stmt.query_map([], approval_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Every held or refused call of a chat, oldest first.
+    pub fn approvals_for(&self, workspace_id: &str) -> anyhow::Result<Vec<crate::approvals::Approval>> {
+        let mut stmt = self.conn.prepare(&format!("SELECT {APPROVAL_COLS} FROM approvals WHERE workspace_id = ?1 ORDER BY created_at, id"))?;
+        let rows = stmt.query_map([workspace_id], approval_from_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
