@@ -1022,6 +1022,8 @@ export const api = {
   diagnostics: () => invoke<string>("copy_diagnostics"),
   problemReportDetails: (screen: string, openedFrom: string | null, theme: string) => invoke<string>("problem_report_details", { screen, openedFrom, theme }),
   problemReport: (happened: string, expected: string, details: string) => invoke<string>("problem_report", { happened, expected, details }),
+  changeRecord: (workspaceId: string) => invoke<ChangeRecord>("change_record", { workspaceId }),
+  saveChangeRecord: (workspaceId: string, destination: string) => invoke<string>("save_change_record", { workspaceId, destination }),
   updateStatus: () => invoke<UpdateStatus>("update_status"),
   updateCheck: () => invoke<UpdateStatus>("update_check"),
   updateInstall: (version: string) => invoke<void>("update_install", { version }),
@@ -1764,6 +1766,14 @@ export const backlogApi = {
 
 export interface TranscriptFilters { repo?: string; agent?: string; kind?: string; since?: number }
 export interface TranscriptHit { workspaceId: string; workspaceName: string; archived: boolean; seq: number; kind: string; snippet: string; ts: number }
+/** What Orbit stored about a chat's change (change_record.rs). The fields the window reads. */
+export interface ChangeRecord {
+  chat: string;
+  rows: { key: "plan" | "tested" | "reviewed" | "decisions"; state: "check" | "none" | "bad"; text: string }[];
+  open: string[];
+  empty: boolean;
+  prText: string;
+}
 export interface ExportRunOptions { includeDiffs: boolean; includeToolOutput: boolean; redactPaths: boolean; destination?: string }
 export const historyApi = {
   search: (query: string, filters: TranscriptFilters = {}) => invoke<TranscriptHit[]>("search_transcripts", { query, filters }),

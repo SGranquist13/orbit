@@ -4,6 +4,7 @@ import { openPostmortem } from "./Postmortem";
 import { useDetail } from "../stores/detail";
 import { TranscriptSearch } from "./TranscriptSearch";
 import { shareRun } from "./ShareRun";
+import { showChangeRecord } from "./ChangeRecord";
 import { useTranscriptNavigation } from "../stores/transcriptNavigation";
 import { commands, formerTitle, executeCommand } from "../lib/keybindings";
 import { useKeybindingLabels } from "../lib/useKeybinding";
@@ -118,6 +119,7 @@ export function Palette() {
           <Command.Group heading="Commands" className={heading}>
             <Command.Item className={item} keywords={["Search all transcripts"]} onSelect={() => setSearch("?")}>Search all chats</Command.Item>
             {selectedId && <Command.Item className={item} keywords={["Share run as HTML"]} onSelect={run(() => shareRun(selectedId))}>Share chat as HTML...</Command.Item>}
+            {selectedId && <Command.Item className={item} value="Change record" keywords={["audit plan tested reviewed decisions"]} onSelect={run(() => showChangeRecord(selectedId))}>Change record</Command.Item>}
             {selected && selected.status !== "running" && goal?.status !== "running" && <Command.Item className={item} onSelect={run(() => { useApp.getState().select(selected.id); window.setTimeout(() => window.dispatchEvent(new Event("orbit-start-goal")), 50); })}>Start a goal in this chat</Command.Item>}
             {goal?.status === "running" && <Command.Item className={item} onSelect={run(() => prAct(() => goalApi.pause(goal.id)))}>Pause goal</Command.Item>}
             {goal && ["paused", "stuck"].includes(goal.status) && <Command.Item className={item} onSelect={run(() => prAct(() => goalApi.resume(goal.id)))}>Resume goal</Command.Item>}

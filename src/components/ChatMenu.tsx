@@ -1,6 +1,6 @@
 // The chat's "…" menu: first where the chat runs, then what you can do with it.
 import { useEffect, useState } from "react";
-import { Archive, Check, ChevronDown, CircleDot, Code2, Container, Eye, Folder, GitBranch, Globe, Layers, Lock, Monitor, Paperclip, PenLine, Server, Share2, Shrink, Sparkles, SquareArrowOutUpRight, X } from "lucide-react";
+import { Archive, Check, ChevronDown, CircleDot, ClipboardList, Code2, Container, Eye, Folder, GitBranch, Globe, Layers, Lock, Monitor, Paperclip, PenLine, Server, Share2, Shrink, Sparkles, SquareArrowOutUpRight, X } from "lucide-react";
 import { api, type Attachment, type EditorInfo, type Workspace } from "../lib/ipc";
 import { archiveWithWorktree } from "../lib/archive";
 import { confirmAction } from "../lib/confirm";
@@ -16,6 +16,7 @@ import { usePreview } from "../stores/preview";
 import { useStacks } from "../stores/stacks";
 import { useTargets } from "../stores/targets";
 import { shareRun } from "./ShareRun";
+import { showChangeRecord } from "./ChangeRecord";
 import { REMOTE_NOTE } from "./TargetBadge";
 import { RunButton } from "./WorktreeScripts";
 import { Menu, cn } from "./ui";
@@ -61,6 +62,7 @@ export function ChatMenu({ ws, running, onClose }: { ws: Workspace; running: boo
       {attachments.map((a) => <AttachedRow key={a.id} ws={ws} a={a} />)}
       {related > 0 && <button role="menuitem" className={menuRow} title="Projects that use, or are used by, this repository" onClick={close(() => useApp.getState().setRelatedOpen(true))}><Sparkles className={icon} />{related} related {related === 1 ? "project" : "projects"}</button>}
       <button role="menuitem" className={menuRow} onClick={close(() => { useApp.getState().setShipOpen(true); if (!hasStack) void useStacks.getState().plan(ws.id); })}><Layers className={icon} />{hasStack ? "Open the pull request stack" : "Split into smaller pull requests"}</button>
+      <button role="menuitem" className={menuRow} title="What was planned, tested, reviewed and is still open" onClick={close(() => showChangeRecord(ws.id))}><ClipboardList className={icon} />Change record</button>
       <button role="menuitem" className={menuRow} onClick={close(() => shareRun(ws.id))}><Share2 className={icon} />Share this chat as HTML…</button>
       <button role="menuitem" className={menuRow} disabled={running} onClick={close(async () => {
         try {

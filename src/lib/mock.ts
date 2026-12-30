@@ -14,7 +14,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { previewTimes } from "./routines";
 import { LAUNCH, applyLaunchSeed, launchIssueName, launchMerge, launchSetHero, launchChanges, launchEvents, launchPr, launchSend, launchSuggestions } from "./mock-launch";
 import { fill as fillTemplate } from "./templates";
-import type { Target, TargetInput, Approval, ApprovalDecision, ApprovalRule, BacklogInput, BacklogItem, Template, TemplateInput, Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs, LinearIssue, LinearTeam, LinearFilter, SecretKind, IntegrationsStatus, UpdateStatus, ModelInfo } from "./ipc";
+import type { Target, TargetInput, Approval, ApprovalDecision, ApprovalRule, BacklogInput, BacklogItem, Template, TemplateInput, Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs, LinearIssue, LinearTeam, LinearFilter, SecretKind, IntegrationsStatus, UpdateStatus, ModelInfo, ChangeRecord } from "./ipc";
 
 const mockReviews = new Map<string, Review>();
 function fakeReview(workspaceId: string): Review {
@@ -779,6 +779,36 @@ const environment: EnvironmentInfo = {
   dbSizeBytes: 1_482_752,
   worktreeCount: 8,
 };
+// The change record's three looks: w2 is finished, w5 has nothing yet, every other chat has gaps.
+function mockChangeRecord(id: string): ChangeRecord {
+  const chat = workspaces.find((w) => w.id === id)?.name ?? "chat";
+  const row = (key: ChangeRecord["rows"][number]["key"], state: ChangeRecord["rows"][number]["state"], text: string) => ({ key, state, text });
+  const record = (rows: ChangeRecord["rows"], open: string[], empty = false): ChangeRecord =>
+    ({ chat, rows, open, empty, prText: `## Change record\n\n${rows.map((r) => `- ${r.text}`).join("\n")}\n` });
+  if (id === "w5") return record([], [], true);
+  if (id === "w2") return record([
+    row("plan", "check", "A plan was approved on 2026-12-29 20:10 UTC."),
+    row("tested", "check", "2 commands run by Orbit passed on the current change."),
+    row("reviewed", "check", "Reviewed on the current change by a different agent."),
+    row("decisions", "check", "2 requests: 1 allowed, 1 refused."),
+  ], ["No person other than the one who started it has approved it."]);
+  return record([
+    row("plan", "none", "No approved plan is recorded."),
+    row("tested", "bad", "1 command failed the last time Orbit ran it."),
+    row("reviewed", "none", "The change moved after it was reviewed."),
+    row("decisions", "none", "No approval requests are recorded."),
+  ], [
+    "“bun run test auth” failed the last time Orbit ran it.",
+    "No test Orbit ran covers the current change.",
+    "No review Orbit ran covers the current change.",
+    "There are uncommitted changes.",
+    "No approved plan is recorded.",
+    "The agent had full access, so its commands were not held for approval.",
+    "No person other than the one who started it has approved it.",
+    "Reported by the agent, not checked by Orbit: 1 test command.",
+  ]);
+}
+
 const archived: Workspace[] = [
   { ...ws("a1", "r1", "Add CSV export", "claude", "done"), branch: "you/add-csv-export-1a2b", updatedAt: now - 3 * 86_400_000 },
   { ...ws("a2", "r1", "Fix footer links", "codex", "idle"), branch: "you/fix-footer-links-9c4d", updatedAt: now - 9 * 86_400_000 },
@@ -1319,6 +1349,8 @@ export function installMockBackend() {
       });
       if (refusal) throw new Error(refusal);
       if (cmd === "export_run") return "C:/mock/exports/orbit-run.html";
+      if (cmd === "change_record") return mockChangeRecord((args as { workspaceId: string }).workspaceId);
+      if (cmd === "save_change_record") return "C:/mock/exports/change-record.md";
       if (cmd === "code_file_at_commit") {
         const input = args as { root: string; sha: string; rel: string };
         return mockHistoricalFile(input.root, input.rel, input.sha);

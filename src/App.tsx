@@ -5,6 +5,7 @@ import { FirstRun } from "./components/FirstRun";
 import { Postmortem } from "./components/Postmortem";
 import { TrustDialog } from "./components/ProjectTrust";
 import { ShareRun } from "./components/ShareRun";
+import { ChangeRecord } from "./components/ChangeRecord";
 import { X } from "lucide-react";
 import { Suspense, lazy, useEffect, useState } from "react";
 import { Chat } from "./components/Chat";
@@ -143,6 +144,7 @@ export default function App() {
 
       {paletteOpen && <ErrorBoundary quiet name="Search"><Palette /></ErrorBoundary>}
       <ErrorBoundary quiet name="The share dialog"><ShareRun /></ErrorBoundary>
+      <ErrorBoundary quiet name="The change record"><ChangeRecord /></ErrorBoundary>
       <ErrorBoundary quiet name="The trust dialog"><TrustDialog /></ErrorBoundary>
       <ErrorBoundary quiet name="The postmortem"><Postmortem /></ErrorBoundary>
       <ErrorBoundary quiet name="The release panel"><ReleasePanel /></ErrorBoundary>
