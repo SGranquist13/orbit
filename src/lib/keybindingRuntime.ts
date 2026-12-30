@@ -34,7 +34,7 @@ export function voiceTarget(): string | null {
   const s = useApp.getState(),
     c = useCode.getState();
   if (s.view === "code") return c.roots.find((r) => r.path === c.activeRoot)?.workspaceId ?? s.selectedId;
-  return s.view === "workspace" ? s.selectedId : null;
+  return s.view === "workspace" ? s.selectedId : s.view === "inbox" ? s.inboxThread : null;
 }
 
 export function installKeybindings(hint: (message: string) => void) {

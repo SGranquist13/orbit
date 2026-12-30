@@ -35,7 +35,7 @@ export function DigestInboxItem() {
   if (!digest) return null;
   return (
     <div data-weekly-digest-item className="mt-8">
-      <ListRow onClick={() => setOpen(true)} aria-haspopup="dialog" className="min-h-10 flex-wrap rounded-xl px-4">
+      <ListRow onClick={() => setOpen(true)} aria-haspopup="dialog" className="min-h-10 flex-wrap rounded-xl px-3">
         <span className="font-medium">Weekly digest</span>
         <span className="text-[12px] text-mute">
           {new Date(digest.generatedAt).toLocaleDateString()} · {digest.merged.length} merged · {digest.waiting.length} waiting

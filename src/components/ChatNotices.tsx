@@ -70,7 +70,12 @@ function FailingChecks({ ws }: { ws: Workspace }) {
       title={ws.checksFailed ? "Your checks fail" : failed === 1 ? "One check fails on the pull request" : `${failed} checks fail on the pull request`}
       actions={<>
         <Button variant="primary" onClick={fix}>Fix checks</Button>
-        <Button className={quiet} onClick={() => useApp.getState().setShipOpen(true)}>Show details</Button>
+        <Button className={quiet} onClick={() => {
+          const s = useApp.getState();
+          s.setShipOpen(true);
+          // The Ship panel sits beside the full chat.
+          if (s.view !== "workspace") s.select(ws.id);
+        }}>Show details</Button>
       </>}>
       {ws.checksFailed && ws.checksCommand && <code className="font-mono text-[12px]">{ws.checksCommand}</code>}
     </Notice>

@@ -26,7 +26,8 @@ import { SetupRow } from "./WorktreeScripts";
 import { ReadAloudButton } from "./voice/ReadAloudButton";
 import { commentsSummary } from "../lib/comments";
 
-export function Chat({ ws }: { ws: Workspace }) {
+/** `mail` is the Inbox's reading pane: its own buttons in the header, and quick replies over the box. */
+export function Chat({ ws, mail }: { ws: Workspace; mail?: { back: React.ReactNode; actions: React.ReactNode; replies: React.ReactNode } }) {
   const keyLabel = useKeybindingLabels();
   const events = useApp((s) => s.transcripts[ws.id]);
   const live = useApp((s) => s.live[ws.id] ?? "");
@@ -60,11 +61,12 @@ export function Chat({ ws }: { ws: Workspace }) {
       }}
     >
       <header data-running={running || undefined} className="@container relative flex h-14 shrink-0 items-center gap-2 px-5" data-tauri-drag-region>
+        {mail?.back}
         <h1 title={ws.name} className="min-w-12 truncate text-[15px] font-semibold">{ws.name}</h1>
         {needs ? <span data-state-pill="needs" className="flex h-7 shrink-0 items-center rounded-full bg-fg px-3 text-[13px] font-medium text-bg">Needs you</span>
           : running && <span data-state-pill="working" className="flex h-7 shrink-0 items-center gap-2 rounded-full bg-raised pl-2 pr-3 text-[13px] text-run"><WorkingMark size={15} />Working</span>}
         <span className="flex-1" data-tauri-drag-region />
-        {focusMode ? <Button onClick={() => useApp.getState().setFocusMode(false)}>Exit focus</Button> :
+        {mail ? <div className="flex shrink-0 items-center gap-1">{mail.actions}</div> : focusMode ? <Button onClick={() => useApp.getState().setFocusMode(false)}>Exit focus</Button> :
           <div className="flex shrink-0 items-center gap-1">
             {shipOpen && <Button className="@max-[560px]:hidden" onClick={() => useApp.getState().setShipOpen(false)}>Chat</Button>}
             <Button onClick={review} title={"Review changes" + (keyLabel("views.review") ? ` (${keyLabel("views.review")})` : "")}>
@@ -73,19 +75,20 @@ export function Chat({ ws }: { ws: Workspace }) {
             </Button>
             <ShipButton ws={ws} />
           </div>}
-        <div className="relative shrink-0">
+        {!mail && <div className="relative shrink-0">
           <Button aria-label="Workspace actions" title="Chat menu" aria-haspopup="menu" aria-expanded={overflow} onClick={() => setOverflow(!overflow)} className={cn("w-8 justify-center px-0", overflow && "bg-hover")}><MoreHorizontal className="size-4" /></Button>
           {overflow && <>
             <div className="fixed inset-0 z-20" onMouseDown={() => setOverflow(false)} />
             <ChatMenu ws={ws} running={running} onClose={() => setOverflow(false)} />
           </>}
-        </div>
+        </div>}
       </header>
       <RelatedPopover ws={ws} />
       <DetailNote />
 
       <Transcript blocks={blocks} live={live} running={running} loading={!events} wsId={ws.id} />
       <div className="shrink-0 px-4"><ChatNotices ws={ws} blocks={blocks} running={running} /></div>
+      {mail?.replies}
       <Composer ws={ws} running={running} />
     </div>
   );

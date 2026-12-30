@@ -1,6 +1,7 @@
 // Voice input and read-aloud: dictation, push-to-talk, the hands-free loop, text-to-speech.
 // Capture and speech happen in this webview (echo-cancelled mic, Silero VAD, Kokoro); Rust only transcribes
 // (Whisper), downloads model packs and serves their files. The pure decisions live in lib/voice.ts (`hfReduce`).
+import { isOnScreen } from "../lib/attention";
 import { create } from "zustand";
 import { api, events, voiceApi, type VoiceDownload, type VoiceModel, type VoiceModelId, type VoiceResult } from "../lib/ipc";
 import * as tts from "../lib/tts";
@@ -578,7 +579,7 @@ function canStream(workspaceId: string) {
   const app = useApp.getState();
   if ((app.settings?.voiceReadAloud ?? "off") === "off" || mutedTurns.has(workspaceId)) return false;
   return hf ? hf.workspaceId === workspaceId
-    : app.settings?.voiceReadAloud === "always" && app.selectedId === workspaceId && app.view === "workspace";
+    : app.settings?.voiceReadAloud === "always" && isOnScreen(app, workspaceId);
 }
 
 function pushReply(workspaceId: string, text: string) {
@@ -635,7 +636,7 @@ export function initVoice() {
   started = true;
   void useVoice.getState().refreshModels();
   useApp.subscribe((app) => {
-    if (replyStream && !hf && (app.selectedId !== replyStream.workspaceId || app.view !== "workspace")) cancelReplyStream();
+    if (replyStream && !hf && !isOnScreen(app, replyStream.workspaceId)) cancelReplyStream();
     if (replyStream && app.settings?.voiceReadAloud === "off") cancelReplyStream();
   });
 

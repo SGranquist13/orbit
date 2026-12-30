@@ -159,6 +159,11 @@ interface AppState {
 
   init: () => Promise<void>;
   select: (id: string | null) => void;
+  /** The chat open in the Inbox's reading pane. */
+  inboxThread: string | null;
+  openInboxThread: (id: string | null) => void;
+  /** Marks a chat read and loads what its view shows. */
+  loadChat: (id: string) => void;
   loadTranscript: (id: string) => Promise<void>;
   loadSettings: () => Promise<void>;
   /** Interrupt the running agent; failures go to the error toast. */
@@ -298,6 +303,7 @@ export const useApp = create<AppState>((set, get) => ({
     } catch (e) { get().setError(String(e)); }
   },
   selectedId: null,
+  inboxThread: null,
   transcripts: {},
   rewound: {},
   live: {},
@@ -494,7 +500,13 @@ export const useApp = create<AppState>((set, get) => ({
   select: (id) => {
     if (get().newWorkspaceOpen) get().setNewWorkspaceOpen(false);
     set({ selectedId: id, view: "workspace", previousView: "workspace" });
-    if (!id) return;
+    if (id) get().loadChat(id);
+  },
+  openInboxThread: (id) => {
+    set(id ? { inboxThread: id, selectedId: id } : { inboxThread: null });
+    if (id) get().loadChat(id);
+  },
+  loadChat: (id) => {
     void markSeen(id);
     localStorage.setItem("selectedWorkspace", id);
     if (!get().transcripts[id]) {
@@ -522,6 +534,7 @@ export const useApp = create<AppState>((set, get) => ({
   setBulkComposer: (open) => set({ bulkComposer: open }),
   setView: (view) => {
     if (get().newWorkspaceOpen) get().setNewWorkspaceOpen(false);
+    if (view === "inbox") set({ inboxThread: null });
     set((s) => ({ view, previousView: view === "settings" ? s.previousView : view }));
   },
 

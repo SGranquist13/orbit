@@ -122,6 +122,8 @@ test("a chat behind New chat or another view is not on screen", () => {
   expect(isOnScreen(app, "w1")).toBe(true);
   expect(isOnScreen(app, "w2")).toBe(false);
   expect(isOnScreen({ ...app, view: "inbox" }, "w1")).toBe(false);
+  expect(isOnScreen({ ...app, view: "inbox", inboxThread: "w1" }, "w1")).toBe(true);
+  expect(isOnScreen({ ...app, view: "inbox", inboxThread: "w2" }, "w1")).toBe(false);
   expect(isOnScreen({ ...app, newWorkspaceOpen: true }, "w1")).toBe(false);
 });
 

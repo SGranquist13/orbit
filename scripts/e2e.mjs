@@ -68,7 +68,7 @@ const ensureInbox = async () => {
 // another workspace (e.g. the errored Codex one) can hold focus.
 const focusInboxRow = async (name) => {
   await js(`${INBOX_JS} rows().find((li) => li.innerText.includes(${name}))?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
-  await waitFor("row focused", `${INBOX_JS} return rows().find((li) => li.innerText.includes(${name}))?.querySelectorAll('button').length >= 3`, 5000);
+  await waitFor("row focused", `${INBOX_JS} return rows().find((li) => li.innerText.includes(${name}))?.dataset.focused === 'true'`, 5000);
 };
 
 // ── Scenario ──────────────────────────────────────────────────
@@ -402,10 +402,11 @@ await step("inbox", async () => {
   // Work finishes in the background while the user is in the inbox.
   await invoke("send_message", { id: claudeWs.id, text: "Reply with exactly one word: ready" });
   await waitFor("finished row appears", row(`/Finished/.test(li.innerText)`), 120_000);
+  // The thread opens beside the list, with quick replies over its message box.
+  await js(`${INBOX} rows().find((li) => li.innerText.includes(${name})).querySelector('[data-inbox-open]').click()`);
   await waitFor(
     "AI suggestions load (real Haiku)",
-    `${INBOX} return !inbox.innerText.includes('Thinking of suggestions') &&
-      rows().find((li) => li.innerText.includes(${name}))?.querySelectorAll('button').length >= 6`,
+    `const r = document.querySelector('[data-inbox-replies]'); return !!r && !r.innerText.includes('Thinking of replies') && r.querySelectorAll('button').length >= 3`,
     60_000,
   );
   await shot("11-inbox");

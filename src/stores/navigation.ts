@@ -17,7 +17,10 @@ type Place = {
 
 export const useNavigation = create<Trail<Place>>(() => ({ places: [], at: -1 }));
 
-const exists = (p: Place) => !p.chat || useApp.getState().workspaces.some(w => w.id === p.chat);
+const exists = (p: Place) => {
+  const id = p.chat ?? p.app.inboxThread;
+  return !id || useApp.getState().workspaces.some(w => w.id === id);
+};
 export const canGo = (trail: Trail<Place>, step: 1 | -1) => nextPlace(trail, step, exists) >= 0;
 
 function here(): Place {
@@ -34,6 +37,7 @@ function here(): Place {
     const { tab, selectedRun } = useToolbox.getState();
     return { key: ["toolbox", tab, selectedRun].join(":"), chat: null, app: base, toolbox: { tab, selectedRun } };
   }
+  if (view === "inbox") return { key: "inbox:" + s.inboxThread, chat: null, app: { ...base, inboxThread: s.inboxThread } };
   return { key: view, chat: null, app: base };
 }
 
@@ -105,12 +109,14 @@ function open(at: number) {
   if (place.key === "new") app.setNewWorkspaceOpen(true);
   else {
     if (place.toolbox) useToolbox.setState(place.toolbox);
+    const thread = place.chat ?? place.app.inboxThread;
+    if (thread) useTranscriptNavigation.setState({ reading: place.reading ? { workspaceId: thread, ...place.reading } : null });
     if (place.chat) {
-      useTranscriptNavigation.setState({ reading: place.reading ? { workspaceId: place.chat, ...place.reading } : null });
       app.select(place.chat);
     } else {
       if (app.newWorkspaceOpen) app.setNewWorkspaceOpen(false);
       useApp.setState({ ...place.app, ...(place.settings ? { settingsSection: place.settings } : {}) });
+      if (thread) app.openInboxThread(thread);
     }
   }
   moving = false;

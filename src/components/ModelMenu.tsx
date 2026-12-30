@@ -8,7 +8,7 @@ import { useApp } from "../stores/app";
 import { AgentIcon, Menu, agentLabel, cn } from "./ui";
 import { chipChevron } from "./prompt/HeaderChip";
 
-const row = "flex w-full items-start gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-hover";
+const row = "flex w-full items-start gap-2 rounded-md px-2.5 py-1 text-left hover:bg-hover";
 
 export function ModelMenu({ agent, model, effort, onChange, local = [], className, defaultName, note, onAgent, ...trigger }: {
   agent: AgentKind;
@@ -50,7 +50,7 @@ export function ModelMenu({ agent, model, effort, onChange, local = [], classNam
     const r = (button.current!.closest("[data-chip]") ?? button.current!).getBoundingClientRect();
     const below = window.innerHeight - r.bottom;
     setAt(r.top > below
-      ? { left: r.left, bottom: below + r.height + 6, maxHeight: r.top - 14 }
+      ? { left: r.left, bottom: below + r.height + 6, maxHeight: r.top - 10 }
       : { left: r.left, top: r.bottom + 6, maxHeight: below - 14 });
   };
 
@@ -80,7 +80,7 @@ export function ModelMenu({ agent, model, effort, onChange, local = [], classNam
       </button>
       {at && !trigger.disabled && createPortal(
         <Menu ref={menu} onDismiss={close} aria-label="Model and effort" data-model-menu style={at}
-          className="fixed z-[70] flex w-[344px] flex-col overflow-hidden rounded-[10px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard">
+          className="fixed z-[70] flex w-[372px] flex-col overflow-hidden rounded-[10px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard">
           {onAgent && (
             <div role="group" aria-label="Agent" className="mb-1 flex shrink-0 gap-1 border-b border-line pb-1">
               {(["claude", "codex"] as const).map((a) => (
@@ -100,8 +100,8 @@ export function ModelMenu({ agent, model, effort, onChange, local = [], classNam
                 <button type="button" key={id} role="menuitemradio" aria-checked={id === model} data-model={id}
                   autoFocus={id === model} onClick={() => onChange(id, effort)} className={cn(row, id === model && "bg-hover")}>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[12px] font-medium text-fg">{name}</span>
-                    {info?.description && <span title={info.description} className="block truncate text-[11px] font-normal text-mute">{info.description}</span>}
+                    <span className="block truncate text-[13px] font-medium text-fg">{name}</span>
+                    {info?.description && <span title={info.description} className="block truncate text-[12px] font-normal text-mute">{info.description}</span>}
                   </span>
                   {id === model && <Check aria-hidden className="mt-0.5 size-3.5 shrink-0" />}
                 </button>
@@ -121,13 +121,13 @@ export function ModelMenu({ agent, model, effort, onChange, local = [], classNam
           </div>
           {note && <p data-model-note className="shrink-0 border-t border-line px-2.5 py-1.5 text-[11px] text-mute">{note}</p>}
           {efforts.length > 0 && (
-            <div role="group" aria-label="Effort" className="mt-1 shrink-0 border-t border-line px-2.5 pb-1.5 pt-2">
-              <p className="mb-1 text-[11px] font-medium text-mute">Effort</p>
-              <div className="flex flex-wrap gap-1">
+            <div role="group" aria-label="Effort" className="mt-1 shrink-0 border-t border-line px-3 pb-2.5 pt-2.5">
+              <p className="mb-2 text-[12px] font-medium text-mute">Effort</p>
+              <div className={cn("grid gap-1.5", efforts.length < 6 ? "grid-cols-3" : "grid-cols-4")}>
                 {["", ...efforts].map((level) => (
                   <button type="button" key={level} role="menuitemradio" aria-checked={level === shown} data-effort={level}
                     onClick={() => { onChange(model, level); close(); }}
-                    className={cn("h-6 flex-auto whitespace-nowrap rounded-lg px-1.5 text-[12px] font-medium", level === shown ? "bg-fg text-bg" : "text-dim hover:bg-hover hover:text-fg")}>
+                    className={cn("h-8 whitespace-nowrap rounded-lg px-1 text-[13px] font-medium", level === shown ? "bg-fg text-bg" : "bg-hover text-dim hover:text-fg")}>
                     {level ? (EFFORT_LABELS[level] ?? level) : "Default"}
                   </button>
                 ))}

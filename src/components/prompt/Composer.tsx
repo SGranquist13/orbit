@@ -172,7 +172,8 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
 
   // Draft is per workspace and survives switching away.
   useEffect(() => {
-    ref.current?.focus();
+    // In the Inbox the keys move through the list; R goes to the box.
+    if (useApp.getState().view !== "inbox") ref.current?.focus();
   }, [ws.id]);
 
   // A cancelled "start after" hands its held prompt back through here.
@@ -447,7 +448,7 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
       {fresh && !running && !ws.queuedPrompt && !goalMode && (
         <Suggestions templates={templates} onPick={(value) => { setText(current => current.trim() ? appendPrompt(current, value) : value); ref.current?.focus(); }} />
       )}
-      <div className="mx-auto mt-2 flex max-w-[760px] flex-wrap items-center gap-x-1.5 gap-y-1 px-2 text-[12px] text-mute">
+      <div className="mx-auto mt-2 flex max-w-[760px] flex-wrap items-center gap-x-1.5 gap-y-1 px-4 text-[12px] text-mute">
         <GitBranch className="size-3.5 shrink-0" />
         <span className="min-w-0 truncate" title={`${project} / ${ws.branch}\n${ws.path}`}>{ws.branch}</span>
         <span>·</span>

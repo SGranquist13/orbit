@@ -22,7 +22,8 @@ export function PromptBox({ left, right, menu, above, field, corner, actions, su
   return (
     <div data-prompt-box className={cn("@container relative mx-auto w-full max-w-[760px]", className)}>
       {menu}
-      <div className="mb-2 flex min-w-0 items-center gap-2">
+      {/* Inset like the text in the box, so both start on the same line despite its round corners. */}
+      <div className="mb-2 flex min-w-0 items-center gap-2 pl-4 pr-3">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">{left}</div>
         <div className="flex shrink-0 items-center gap-0.5">{right}</div>
       </div>

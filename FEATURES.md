@@ -50,7 +50,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Add a repository with the folder picker | ✅ | |
 | **Attention inbox** (Alt+1): what finished, failed, asked you something, or has failing checks / requested changes | ✅ | |
 | Inbox suggestions: instant rule-based ones plus AI suggestions, sent with one click or a number key | ✅ | |
-| Inbox: inline reply, open, dismiss (returns on new activity), snooze, j/k navigation | ✅ | |
+| Inbox that works like mail: open a chat beside the list and reply in its thread, dismiss (returns on new activity), snooze, j/k navigation | 🧪 | |
 | Inbox "All" tab: every workspace and what it's doing | 🧪 | |
 | Signed in-app updates | 🧪 | Off by default; Settings > About. Needs a build made with an update signing key. Nothing installs without your confirmation. |
 | Clean up worktrees of merged branches (Settings > Data, with a dry run) | ✅ | |

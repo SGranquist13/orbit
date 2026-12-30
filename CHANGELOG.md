@@ -4,6 +4,8 @@
 
 Track active agents in Mission control, start tasks from New chat and decide what agents can do before the first run.
 
+- The Inbox works like mail: one line per chat, bold until read. Click one to open its thread beside the list and reply there.
+- The chips above the message box line up with the text in it, and the effort choices have room.
 - Back and Forward at the top left, on Alt+Left and Alt+Right and on a mouse's side buttons. Each page comes back where you left it, and a chat at the message you were reading.
 - Mission control has its counts bar, side-by-side lists and dot matrices.
 - Drop-down lists are drawn by Orbit in its own style instead of the system one.

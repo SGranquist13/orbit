@@ -139,7 +139,7 @@ Use a regular matrix of small dots in place of illustrations, kept quiet. Use co
 
 ## Inbox
 
-The title says how many things need you. Each is one card with a plain sentence and one or two actions; reply, snooze and dismiss are under More. Finished work follows as quiet rows, and older work is behind Show finished work.
+It reads like mail. The title says how many things need you; each chat is one line with its name, a plain sentence, one likely action and the time, bold until it is read. Pointing at a line offers Dismiss and Snooze. Clicking it opens the thread beside the list (over it below 820px): the real chat, with a few quick replies above the message box. A command is only allowed where it is shown, so an approval says Answer and opens its thread. A finished chat stays after it is read until it is dismissed, and putting one away opens the next. Keys: J and K move, Enter opens, R replies, E dismisses, S snoozes, Esc goes back to the list.
 
 ## Every other view
 
