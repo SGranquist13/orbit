@@ -9,7 +9,7 @@ Orbit is a Windows desktop app for running a fleet of coding agents (Claude Code
 - Don't start new features unless the maintainer asks. Fix, verify, simplify and polish.
 - A feature is done when it works in the real app, not when unit tests or the mock pass.
 - Don't delete a feature the maintainer hasn't agreed to remove. If one isn't ready, say so.
-- v1 has a paying customer: security and not losing data come before polish.
+- People rely on Orbit for real work: security and not losing data come before polish.
 - Read `V1_PLAN.md` (local, not committed) for the current state and the order of work, if it is there.
 
 ## Picking up work

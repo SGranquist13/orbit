@@ -27,7 +27,7 @@ Every task gets its own git worktree, branch and agent. You get one inbox for al
   <img src="docs/screenshot.png" alt="Mission control dashboard showing two approval requests, two failures, four running agents, four tasks ready for review and six queued tasks" width="1080" />
 </picture>
 
-*Development preview with example projects. [Dark dashboard](docs/screenshot.png) · [Light dashboard](docs/dashboard-light.png) · [New chat](docs/new-chat-light.png) · [Workspace](docs/chat.png)*
+*Shown with example projects. [Dark dashboard](docs/screenshot.png) · [Light dashboard](docs/dashboard-light.png) · [New chat](docs/new-chat-light.png) · [Workspace](docs/chat.png)*
 
 </div>
 
@@ -42,7 +42,7 @@ Coding agents are good enough to work in parallel, but a terminal per agent does
 ## How it works
 
 1. **Start a task** from a prompt, a GitHub issue or a routine. Orbit uses your existing Claude Code or Codex CLI login.
-2. **Check progress** in Mission control (`Alt+4` in the development preview). The counts jump to the work that needs you, running agents, finished tasks, the queue and recent history.
+2. **Check progress** in Mission control (`Alt+4`). The counts jump to the work that needs you, running agents, finished tasks, the queue and recent history.
 3. **Open a workspace** to read the conversation, inspect changes or steer the agent. Review (`Alt+6`) brings local changes and pull requests into one queue.
 4. **Open Ship** to check the branch, create a draft pull request and follow checks, comments and merge status.
 
@@ -53,11 +53,11 @@ Coding agents are good enough to work in parallel, but a terminal per agent does
 3. **Add a repository** from the sidebar. Press **Ctrl+N**, choose a project and agent, enter a task and press **Ctrl+Enter**.
 4. **Open Inbox** with **Alt+1** to see which tasks need attention.
 
-### Trying the development preview
+### First launch
 
-The screenshots show the current source build. See the [changelog](CHANGELOG.md) for what's changed since the latest installer. To explore with sample data, run the [UI mock](#build-from-source). It needs no provider login.
+On a new installation, choose **Ask before risky actions**, **Accept edits** or **Full access** before starting an agent. Orbit checks for Git and the agent tools. Existing installations keep their access settings. Check the access label under the message box before sending a task.
 
-On a new desktop installation of this build, choose **Ask before risky actions**, **Accept edits** or **Full access** before starting an agent. Orbit checks for Git and the agent tools. Existing installations keep their access settings. Check the access label under the composer before sending a task.
+To explore with sample data first, run the [UI mock](#build-from-source). It needs no provider login.
 
 ## Features
 
@@ -78,7 +78,7 @@ On a new desktop installation of this build, choose **Ask before risky actions**
 - **Attach folders** (read-only or editable) and discover related projects (package.json, Cargo.toml, pyproject, go.mod), so agents can work across repos.
 - **Context meter** per session, with Compact and New session; per-turn tokens and cost, and a usage report.
 
-The preview composer puts attachments, goals, scheduling and skills under **+**. Use **Agent** to choose a role or open access settings. Change the model between turns, type `/` for skills or `#` for templates.
+The message box puts attachments, goals, scheduling and skills under **+**. Use **Agent** to choose a role or open access settings. Change the model between turns, type `/` for skills or `#` for templates.
 
 ![A workspace with the chat, a paused goal, branch changes and a failing check in Ship](docs/chat.png)
 
