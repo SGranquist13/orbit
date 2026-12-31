@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-30
+
 Track active agents in Mission control, start tasks from New chat and decide what agents can do before the first run.
 
 - The Inbox works like mail: one line per chat, bold until read. Click one to open its thread beside the list and reply there.

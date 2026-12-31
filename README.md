@@ -17,7 +17,7 @@ Every task gets its own git worktree, branch and agent. You get one inbox for al
 [**Download**](https://github.com/SGranquist13/orbit/releases/latest) · [Quick start](#quick-start) · [Features](#features) · [FAQ](#faq) · [Changelog](CHANGELOG.md)
 
 <!-- release:start (written by `bun run release`) -->
-**New in [v0.4.0](https://github.com/SGranquist13/orbit/releases/tag/v0.4.0):** Review your agents' work and your team's pull requests in one place, without leaving Orbit.
+**New in [v0.5.0](https://github.com/SGranquist13/orbit/releases/tag/v0.5.0):** Track active agents in Mission control, start tasks from New chat and decide what agents can do before the first run.
 <!-- release:end -->
 
 <br/>
