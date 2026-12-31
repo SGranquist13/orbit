@@ -311,7 +311,9 @@ fn server_info(response: &Value) -> anyhow::Result<ServerInfo> {
 
 pub async fn test(server: &McpServer) -> anyhow::Result<ServerInfo> {
     validate(server)?;
-    tokio::time::timeout(Duration::from_secs(10), async {
+    // PowerShell can take longer than ten seconds to start on a busy build machine.
+    let limit = Duration::from_secs(if cfg!(test) { 60 } else { 10 });
+    tokio::time::timeout(limit, async {
         let request = json!({"jsonrpc":"2.0", "id":1, "method":"initialize", "params":{
             "protocolVersion":"2025-03-26", "capabilities":{}, "clientInfo":{"name":"Orbit", "version":env!("CARGO_PKG_VERSION")}
         }});

@@ -26,5 +26,4 @@ exceptions = [
 ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, with no known vulnerability and no fixed version. Replacing it is separate work." },
     { id = "RUSTSEC-2026-0620", reason = "Only the AVX-512 backend is affected. curve25519-dalek 4.1 compiles it on nightly Rust only; Orbit builds on stable." },
-    { id = "RUSTSEC-2026-0724", reason = "zbus is Linux only (D-Bus) and is not part of the Windows build." },
 ]
