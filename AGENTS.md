@@ -14,7 +14,7 @@ Orbit is a Windows desktop app for running a fleet of coding agents (Claude Code
 
 ## Picking up work
 
-1. Run `git status` and `git branch --show-current`. **v1 work happens on the local `v1` branch, which starts from `feat/velocity`**; `next` and `main` are older until it is merged. (Remove this line after the merge.)
+1. Run `git status` and `git branch --show-current`. Work starts from `next` (see Git and Releases below).
 2. Take the task you were given. If you were only told to continue, open `V1_PLAN.md` and take the first unticked item in the earliest unfinished phase. Its "Settled" section is agreed; anything else about scope is a question for the maintainer.
 3. Read the module's entry in docs/architecture.md and its `//!` header before editing.
 4. Keep the change small and leave unrelated uncommitted files alone; they may be someone else's work in progress.
@@ -96,7 +96,7 @@ Run the checks that match your change before saying it is done: UI changes need 
 
 ## Git
 
-- Once `v1` is merged, feature and fix branches start from `next` and merge back into `next`. Conventional commits, one logical change each.
+- Feature and fix branches start from `next` and merge back into `next`. Conventional commits, one logical change each.
 - Commits carry only the maintainer's name: no co-author trailers or AI attribution.
 - Never push unless the maintainer asks. The repository is public.
 - Don't have two writers on the same files; use a separate worktree, and never junction `node_modules` into one.
