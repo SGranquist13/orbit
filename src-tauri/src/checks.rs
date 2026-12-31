@@ -34,15 +34,7 @@ pub struct CheckCommandInfo {
 pub fn detect(repo: &Path) -> Option<String> {
     if let Ok(text) = std::fs::read_to_string(repo.join("package.json")) {
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-            let runner = if repo.join("bun.lock").exists() || repo.join("bun.lockb").exists() {
-                "bun"
-            } else if repo.join("pnpm-lock.yaml").exists() {
-                "pnpm"
-            } else if repo.join("yarn.lock").exists() {
-                "yarn"
-            } else {
-                "npm"
-            };
+            let runner = crate::toolbox::lockfile_runner(|f| repo.join(f).exists()).unwrap_or("npm");
             if let Some(scripts) = v.get("scripts").and_then(|s| s.as_object()) {
                 for name in ["typecheck", "check", "lint", "test"] {
                     if scripts.contains_key(name) {
@@ -150,7 +142,8 @@ pub(crate) fn kill_tree(pid: u32) {
     #[cfg(not(windows))]
     {
         // The child leads its own process group (see `shell`), so a negative pid reaches the tree.
-        let _ = Command::new("kill").args(["-KILL", "--", &format!("-{pid}")]).status();
+        // Quiet: the group is often already gone.
+        let _ = Command::new("kill").args(["-KILL", "--", &format!("-{pid}")]).stderr(Stdio::null()).status();
     }
 }
 
@@ -159,7 +152,9 @@ pub(crate) fn shell(worktree: &Path, cmd: &str) -> Command {
     let mut c = {
         use std::os::windows::process::CommandExt;
         let mut c = Command::new("cmd");
-        c.args(["/C", cmd]).creation_flags(0x0800_0000);
+        // Raw, like setup.rs: Rust would escape inner quotes as \" which cmd.exe doesn't understand,
+        // breaking any check command that quotes an argument. /S strips only the outer quotes.
+        c.args(["/D", "/S", "/C"]).raw_arg(format!("\"{cmd}\"")).creation_flags(0x0800_0000);
         c
     };
     #[cfg(not(windows))]
@@ -328,6 +323,14 @@ mod tests {
         assert!(ok.ok && ok.kind == CheckKind::Pass && ok.output_tail.contains("hello"));
         let bad = run(&d, "echo boom 1>&2 && exit 3", opts);
         assert!(!bad.ok && bad.kind == CheckKind::Fail && bad.output_tail.contains("boom"));
+    }
+
+    #[test]
+    fn quoted_arguments_reach_the_shell_intact() {
+        let d = tmp("quotes");
+        let opts = RunOptions { timeout: Duration::from_secs(60), install: false };
+        let r = run(&d, r#"node -e "process.stdout.write('a b'); process.exit(require('fs').existsSync('x') ? 1 : 0)""#, opts);
+        assert!(r.ok && r.output_tail.contains("a b"), "{r:?}");
     }
 
     #[test]

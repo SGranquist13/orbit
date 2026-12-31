@@ -31,7 +31,7 @@ function save(drafts: Record<string, ReviewComment[]>) {
   try {
     localStorage.setItem(STORAGE, JSON.stringify(drafts));
   } catch {
-    /* storage unavailable: drafts stay in memory */
+    useApp.getState().setError("Couldn’t save review comments to local storage. Copy the drafts before closing Orbit.");
   }
 }
 

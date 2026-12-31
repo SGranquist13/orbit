@@ -1,16 +1,19 @@
 import { ChevronsUpDown, LoaderCircle } from "lucide-react";
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DiffSide, PrThread } from "../../lib/ipc";
-import { collapse, inlineChanges, lineDiff, pairs, splitLines, splitRows, type Block, type Ranges, type Row } from "../../lib/review/diff";
+import { collapse, inlineChanges, lineDiff, pairs, relocate, splitLines, splitRows, type Block, type Ranges, type Row } from "../../lib/review/diff";
 import { highlightLines, type Token } from "../../lib/review/highlight";
-import { usePrReview, type Opened, type RangeView, type ReviewFile, type Texts } from "../../stores/prReview";
+import { textKey, usePrReview, type Opened, type RangeView, type ReviewFile, type Texts } from "../../stores/prReview";
 import { useReview, useReviewComments, type ReviewComment } from "../../stores/review";
 import { cn } from "../ui";
 import { ImageDiff, RichPreview, isImage, isRich } from "./RichDiff";
 import { Composer, DraftCard, ThreadCard } from "./ThreadCard";
 
 const LARGE = 4_000;
-type Pick = { side: DiffSide; start: number; end: number; editId?: string; text?: string };
+/** `typed` keeps the comment box's text when it is remounted; `quoted` is the commented text, to follow it after a refresh. */
+type Pick = { side: DiffSide; start: number; end: number; quoted: string[]; editId?: string; text?: string; typed?: string };
+/** Open comment boxes, so switching file, tab or view doesn't lose what was typed. */
+const held = new Map<string, Pick>();
 const at = (side: DiffSide, line: number) => `${side}:${line}`;
 
 /** Tokens with the in-line changed ranges wrapped in `.rv-word`. */
@@ -62,7 +65,10 @@ function TextDiff({ opened, file, layout, wrap, context, hideWhitespace, rangeVi
   const [error, setError] = useState<string | null>(null);
   const [tokens, setTokens] = useState<{ old: Token[][]; new: Token[][] } | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [pick, setPick] = useState<Pick | null>(null);
+  const range = rangeView ? `${rangeView.base}..${rangeView.head}` : "";
+  const holdKey = `${opened.key}:${range}:${file.path}`;
+  const [pick, setPick] = useState<Pick | null>(() => held.get(holdKey) ?? null);
+  const closePick = () => (held.delete(holdKey), setPick(null));
   const [anchor, setAnchor] = useState<{ side: DiffSide; line: number } | null>(null);
   const [forceLarge, setForceLarge] = useState(false);
   const github = !!opened.pr;
@@ -78,16 +84,22 @@ function TextDiff({ opened, file, layout, wrap, context, hideWhitespace, rangeVi
   );
   // A range that doesn't end at the PR head has different line numbers from the PR diff, so nothing anchors there.
   const canComment = (side: DiffSide) => !rangeView || (rangeView.comment === "new" && side === "new");
-  const range = rangeView ? `${rangeView.base}..${rangeView.head}` : "";
+  const shownRange = useRef(range);
 
   useEffect(() => {
     let live = true;
-    setTexts(null), setTokens(null), setError(null), setExpanded(new Set()), setPick(null), setForceLarge(false);
+    // A refreshed file keeps its old text on screen until the new one arrives, so the scroll position and an
+    // open comment stay. Another range has other line numbers, so that starts over.
+    if (shownRange.current !== range || opened.pr) setTexts(null), setTokens(null), setExpanded(new Set()), setForceLarge(false);
+    if (shownRange.current !== range) setPick(held.get(holdKey) ?? null);
+    shownRange.current = range;
+    setError(null);
     usePrReview
       .getState()
       .loadTexts(file.path)
       .then(async (t) => {
         if (!live) return;
+        setTokens(null);
         setTexts(t);
         const [o, n] = await Promise.all([
           t.old ? highlightLines(t.old, file.previousPath ?? file.path) : [],
@@ -99,7 +111,12 @@ function TextDiff({ opened, file, layout, wrap, context, hideWhitespace, rangeVi
     return () => {
       live = false;
     };
-  }, [opened.key, opened.pr?.headSha, opened.local?.headSha, range, file.path, file.previousPath, file.additions, file.deletions]);
+  }, [textKey(opened, file.path, rangeView), opened.local]);
+
+  // Declared before the effect below, so another range's box is never filed under this one.
+  useEffect(() => {
+    if (pick && shownRange.current === range) held.set(holdKey, pick);
+  }, [pick]);
 
   const oldLines = useMemo(() => splitLines(texts?.old ?? null), [texts]);
   const newLines = useMemo(() => splitLines(texts?.new ?? null), [texts]);
@@ -115,6 +132,13 @@ function TextDiff({ opened, file, layout, wrap, context, hideWhitespace, rangeVi
     for (const [n, o] of paired) m.set(o, inline.get(n)?.a ?? []);
     return m;
   }, [paired, inline]);
+
+  // Keep an open comment on the text it was written about when a refresh moves that text.
+  useEffect(() => {
+    if (!texts || !pick) return;
+    const { start, changed } = relocate(pick.side === "old" ? oldLines : newLines, pick.quoted, pick.start);
+    if (!changed && start !== pick.start) setPick({ ...pick, start, end: start + pick.end - pick.start });
+  }, [texts]);
 
   const threads = useMemo(
     () => (opened.pr?.threads ?? []).filter((t) => t.path === file.path && (!rangeView || (rangeView.comment === "new" && t.side === "new"))),
@@ -137,9 +161,10 @@ function TextDiff({ opened, file, layout, wrap, context, hideWhitespace, rangeVi
 
   if (error) return <Notice tone="bad">{error}</Notice>;
   if (!texts) return <Notice><LoaderCircle className="mr-2 inline size-3.5 animate-spin" />Loading {file.path}…</Notice>;
-  if (texts.unreadable) return <Notice>Binary file or too large to show.</Notice>;
-  if (!rows.length) return <Notice>Empty file.</Notice>;
-  if (!rows.some((r) => r.kind !== "ctx"))
+  // An open comment box is never swapped for a notice.
+  if (texts.unreadable && !pick) return <Notice>Binary file or too large to show.</Notice>;
+  if (!rows.length && !pick) return <Notice>Empty file.</Notice>;
+  if (!pick && !rows.some((r) => r.kind !== "ctx"))
     return <Notice>{file.status === "renamed" ? `Renamed from ${file.previousPath} without changes.` : hideWhitespace ? "Only whitespace changed in this file." : "No changes in this file."}</Notice>;
   if (rows.length > LARGE && !forceLarge)
     return (
@@ -153,8 +178,10 @@ function TextDiff({ opened, file, layout, wrap, context, hideWhitespace, rangeVi
   const clickLine = (side: DiffSide, line: number, shift: boolean, open = false) => {
     if (open) return void usePrReview.getState().openInCode(file.path, side === "new" && file.status !== "removed" ? line : undefined);
     if (!canComment(side)) return;
-    if (shift && anchor && anchor.side === side) setPick({ side, start: Math.min(anchor.line, line), end: Math.max(anchor.line, line) });
-    else setPick({ side, start: line, end: line });
+    const from = shift && anchor && anchor.side === side ? anchor.line : line;
+    const start = Math.min(from, line), end = Math.max(from, line);
+    // A new comment already being written moves with the click instead of being thrown away.
+    setPick({ side, start, end, quoted: sideText(side, start, end), typed: pick && !pick.editId ? pick.typed : undefined });
     setAnchor({ side, line });
   };
   const picked = (side: DiffSide, line: number | undefined) => !!pick && line !== undefined && pick.side === side && line >= pick.start && line <= pick.end && !pick.editId;
@@ -163,6 +190,7 @@ function TextDiff({ opened, file, layout, wrap, context, hideWhitespace, rangeVi
     const slot = anchored.get(at(side, line));
     const composing = pick && pick.side === side && pick.end === line;
     if (!slot && !composing) return null;
+    const changed = composing && texts && sideText(pick.side, pick.start, pick.end).join("\n") !== pick.quoted.join("\n");
     return (
       <>
         {slot?.threads.map((t) => <ThreadCard key={t.id} thread={t} original={sideText(t.side, t.startLine ?? t.line!, t.line!)} />)}
@@ -172,19 +200,21 @@ function TextDiff({ opened, file, layout, wrap, context, hideWhitespace, rangeVi
             c={d}
             github={github}
             original={sideText(d.side, d.startLine, d.endLine)}
-            onEdit={() => setPick({ side: d.side, start: d.startLine, end: d.endLine, editId: d.id, text: d.text })}
+            onEdit={() => setPick({ side: d.side, start: d.startLine, end: d.endLine, quoted: sideText(d.side, d.startLine, d.endLine), editId: d.id, text: d.text })}
             onDelete={() => (github ? void usePrReview.getState().draftDelete(d.id) : useReview.getState().remove(opened.key, d.id))}
           />
         ))}
         {composing && (
           <Composer
             key={`${pick.side}-${pick.start}-${pick.end}-${pick.editId ?? ""}`}
-            label={`${pick.editId ? "Edit comment on" : "Comment on"} ${pick.start === pick.end ? `line ${pick.start}` : `lines ${pick.start}–${pick.end}`}${pick.side === "old" ? " (base)" : ""}`}
+            label={`${pick.editId ? "Edit comment on" : "Comment on"} ${pick.start === pick.end ? `line ${pick.start}` : `lines ${pick.start}–${pick.end}`}${pick.side === "old" ? " (base)" : ""}${changed ? ". This text has changed, so check the comment" : ""}`}
             initial={pick.text ?? ""}
+            typed={pick.typed}
+            onType={(typed) => (pick.typed = typed)}
             github={github}
             canSuggest={pick.side === "new"}
             selected={sideText(pick.side, pick.start, pick.end)}
-            onCancel={() => setPick(null)}
+            onCancel={closePick}
             saving={busy === "draft"}
             onDraft={async (text) => {
               const c = { path: file.path, side: pick.side, startLine: pick.start, endLine: pick.end, text };
@@ -196,7 +226,7 @@ function TextDiff({ opened, file, layout, wrap, context, hideWhitespace, rangeVi
                 if (pick.editId) r.update(opened.key, pick.editId, text);
                 else r.add(opened.key, { ...c, excerpt: sideText(pick.side, pick.start, pick.end).join("\n") });
               }
-              setPick(null);
+              closePick();
             }}
             onPostNow={github && !pick.editId ? (text) => usePrReview.getState().postNow({ path: file.path, side: pick.side, startLine: pick.start, endLine: pick.end, text }) : undefined}
           />
@@ -288,6 +318,8 @@ function TextDiff({ opened, file, layout, wrap, context, hideWhitespace, rangeVi
           {outdated.map((t) => <ThreadCard key={t.id} thread={t} />)}
         </div>
       )}
+      {/* The commented line is gone from the refreshed file: keep its box here. */}
+      {pick && !rows.some((r) => (pick.side === "old" ? r.kind !== "add" && r.old === pick.end : r.kind !== "del" && r.new === pick.end)) && cards(pick.side, pick.end)}
       {blocks.map((b) =>
         b.kind === "gap" && !expanded.has(b.id) ? (
           <button

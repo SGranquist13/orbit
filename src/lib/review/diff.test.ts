@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { collapse, inlineChanges, lineDiff, pairs, splitLines, splitRows, stats } from "./diff";
+import { collapse, inlineChanges, lineDiff, pairs, relocate, splitLines, splitRows, stats } from "./diff";
 
 const L = (s: string) => splitLines(s);
 
@@ -80,5 +80,17 @@ describe("inlineChanges", () => {
   });
   test("gives up on unrelated lines", () => {
     expect(inlineChanges("hello world", "return 42;")).toEqual({ a: [], b: [] });
+  });
+});
+
+describe("relocate", () => {
+  test("follows commented lines that moved, to the nearest copy", () => {
+    expect(relocate(L("new\na\nb\nc"), ["b"], 2)).toEqual({ start: 3, changed: false });
+    expect(relocate(L("}\nx\ny\nz\n}"), ["}"], 4)).toEqual({ start: 5, changed: false });
+    expect(relocate(L("a\nb\nc"), ["b", "c"], 2)).toEqual({ start: 2, changed: false });
+  });
+  test("says so when the text is gone", () => {
+    expect(relocate(L("a\nB\nc"), ["b"], 2)).toEqual({ start: 2, changed: true });
+    expect(relocate([], ["b"], 2)).toEqual({ start: 2, changed: true });
   });
 });

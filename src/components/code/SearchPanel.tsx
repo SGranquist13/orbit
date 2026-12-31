@@ -4,7 +4,7 @@ import { useCode } from "../../stores/code";
 import { cn } from "../ui";
 
 const field =
-  "h-7 min-w-0 rounded-[3px] border border-line-strong bg-bg px-2 text-[12px] placeholder:text-mute focus:outline-none focus:border-fg";
+  "h-7 min-w-0 rounded-md border border-line-strong bg-bg px-2 text-[12px] placeholder:text-mute focus:outline-none focus:border-fg";
 const toggles = [
   ["regex", ".*", "Regular expression"],
   ["caseSensitive", "Aa", "Match case"],
@@ -82,7 +82,7 @@ export function SearchPanel() {
             aria-label={label}
             aria-pressed={options[key]}
             className={cn(
-              "h-7 rounded-[3px] border px-2",
+              "h-7 rounded-md border px-2",
               options[key] ? "border-fg bg-hover text-fg" : "border-line text-mute hover:text-fg",
             )}
             onClick={() => setOptions((o) => ({ ...o, [key]: !o[key] }))}
@@ -118,13 +118,13 @@ export function SearchPanel() {
             {matches.map((m, i) => (
               <button
                 key={i}
-                className="flex w-full gap-3 rounded-[3px] px-3 py-0.5 text-left hover:bg-hover"
+                className="flex w-full gap-3 rounded-md px-3 py-0.5 text-left hover:bg-hover"
                 onClick={() => void useCode.getState().openFileAt(rel, m, root!)}
               >
                 <span className="w-10 shrink-0 text-right tabular-nums text-mute">{m.line}</span>
                 <code className="min-w-0 truncate whitespace-pre font-mono text-dim">
                   {m.text.slice(0, m.start)}
-                  <mark className="bg-warn/20 text-fg">{m.text.slice(m.start, m.end)}</mark>
+                  <mark className="bg-fg/20 text-fg">{m.text.slice(m.start, m.end)}</mark>
                   {m.text.slice(m.end)}
                 </code>
               </button>

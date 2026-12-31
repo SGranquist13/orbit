@@ -5,27 +5,38 @@
 //
 //   1. `bun run dev` (Vite on :1420; the debug build loads the UI from it)
 //   2. build once: cmd //c "scripts\\cargo.cmd build"
-//   3. node scripts/e2e.mjs [scratch-dir] [step]
+//   3. node scripts/e2e.mjs [scratch-dir] [step | --group tag[,tag] | --from step | --list | --help]
 //
 // Single step: `node scripts/e2e.mjs trunk-save-points`. <scratch-dir> defaults to <os tmpdir>/orbit-e2e and must be OUTSIDE any git repo (checked: git would
 // resolve plain folders in it to the enclosing repo). A single step runs after the cheap prerequisites
 // (boots-real-backend, add-repo); steps needing workspaces from earlier steps fail fast with
-// "needs the full suite". It gets a fresh `home/` (ORBIT_HOME) and `repo/` (a local git repo, no remote),
+// "needs the full suite". --group includes explicit earlier dependencies; --list prints tags without
+// launching; --from resumes the full suite using the existing scratch state. A fresh run gets a fresh `home/` (ORBIT_HOME) and `repo/` (a local git repo, no remote),
 // so the user's real ~/.orbit state is never touched. Screenshots land in <scratch-dir>/shots.
+//
+// Steps tagged `fake` (--group fake: linear-fake, slack-fake, local-models-fake, remote-ssh-fake, remote-docker-fake,
+// orchestrator-limit-fallback, phone-bridge-fake) run against local fake services from scripts/fakes/ and need no
+// accounts, Docker, Ollama or phone. The runner starts the fakes before the app launches and passes them to the app
+// through ORBIT_TEST_* environment variables (documented in scripts/e2e-batch-d.mjs; inert unless set). Only the
+// phone step may skip: it needs tweetnacl (npm install in ../ide_mobile, or ORBIT_IDE_MOBILE=<checkout>).
 
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import zlib from "node:zlib";
 import path from "node:path";
-import { TURN_ENDS, createHarness, killLeftovers, resolveScratch, sleep, uiHelpers } from "./e2e-harness.mjs";
+import { appSteps } from "./e2e-steps.mjs";
+import { batchA } from "./e2e-batch-a.mjs";
+import { batchB } from "./e2e-batch-b.mjs";
+import { batchC } from "./e2e-batch-c.mjs";
+import { batchD, startFakes } from "./e2e-batch-d.mjs";
+import { selectSteps } from "./e2e-selection.mjs";
+import { E2E_CODEX_MODEL, TURN_ENDS, createHarness, killLeftovers, resolveScratch, sleep, uiHelpers } from "./e2e-harness.mjs";
 
-// `node scripts/e2e.mjs [scratch-dir] [step]`; a lone argument without path characters is a step name.
-const args = process.argv.slice(2);
-const stepOnly = args.length === 1 && !/[\\/:.]/.test(args[0]);
-const scratch = resolveScratch(stepOnly ? undefined : args[0], "orbit-e2e");
-const only = stepOnly ? args[0] : args[1]; // optional: run a single step by name
-const h = createHarness({ scratch, only });
+const selection = selectSteps(appSteps);
+const { only, from } = selection;
+const scratch = resolveScratch(selection.scratchArg, "orbit-e2e");
+const h = createHarness({ scratch, ...selection });
 const ui = uiHelpers(h);
 const { home, launch, quit, cdp, js, waitFor, until, key, chord, type, shot, invoke, step } = h;
 const repo = path.join(scratch, "repo");
@@ -39,7 +50,7 @@ const DOM = `
 const newWorkspace = (opts) => ui.newWorkspace(opts);
 
 async function composerSend(text) {
-  await js(`document.querySelector('textarea[placeholder*="Claude"], textarea[placeholder*="Codex"]').focus()`);
+  await js(`document.querySelector('textarea[data-composer-input]:not([aria-label=Task])').focus()`);
   await type(text);
   await key("Enter");
 }
@@ -49,10 +60,6 @@ const turnEnds = TURN_ENDS;
 // Inbox helpers. Alt+1 opens, and a failed earlier step can leave the view open, so open it idempotently.
 const INBOX_JS = `const inbox = [...document.querySelectorAll('h1')].find((h) => h.innerText === 'Inbox')?.closest('.flex-col');
     const rows = () => [...(inbox?.querySelectorAll('li') ?? [])];`;
-// Alt+4 opens the Teammates view, so only press it when the view isn't already open.
-const ensureTeammates = async () => {
-  if (!(await js(`return !!document.querySelector('[data-teammates]')`))) await key("4", { alt: true });
-};
 const ensureInbox = async () => {
   if (!(await js(`${INBOX_JS} return !!inbox`))) await key("1", { alt: true });
   await waitFor("inbox view", `${INBOX_JS} return !!inbox`, 5000);
@@ -61,26 +68,29 @@ const ensureInbox = async () => {
 // another workspace (e.g. the errored Codex one) can hold focus.
 const focusInboxRow = async (name) => {
   await js(`${INBOX_JS} rows().find((li) => li.innerText.includes(${name}))?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
-  await waitFor("row focused", `${INBOX_JS} return rows().find((li) => li.innerText.includes(${name}))?.querySelectorAll('button').length >= 3`, 5000);
+  await waitFor("row focused", `${INBOX_JS} return rows().find((li) => li.innerText.includes(${name}))?.dataset.focused === 'true'`, 5000);
 };
 
 // ── Scenario ──────────────────────────────────────────────────
 killLeftovers(scratch);
-fs.rmSync(scratch, { recursive: true, force: true });
-fs.mkdirSync(home, { recursive: true });
-fs.mkdirSync(repo, { recursive: true });
-const git = (...a) => new Promise((res, rej) => spawn("git", a, { cwd: repo, stdio: "ignore" }).on("exit", (c) => (c ? rej(new Error(`git ${a.join(" ")}`)) : res())));
-fs.writeFileSync(path.join(repo, "README.md"), "# Demo\n\nScratch repo for Orbit e2e.\n");
-fs.writeFileSync(path.join(repo, "package.json"), JSON.stringify({ name: "repo-lib" }, null, 2) + "\n");
-fs.writeFileSync(path.join(repo, "math.ts"), "export function add(a: number, b: number) {\n  return a + b;\n}\n");
-// A sibling project that consumes `repo`, for the attached-folders step.
+if (from && !fs.existsSync(path.join(home, "state.db"))) throw new Error("--from needs an existing scratch run");
 const consumer = path.join(scratch, "consumer");
-fs.mkdirSync(consumer, { recursive: true });
-fs.writeFileSync(path.join(consumer, "package.json"), JSON.stringify({ name: "consumer", dependencies: { "repo-lib": "file:../repo" } }, null, 2) + "\n");
-fs.writeFileSync(path.join(consumer, "README.md"), "# Consumer\n\nThe unique marker word is ZEBRA-42.\n");
-await git("init", "-q", "-b", "main");
-await git("add", "-A");
-await git("-c", "user.name=e2e", "-c", "user.email=e2e@example.com", "commit", "-qm", "init");
+const git = (...a) => new Promise((res, rej) => spawn("git", a, { cwd: repo, stdio: "ignore" }).on("exit", (c) => (c ? rej(new Error(`git ${a.join(" ")}`)) : res())));
+if (!from) {
+  fs.rmSync(scratch, { recursive: true, force: true });
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(repo, { recursive: true });
+  fs.writeFileSync(path.join(repo, "README.md"), "# Demo\n\nScratch repo for Orbit e2e.\n");
+  fs.writeFileSync(path.join(repo, "package.json"), JSON.stringify({ name: "repo-lib" }, null, 2) + "\n");
+  fs.writeFileSync(path.join(repo, "math.ts"), "export function add(a: number, b: number) {\n  return a + b;\n}\n");
+  // A sibling project that consumes `repo`, for the attached-folders step.
+  fs.mkdirSync(consumer, { recursive: true });
+  fs.writeFileSync(path.join(consumer, "package.json"), JSON.stringify({ name: "consumer", dependencies: { "repo-lib": "file:../repo" } }, null, 2) + "\n");
+  fs.writeFileSync(path.join(consumer, "README.md"), "# Consumer\n\nThe unique marker word is ZEBRA-42.\n");
+  await git("init", "-q", "-b", "main");
+  await git("add", "-A");
+  await git("-c", "user.name=e2e", "-c", "user.email=e2e@example.com", "commit", "-qm", "init");
+}
 
 // Pack installs only accept https:// or git@ URLs; git itself rewrites this fake host to the local pack source (packs steps).
 process.env.GIT_CONFIG_COUNT = "1";
@@ -88,6 +98,7 @@ process.env.GIT_CONFIG_KEY_0 = `url.${path.join(scratch, "packsrc").split("\\").
 process.env.GIT_CONFIG_VALUE_0 = "https://orbit-e2e.test/";
 
 console.log(`Real-app e2e — scratch: ${scratch}`);
+const fakes = await startFakes({ scratch, catalog: appSteps, selected: selection.selected });
 await launch();
 await cdp("Runtime.enable");
 
@@ -107,14 +118,27 @@ await step("boots-real-backend", async () => {
     info = await js(probe);
   }
   if (!info.tauri) throw new Error(`not running inside Tauri (mock?): ${JSON.stringify(info)}`);
+  if ((await invoke("get_settings")).accessPending) {
+    // Welcome comes first; Skip goes to the setup page, where the choice is.
+    await waitFor("welcome", `return !!document.querySelector('[data-testid="first-run"]')`, 10000);
+    await js(`[...document.querySelectorAll('[data-testid="first-run"] button')].find(b => b.textContent === "Skip")?.click()`);
+    await waitFor("scratch access choice", `return !!document.querySelector('[data-access-choice="full"]')`, 10000);
+    await js(`document.querySelector('[data-access-choice="full"]').click()`);
+    await until("scratch access saved", async () => !(await invoke("get_settings")).accessPending, 10000, 200);
+    await js(`location.reload()`);
+  }
+  // The run has its own ORBIT_HOME, so these cheap defaults never touch your real settings.
+  await invoke("update_settings", { patch: { defaultModelCodex: E2E_CODEX_MODEL, orchestratorCodexModel: E2E_CODEX_MODEL, orchestratorReviewCodexModel: E2E_CODEX_MODEL, orchestratorClaudeModel: "haiku", orchestratorReviewClaudeModel: "haiku", simplifyModel: "haiku", reviewModel: "haiku", suggestionModel: "haiku" } });
   const packs = await invoke("list_packs");
   if (!packs.some((p) => p.name === "shipkit" && p.builtin)) throw new Error("shipkit not installed into ORBIT_HOME");
-  if (packs.length !== 1) throw new Error(`expected only shipkit, got ${packs.map((p) => p.name)}`);
+  if (!from && packs.length !== 1) throw new Error(`expected only shipkit, got ${packs.map((p) => p.name)}`);
   await shot("01-empty");
 }, { always: true });
 
 await step("add-repo", async () => {
-  await invoke("add_repo", { path: repo }); // the UI path uses a native folder picker
+  const added = await invoke("add_repo", { path: repo }); // the UI path uses a native folder picker
+  await invoke("set_repo_trusted", { repoId: added.id, trusted: true });
+  h.setMainRepo(repo);
   await js(`location.reload()`);
   await sleep(1500);
   await waitFor("repo in sidebar", `return document.body.innerText.toUpperCase().includes('REPO')`, 10_000);
@@ -128,7 +152,7 @@ await step("code-shell", async () => {
     if (!(await js(`return !!document.querySelector('[data-code-view]')`))) await key("2", { alt: true });
     await waitFor("Code view", `return !!document.querySelector('[data-code-view]')`, 10_000);
     await js(`document.querySelector('[data-code-view] header button[aria-haspopup="menu"]').click()`);
-    const repoName = (await invoke("list_repos"))[0].name;
+    const repoName = (await h.mainRepo()).name;
     await js(`[...document.querySelectorAll('[role="menuitem"]')].find(b => b.innerText.includes(${JSON.stringify(repoName)})).click()`);
     await waitFor("Code explorer", `return !!document.getElementById('file-${filename}')`, 10_000);
     await js(`document.getElementById('file-${filename}').click()`);
@@ -167,7 +191,7 @@ await step("keybindings", async () => {
     await key("2", { alt: true });
     await waitFor("Code view", `return !!document.querySelector('[data-code-view]')`, 10000);
     await js(`document.querySelector('[data-code-view] header button[aria-haspopup="menu"]').click()`);
-    const repoName = (await invoke("list_repos"))[0].name;
+    const repoName = (await h.mainRepo()).name;
     await js(`[...document.querySelectorAll('[role="menuitem"]')].find(b => b.innerText.includes(${JSON.stringify(repoName)})).click()`);
     await waitFor("keybinding fixtures", `return !!document.getElementById('file-${filenames[0]}')`, 10000);
     for (const name of filenames) {
@@ -189,7 +213,7 @@ await step("keybindings", async () => {
     await key("t", { ctrl: true, alt: true });
     await key("Enter");
     await until("binding saved to settings", async () => (await invoke("get_settings")).keybindings["code.toggleTerminal"]?.[0] === "ctrl+alt+t", 5000, 100);
-    await waitFor("binding persisted", `return document.querySelector('[data-command="code.toggleTerminal"]')?.innerText.includes('User')`, 5000);
+    await waitFor("binding persisted", `return document.querySelector('[data-command="code.toggleTerminal"]')?.innerText.includes('Changed')`, 5000);
     await key("2", { alt: true });
     await js(`document.activeElement?.blur()`);
     const before = await js(panelOpen);
@@ -203,7 +227,7 @@ await step("keybindings", async () => {
     await waitFor("shortcuts after rebind", `return !!document.querySelector('[data-command="code.toggleTerminal"]')`, 5000);
     await h.autoConfirm();
     await js(`[...document.querySelectorAll('#settings-shortcuts button')].find(b => b.innerText === 'Reset all').click()`);
-    await waitFor("defaults restored", `return document.querySelector('[data-command="code.toggleTerminal"]')?.innerText.includes('Default')`, 5000);
+    await waitFor("defaults restored", `return document.querySelector('[data-command="code.toggleTerminal"]')?.innerText.includes('Changed') === false`, 5000);
     await key("2", { alt: true });
     await js(`document.activeElement?.blur()`);
     const restored = await js(panelOpen);
@@ -230,7 +254,7 @@ await step("code-panels", async () => {
     if (!(await js(`return !!document.querySelector('[data-code-view]')`))) await key("2", { alt: true });
     await waitFor("Code view", `return !!document.querySelector('[data-code-view]')`, 10_000);
     await js(`document.querySelector('[data-code-view] header button[aria-haspopup="menu"]').click()`);
-    const repoName = (await invoke("list_repos"))[0].name;
+    const repoName = (await h.mainRepo()).name;
     await js(`[...document.querySelectorAll('[role="menuitem"]')].find(b => b.innerText.includes(${JSON.stringify(repoName)})).click()`);
     await waitFor("panel fixture", `return !!document.getElementById('file-${filename}')`, 10_000);
     await js(`document.getElementById('file-${filename}').click()`);
@@ -267,12 +291,12 @@ await step("claude-workspace-turn", async () => {
   });
   await waitFor("workspace selected + user block", `${DOM} return userBlocks().some(t => t.includes('NOTES.md'))`, 30_000);
   // Fast models can finish before we look, so the running indicator is best-effort.
-  await waitFor("running status or finished", `return !!document.querySelector('.dither-sweep') || ${turnEnds.slice(7)} >= 1`, 20_000);
+  await waitFor("running status or finished", `return !!document.querySelector('header[data-running]') || ${turnEnds.slice(7)} >= 1`, 20_000);
   await shot("02-claude-running");
   await waitFor("turn completed", `${turnEnds} >= 1`, 120_000);
   // The Ship panel is hidden by default, so check the workspace's changes directly.
   await waitFor("changes list NOTES.md", `const id = (await window.__TAURI_INTERNALS__.invoke("list_workspaces"))[0].id; return (await window.__TAURI_INTERNALS__.invoke("workspace_changes", { id })).some(f => f.path === 'NOTES.md')`, 15_000);
-  const tools = await js(`return document.body.innerText.match(/\\d+ TOOL CALLS?/i)?.[0] ?? ''`);
+  const tools = await js(`return document.querySelector('[data-tool-group-toggle]')?.innerText`);
   if (!tools) throw new Error("no tool-call group rendered");
   await shot("03-claude-done");
 });
@@ -300,16 +324,16 @@ await step("follow-up-message", async () => {
 
 await step("slash-autocomplete-and-skill", async () => {
   await needClaudeWs("slash-autocomplete-and-skill");
-  await js(`document.querySelector('textarea[placeholder*="Claude"]').focus()`);
+  await js(`document.querySelector('textarea[data-composer-input]:not([aria-label=Task])').focus()`);
   await type("/rebase");
   await waitFor("autocomplete popup", `return [...document.querySelectorAll('ul li button')].some(b => b.innerText.includes('/shipkit:rebase'))`, 5000);
   await shot("04-autocomplete");
   await key("Tab");
-  const val = await js(`return document.querySelector('textarea[placeholder*="Claude"]').value`);
+  const val = await js(`return document.querySelector('textarea[data-composer-input]:not([aria-label=Task])').value`);
   if (val !== "/shipkit:rebase ") throw new Error(`tab completion gave "${val}"`);
   // Clear and run a harmless skill through a pinned chip instead (no remote, so nothing leaves the machine).
   await js(`
-    const t = document.querySelector('textarea[placeholder*="Claude"]');
+    const t = document.querySelector('textarea[data-composer-input]:not([aria-label=Task])');
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, '');
     t.dispatchEvent(new Event('input', { bubbles: true }));`);
   const before = await js(turnEnds);
@@ -323,13 +347,13 @@ await step("interrupt", async () => {
   await needClaudeWs("interrupt");
   const before = await js(turnEnds);
   await composerSend("Count slowly from 1 to 400, one number per line, no tools.");
-  await waitFor("streaming started", `return !!document.querySelector('.streaming-caret') || !!document.querySelector('.dither-march')`, 60_000);
+  await waitFor("streaming started", `return !!document.querySelector('.streaming-caret') || !!document.querySelector('[data-working]')`, 60_000);
   await sleep(1500);
   await js(`document.querySelector('textarea').focus()`);
   await key("Escape");
   await waitFor("turn ended after interrupt", `${turnEnds} > ${before}`, 60_000);
-  await waitFor("status leaves running", `return !document.querySelector('header .dither-sweep')`, 20_000);
-  const end = await js(`return [...document.querySelectorAll('.dither-rule.flex-1')].at(-1).parentElement.innerText`);
+  await waitFor("status leaves running", `return !document.querySelector('header[data-running]')`, 20_000);
+  const end = await js(`return [...document.querySelectorAll('[data-turn-end]')].at(-1).innerText`);
   if (!/interrupted/i.test(end)) throw new Error(`interrupt rendered as: ${end}`);
   const status = (await invoke("list_workspaces")).find((w) => w.agent === "claude").status;
   if (status !== "idle") throw new Error(`status after interrupt is ${status}, expected idle`);
@@ -359,11 +383,12 @@ await step("palette-and-theme", async () => {
 });
 
 await step("packs-dialog", async () => {
-  await js(`[...document.querySelectorAll('button')].find(b => b.title === 'Add or manage skill shortcuts')?.click()`);
-  await waitFor("packs dialog", `return document.body.innerText.includes('Skill packs') && document.body.innerText.includes('shipkit')`, 5000);
+  await js(`document.querySelector('[data-composer-more]').click()`);
+  await waitFor("skills menu", `return !!document.querySelector('[aria-label="Add or manage skill shortcuts"]')`, 5000);
+  await js(`document.querySelector('[aria-label="Add or manage skill shortcuts"]').click()`);
+  await waitFor("skills", `return !!document.querySelector('[aria-label="Search skills"]') && document.body.innerText.includes('shipkit')`, 5000);
   await shot("09-packs");
   await key("Escape");
-  await js(`document.querySelector('.fixed.inset-0')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
 });
 
 await step("inbox", async () => {
@@ -377,10 +402,11 @@ await step("inbox", async () => {
   // Work finishes in the background while the user is in the inbox.
   await invoke("send_message", { id: claudeWs.id, text: "Reply with exactly one word: ready" });
   await waitFor("finished row appears", row(`/Finished/.test(li.innerText)`), 120_000);
+  // The thread opens beside the list, with quick replies over its message box.
+  await js(`${INBOX} rows().find((li) => li.innerText.includes(${name})).querySelector('[data-inbox-open]').click()`);
   await waitFor(
     "AI suggestions load (real Haiku)",
-    `${INBOX} return !inbox.innerText.includes('Thinking of suggestions') &&
-      rows().find((li) => li.innerText.includes(${name}))?.querySelectorAll('button').length >= 6`,
+    `const r = document.querySelector('[data-inbox-replies]'); return !!r && !r.innerText.includes('Thinking of replies') && r.querySelectorAll('button').length >= 3`,
     60_000,
   );
   await shot("11-inbox");
@@ -510,7 +536,7 @@ await step("trunk-save-points", async () => {
     g("-c", "user.name=e2e", "-c", "user.email=e2e@example.com", "commit", "-qm", "wip: simulated turn");
   };
   wip();
-  const repoRow = (await invoke("list_repos"))[0];
+  const repoRow = (await h.mainRepo());
   await invoke("set_check_command", { repoId: repoRow.id, cmd: "exit 1" });
   const blocked = await invoke("prepare_ship", { workspaceId: ws.id, skipChecks: false });
   if (blocked.ok || blocked.checks?.ok !== false) throw new Error(`failing check did not block: ${JSON.stringify(blocked)}`);
@@ -525,7 +551,7 @@ await step("trunk-save-points", async () => {
 });
 
 await step("routines", async () => {
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   const input = {
     repoId, name: "", schedule: { kind: "daily", time: "03:00" }, action: { kind: "prompt", text: "Reply with exactly one word: ping" },
     agent: "claude", model: "haiku", mode: "fresh", enabled: true,
@@ -641,7 +667,7 @@ await step("simplify", async () => {
   commit("feat: shipping cost");
   const featureHead = g("rev-parse", "HEAD");
 
-  const repoRow = (await invoke("list_repos"))[0];
+  const repoRow = (await h.mainRepo());
   await invoke("set_check_command", { repoId: repoRow.id, cmd: "node shipping.test.js" });
   await invoke("update_settings", { patch: { simplifyModel: "haiku", simplifyMaxCandidates: 3 } });
 
@@ -655,6 +681,7 @@ await step("simplify", async () => {
   if (st.candidates.length < 1) throw new Error("find returned no candidates for an obviously over-nested function");
   if (st.candidates.some((c) => /\.test\./.test(c.file))) throw new Error("a candidate targets a test file");
   await ui.openShip(); // make sure the right-hand area is in a known state, then open the Simplify panel
+  await js(`document.querySelector('[aria-label="Workspace actions"]').click()`);
   await js(`[...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Simplify').click()`);
   await waitFor("candidates listed in the panel", `return document.body.innerText.includes(${JSON.stringify(st.candidates[0].title.slice(0, 20))})`, 10_000);
   await shot("15-simplify-ready");
@@ -692,7 +719,7 @@ await step("simplify", async () => {
 // ── Settings, data and sessions ───────────────────────────────
 /** Creates a workspace through the backend without a prompt (no agent turn), for steps that only need a worktree. */
 const mkWs = async (name, extra = {}) =>
-  invoke("create_workspace", { repoId: (await invoke("list_repos"))[0].id, name, agent: "claude", model: "haiku", prompt: null, issueNumber: null, profile: null, ...extra });
+  invoke("create_workspace", { repoId: (await h.mainRepo()).id, name, agent: "claude", model: "haiku", prompt: null, issueNumber: null, profile: null, ...extra });
 const gitIn = (cwd, ...a) => execFileSync("git", a, { cwd, encoding: "utf8" }).trim();
 const gitCommit = (cwd, msg) => gitIn(cwd, "-c", "user.name=e2e", "-c", "user.email=e2e@example.com", "commit", "-qm", msg);
 const wsStatus = async (id) => (await invoke("list_workspaces")).find((w) => w.id === id)?.status;
@@ -738,11 +765,14 @@ await step("agent-model-lists", async () => {
       const options = [...(document.querySelector('select[aria-label="Default codex model"]')?.options ?? [])];
       return options.some(o => o.value === 'orbit-e2e-custom-model') &&
         ${JSON.stringify(codex)}.every(m => options.some(o => o.value === m.id && o.text === m.label));`, 15_000);
+    await js(`document.querySelectorAll('#settings-agents details').forEach(d => d.open = true)`);
     await waitFor("refresh models action ready", `return [...document.querySelectorAll('#settings-agents button')].some(b => b.innerText === 'Refresh models' && !b.disabled)`, 15_000);
-    await js(`document.querySelector('#settings-agents').scrollIntoView(); [...document.querySelectorAll('#settings-agents button')].find(b => b.innerText === 'Refresh models').click()`);
+    await js(`document.querySelector('[data-settings-nav="agents"]').click(); document.querySelectorAll('#settings-agents details').forEach(d => d.open = true); [...document.querySelectorAll('#settings-agents button')].find(b => b.innerText === 'Refresh models').click()`);
     await waitFor("model refresh finished", `return [...document.querySelectorAll('#settings-agents button')].some(b => b.innerText === 'Refresh models' && !b.disabled)`, 15_000);
     await closeSettingsView();
     await key("p", { ctrl: true, shift: true });
+    await waitFor("palette", `return !!document.querySelector('[cmdk-input]')`, 5000);
+    await type("Refresh model lists");
     await waitFor("refresh palette action", `return [...document.querySelectorAll('[cmdk-item]')].some(el => el.innerText.includes('Refresh model lists'))`, 5000);
     await js(`[...document.querySelectorAll('[cmdk-item]')].find(el => el.innerText.includes('Refresh model lists')).click()`);
     await waitFor("palette closed", `return !document.querySelector('[cmdk-root]')`, 5000);
@@ -773,14 +803,15 @@ await step("roles-opt-in", async () => {
     await js(`document.activeElement?.blur()`);
     await key("n", { ctrl: true });
     await waitFor("new workspace dialog", NEW_WS, 5000);
+    await js(`document.querySelector('[data-testid=workspace-options][aria-expanded=false]')?.click()`);
   };
   const closeNew = async () => {
     await key("Escape");
-    await waitFor("new workspace dialog closed", `return !document.querySelector('textarea[placeholder^="Describe the task"]')`, 5000);
+    await waitFor("new workspace dialog closed", `return !document.querySelector('[data-testid=new-workspace][data-explicit=true]')`, 5000);
   };
   await openNew();
-  if (!(await js(`return !!document.querySelector('[data-testid=profile-change]') && !document.querySelector('button[data-profile]')`))) {
-    throw new Error("New workspace does not start with no role behind + Add role");
+  if (!(await js(`return document.querySelector('[data-testid=role-select]')?.value === ''`))) {
+    throw new Error("New workspace does not start with no role");
   }
   await closeNew();
 
@@ -796,7 +827,7 @@ await step("roles-opt-in", async () => {
     await until("default role saved", async () => (await invoke("get_settings")).defaultProfile === "shipkit:planner", 5000, 250);
     await closeSettingsView();
     await openNew();
-    await waitFor("Planner pre-selected", `return !document.querySelector('[data-testid=profile-change]') && document.body.innerText.includes(${JSON.stringify(planner.description)})`, 5000);
+    await waitFor("Planner pre-selected", `return document.querySelector('[data-testid=role-select]')?.value === 'shipkit:planner' && document.body.innerText.includes(${JSON.stringify(planner.description)})`, 5000);
     await closeNew();
   } finally {
     await invoke("update_settings", { patch: { defaultProfile: before.defaultProfile } });
@@ -805,14 +836,14 @@ await step("roles-opt-in", async () => {
     await waitFor("sidebar after reload", `return !!document.querySelector('aside')`, 15_000);
   }
 
-  // The profiles step left its workspace on Builder; "No role" in the footer clears it.
+  // The profiles step left its workspace on Builder; "No role" in the role chip's menu clears it, and the chip goes away.
   const planWs = (await invoke("list_workspaces")).find((w) => w.name.includes("PLAN_TEST.md"));
   if (!planWs) throw new Error("needs the full suite (the profiles step's workspace)");
   await selectWsInSidebar(planWs.name);
   await js(`document.querySelector('button[data-profile-trigger]').click()`);
   await waitFor("No role option", `return !!document.querySelector('button[data-profile=""]')`, 5000);
   await js(`document.querySelector('button[data-profile=""]').click()`);
-  await waitFor("footer shows No role", `return [...document.querySelectorAll('button[data-profile-trigger]')].some(b => b.innerText.includes('No role'))`, 5000);
+  await waitFor("role chip gone", `return !document.querySelector('button[data-profile-trigger]')`, 5000);
   const cleared = (await invoke("list_workspaces")).find((w) => w.id === planWs.id);
   if (cleared.profile) throw new Error(`profile not cleared: ${cleared.profile}`);
 });
@@ -831,7 +862,7 @@ await step("agent-plan", async () => {
 
 await step("best-of-n", async () => {
   // One prompt, two Claude attempts side by side; both finish, summaries land, picking A archives B.
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   await h.autoConfirm(true);
   const started = await invoke("start_attempts", {
     repoId,
@@ -880,7 +911,10 @@ await step("context-meter-and-compact", async () => {
   await selectWsInSidebar("memory test");
   await composerSend("Remember the secret word PINEAPPLE-7. Do not use tools. Reply with just: noted");
   await waitFor("first turn completed", `${turnEnds} >= 1`, 120_000);
+  // The meter lives in the composer's options; the quiet line only shows it when the context is nearly full.
+  const options = () => js(`document.querySelector('[data-chat-options][aria-expanded=false]')?.click()`);
   const meter = `return document.querySelector('[data-context-meter]')?.innerText ?? ''`;
+  await options();
   await waitFor("context meter shown", meter, 15_000);
   const pct = async () => Number((await js(meter)).match(/(\d+)%/)?.[1] ?? -1);
   const used = async () => (await invoke("workspace_usage", { id: ws.id })).contextTokens;
@@ -889,6 +923,7 @@ await step("context-meter-and-compact", async () => {
   await shot("17-context-meter");
 
   // Compact: the popover button sends /compact; the turn ends and the context shrinks or at least gets re-measured.
+  await options();
   await js(`document.querySelector('[data-context-meter]').click()`);
   await waitFor("context popover", `return !!document.querySelector('[data-context-popover]')`, 5000);
   const endsBefore = await js(turnEnds);
@@ -900,7 +935,11 @@ await step("context-meter-and-compact", async () => {
   console.log(`      context tokens: ${before} -> ${after}`);
   if (after === before) throw new Error(`compact did not change the context size (${before})`);
 
+  const sessionSettings = await invoke("get_settings");
+  // Explicit opt-out preserves the original clear-context path.
+  await invoke("update_settings", { patch: { handoffBrief: false } });
   // New session: divider, and the agent no longer knows the word.
+  await options();
   await js(`document.querySelector('[data-context-meter]')?.click()`);
   await waitFor("context popover", `return !!document.querySelector('[data-context-popover]')`, 5000);
   await js(`document.querySelector('[data-new-session]').click()`);
@@ -910,6 +949,28 @@ await step("context-meter-and-compact", async () => {
   await waitFor("post-reset turn ended", `${turnEnds} > ${ends}`, 120_000);
   const msg = await js(`return [...document.querySelectorAll('.prose-chat')].at(-1)?.innerText ?? ''`);
   if (/pineapple/i.test(msg)) throw new Error(`the agent still remembers the word after New session: ${msg.slice(0, 120)}`);
+  await invoke("update_settings", { patch: { handoffBrief: sessionSettings.handoffBrief } });
+});
+
+await step("session-handoff-brief", async () => {
+  const ws = await mkWs("handoff task");
+  await selectWsInSidebar("handoff task");
+  const before = await invoke("get_settings");
+  try {
+    await invoke("update_settings", { patch: { handoffBrief: true, modelHandoffBrief: "default", suggestionModel: "haiku" } });
+    const ends = await js(turnEnds);
+    await composerSend("The goal is to remember the task code CEDAR-47. Reply with only the code. Do not use tools.");
+    await waitFor("handoff source turn", `${turnEnds} > ${ends}`, 120_000);
+    await invoke("new_session_with_brief", { id: ws.id });
+    await waitFor("collapsed hand-off brief", `return [...document.querySelectorAll('details > summary')].some(e => e.innerText.includes('Hand-off brief') && !e.parentElement.open)`, 15_000);
+    const next = await js(turnEnds);
+    await composerSend("What is the task code from the hand-off? Reply with only the code. Do not use tools.");
+    await waitFor("handoff continuation", `${turnEnds} > ${next}`, 120_000);
+    const text = await js(`return [...document.querySelectorAll('.prose-chat')].at(-1)?.innerText ?? ''`);
+    if (!text.includes("CEDAR-47")) throw new Error(`hand-off lost original task: ${text}`);
+  } finally {
+    await invoke("update_settings", { patch: { handoffBrief: before.handoffBrief, modelHandoffBrief: before.modelHandoffBrief, suggestionModel: before.suggestionModel } });
+  }
 });
 
 await step("archive-and-restore", async () => {
@@ -917,23 +978,27 @@ await step("archive-and-restore", async () => {
   await waitFor("sidebar row", `${DOM} return !!sidebarRow("archive me")`, 10_000);
   await selectWsInSidebar("archive me");
   await h.autoConfirm(true);
-  // UI path: palette > Archive workspace (confirm is auto-accepted).
+  // UI path: palette > Archive chat (confirm is auto-accepted).
   await key("p", { ctrl: true, shift: true });
   await waitFor("palette", `return !!document.querySelector('[cmdk-input]')`, 5000);
-  await type("Archive workspace");
-  await waitFor("archive item", `return [...document.querySelectorAll('[cmdk-item]')].some(i => i.innerText.includes('Archive workspace'))`, 5000);
+  await type("Archive chat");
+  await waitFor("archive item", `return [...document.querySelectorAll('[cmdk-item]')].some(i => i.innerText.includes('Archive chat'))`, 5000);
   await key("Enter");
   await until("workspace archived", async () => !(await invoke("list_workspaces")).some((w) => w.id === ws.id), 15_000, 500);
   await waitFor("gone from sidebar", `${DOM} return !sidebarRow("archive me")`, 5000);
   if (fs.existsSync(ws.path)) throw new Error("worktree still on disk after archive");
   if (!gitIn(repo, "branch", "--list", ws.branch)) throw new Error("branch was not kept");
 
+  // Both the Library and Settings list the same archive.
+  await ensureInbox();
+  await js(`document.querySelector('header [aria-label="Library"]').click()`);
+  await waitFor("archived in Library", `return !!document.querySelector('[data-library-id="${ws.id}"]')`, 10_000);
   // Settings > Data lists it and Restore brings it back with a worktree.
   await openSettingsView();
+  await js(`document.querySelector('[data-settings-nav="data"]').click()`);
   await waitFor("listed under Archived workspaces", `return document.body.innerText.includes('archive me') && /archived workspaces/i.test(document.body.innerText)`, 10_000);
-  await js(`document.querySelector('[data-section="data"]')?.scrollIntoView()`);
   await shot("18-archived-list");
-  await js(`const row = [...document.querySelectorAll('div')].filter((d) => d.className.includes('border-b') && d.innerText.includes('archive me') && d.querySelector('button')).at(-1); [...row.querySelectorAll('button')].find((b) => /Restore/.test(b.innerText)).click()`);
+  await js(`const row = [...document.querySelectorAll('[data-archived-row]')].find((d) => d.innerText.includes('archive me')); [...row.querySelectorAll('button')].find((b) => /Restore/.test(b.innerText)).click()`);
   await until("restored", async () => (await invoke("list_workspaces")).some((w) => w.id === ws.id), 20_000, 500);
   if (!fs.existsSync(ws.path)) throw new Error("worktree not recreated on restore");
   if (gitIn(ws.path, "rev-parse", "--abbrev-ref", "HEAD") !== ws.branch) throw new Error("restored worktree is on the wrong branch");
@@ -969,6 +1034,7 @@ await step("cleanup-merged-dry-run", async () => {
   // UI path: Settings > Data > Scan lists it, Clean up (auto-confirmed) archives and removes the worktree.
   await h.autoConfirm(true);
   await openSettingsView();
+  await js(`document.querySelector('[data-settings-nav="data"]').click()`);
   await js(`[...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Scan').click()`);
   await waitFor("scan result lists the workspace", `return document.body.innerText.includes('merged work') && [...document.querySelectorAll('button')].some((b) => /^Clean up \\d/.test(b.innerText.trim()))`, 20_000);
   await shot("19-cleanup-scan");
@@ -986,8 +1052,8 @@ await step("environment-diagnostics", async () => {
   if (!info.claude.ok || !info.claude.path || !info.claude.version) throw new Error(`claude not verified: ${JSON.stringify(info.claude)}`);
   if (!info.codex.path || !info.codex.version) throw new Error(`codex not verified: ${JSON.stringify(info.codex)}`);
   await openSettingsView();
-  await js(`document.querySelector('[data-section="agents"]')?.scrollIntoView()`);
-  const rows = `const rows = [...document.querySelectorAll('div.border-b')].filter((d) => /^(Claude Code|Codex)\\n/.test(d.innerText.trim()));`;
+  await js(`document.querySelector('[data-settings-nav="agents"]').click()`);
+  const rows = `const rows = [...document.querySelectorAll('[data-tool-row]')].filter((d) => /^(Claude Code|Codex)\\n/.test(d.innerText.trim()));`;
   await waitFor("diagnostic rows with paths", `${rows} return rows.length === 2 && rows.every((r) => /\\.(exe|cmd)|[\\\\/]/.test(r.innerText))`, 30_000).catch(async (e) => {
     throw new Error(`${e.message}; rows: ${await js(`${rows} return JSON.stringify(rows.map((r) => r.innerText))`)}`);
   });
@@ -1007,7 +1073,7 @@ await step("usage-report", async () => {
   }
   if (!report.totals.turns || !(report.totals.outputTokens > 0)) throw new Error(`usage report is empty: ${JSON.stringify(report.totals)}`);
   await openSettingsView();
-  await js(`document.querySelector('[data-section="usage"]')?.scrollIntoView()`);
+  await js(`document.querySelector('[data-settings-nav="usage"]').click()`);
   await waitFor("usage section", `return !!document.querySelector('[data-usage-section]')`, 10_000);
   await js(`[...document.querySelectorAll('[data-usage-section] [role=tab]')].find((t) => t.innerText.trim() === 'All').click()`);
   const stat = (label) => js(`return document.querySelector('[data-usage-section]').innerText.match(new RegExp(${JSON.stringify(label)} + '\\\\s+(\\\\S+)', 'i'))?.[1] ?? ''`);
@@ -1027,7 +1093,7 @@ await step("plan-limits", async () => {
     return limits.some((l) => l.agent === "claude" && l.windows.length > 0);
   }, 20_000, 1000);
   await openSettingsView();
-  await js(`document.querySelector('[data-section="usage"]')?.scrollIntoView()`);
+  await js(`document.querySelector('[data-settings-nav="usage"]').click()`);
   await waitFor("plan limits block", `return !!document.querySelector('[data-plan-limits]')`, 10_000);
   await waitFor("a limit window row", `return document.querySelectorAll('[data-plan-limits] [data-limit-window]').length > 0`, 10_000);
   await shot("21b-plan-limits");
@@ -1036,8 +1102,9 @@ await step("plan-limits", async () => {
 
 await step("ui-shortcuts", async () => {
   while ((await invoke("list_workspaces")).length < 2) await mkWs(`shortcut ws ${Date.now() % 1000}`);
-  await waitFor("sidebar rows", `return document.querySelectorAll('aside li button').length >= 2`, 10_000);
-  const rowNames = await js(`return [...document.querySelectorAll('aside li button')].map((b) => b.innerText)`);
+  const visibleRows = "[...document.querySelectorAll('aside [data-shortcut-id],aside [data-workspace]')].filter(b => b.getClientRects().length)";
+  await waitFor("sidebar rows", `return ${visibleRows}.length >= 2`, 10_000);
+  const rowNames = await js(`return ${visibleRows}.map(b => b.innerText)`);
   const sw = `(() => { const a = [...document.querySelectorAll('aside')].find((a) => a.getBoundingClientRect().left < 5); return a ? Math.round(a.getBoundingClientRect().width) : 0; })()`;
   const sidebarW = `return ${sw}`;
   const h1 = `return document.querySelector('header h1')?.innerText ?? ''`;
@@ -1045,18 +1112,18 @@ await step("ui-shortcuts", async () => {
   if (await js(`return [...document.querySelectorAll('h1')].some((h) => h.innerText === 'Inbox')`)) await ui.workspaceView();
 
   // Ctrl+1 selects the first workspace in sidebar order (go to the last one first).
-  await js(`[...document.querySelectorAll('aside li button')].at(-1).click()`);
+  await js(`${visibleRows}.at(-1).click()`);
   await sleep(300);
   const lastName = await js(h1);
   await key("1", { ctrl: true });
   await waitFor("first workspace selected", `return ${JSON.stringify(rowNames[0])}.includes(document.querySelector('header h1')?.innerText ?? '@@')`, 5000);
   if (rowNames.length > 1 && rowNames[0].includes(lastName)) throw new Error("test needs two distinct workspaces");
 
-  // Palette offers Archive workspace while one is selected.
+  // Palette offers Archive chat while one is selected.
   await key("p", { ctrl: true, shift: true });
   await waitFor("palette", `return !!document.querySelector('[cmdk-input]')`, 5000);
-  await type("Archive workspace");
-  await waitFor("Archive workspace item", `return [...document.querySelectorAll('[cmdk-item]')].some(i => i.innerText.includes('Archive workspace'))`, 5000);
+  await type("Archive chat");
+  await waitFor("Archive chat item", `return [...document.querySelectorAll('[cmdk-item]')].some(i => i.innerText.includes('Archive chat'))`, 5000);
   await key("Escape");
   await waitFor("palette closed", `return !document.querySelector('[cmdk-input]')`, 5000);
 
@@ -1105,7 +1172,7 @@ await step("claude-midturn-queue", async () => {
 
 await step("codex-steer", async () => {
   const ws = await newWorkspace({ agent: "codex", prompt: "Count from 1 to 40, one number per line. Do not run any commands." });
-  await waitFor("codex turn running", `return !!document.querySelector('.streaming-caret') || !!document.querySelector('.dither-march') || !!document.querySelector('header .dither-sweep')`, 60_000);
+  await waitFor("codex turn running", `return !!document.querySelector('.streaming-caret') || !!document.querySelector('[data-working]') || !!document.querySelector('header[data-running]')`, 60_000);
   await composerSend("Also end your reply with the word: steered");
   if ((await wsStatus(ws.id)) !== "running") throw new Error("the turn ended before the steer was sent; not a mid-turn test");
   await waitFor("steer message shown", `${DOM} return userBlocks().some(t => t.includes('end your reply with the word: steered'))`, 15_000);
@@ -1115,7 +1182,7 @@ await step("codex-steer", async () => {
   console.log(`      (codex reply ends: ${JSON.stringify(msg.trim().slice(-40))})`);
 });
 
-// ── Batch 2: packs, skills, attachments, routines, trunk gates, undo, teammates, Chief ──────
+// ── Batch 2: packs, skills, attachments, routines, trunk gates, undo ──────
 const PACK_URL = "https://orbit-e2e.test/e2e-pack"; // rewritten to the local source repo by GIT_CONFIG (see the top of this file)
 const packSrc = path.join(scratch, "packsrc", "e2e-pack");
 const makePackSource = () => {
@@ -1156,15 +1223,19 @@ const openPacksDialog = async () => {
   await waitFor("palette", `return !!document.querySelector('[cmdk-input]')`, 5000);
   await type("Manage skill packs");
   await key("Enter");
-  await waitFor("packs dialog", `return document.body.innerText.includes('Skill packs')`, 5000);
+  await waitFor("installed packs", `return !!document.querySelector('[aria-label="Pack repository"]')`, 5000);
 };
 const closePacksDialog = async () => {
-  await js(`document.querySelector('.fixed.inset-0')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
-  await waitFor("packs dialog closed", `return !document.body.innerText.includes('Install a pack from git')`, 5000);
+  await js(`document.querySelector('[aria-label="Close Plugins"]').click()`);
+  await waitFor("plugins closed", `return !document.querySelector('[data-testid="plugins"]')`, 5000);
 };
-const packRow = `[...document.querySelectorAll('section div.rounded-\\\\[4px\\\\]')].find((d) => d.innerText.includes('e2e-pack') && d.querySelector('[role=switch]'))`;
+const packTab = async name => {
+  await js(`[...document.querySelectorAll('[data-testid="plugins"] header button')].find(b => b.innerText.trim() === ${JSON.stringify(name)}).click()`);
+  await waitFor("plugin tab", `return [...document.querySelectorAll('[data-testid="plugins"] header [aria-pressed=true]')].some(b => b.innerText.trim() === ${JSON.stringify(name)})`, 5000);
+};
+const packRow = `document.querySelector('[data-pack="e2e-pack"]')`;
 const setComposer = async (text) => {
-  await js(`const t = document.querySelector('textarea[placeholder*="Claude"], textarea[placeholder*="Codex"]'); t.focus(); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ${JSON.stringify(text)}); t.dispatchEvent(new Event('input', { bubbles: true }))`);
+  await js(`const t = document.querySelector('textarea[data-composer-input]:not([aria-label=Task])'); t.focus(); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ${JSON.stringify(text)}); t.dispatchEvent(new Event('input', { bubbles: true }))`);
 };
 const autocompleteHas = (id) => js(`return [...document.querySelectorAll('ul li button')].some((b) => b.innerText.includes(${JSON.stringify("/" + id)}))`);
 const paletteRun = async (text, itemText) => {
@@ -1174,10 +1245,6 @@ const paletteRun = async (text, itemText) => {
   await waitFor("palette item", `return [...document.querySelectorAll('[cmdk-item]')].some((i) => i.innerText.includes(${JSON.stringify(itemText)}))`, 5000);
   await key("Enter");
 };
-const throwaway = (name) =>
-  invoke("save_teammate", {
-    input: { name, avatar: "", description: "Throwaway teammate that replies with the one word it is told to. Never edits files.", agent: "claude", model: "haiku", profile: null, repos: [], instructions: "Answer in one word. Never edit files." },
-  });
 const RUN_DONE = (r) => r && r.status !== "running";
 const lastRun = async (routineId) => (await invoke("routine_runs", { routineId, limit: 1 }))[0];
 
@@ -1195,7 +1262,9 @@ await step("packs-install-lifecycle", async () => {
     await js(`document.querySelector('input[placeholder^="https://github.com"]').focus()`);
     await type(PACK_URL);
     await js(`[...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Add').click()`);
-    await waitFor("pack listed with its command", `return !!(${packRow}) && /\\/e2epack:/.test((${packRow}).innerText) && document.body.innerText.includes('/e2epack:hello')`, 30_000);
+    await waitFor("pack listed with its command", `return !!(${packRow}) && /\\/e2epack:/.test((${packRow}).innerText) `, 30_000);
+    await packTab("Skills");
+    await waitFor("pack command listed", `return document.body.innerText.includes('/e2epack:hello')`, 5000);
     if (!(await hasSkill("e2epack:hello"))) throw new Error("skill not listed by list_skills");
     const pack = (await invoke("list_packs")).find((p) => p.name === "e2e-pack");
     if (!pack || pack.plugin !== "e2epack" || pack.commandCount !== 1 || !pack.enabled) throw new Error(`bad pack: ${JSON.stringify(pack)}`);
@@ -1230,12 +1299,14 @@ await step("packs-install-lifecycle", async () => {
     gitIn(packSrc, "add", "-A");
     gitCommit(packSrc, "add bye");
     await openPacksDialog();
-    await js(`(${packRow}).querySelector('button[title^="Update"]').click()`);
+    await js(`(${packRow}).querySelector('button[aria-label^="Update"]').click()`);
     await until("update pulled the new command", async () => hasSkill("e2epack:bye"), 20_000, 500);
-    await waitFor("new command in the dialog", `return document.body.innerText.includes('/e2epack:bye')`, 5000);
+    await packTab("Skills");
+    await waitFor("new command in Plugins", `return document.body.innerText.includes('/e2epack:bye')`, 5000);
 
     // Remove deletes the folder and the skills.
-    await js(`(${packRow}).querySelector('button[title="Remove pack"]').click()`);
+    await packTab("Installed packs");
+    await js(`(${packRow}).querySelector('button[aria-label="Remove pack"]').click()`);
     await until("pack removed", async () => !(await invoke("list_packs")).some((p) => p.name === "e2e-pack"), 10_000, 300);
     if (fs.existsSync(path.join(h.home, "packs", "e2e-pack"))) throw new Error("pack folder still on disk");
     if (await hasSkill("e2epack:hello")) throw new Error("removed pack still lists its skill");
@@ -1249,7 +1320,7 @@ await step("packs-install-lifecycle", async () => {
 await step("workspace-pack-toggles", async () => {
   await withPack(async () => {
     const ws = await mkWs("pack switch claude");
-    const other = await mkWs("pack switch codex", { agent: "codex", model: null });
+    const other = await mkWs("pack switch codex", { agent: "codex", model: E2E_CODEX_MODEL });
     const pins = await invoke("get_pins");
     try {
       await invoke("set_pins", { pins: [...pins, "e2epack:hello"] });
@@ -1341,7 +1412,7 @@ await step("pins-and-palette-skill", async () => {
 
 await step("codex-inlined-skill", async () => {
   await withPack(async () => {
-    const ws = await mkWs("codex skill ws", { agent: "codex", model: null });
+    const ws = await mkWs("codex skill ws", { agent: "codex", model: E2E_CODEX_MODEL });
     await waitFor("sidebar row", `${DOM} return !!sidebarRow("codex skill ws")`, 10_000);
     await selectWsInSidebar("codex skill ws");
     await paletteRun("/e2epack:hello", "/e2epack:hello");
@@ -1355,7 +1426,7 @@ await step("codex-inlined-skill", async () => {
 });
 
 await step("always-attach", async () => {
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   const norm = (p) => p.split("\\").join("/").replace(/^\/\/\?\//, "").toLowerCase();
   await invoke("set_related_default", { repoId, path: consumer, enabled: true });
   try {
@@ -1375,7 +1446,7 @@ await step("always-attach", async () => {
 
 await step("routine-scheduler-tick", async () => {
   // A one-off ~30-90 s out; the 30 s tick picks it up and runs it without any "Run now".
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   const t = new Date(Math.ceil((Date.now() + 30_000) / 60_000) * 60_000);
   const p2 = (n) => String(n).padStart(2, "0");
   const at = `${t.getFullYear()}-${p2(t.getMonth() + 1)}-${p2(t.getDate())}T${p2(t.getHours())}:${p2(t.getMinutes())}`;
@@ -1398,7 +1469,7 @@ await step("routine-scheduler-tick", async () => {
 });
 
 await step("routine-standing-workspace", async () => {
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   const routine = await invoke("save_routine", {
     input: { repoId, name: "e2e standing", schedule: { kind: "daily", time: "03:00" }, action: { kind: "prompt", text: "Reply with exactly one word: stand" }, agent: "claude", model: "haiku", mode: "standing", enabled: true },
   });
@@ -1423,39 +1494,9 @@ await step("routine-standing-workspace", async () => {
   }
 });
 
-await step("routine-owned-by-teammate", async () => {
-  const repoId = (await invoke("list_repos"))[0].id;
-  const t = await throwaway("E2E Owner");
-  const routine = await invoke("save_routine", {
-    input: {
-      repoId, name: "e2e owned", schedule: { kind: "daily", time: "03:00" }, agent: "claude", model: "haiku", mode: "fresh", enabled: true, teammate: t.slug,
-      action: { kind: "prompt", text: "Reply with exactly the word: ready. That is the whole task and it is complete once you reply; nothing is needed from anyone. Do not edit files." },
-    },
-  });
-  try {
-    await invoke("run_routine_now", { id: routine.id });
-    const report = await until("owner's report", async () => (await invoke("teammate_thread", { slug: t.slug, limit: 50 })).find((m) => m.kind === "task_report" || m.kind === "error") ?? null, 180_000, 2000);
-    if (report.kind !== "task_report") throw new Error(`owned run failed: ${report.text}`);
-    const [task] = await invoke("teammate_tasks", { slug: t.slug });
-    if (task.originKind !== "routine" || task.originRef !== "e2e owned") throw new Error(`task is not marked as scheduled: ${JSON.stringify(task)}`);
-    const run = await lastRun(routine.id);
-    if (run.workspaceId !== task.workspaceId) throw new Error("the routine run and the teammate task use different workspaces");
-    await ensureTeammates();
-    await waitFor("teammates view", `return !!document.querySelector('[data-teammates] [data-teammate="${t.slug}"]')`, 5000);
-    await js(`document.querySelector('[data-teammates] [data-teammate="${t.slug}"]').click()`);
-    await waitFor("Scheduled label in the thread", `const th = document.querySelector('[data-teammate-thread="${t.slug}"]'); return !!th && /Scheduled/.test(th.innerText) && /ready/i.test(th.innerText)`, 10_000);
-    await shot("24-owned-routine");
-  } finally {
-    await invoke("delete_routine", { id: routine.id });
-    await invoke("delete_teammate", { slug: t.slug });
-    await js(`location.reload()`);
-    await sleep(1500);
-  }
-});
-
 await step("trunk-warn-and-ship-anyway", async () => {
   // Warn mode: a failing check does not stop Ship, but flags the workspace and the inbox offers Ship anyway.
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   // One real (cheap) turn: the inbox only lists workspaces that have had activity.
   const ws = await newWorkspace({ agent: "claude", model: "haiku", prompt: "Reply with the single word warn. Do not use tools. Do not edit files." });
   await waitFor("turn completed", `${turnEnds} >= 1`, 120_000);
@@ -1482,8 +1523,137 @@ await step("trunk-warn-and-ship-anyway", async () => {
   }
 });
 
+await step("turn-checks", async () => {
+  const repoId = (await h.mainRepo()).id;
+  const previous = await invoke("get_check_command", { repoId });
+  try {
+    await invoke("set_check_command", { repoId, cmd: `node -e "process.exit(require('fs').existsSync('BROKEN')?1:0)"` });
+    await withSettings({ turnChecks: "fix", turnCheckRetries: 1, installBeforeChecks: false }, async () => {
+      const ws = await newWorkspace({ agent: "claude", model: "haiku", prompt: "Create a file named BROKEN containing the word hello. Do not commit. If Orbit reports a check failure afterward, delete BROKEN to fix it." });
+      await waitFor("failed checks block", `return !!document.querySelector('[data-checks="failed"]')`, 120_000);
+      await waitFor("Orbit fix message", `return [...document.querySelectorAll('[data-user-message]')].some(e => e.innerText.includes('Sent by Orbit') && e.innerText.includes('attempt 1 of 1'))`, 30_000);
+      await waitFor("passed checks block", `return !!document.querySelector('[data-checks="passed"]')`, 120_000);
+      if (fs.existsSync(path.join(ws.path, "BROKEN"))) throw new Error("agent did not delete BROKEN");
+      const events = (await invoke("load_events", { id: ws.id })).map(e => e.event);
+      const failed = events.findIndex(e => e.type === "checks" && e.status === "failed");
+      const fix = events.findIndex(e => e.type === "userMessage" && e.skill === "orbit:checks");
+      const passed = events.findIndex(e => e.type === "checks" && e.status === "passed");
+      if (!(failed >= 0 && fix > failed && passed > fix)) throw new Error("check feedback events missing or out of order");
+    });
+  } finally {
+    await invoke("set_check_command", { repoId, cmd: previous.override });
+  }
+});
+
+// Written for Wave 3; opt in with node scripts/e2e.mjs orchestrator.
+await step("orchestrator", async () => {
+  const dir = path.join(scratch, "orchestrator-repo");
+  fs.mkdirSync(dir, { recursive: true });
+  const runGit = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+  runGit("init", "-q", "-b", "main");
+  runGit("config", "user.name", "Orbit E2E"); runGit("config", "user.email", "orbit-e2e@example.com");
+  fs.writeFileSync(path.join(dir, "a.txt"), ""); fs.writeFileSync(path.join(dir, "b.txt"), "");
+  runGit("add", "-A"); runGit("commit", "-qm", "fixture");
+  await h.withTempRepo(dir, async (added) => {
+    const repoId = added.id;
+    let orchestration;
+    await withSettings({ orchestratorAgents: "claude", orchestratorClaudeModel: "haiku", orchestratorCrossReview: true, orchestratorReviewRounds: 1, orchestratorReviewClaudeModel: "haiku", modelOrchestratePlan: "default", suggestionModel: "haiku", orchestratorLimitShare: 100, orchestratorPartTurns: 3, turnChecks: "off", modelGoalJudge: "off", installBeforeChecks: false }, async () => {
+      try {
+        orchestration = await invoke("orchestrate_plan", { repoId, prompt: "Create a.txt containing A and b.txt containing B, as two separate parts" });
+        if (orchestration.status !== "proposed" || orchestration.parts.length !== 2) throw new Error(`Expected two proposed parts: ${JSON.stringify(orchestration)}`);
+        // Claude haiku on both sides keeps the real review step cheap.
+        await invoke("orchestrate_edit", { id: orchestration.id, parts: orchestration.parts.map((p, i) => ({ ...p, agent: "claude", model: "haiku", dependsOn: [], checks: [`node -e "const f=require('fs');process.exit(f.readFileSync('${i ? "b" : "a"}.txt','utf8').trim()==='${i ? "B" : "A"}'?0:1)"`], brief: `Write ${i ? "b.txt containing B" : "a.txt containing A"}. Only edit that file. Do not push or ship.` })) });
+        await invoke("orchestrate_start", { id: orchestration.id });
+        const done = await until("orchestration merged", async () => {
+          const o = await invoke("orchestration_get", { id: orchestration.id });
+          if (o.status === "failed" || o.parts.some(p => p.status === "failed")) throw new Error(`Orchestration failed: ${JSON.stringify(o)}`);
+          return o.status === "done" ? o : null;
+        }, 420_000, 1000);
+        if (!done.parts.every(p => p.status === "merged" && p.mergedSha)) throw new Error("Both parts must be merged");
+        const lead = (await invoke("list_workspaces")).find(w => w.id === done.leadWorkspaceId);
+        for (const [file, expected] of [["a.txt", "A"], ["b.txt", "B"]]) if (fs.readFileSync(path.join(lead.path, file), "utf8").trim() !== expected) throw new Error(`Missing ${file} in lead worktree`);
+        for (const p of done.parts) execFileSync("git", ["merge-base", "--is-ancestor", p.mergedSha, "HEAD"], { cwd: lead.path });
+        const events = await invoke("load_events", { id: lead.id });
+        if (!events.some(e => e.event.type === "orchestration" && e.event.status === "reviewed" && /reviewed by/i.test(e.event.detail ?? ""))) throw new Error("Persistent reviewed event missing");
+        if (!done.parts.every(p => p.reviewRounds >= 1 && p.reviewVerdict)) throw new Error("Parts were not reviewed");
+        if (!events.some(e => e.event.type === "orchestration" && e.event.status === "done")) throw new Error("Persistent lead completion event missing");
+      } finally {
+        if (orchestration) { const o = await invoke("orchestration_get", { id: orchestration.id }); if (!["done", "cancelled"].includes(o.status)) await invoke("orchestrate_cancel", { id: o.id }); }
+      }
+    });
+  });
+});
+
+await step("goal-mode", async () => {
+  const repoId = (await h.mainRepo()).id;
+  const previous = await invoke("get_check_command", { repoId });
+  try {
+    await invoke("set_check_command", { repoId, cmd: `node -e "const fs=require('fs');process.exit(fs.existsSync('answer.txt')&&fs.readFileSync('answer.txt','utf8').trim()==='42'?0:1)"` });
+    await withSettings({ suggestionModel: "haiku", modelGoalJudge: "off", turnChecks: "fix", installBeforeChecks: false }, async () => {
+      const ws = await mkWs("goal answer");
+      const g = await invoke("goal_start", { workspaceId: ws.id, objective: "Create answer.txt containing the number 42", checks: [], maxTurns: 4, maxTokens: null, maxMinutes: 5 });
+      let done;
+      await until("goal acceptance checks pass", async () => {
+        done = await invoke("goal_get", { workspaceId: ws.id });
+        if (["failed", "stuck", "budget", "blocked"].includes(done?.status)) throw new Error(`goal ended early: ${JSON.stringify(done)}`);
+        return done?.status === "done";
+      }, 180_000, 500);
+      if (done.id !== g.id || done.turnsUsed < 1 || done.turnsUsed > 4) throw new Error(`bad goal turn usage: ${JSON.stringify(done)}`);
+      if (fs.readFileSync(path.join(ws.path, "answer.txt"), "utf8").trim() !== "42") throw new Error("goal did not create the answer");
+      const events = (await invoke("load_events", { id: ws.id })).map(e => e.event);
+      if (!events.some(e => e.type === "goal" && e.status === "done")) throw new Error("persistent goal transition missing");
+      if (events.some(e => e.type === "userMessage" && e.skill === "orbit:checks")) throw new Error("turn checks sent competing feedback");
+      const limited = await mkWs("goal budget");
+      await invoke("goal_start", { workspaceId: limited.id, objective: "Say ready in one word", checks: [`node -e "process.exit(1)"`], maxTurns: 1, maxTokens: null, maxMinutes: 5 });
+      await until("goal turn budget exhausted", async () => (await invoke("goal_get", { workspaceId: limited.id }))?.status === "budget", 120_000, 500);
+      const budget = await invoke("goal_get", { workspaceId: limited.id });
+      if (budget.turnsUsed !== 1 || budget.lastCheck?.[0]?.ok !== false) throw new Error(`bad budget result: ${JSON.stringify(budget)}`);
+    });
+  } finally {
+    await invoke("set_check_command", { repoId, cmd: previous.override });
+  }
+}, { failFast: false }); // the budget part expects a budget goal
+
+// Written for Wave 4.1A; intentionally not run as part of implementation.
+await step("goal-test-first", async () => {
+  const dir = path.join(scratch, "test-first-repo");
+  fs.mkdirSync(dir, { recursive: true });
+  gitIn(dir, "init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(dir, "sum.js"), "exports.sum = (a, b) => 0;\n");
+  gitIn(dir, "add", "-A");
+  gitCommit(dir, "test-first fixture");
+  await h.withTempRepo(dir, async (added) => {
+    const repoId = added.id;
+    await withSettings({ saveCommits: true, commitMessages: "prompt", suggestionModel: "haiku", modelGoalJudge: "off", turnChecks: "off", installBeforeChecks: false, testGlobs: ["**/*test*", "**/*spec*", "**/tests/**", "**/__tests__/**", "**/test/**"] }, async () => {
+      const ws = await mkWs("sum test first", { repoId });
+      let goal;
+      try {
+        goal = await invoke("goal_start", { workspaceId: ws.id, objective: "sum must add two numbers", checks: ["node test.js"], testFirst: true, maxTurns: 5, maxTokens: null, maxMinutes: 5 });
+        if (goal.phase !== "test" || goal.redSha) throw new Error("Goal did not start in test phase");
+        const done = await until("test-first goal done", async () => {
+          const g = await invoke("goal_get", { workspaceId: ws.id });
+          if (["failed", "stuck", "budget", "blocked"].includes(g?.status)) throw new Error(`Test-first goal ended early: ${JSON.stringify(g)}`);
+          return g?.status === "done" ? g : null;
+        }, 240_000, 500);
+        if (done.phase !== "implement" || !done.redSha || !done.redTail || !done.redFiles.includes("test.js")) throw new Error(`Missing red evidence: ${JSON.stringify(done)}`);
+        if (gitIn(ws.path, "show", `${done.redSha}:sum.js`) !== "exports.sum = (a, b) => 0;") throw new Error("Source changed before red");
+        if (!gitIn(ws.path, "show", `${done.redSha}:test.js`).trim()) throw new Error("Red commit has no test");
+        if (!done.lastCheck?.every(c => c.ok)) throw new Error("Final checks did not pass");
+        const events = (await invoke("load_events", { id: ws.id })).map(e => e.event);
+        const test = events.findIndex(e => e.type === "goal" && /Writing a failing test/.test(e.reason ?? ""));
+        const implement = events.findIndex(e => e.type === "goal" && /Implementing/.test(e.reason ?? ""));
+        if (test < 0 || implement <= test || !events.some(e => e.type === "goal" && e.status === "done")) throw new Error("Missing ordered phase transitions");
+        execFileSync("node", ["test.js"], { cwd: ws.path });
+      } finally {
+        const g = goal && await invoke("goal_get", { workspaceId: ws.id });
+        if (g && !["done", "failed", "stopped"].includes(g.status)) await invoke("goal_stop", { id: g.id });
+      }
+    });
+  });
+});
+
 await step("checks-autodetect", async () => {
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   const ws = await mkWs("autodetect checks");
   if ((await invoke("get_check_command", { repoId })).override) throw new Error("a check override is set; this step needs none");
   const pkgPath = path.join(ws.path, "package.json");
@@ -1515,129 +1685,6 @@ await step("undo-last-turn", async () => {
   await h.autoConfirm(false);
 });
 
-await step("teammate-crud-and-memory", async () => {
-  const t = await invoke("save_teammate", { input: { name: "E2E Crud", avatar: "", description: "first", agent: "claude", model: "haiku", profile: null, repos: [], readonly: null, instructions: "Answer in one word." } });
-  const file = path.join(h.home, "teammates", `${t.slug}.md`);
-  try {
-    if (t.slug !== "e2e-crud" || !fs.existsSync(file)) throw new Error(`custom teammate not stored: ${t.slug}`);
-    // Edit.
-    const edited = await invoke("save_teammate", { input: { slug: t.slug, name: "E2E Crud", avatar: "", description: "second", agent: "claude", model: "haiku", profile: null, repos: [], readonly: null, instructions: "Answer in two words." } });
-    if (edited.description !== "second" || !fs.readFileSync(file, "utf8").includes("Answer in two words.")) throw new Error(`edit not saved: ${JSON.stringify(edited)}`);
-
-    // Override a starter, then reset it to its default.
-    const starters = await invoke("list_teammates");
-    const starter = starters.find((x) => x.bundled && x.slug === "builder") ?? starters.find((x) => x.bundled);
-    if (!starter) throw new Error("no starter teammates");
-    const original = starter.description;
-    const over = await invoke("save_teammate", { input: { slug: starter.slug, name: starter.name, avatar: starter.avatar, description: "edited by the e2e", agent: starter.agent, model: starter.model, profile: starter.profile, repos: starter.repos, readonly: starter.readonly ?? null, instructions: starter.instructions } });
-    if (!over.overridden || over.description !== "edited by the e2e") throw new Error(`starter override not applied: ${JSON.stringify(over)}`);
-    await invoke("delete_teammate", { slug: starter.slug });
-    const reset = (await invoke("list_teammates")).find((x) => x.slug === starter.slug);
-    if (reset.overridden || reset.description !== original) throw new Error(`starter was not reset to its default: ${JSON.stringify(reset)}`);
-
-    // Memory tab in the editor writes the notes file on disk.
-    await ensureTeammates();
-    await waitFor("teammate row", `return !!document.querySelector('[data-teammates] [data-teammate="${t.slug}"]')`, 8000);
-    await js(`document.querySelector('[data-teammates] [data-teammate="${t.slug}"]').click()`);
-    await waitFor("thread header", `return !!document.querySelector('[data-teammate-thread="${t.slug}"]')`, 5000);
-    await js(`[...document.querySelectorAll('[data-teammate-thread="${t.slug}"] header button')].find((b) => b.innerText.trim() === 'Edit').click()`);
-    await waitFor("editor", `return !!document.querySelector('[data-teammate-editor]')`, 5000);
-    await js(`[...document.querySelectorAll('[data-teammate-editor] button')].find((b) => b.innerText.trim() === 'Memory').click()`);
-    await waitFor("memory textarea enabled", `const t = document.querySelector('[data-teammate-editor] textarea'); return !!t && !t.disabled`, 5000);
-    await js(`document.querySelector('[data-teammate-editor] textarea').focus()`);
-    await type("- always say PLUM-9\n");
-    await js(`[...document.querySelectorAll('[data-teammate-editor] button')].find((b) => b.innerText.trim() === 'Save memory').click()`);
-    const memFile = path.join(h.home, "teammates", `${t.slug}.memory.md`);
-    await until("memory file written", async () => fs.existsSync(memFile) && fs.readFileSync(memFile, "utf8").includes("PLUM-9"), 8000, 300);
-    if (!(await invoke("teammate_memory", { slug: t.slug })).includes("PLUM-9")) throw new Error("teammate_memory does not read the saved notes");
-    await shot("26-teammate-memory");
-    await js(`[...document.querySelectorAll('[data-teammate-editor] button')].find((b) => b.innerText.trim() === 'Cancel').click()`);
-  } finally {
-    await invoke("delete_teammate", { slug: t.slug });
-  }
-  if (fs.existsSync(file)) throw new Error("deleted teammate's file is still on disk");
-  if ((await invoke("list_teammates")).some((x) => x.slug === t.slug)) throw new Error("deleted teammate still listed");
-  await js(`location.reload()`);
-  await sleep(1500);
-});
-
-await step("chief-edit-cancel", async () => {
-  const [a, b] = await makePair("E2E Edit");
-  await invoke("update_settings", { patch: { suggestionModel: "haiku" } });
-  const sent = await invoke("teammate_send", { slug: "chief", text: `Have ${a} reply "ready" and then ${b} reply "set". Each teammate only replies with that word.`, repoId: null, newTask: null });
-  if (sent.workspaceId !== null) throw new Error("Chief should not open a workspace");
-  try {
-    const plan = await until("Chief's plan", async () => {
-      const p = (await invoke("teammate_plans", { slug: "chief" })).at(-1);
-      return p && p.status !== "planning" ? p : null;
-    }, 150_000, 2000);
-    if (plan.status !== "proposed" || !plan.parts.length) throw new Error(`Chief could not plan: ${JSON.stringify(plan).slice(0, 300)}`);
-    // Retarget: both parts to B, with a new title on the first.
-    await invoke("chief_plan_edit", {
-      planId: plan.id,
-      plan: {
-        summary: "edited summary",
-        parts: [
-          { teammate: b, title: "Retargeted", brief: "Reply with exactly the word: ready.", dependsOn: [] },
-          { teammate: b, title: "Second", brief: "Reply with exactly the word: set.", dependsOn: [0] },
-        ],
-      },
-    });
-    const edited = (await invoke("teammate_plans", { slug: "chief" })).find((p) => p.id === plan.id);
-    if (edited.summary !== "edited summary" || edited.parts[0].teammate !== b || edited.parts[0].title !== "Retargeted" || edited.status !== "proposed") throw new Error(`edit not stored: ${JSON.stringify(edited).slice(0, 300)}`);
-    // An unknown teammate is refused (validation shared with the model's reply).
-    const bad = await invoke("chief_plan_edit", { planId: plan.id, plan: { summary: "x", parts: [{ teammate: "no-such-person", title: "t", brief: "b", dependsOn: [] }] } }).then(() => null, (e) => String(e));
-    if (!bad) throw new Error("a plan with only unknown teammates should be rejected");
-
-    await ensureTeammates();
-    await waitFor("teammates view", `return !!document.querySelector('[data-teammates] [data-teammate="chief"]')`, 5000);
-    await js(`document.querySelector('[data-teammates] [data-teammate="chief"]').click()`);
-    await waitFor("plan card shows the edit", `const c = document.querySelector('[data-plan="${plan.id}"]'); return !!c && c.innerText.includes('Retargeted')`, 10_000);
-
-    // Cancel before Start: nothing runs, and the plan can no longer be started.
-    await invoke("chief_plan_cancel", { planId: plan.id });
-    const cancelled = (await invoke("teammate_plans", { slug: "chief" })).find((p) => p.id === plan.id);
-    if (cancelled.status !== "cancelled") throw new Error(`plan status ${cancelled.status}`);
-    const start = await invoke("chief_plan_start", { planId: plan.id }).then(() => null, (e) => String(e));
-    if (!start) throw new Error("a cancelled plan could be started");
-    await sleep(1500);
-    for (const slug of [a, b]) {
-      if ((await invoke("teammate_tasks", { slug })).length) throw new Error(`teammate ${slug} got a task from a cancelled plan`);
-    }
-    if ((await invoke("list_workspaces")).some((w) => w.teammate === a || w.teammate === b)) throw new Error("a workspace was created by a cancelled plan");
-    await waitFor("card shows cancelled", `const c = document.querySelector('[data-plan="${plan.id}"]'); return !!c && /cancel/i.test(c.innerText)`, 10_000);
-    await shot("27-chief-cancelled");
-  } finally {
-    for (const slug of [a, b]) await invoke("delete_teammate", { slug });
-    await js(`location.reload()`);
-    await sleep(1500);
-  }
-});
-
-await step("teammate-memory-append", async () => {
-  // The teammate is told to remember a code word; its context carries the memory file's path and the
-  // instruction to append to it, so the word must land in the file on disk after its report.
-  const word = `plum-${Date.now().toString(36)}`;
-  const t = await invoke("save_teammate", {
-    input: { name: "E2E Memo", avatar: "", description: "Throwaway teammate that keeps notes.", agent: "claude", model: "haiku", profile: null, repos: [], readonly: null, instructions: "Answer in one word. The only file you may edit is your own memory file." },
-  });
-  try {
-    await invoke("teammate_send", {
-      slug: t.slug,
-      text: `Remember that the code word is ${word}; append it to your memory file (the path is in your context). Then reply with exactly the word: saved. That is the whole task.`,
-      repoId: null,
-      newTask: null,
-    });
-    const report = await until("teammate report", async () => (await invoke("teammate_thread", { slug: t.slug, limit: 50 })).find((m) => m.kind === "task_report" || m.kind === "error") ?? null, 180_000, 2000);
-    if (report.kind !== "task_report") throw new Error(`teammate failed: ${report.text}`);
-    const file = path.join(h.home, "teammates", `${t.slug}.memory.md`);
-    const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
-    if (!text.includes(word)) throw new Error(`memory file lacks the code word ${word}: ${JSON.stringify(text.slice(0, 300))}`);
-  } finally {
-    await invoke("delete_teammate", { slug: t.slug });
-  }
-});
-
 await step("resume-after-restart", async () => {
   await quit();
   await launch();
@@ -1655,131 +1702,10 @@ await step("resume-after-restart", async () => {
   await shot("10-resumed");
 });
 
-await step("teammates", async () => {
-  // A custom teammate (Claude haiku) takes a one-line task: it creates its own workspace, the turn
-  // ends, and a report lands in its thread. Runs last so its workspace cannot disturb earlier steps.
-  const slug = "e2e-helper";
-  const saved = await invoke("save_teammate", {
-    input: { name: "E2E helper", avatar: "E", description: "Throwaway teammate for the e2e", agent: "claude", model: "haiku", profile: null, repos: [], instructions: "Answer in one word. Never edit files." },
-  });
-  if (saved.slug !== slug || saved.bundled) throw new Error(`bad teammate: ${JSON.stringify(saved)}`);
-  const team = await invoke("list_teammates");
-  if (!team.some((t) => t.slug === slug) || !team.some((t) => t.slug === "builder" && t.bundled)) throw new Error(`teammate list wrong: ${team.map((t) => t.slug)}`);
-  const known = new Set((await invoke("list_workspaces")).map((w) => w.id));
-  const sent = await invoke("teammate_send", { slug, text: "Reply with exactly the word: ready. That is the whole task and it is complete once you reply; nothing is needed from anyone. Do not edit files.", repoId: null, newTask: null });
-  if (!sent.newTask || known.has(sent.workspaceId)) throw new Error(`expected a new task workspace: ${JSON.stringify(sent)}`);
-  const report = await until("teammate report in the thread", async () => {
-    const thread = await invoke("teammate_thread", { slug, limit: 50 });
-    return thread.find((m) => m.kind === "task_report" || m.kind === "error") ?? null;
-  }, 180_000, 2000);
-  if (report.kind !== "task_report" || !/ready/i.test(report.text)) throw new Error(`bad report: ${JSON.stringify(report)}`);
-  const ws = (await invoke("list_workspaces")).find((w) => w.teammate === slug);
-  if (!ws || ws.id !== sent.workspaceId || ws.model !== "haiku") throw new Error(`no teammate workspace: ${JSON.stringify(ws)}`);
-  const [task] = await invoke("teammate_tasks", { slug });
-  if (task.workspaceId !== ws.id || !["done", "waiting"].includes(task.status)) throw new Error(`bad task: ${JSON.stringify(task)}`);
-  if (!(await invoke("teammate_memory", { slug })).includes("Memory")) throw new Error("memory file was not created on first use");
-  // Open the Teammates view (Alt+4), pick the teammate in the list and look at its thread.
-  await ensureTeammates();
-  await waitFor("teammates view", `return !!document.querySelector('[data-teammates] [data-teammate="${slug}"]')`, 5000);
-  await js(`document.querySelector('[data-teammates] [data-teammate="${slug}"]').click()`);
-  await waitFor("thread view with the report", `const t = document.querySelector('[data-teammate-thread="${slug}"]'); return !!t && t.innerText.toLowerCase().includes('ready')`, 10_000);
-  await shot("12-teammate-thread");
-  await invoke("delete_teammate", { slug });
-  if ((await invoke("list_teammates")).some((t) => t.slug === slug)) throw new Error("teammate still listed after delete");
-  await js(`location.reload()`);
-  await sleep(1500);
-});
-
-/** Two throwaway Claude-haiku teammates for the hand-off and Chief steps. */
-async function makePair(prefix) {
-  const mk = (name) =>
-    invoke("save_teammate", {
-      input: { name, avatar: "", description: "Throwaway teammate that replies with the one word it is told to. Never edits files.", agent: "claude", model: "haiku", profile: null, repos: [], instructions: "Answer in one word. Never edit files." },
-    });
-  const a = await mk(`${prefix} A`);
-  const b = await mk(`${prefix} B`);
-  return [a.slug, b.slug];
-}
-
-await step("teammates-handoff", async () => {
-  // A finishes a one-word task; its result is handed to B through the command the chips call. B's task
-  // carries the hand-off brief and "from A"; A's thread shows "Handed to B".
-  const [a, b] = await makePair("E2E Hand");
-  await invoke("teammate_send", { slug: a, text: "Reply with exactly the word: ready. That is the whole task and it is complete once you reply; nothing is needed from anyone. Do not edit files.", repoId: null, newTask: null });
-  const report = await until("A's report", async () => (await invoke("teammate_thread", { slug: a, limit: 50 })).find((m) => m.kind === "task_report" || m.kind === "error") ?? null, 180_000, 2000);
-  if (report.kind !== "task_report") throw new Error(`A failed: ${report.text}`);
-  const [task] = await invoke("teammate_tasks", { slug: a });
-  if (!Array.isArray(task.handoffs) || !Array.isArray(task.handedTo)) throw new Error(`tasks lack hand-off fields: ${JSON.stringify(task)}`);
-  const sent = await invoke("teammate_handoff", { fromTaskId: task.id, toSlug: b, note: null });
-  if (!sent.newTask || !sent.workspaceId) throw new Error(`hand-off did not open a task: ${JSON.stringify(sent)}`);
-  await until("B's report", async () => (await invoke("teammate_thread", { slug: b, limit: 50 })).find((m) => m.kind === "task_report" || m.kind === "error") ?? null, 180_000, 2000);
-  const threadB = await invoke("teammate_thread", { slug: b, limit: 50 });
-  const brief = threadB.find((m) => m.kind === "brief");
-  if (!brief || !/handed this to you/i.test(brief.text) || !/ready/i.test(brief.text) || !/Branch:/.test(brief.text)) throw new Error(`bad hand-off brief: ${JSON.stringify(brief)}`);
-  const [taskB] = await invoke("teammate_tasks", { slug: b });
-  if (taskB.originKind !== "handoff" || taskB.parentTaskId !== task.id || taskB.originRef !== a) throw new Error(`bad task origin: ${JSON.stringify(taskB)}`);
-  const after = await invoke("teammate_thread", { slug: a, limit: 50 });
-  if (!after.some((m) => m.kind === "handoff" && /Handed to/.test(m.text) && m.meta === b)) throw new Error("source thread lacks the Handed to line");
-  const [taskA] = await invoke("teammate_tasks", { slug: a });
-  if (!taskA.handedTo.includes(b)) throw new Error(`source task does not list B: ${JSON.stringify(taskA.handedTo)}`);
-  await ensureTeammates();
-  await waitFor("teammates view", `return !!document.querySelector('[data-teammates] [data-teammate="${a}"]')`, 5000);
-  await js(`document.querySelector('[data-teammates] [data-teammate="${a}"]').click()`);
-  await waitFor("Handed to in A's thread", `const t = document.querySelector('[data-teammate-thread="${a}"]'); return !!t && t.innerText.includes('Handed to')`, 10_000);
-  await shot("13-handoff");
-  for (const slug of [a, b]) await invoke("delete_teammate", { slug });
-});
-
-await step("chief", async () => {
-  // Chief plans a trivial request with a real (haiku) planning call; the plan's parts are then pinned to
-  // two throwaway teammates (B after A) so no starter teammate runs a costly turn. Start all runs A, then B
-  // with A's result in its brief, then Chief posts the combined report.
-  const [a, b] = await makePair("E2E Chief");
-  await invoke("update_settings", { patch: { suggestionModel: "haiku" } });
-  const sent = await invoke("teammate_send", { slug: "chief", text: `Have ${a} reply "ready" and then ${b} reply "set". Each teammate only replies with that word.`, repoId: null, newTask: null });
-  if (sent.workspaceId !== null) throw new Error(`Chief should not open a workspace: ${JSON.stringify(sent)}`);
-  const plan = await until("Chief's plan", async () => {
-    const p = (await invoke("teammate_plans", { slug: "chief" })).at(-1);
-    return p && p.status !== "planning" ? p : null;
-  }, 150_000, 2000);
-  if (plan.status !== "proposed" || !plan.parts.length) throw new Error(`Chief could not plan: ${JSON.stringify(plan).slice(0, 400)}`);
-  await invoke("chief_plan_edit", {
-    planId: plan.id,
-    plan: {
-      summary: plan.summary,
-      parts: [
-        { teammate: a, title: "Say ready", brief: "Reply with exactly the word: ready. That is the whole task and it is complete once you reply; nothing is needed from anyone. Do not edit files.", dependsOn: [] },
-        { teammate: b, title: "Say set", brief: "Reply with exactly the word: set. That is the whole task and it is complete once you reply; nothing is needed from anyone. Do not edit files.", dependsOn: [0] },
-      ],
-    },
-  });
-  await invoke("chief_plan_start", { planId: plan.id });
-  await until("plan done", async () => {
-    const p = (await invoke("teammate_plans", { slug: "chief" })).find((x) => x.id === plan.id);
-    if (p?.views.some((v) => v.state === "failed")) throw new Error(`a part failed: ${JSON.stringify(p.views.map((v) => [v.title, v.state, v.summary]))}`);
-    return p?.status === "done" ? p : null;
-  }, 420_000, 3000);
-  const [taskA] = await invoke("teammate_tasks", { slug: a });
-  const [taskB] = await invoke("teammate_tasks", { slug: b });
-  if (taskA.parentTaskId !== plan.id || taskA.originKind !== "chief" || taskB.parentTaskId !== plan.id) throw new Error("child tasks are not linked to the plan");
-  if (taskB.createdAt < taskA.finishedAt) throw new Error("B started before A was done");
-  const briefB = (await invoke("teammate_thread", { slug: b, limit: 50 })).find((m) => m.kind === "brief");
-  if (!briefB || !/Earlier parts of this plan are done/.test(briefB.text)) throw new Error(`B's brief lacks A's result: ${JSON.stringify(briefB)}`);
-  const combined = (await invoke("teammate_thread", { slug: "chief", limit: 50 })).find((m) => m.kind === "task_report" && m.meta === plan.id);
-  if (!combined || !combined.text.trim()) throw new Error("no combined report in Chief's thread");
-  await ensureTeammates();
-  await waitFor("teammates view", `return !!document.querySelector('[data-teammates] [data-teammate="chief"]')`, 5000);
-  await js(`document.querySelector('[data-teammates] [data-teammate="chief"]').click()`);
-  await waitFor("plan card in Chief's thread", `return !!document.querySelector('[data-plan="${plan.id}"]')`, 10_000);
-  await shot("14-chief-plan");
-  for (const slug of [a, b]) await invoke("delete_teammate", { slug });
-  await js(`location.reload()`);
-  await sleep(1500);
-});
-
 // Standalone: node scripts/e2e.mjs open-in-editor (renders only; never launches an editor).
 await step("open-in-editor", async () => {
   await newWorkspace({ agent: "claude", model: "haiku", prompt: "" });
+  await js(`document.querySelector('[aria-label="Workspace actions"][aria-expanded=false]')?.click()`);
   await waitFor("Open in editor button", `return !!document.querySelector('button[aria-label="Open in editor"]')`, 10_000);
   const editors = await invoke("list_editors");
   if (!Array.isArray(editors)) throw new Error("list_editors did not return an array");
@@ -1794,6 +1720,7 @@ await step("code-live", async () => {
   const filename = "COUNT.txt";
   fs.writeFileSync(path.join(ws.path, filename), "Before streaming\n");
   try {
+    await js(`document.querySelector('[aria-label="Workspace actions"][aria-expanded=false]')?.click()`);
     await js(`document.querySelector('button[title^="Open in Code"]').click()`);
     await waitFor("linked Code root", `return !!document.querySelector('[data-code-view] [aria-label="Editor mode"]')`, 10000);
     await waitFor("live fixture", `return !!document.getElementById('file-${filename}')`, 10000);
@@ -1811,6 +1738,7 @@ await step("code-live", async () => {
       return state.complete;
     }, 120000, 100);
     if (!sawPartial) throw new Error("Never observed a partial Write with the agent caret before all 40 lines");
+    await js(`[...document.querySelectorAll('[data-code-view] header button')].find(b => b.innerText === 'Activity' && b.getAttribute('aria-pressed') !== 'true')?.click()`);
     await waitFor("agent timeline", `return document.querySelector('aside[aria-label="Activity"]')?.innerText.includes('${filename}')`, 120000);
     await until("live turn ended", async () => (await invoke("list_workspaces")).find((w) => w.id === ws.id)?.status !== "running", 120000, 500);
     await waitFor("agent gutter", `return !!document.querySelector('.cm-agent-gutter .cm-agent-mark')`, 10000);
@@ -1845,6 +1773,7 @@ await step("diff-comments", async () => {
   const filename = "REVIEW.txt";
   fs.writeFileSync(path.join(ws.path, filename), "alpha\nbeta\ngamma\n");
   try {
+    await js(`document.querySelector('[aria-label="Workspace actions"][aria-expanded=false]')?.click()`);
     await js(`document.querySelector('button[title^="Open in Code"]').click()`);
     await waitFor("linked Code root", `return !!document.querySelector('[data-code-view] [aria-label="Editor mode"]')`, 10000);
     await waitFor("fixture file", `return !!document.getElementById('file-${filename}')`, 10000);
@@ -1933,7 +1862,7 @@ for (const [name, agent] of [["attachments-image", "claude"], ["attachments-code
   await step(name, async () => {
     const png = path.join(attachDir, "red.png");
     fs.writeFileSync(png, solidPng(RED));
-    const ws = await attachWs(`${name} ws`, agent === "codex" ? { agent: "codex", model: null } : {});
+    const ws = await attachWs(`${name} ws`, agent === "codex" ? { agent: "codex", model: E2E_CODEX_MODEL } : {});
     await h.setFileInputFiles("[data-attach-input]", [png]);
     await waitFor("thumbnail in the strip", `return !!document.querySelector('[data-pending-strip] [data-pending-image] img')`, 10_000);
     await waitFor("thumbnail uploaded", STRIP_READY, 20_000);
@@ -2006,7 +1935,7 @@ await step("attachments-tool-image", async () => {
 
 // Standalone: node scripts/e2e.mjs worktree-setup (no agent turn).
 await step("worktree-setup", async () => {
-  const repoId = (await invoke("list_repos"))[0].id;
+  const repoId = (await h.mainRepo()).id;
   const giPath = path.join(repo, ".gitignore");
   const giOrig = fs.existsSync(giPath) ? fs.readFileSync(giPath, "utf8") : null;
   fs.writeFileSync(giPath, (giOrig ?? "") + "\n.env.local\n");
@@ -2029,6 +1958,34 @@ await step("worktree-setup", async () => {
   } finally {
     if (giOrig === null) fs.rmSync(giPath, { force: true }); else fs.writeFileSync(giPath, giOrig);
     await invoke("set_repo_scripts", { repoId, scripts: { setupScript: null, runScript: null, copyGlobs: [] } });
+  }
+});
+
+// Standalone: node scripts/e2e.mjs live-preview (one cheap real Haiku turn).
+await step("live-preview", async () => {
+  const repoId = (await h.mainRepo()).id;
+  const scripts = await invoke("get_repo_scripts", { repoId });
+  let ws;
+  try {
+    await invoke("set_repo_scripts", { repoId, scripts: { ...scripts, setupScript: null, runScript: `node -e "require('http').createServer((q,s)=>{s.setHeader('Content-Type','text/html');s.end(require('fs').readFileSync('preview.html'))}).listen(process.env.PORT)"` } });
+    await withSettings({ previewScreenshots: "changed", previewReloadOnTurn: true, previewSettleMs: 1500, turnChecks: "off" }, async () => {
+      ws = await mkWs("live preview");
+      fs.writeFileSync(path.join(ws.path, "preview.html"), "<h1>Before preview</h1>");
+      gitIn(ws.path, "add", "preview.html");
+      gitCommit(ws.path, "preview fixture");
+      const port = await invoke("start_run", { workspaceId: ws.id });
+      await until("static preview responds", async () => { try { return (await (await fetch(`http://localhost:${port}/`)).text()).includes("Before preview"); } catch { return false; } }, 15000);
+      await selectWsInSidebar(ws.name);
+      await chord(["k", { ctrl: true }], ["p", {}]);
+      await waitFor("preview iframe loads", `const f = document.querySelector('iframe[data-preview-frame]'); return f?.src === 'http://localhost:${port}/' && f?.dataset.previewLoaded === 'true' && f.hasAttribute('credentialless')`, 15000);
+      await invoke("send_message", { id: ws.id, text: "Edit preview.html to contain only <h1>After preview</h1>. Reply done.", images: [], files: [] });
+      await until("persistent preview event with image", async () => (await invoke("load_events", { id: ws.id })).some(e => e.event.type === "preview" && e.event.image.path.endsWith(".png") && e.event.url === `http://localhost:${port}/`), 150000);
+      await waitFor("preview thumbnail in transcript", `return !!document.querySelector('[data-preview-image] [data-chat-image] img')`, 15000);
+      if (!fs.readFileSync(path.join(ws.path, "preview.html"), "utf8").includes("After preview")) throw new Error("served file was not edited");
+    });
+  } finally {
+    if (ws) await invoke("stop_run", { workspaceId: ws.id });
+    await invoke("set_repo_scripts", { repoId, scripts });
   }
 });
 
@@ -2107,7 +2064,7 @@ await step("voice", async () => {
   }
   await invoke("update_settings", { patch: { voiceModel: "tiny.en", voiceTtsEngine: "kokoro", voiceReadAloud: "handsfree", voiceAutoSend: false, modelVoiceTidy: "off" } });
   await newWorkspace({ agent: "claude", model: "haiku", prompt: "" });
-  const composer = `document.querySelector('textarea[placeholder*="Claude"]')`;
+  const composer = `document.querySelector('textarea[data-composer-input]:not([aria-label=Task])')`;
 
   // Dictation: the recording plays in real time (~2 s), then stop inserts the transcript.
   await js(`document.querySelector('button[aria-label="Dictate"]').click()`);
@@ -2129,6 +2086,7 @@ await step("voice", async () => {
   // Hands-free: hears the recording once, sends it, reads the reply back.
   const users = `return document.querySelectorAll('[data-user-message]').length`;
   const sent = await js(users);
+  await js(`document.querySelector('[data-composer-more][aria-expanded=false]')?.click()`);
   await js(`document.querySelector('button[aria-label="Hands-free"]').click()`);
   await waitFor("hands-free sent", `${users} > ${sent}`, 60_000);
   await waitFor("reply read back", `return /Speaking/.test(document.querySelector('[data-hands-free]')?.innerText ?? '')`, 240_000);
@@ -2186,4 +2144,334 @@ await step("review-local", async () => {
   }
 });
 
+await step("pair-mode", async () => {
+  const before = await invoke("get_settings");
+  const ws = await newWorkspace({ agent: "claude", model: "haiku", prompt: "" });
+  try {
+    await invoke("update_settings", { patch: { modelPairReview: "haiku", pairMaxPerTurn: 4, turnChecks: "off" } });
+    await invoke("set_pair", { workspaceId: ws.id, on: true });
+    await invoke("send_message", { id: ws.id, text: "Use Write to create add.js with exactly function add(a,b){return a-b}. This is an intentionally broken fixture for an addition test. Preserve that exact function. Do not commit. Reply done." });
+    await until("Pair notes mention add.js", async () => (await wsEvents(ws.id)).some(e => e.type === "pairNotes" && e.notes.some(n => n.path === "add.js")), 150_000, 500);
+  } finally {
+    await invoke("set_pair", { workspaceId: ws.id, on: false });
+    await invoke("update_settings", { patch: { modelPairReview: before.modelPairReview, pairMaxPerTurn: before.pairMaxPerTurn, turnChecks: before.turnChecks } });
+  }
+});
+
+await step("release-helper", async () => {
+  // A local repo with a v0.1.0 tag and a feat commit after it; no remote, so nothing is pushed or published.
+  const dir = path.join(scratch, "release-repo");
+  fs.mkdirSync(dir, { recursive: true });
+  gitIn(dir, "init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "release-repo", version: "0.1.0" }, null, 2) + "\n");
+  gitIn(dir, "add", "-A");
+  gitCommit(dir, "chore: init");
+  gitIn(dir, "-c", "user.name=e2e", "-c", "user.email=e2e@example.com", "tag", "-a", "v0.1.0", "-m", "v0.1.0");
+  fs.writeFileSync(path.join(dir, "feature.txt"), "feature\n");
+  gitIn(dir, "add", "-A");
+  gitCommit(dir, "feat: add the feature");
+  await h.withTempRepo(dir, async (repo) => {
+    await reloadUi(); // the palette lists repos from the store, which only learns of a repo added over IPC on reload
+    await h.autoConfirm(true);
+    try {
+      await paletteRun(`Release ${repo.name}`, `Release ${repo.name}`);
+      await waitFor("release panel", `return !!document.querySelector('[data-release-version]')`, 15_000);
+      const proposed = await js(`return document.querySelector('[data-release-version]').value`);
+      if (proposed !== "0.2.0") throw new Error(`expected a proposed 0.2.0, got ${proposed}`);
+      const notes = await js(`return document.querySelector('[data-release-notes]').value`);
+      if (!/add the feature/.test(notes)) throw new Error(`draft notes miss the feat commit: ${notes}`);
+      // Push and GitHub release stay unticked: the release is local only.
+      const ticked = await js(`return [...document.querySelectorAll('[data-release-option]')].filter((c) => c.checked && c.dataset.releaseOption !== 'draft').length`);
+      if (ticked !== 0) throw new Error("outward options must not be ticked by default");
+      await shot("release-panel");
+      await js(`document.querySelector('[data-release-apply]').click()`);
+      await waitFor("release done", `return !!document.querySelector('[data-release-done]')`, 30_000);
+      if ((await js(`return document.querySelector('[data-release-tag]').innerText`)) !== "v0.2.0") throw new Error("the panel does not report v0.2.0");
+      if (gitIn(dir, "cat-file", "-t", "refs/tags/v0.2.0") !== "tag") throw new Error("v0.2.0 is not an annotated tag");
+      if (JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")).version !== "0.2.0") throw new Error("package.json was not bumped");
+      if (gitIn(dir, "log", "-1", "--format=%s") !== "chore(release): v0.2.0") throw new Error("missing the release commit");
+      if (!/## 0\.2\.0/.test(fs.readFileSync(path.join(dir, "CHANGELOG.md"), "utf8"))) throw new Error("CHANGELOG.md has no 0.2.0 section");
+      await shot("release-done");
+    } finally {
+      await h.autoConfirm(false);
+      await js(`document.querySelector('[data-release] button[title="Close"]')?.click()`);
+    }
+  });
+});
+
+await step("backlog-templates", async () => {
+  const setField = (selector, value, proto) => js(`
+    const el = document.querySelector(${JSON.stringify(selector)});
+    Object.getOwnPropertyDescriptor(${proto}.prototype, 'value').set.call(el, ${JSON.stringify(value)});
+    el.dispatchEvent(new Event(${JSON.stringify(proto === "HTMLSelectElement" ? "change" : "input")}, { bubbles: true }));
+    return true`);
+  // The four starter templates are seeded once and stay ordinary templates.
+  const starters = await until("starter templates seeded", async () => {
+    const list = await invoke("template_list");
+    return list.some((t) => t.name.startsWith("Fix a bug")) ? list : null;
+  }, 20_000, 500);
+  if (!starters.some((t) => t.name.startsWith("Upgrade {{dependency}}"))) throw new Error("starter templates are incomplete");
+  const tpl = await invoke("template_save", { input: { name: "Write {{word}} to note.txt", body: "Use the Write tool to create note.txt containing exactly {{word}} and nothing else. Reply with the one word: done.", agent: "claude", model: "haiku" } });
+
+  // New workspace dialog: pick the template, fill the blank, and the prompt is filled in.
+  const known = new Set((await invoke("list_workspaces")).map((w) => w.id));
+  if (await js(`return !!document.querySelector('[data-code-view]')`)) await key("1", { alt: true });
+  await key("n", { ctrl: true });
+  await js(`document.querySelector('[data-testid=workspace-options][aria-expanded=false]')?.click()`);
+  await waitFor("template picker", `return !!document.querySelector('[data-testid=template-select]')`, 8000);
+  await waitFor("new template listed in the picker", `return [...document.querySelectorAll('[data-testid=template-select] option')].some((o) => o.value === ${JSON.stringify(tpl.id)})`, 8000);
+  await setField("[data-testid=template-select]", tpl.id, "HTMLSelectElement");
+  await waitFor("template blank field", `return !!document.querySelector('[data-template-field=word]')`, 5000);
+  await setField("[data-template-field=word]", "hello", "HTMLInputElement");
+  await waitFor("prompt filled from template", `return document.querySelector('textarea[placeholder^="Describe the task"]').value.includes('containing exactly hello and nothing else')`, 5000);
+  await shot("template-dialog");
+  await key("Enter", { ctrl: true });
+  const ws = await until("template workspace created", async () => (await invoke("list_workspaces")).find((w) => !known.has(w.id)), 60_000, 500);
+  const sent = await until("template message sent", async () => (await wsEvents(ws.id)).find((e) => e.type === "userMessage"), 60_000, 500);
+  if (!sent.text.includes("note.txt containing exactly hello and nothing else") || sent.text.includes("{{")) throw new Error(`unexpected template message: ${sent.text}`);
+  if (ws.model !== "haiku") throw new Error(`template model not applied: ${ws.model}`);
+
+  // Backlog: queue an item, open the Backlog tab, press Start now.
+  const repoId = ws.repoId;
+  const item = await invoke("backlog_add", { input: { repoId, text: "Reply with exactly one word: pong", agent: "claude", model: "haiku" } });
+  if (item.status !== "queued") throw new Error(`new backlog item is ${item.status}`);
+  const bad = await invoke("backlog_add", { input: { repoId, templateId: tpl.id, values: {} } }).then(() => null, (e) => String(e));
+  if (!bad || !bad.includes("word")) throw new Error(`a template item with a missing blank should be refused by name, got ${bad}`);
+  await key("p", { ctrl: true, shift: true });
+  await waitFor("palette", `return !!document.querySelector('[cmdk-input]')`, 5000);
+  await type("Open backlog");
+  await waitFor("palette item", `return [...document.querySelectorAll('[cmdk-item]')].some((i) => i.innerText.includes('Open backlog'))`, 5000);
+  await key("Enter");
+  await waitFor("backlog lists the item", `return !!document.querySelector('[data-backlog-item=${JSON.stringify(item.id)}] [data-action=start-now]')`, 10_000);
+  await shot("backlog");
+  const before = new Set((await invoke("list_workspaces")).map((w) => w.id));
+  await js(`document.querySelector('[data-backlog-item=${JSON.stringify(item.id)}] [data-action=start-now]').click()`);
+  const started = await until("backlog workspace started", async () => (await invoke("list_workspaces")).find((w) => !before.has(w.id)), 60_000, 500);
+  if (!started.branch.startsWith("backlog/")) throw new Error(`backlog branch should start with backlog/, got ${started.branch}`);
+  const row = await until("backlog item marked started", async () => (await invoke("backlog_list", { repoId })).find((i) => i.id === item.id && i.status !== "queued"), 20_000, 500);
+  if (row.workspaceId !== started.id) throw new Error("the backlog item is not linked to its workspace");
+  const msg = await until("backlog message sent", async () => (await wsEvents(started.id)).find((e) => e.type === "userMessage"), 60_000, 500);
+  if (msg.text !== "Reply with exactly one word: pong") throw new Error(`unexpected backlog message: ${msg.text}`);
+  await invoke("template_delete", { id: tpl.id });
+});
+
+await step("conflict-forecast-and-deps", async () => {
+  const repoId = (await h.mainRepo()).id;
+  const make = (name, prompt, extra = {}) => invoke("create_workspace", { repoId, name, agent: "claude", model: "haiku", prompt, ...extra });
+  const finished = (id, label) => until(label, async () => (await invoke("list_workspaces")).find((w) => w.id === id && w.status === "done"), 240_000, 1000);
+  // Two workspaces write a different word to the same line of the same new file.
+  const a = await make("Forecast A", "Use the Write tool to create forecast.txt containing exactly the single word alpha. Reply with the one word: done.");
+  const b = await make("Forecast B", "Use the Write tool to create forecast.txt containing exactly the single word beta. Reply with the one word: done.");
+  await finished(a.id, "A finished");
+  await finished(b.id, "B finished");
+  const pair = await until("forecast reports the conflict", async () => {
+    const pairs = await invoke("conflict_forecast");
+    return pairs.find((p) => [p.a, p.b].includes(a.id) && [p.a, p.b].includes(b.id) && p.conflict);
+  }, 60_000, 2000);
+  if (!pair.conflictFiles.includes("forecast.txt")) throw new Error(`conflict should name forecast.txt: ${JSON.stringify(pair)}`);
+  // Start after: C is created idle with its prompt held, and runs once A's next turn finishes.
+  const c = await make("Forecast C", "Reply with exactly one word: pong", { afterWorkspaceId: a.id, afterMode: "done" });
+  if (c.afterWorkspaceId !== a.id || c.afterMode !== "done" || !c.queuedPrompt) throw new Error(`C should be waiting for A: ${JSON.stringify(c)}`);
+  if ((await wsEvents(c.id)).some((e) => e.type === "userMessage")) throw new Error("C started before A finished");
+  const missing = await make("Forecast D", "x", { afterWorkspaceId: "no-such-workspace", afterMode: "done" }).then(() => null, (e) => String(e));
+  if (!missing) throw new Error("a dependency on a missing workspace should be refused");
+  await invoke("send_message", { id: a.id, text: "Reply with exactly one word: pong" });
+  await until("C started after A finished", async () => (await wsEvents(c.id)).find((e) => e.type === "userMessage" && e.text === "Reply with exactly one word: pong"), 240_000, 1000);
+  const started = (await invoke("list_workspaces")).find((w) => w.id === c.id);
+  if (started.afterWorkspaceId || started.queuedPrompt) throw new Error(`C should no longer be waiting: ${JSON.stringify(started)}`);
+});
+
+await step("paste-to-debug", async () => {
+  // No external services: a Node stack trace naming a tracked file of the scratch repo is "on the clipboard"
+  // (the harness hook stands in for the system clipboard), and the palette entry opens the Debugger dialog.
+  const repos = await invoke("list_repos");
+  const row = repos.find((r) => path.resolve(r.path) === path.resolve(repo));
+  if (!row) throw new Error("the scratch repo is not added");
+  const file = path.join(repo, "math.ts").split("\\").join("/");
+  const trace = `TypeError: Cannot read properties of undefined (reading 'x')
+    at add (${file}:2:10)
+    at run (${file}:7:3)
+    at Object.<anonymous> (${file}:12:1)`;
+  const guess = await invoke("debug_text_guess", { text: trace });
+  if (!guess.isTrace || guess.repoId !== row.id) throw new Error(`the trace should be recognised and guessed to ${row.id}: ${JSON.stringify(guess)}`);
+  const prose = await invoke("debug_text_guess", { text: "Please look at the login page when you have time, it feels a bit slow today." });
+  if (prose.isTrace || prose.repoId) throw new Error(`prose is not a stack trace: ${JSON.stringify(prose)}`);
+  if (await js(`return !!document.querySelector('[data-testid=new-workspace]')`)) await key("Escape");
+  await js(`window.__ORBIT_CLIPBOARD__ = { text: ${JSON.stringify(trace)} }; return true;`);
+  await key("p", { ctrl: true, shift: true });
+  await waitFor("palette", `return !!document.querySelector('[cmdk-input]')`, 5000);
+  await type("Debug from clipboard");
+  await waitFor("palette item", `return [...document.querySelectorAll('[cmdk-item]')].some((i) => i.innerText.includes('Debug from clipboard'))`, 5000);
+  await key("Enter");
+  await waitFor("New workspace dialog", `return !!document.querySelector('[data-testid=new-workspace]')`, 8000);
+  const dialog = await js(`const e = document.querySelector('[data-testid=new-workspace]'); return { repoId: e.dataset.repoId, profileId: e.dataset.profileId, prompt: e.querySelector('textarea').value }`);
+  if (dialog.repoId !== row.id) throw new Error(`the dialog should preselect the scratch repo ${row.id}, got ${dialog.repoId}`);
+  if (dialog.profileId !== "shipkit:debugger") throw new Error(`the dialog should use the Debugger role, got "${dialog.profileId}"`);
+  if (!dialog.prompt.startsWith("Find the root cause of this error and fix it, with a test:") || !dialog.prompt.includes("```") || !dialog.prompt.includes("math.ts:2:10")) throw new Error(`unexpected prompt: ${dialog.prompt.slice(0, 200)}`);
+  await shot("paste-to-debug");
+  await key("Escape");
+  await js(`delete window.__ORBIT_CLIPBOARD__; return true;`);
+});
+
+await step("approvals", async () => {
+  // Rules mode with two harmless commands flagged: the agent must pause on them, and only on them.
+  const before = await invoke("get_settings");
+  const turns = async (id) => (await wsEvents(id)).filter((e) => e.type === "turnCompleted").length;
+  const pendingFor = (id, needle) => async () => (await invoke("approvals_list")).find((a) => a.workspaceId === id && a.summary.includes(needle));
+  try {
+    await invoke("update_settings", { patch: {
+      approvalsMode: "rules", approvalTimeoutMinutes: 0, turnChecks: "off",
+      approvalRules: [{ kind: "command", pattern: "touch approve_me", action: "ask" }, { kind: "command", pattern: "touch deny_me", action: "ask" }],
+    } });
+    // The session is spawned after the mode change, so it runs with the permission prompt tool.
+    const ws = await newWorkspace({ agent: "claude", model: "haiku", prompt: "" });
+
+    // Allow path.
+    await invoke("send_message", { id: ws.id, text: "Run exactly this shell command with the Bash tool, then reply with the one word it printed: touch approve_me.txt && echo APPROVE_ME" });
+    const held = await until("approval row for touch approve_me", pendingFor(ws.id, "touch approve_me"), 120_000, 500);
+    if (held.status !== "pending" || held.kind !== "command" || held.agent !== "claude") throw new Error(`unexpected approval row: ${JSON.stringify(held)}`);
+    await waitFor("approval card above the composer", `return !!document.querySelector('[data-approval=${JSON.stringify(held.id)}]')`, 10_000);
+    await shot("approval-pending");
+    // The turn is paused: nothing has finished and the command has not produced a result.
+    await sleep(2500);
+    const paused = await wsEvents(ws.id);
+    if (paused.some((e) => e.type === "turnCompleted")) throw new Error("the turn finished while the approval was pending");
+    if (paused.some((e) => e.type === "toolResult" && e.output.includes("APPROVE_ME") && !e.isError)) throw new Error("the command ran before it was allowed");
+    await js(`[...document.querySelectorAll('[data-approval=${JSON.stringify(held.id)}] button')].find((b) => b.innerText.trim() === 'Allow').click(); return true`);
+    await until("allowed turn finishes", async () => (await turns(ws.id)) >= 1, 180_000, 500);
+    const afterAllow = await wsEvents(ws.id);
+    if (!afterAllow.some((e) => e.type === "toolResult" && !e.isError && e.output.includes("APPROVE_ME"))) throw new Error("the allowed command did not run and print APPROVE_ME");
+    const row = (await invoke("approvals_list")).find((a) => a.id === held.id);
+    if (row) throw new Error("the allowed approval is still pending");
+    await waitFor("approval card gone", `return !document.querySelector('[data-approval=${JSON.stringify(held.id)}]')`, 10_000);
+
+    // Deny path, with a note the agent can read.
+    await invoke("send_message", { id: ws.id, text: "Now run exactly this shell command with the Bash tool: touch deny_me.txt && echo DENY_ME. If it is refused, say the word denied in your reply and do not retry." });
+    const second = await until("approval row for touch deny_me", pendingFor(ws.id, "touch deny_me"), 120_000, 500);
+    await invoke("approval_decide", { id: second.id, decision: "deny", note: "Not allowed in this task" });
+    await until("denied turn finishes", async () => (await turns(ws.id)) >= 2, 180_000, 500);
+    const afterDeny = await wsEvents(ws.id);
+    if (afterDeny.some((e) => e.type === "toolResult" && !e.isError && e.output.trim() === "DENY_ME")) throw new Error("the denied command ran anyway");
+    const last = afterDeny.filter((e) => e.type === "message").at(-1)?.text ?? "";
+    if (!/den|refus|not allowed|declin|unable|couldn't|could not/i.test(last)) throw new Error(`the agent should report the denial, said: ${last}`);
+    if ((await invoke("approvals_list")).some((a) => a.workspaceId === ws.id)) throw new Error("an approval is still pending after the deny");
+  } finally {
+    await invoke("update_settings", { patch: { approvalsMode: before.approvalsMode, approvalRules: before.approvalRules, approvalTimeoutMinutes: before.approvalTimeoutMinutes, turnChecks: before.turnChecks } });
+  }
+});
+
+// Preview: a workspace inside a Docker sandbox. Skipped unless ORBIT_E2E_DOCKER_IMAGE names a local image
+// with git and a signed-in Claude Code (credentials are baked into the image; Orbit never copies them).
+await step("remote-docker", async () => {
+  const image = process.env.ORBIT_E2E_DOCKER_IMAGE;
+  if (!image) return console.log("      (skipped: set ORBIT_E2E_DOCKER_IMAGE to a local image with git and a signed-in claude)");
+  const rows = await invoke("list_repos");
+  const row = rows.find((r) => path.resolve(r.path) === path.resolve(repo));
+  if (!row) throw new Error("the scratch repo is not added");
+  const target = await invoke("save_target", { id: null, input: { kind: "docker", name: "e2e-sandbox", dockerImage: image, remoteRoot: "/work" } });
+  let ws = null;
+  try {
+    const test = await invoke("test_target", { id: target.id });
+    if (!test.ok || !test.tools.claude) throw new Error(`the sandbox image is not usable: ${test.message}`);
+    ws = await invoke("create_workspace", {
+      repoId: row.id, name: "remote file", agent: "claude", model: "haiku", targetId: target.id,
+      prompt: "Create a file named REMOTE.txt containing the word remote. Reply with the single word done.",
+    });
+    if (ws.targetId !== target.id) throw new Error(`the workspace should be placed on the target: ${JSON.stringify(ws)}`);
+    await until("remote turn finishes", async () => (await wsEvents(ws.id)).some((e) => e.type === "turnCompleted"), 240_000, 1000);
+    const events = await wsEvents(ws.id);
+    const done = events.filter((e) => e.type === "turnCompleted").at(-1);
+    if (done.isError) throw new Error(`the remote turn failed: ${done.error}`);
+    const files = await until("changes list shows REMOTE.txt", async () => {
+      const list = await invoke("workspace_changes", { id: ws.id });
+      return list.some((f) => f.path === "REMOTE.txt") ? list : null;
+    }, 30_000, 1000);
+    if (!files.find((f) => f.path === "REMOTE.txt").untracked) throw new Error("REMOTE.txt should be a new file");
+    if (fs.existsSync(path.join(repo, "REMOTE.txt")) || fs.existsSync(path.join(ws.path, "REMOTE.txt"))) throw new Error("the file should exist only inside the sandbox");
+    await waitFor("target badge on the sidebar row", `${DOM} return !!sidebarRow('remote file')?.querySelector('[data-target-badge]')`, 10_000);
+    await js(`${DOM} sidebarRow('remote file').click(); return true`);
+    await waitFor("Code button disabled with a note", `return !!document.querySelector('header button[disabled][title="Not available for remote workspaces yet"]')`, 10_000);
+    await shot("remote-docker");
+  } finally {
+    if (ws) await invoke("archive_workspace", { id: ws.id, removeWorktree: true, force: true }).catch(() => {});
+    await invoke("delete_target", { id: target.id }).catch(() => {});
+  }
+});
+
+await step("search-scrubber-share", async () => {
+  const ws = await needClaudeWs("search-scrubber-share");
+  const stored = await invoke("load_events", { id: ws.id });
+  const prompt = stored.find(e => e.event.type === "userMessage" && e.event.text.trim())?.event.text;
+  if (!prompt) throw new Error("needs a prompt from an earlier step");
+  const word = prompt.match(/[A-Za-z]{4,}/)?.[0];
+  if (!word) throw new Error("earlier prompt has no searchable word");
+  const hits = await invoke("search_transcripts", { query: word, filters: {} });
+  if (!hits.some(hit => hit.workspaceId === ws.id)) throw new Error(`Search did not find ${word}`);
+  // Exercise the palette search and Enter navigation as well as the command.
+  await key("p", { ctrl: true, shift: true });
+  await type("?" + word);
+  await waitFor("transcript hit", `return !!document.querySelector('[data-transcript-hit]')`, 10_000);
+  await key("Enter");
+  const saved = stored.find(e => e.commitSha);
+  if (saved) {
+    await js(`const buttons = [...document.querySelectorAll('header button')]; buttons.find(b => b.title.startsWith('Open in Code'))?.click()`);
+    await waitFor("History button", `return [...document.querySelectorAll('[data-code-view] button')].some(b => b.innerText === 'History')`, 10_000);
+    await js(`[...document.querySelectorAll('[data-code-view] button')].find(b => b.innerText === 'History' && b.getAttribute('aria-pressed') !== 'true')?.click()`);
+    await waitFor("turn scrubber", `return !!document.querySelector('[data-time-travel] input')`, 10_000);
+    await js(`const slider = document.querySelector('[data-time-travel] input'); slider.focus()`);
+    await key("Home");
+    await waitFor("historical file view", `return !!document.querySelector('[data-historical-file]')`, 5000);
+  }
+  const exported = await invoke("export_run", { workspaceId: ws.id, options: { includeDiffs: true, includeToolOutput: true, redactPaths: false } });
+  if (!fs.existsSync(exported)) throw new Error("exported HTML file is missing");
+  const html = fs.readFileSync(exported, "utf8");
+  const escaped = prompt.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+  if (!html.includes(escaped)) throw new Error("export did not contain the earlier prompt");
+  if (/<script\s+src/i.test(html)) throw new Error("export contains an external script");
+});
+
+// Written for Wave 4.6B; intentionally not run during implementation.
+await step("orbit-mcp-server", async () => {
+  const before = await invoke("get_settings");
+  const ws = await needClaudeWs("orbit-mcp-server", w => w.agent === "claude" && w.model === "haiku" && w.status !== "running");
+  await until("MCP target is idle", async () => (await invoke("list_workspaces")).find(w => w.id === ws.id)?.status !== "running", 120_000, 1000);
+  const eventsBefore = await invoke("load_events", { id: ws.id });
+  const lastSeq = eventsBefore.at(-1)?.seq ?? 0;
+  try {
+    await invoke("update_settings", { patch: { mcpServer: true, mcpServerPort: 4399 } });
+    const status = await invoke("mcp_server_status");
+    if (!status.address || !status.token) throw new Error("MCP server did not start");
+    const url = `http://${status.address}/mcp`;
+    const rpc = async (method, params = {}) => {
+      const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${status.token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+      if (!response.ok) throw new Error(`MCP HTTP ${response.status}`);
+      const reply = await response.json();
+      if (reply.error || reply.result?.isError) throw new Error(JSON.stringify(reply));
+      return reply.result;
+    };
+    await rpc("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "orbit-e2e", version: "1" } });
+    const tools = (await rpc("tools/list")).tools;
+    for (const name of ["list_workspaces", "get_workspace", "send_message", "create_workspace", "list_inbox"]) if (!tools.some(t => t.name === name)) throw new Error(`Missing ${name}`);
+    const list = JSON.parse((await rpc("tools/call", { name: "list_workspaces", arguments: {} })).content[0].text);
+    const expected = await invoke("list_workspaces");
+    for (const workspace of expected) if (!list.some(w => w.id === workspace.id)) throw new Error(`e2e workspace ${workspace.id} missing from MCP`);
+    const unauthorized = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }) });
+    if (unauthorized.status !== 401) throw new Error("MCP accepted a missing token");
+    if (ws.model !== "haiku") throw new Error("MCP e2e requires the existing Haiku workspace");
+    await rpc("tools/call", { name: "send_message", arguments: { workspaceId: ws.id, text: "Reply with the single word orbit." } });
+    await until("MCP message runs a turn", async () => (await invoke("load_events", { id: ws.id })).some(e => e.seq > lastSeq && e.event.type === "turnCompleted"), 180_000, 1000);
+    const after = (await invoke("load_events", { id: ws.id })).filter(e => e.seq > lastSeq);
+    if (!after.some(e => e.event.type === "userMessage" && e.event.origin === "mcp")) throw new Error("MCP origin was not persisted");
+    const completed = after.find(e => e.event.type === "turnCompleted");
+    if (completed?.event.isError) throw new Error(completed.event.error || "MCP turn failed");
+    if (!after.some(e => e.event.type === "message")) throw new Error("MCP turn has no assistant reply");
+  } finally {
+    await invoke("update_settings", { patch: { mcpServer: before.mcpServer, mcpServerPort: before.mcpServerPort } });
+  }
+});
+
+await batchA({ h, ui, mkWs, selectWsInSidebar, withSettings, openSettingsView, closeSettingsView, ensureInbox, reloadUi, repo });
+await batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, openSettingsView, closeSettingsView, ensureInbox, reloadUi, scratch, solidPng });
+await batchC({ h, ui, mkWs, selectWsInSidebar, withSettings, ensureInbox, reloadUi, withPack, openPacksDialog, closePacksDialog, scratch });
+await batchD({ h, mkWs, selectWsInSidebar, withSettings, openSettingsView, closeSettingsView, reloadUi, scratch, repo, fakes });
 await h.finish();

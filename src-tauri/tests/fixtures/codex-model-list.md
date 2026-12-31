@@ -10,5 +10,6 @@ Protocol confirmed locally with `codex app-server generate-ts --out <temp dir>`:
 `Model` supplies `id`, `displayName`, `isDefault`, `hidden`, and
 `supportedReasoningEfforts: { reasoningEffort, description }[]`.
 
-Local `claude --help` exposes no model-list command, so Orbit uses the aliases
-`opus`, `sonnet`, and `haiku` for Claude.
+`claude_initialize.json` is Claude Code 2.1.358's answer to an `initialize`
+control request on stream-json input (2026-12-29), cut down to `models`; account
+data is removed. It was recorded with a fake API key, and no message was sent.

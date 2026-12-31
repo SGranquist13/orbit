@@ -1,0 +1,1 @@
+[{"repo":"fixture","agent":"claude","ts":100,"tokens":120,"cost":0.25},{"repo":"fixture","agent":"claude","ts":-999999999,"tokens":1000,"cost":10},{"repo":"fixture","agent":"claude","ts":2000,"tokens":500,"cost":1}]

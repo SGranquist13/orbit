@@ -13,20 +13,66 @@ pub struct ModelInfo {
     pub id: String,
     pub label: String,
     pub is_default: bool,
+    /// Levels this model takes. Empty means it has no effort setting.
     pub efforts: Vec<String>,
+    /// One line about the model, when the agent gives one.
+    pub description: String,
+    pub default_effort: Option<String>,
+}
+
+/// Every level either agent knows. Anything else is refused.
+pub const EFFORTS: &[&str] = &["minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+/// What a model is assumed to take when its agent could not be asked.
+const COMMON_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+
+/// A model ID that is safe to pass to a CLI.
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 256 && !id.starts_with('-') && id.chars().all(|c| c.is_ascii_alphanumeric() || "._-[]:/@".contains(c))
+}
+
+pub fn valid_effort(effort: &str) -> bool {
+    EFFORTS.contains(&effort)
+}
+
+/// The level to send, or None for the model's own default. A level the model does not list is not
+/// sent. A model the catalog does not know (typed by hand, or not loaded yet) gets what was asked.
+fn supported_effort(catalog: Option<&[ModelInfo]>, model: Option<&str>, effort: Option<&str>) -> Option<String> {
+    let effort = effort.filter(|e| valid_effort(e))?;
+    if model.and_then(super::local_model).is_some() {
+        return None;
+    }
+    let known = catalog.and_then(|c| c.iter().find(|m| model.map_or(m.is_default, |id| m.id == id)));
+    known.is_none_or(|m| m.efforts.iter().any(|e| e == effort)).then(|| effort.to_string())
+}
+
+/// The model's own default, for a chat set back to it (an effort of ""). Codex keeps the last level a
+/// thread was given, so there the default has to be named; Claude takes the level per process.
+fn restored_default(catalog: Option<&[ModelInfo]>, model: Option<&str>) -> Option<String> {
+    catalog?.iter().find(|m| model.map_or(m.is_default, |id| m.id == id))?.default_effort.clone().filter(|e| valid_effort(e))
+}
+
+/// `supported_effort` against whatever catalog is loaded now. Never waits for discovery.
+pub fn effort_to_send(agent: AgentKind, model: Option<&str>, effort: Option<&str>) -> Option<String> {
+    let cache = cache(agent).try_lock().ok();
+    if effort == Some("") && matches!(agent, AgentKind::Codex) {
+        return restored_default(cache.as_ref().and_then(|c| c.as_deref()), model);
+    }
+    supported_effort(cache.as_ref().and_then(|c| c.as_deref()), model, effort)
 }
 
 pub fn fallback(agent: AgentKind) -> Vec<ModelInfo> {
     let entries: &[(&str, &str)] = match agent {
-        // `claude --help` has no catalog command; only use the supported aliases.
-        AgentKind::Claude => &[("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")],
+        // For a CLI too old to report its catalog: the aliases it takes.
+        AgentKind::Claude => &[("opus", "Opus"), ("fable", "Fable"), ("sonnet", "Sonnet"), ("haiku", "Haiku")],
         AgentKind::Codex => &[
             ("gpt-6.1-sol", "gpt-6.1-sol"), ("gpt-6-astra", "gpt-6-astra"),
             ("gpt-6-sol", "gpt-6-sol"), ("gpt-6-luna", "gpt-6-luna"), ("gpt-5.6-sol", "gpt-5.6-sol"),
         ],
     };
     entries.iter().map(|(id, label)| ModelInfo {
-        id: (*id).into(), label: (*label).into(), is_default: false, efforts: vec![],
+        id: (*id).into(), label: (*label).into(), is_default: false,
+        efforts: COMMON_EFFORTS.iter().map(|e| e.to_string()).collect(),
+        description: String::new(), default_effort: None,
     }).collect()
 }
 
@@ -41,28 +87,58 @@ pub fn parse_model_list(json: &Value) -> Vec<ModelInfo> {
         let label = m["displayName"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or(id);
         let efforts = m["supportedReasoningEfforts"].as_array().into_iter().flatten()
             .filter_map(|e| e["reasoningEffort"].as_str().map(str::to_owned)).collect();
-        Some(ModelInfo { id: id.into(), label: label.into(), is_default: m["isDefault"] == true, efforts })
+        let description = m["description"].as_str().unwrap_or_default().to_string();
+        let default_effort = m["defaultReasoningEffort"].as_str().map(str::to_owned);
+        Some(ModelInfo { id: id.into(), label: label.into(), is_default: m["isDefault"] == true, efforts, description, default_effort })
     }).collect()
 }
 
-pub async fn list(agent: AgentKind, refresh: bool) -> Vec<ModelInfo> {
+/// The `models` of Claude Code's `initialize` control response. Its `default` entry is not a model
+/// of its own: it says which of the others a chat with no model set gets.
+pub fn parse_claude_models(response: &Value) -> Vec<ModelInfo> {
+    let Some(data) = response["models"].as_array() else { return vec![] };
+    let default = data.iter().find(|m| m["value"] == "default").and_then(|m| m["resolvedModel"].as_str());
+    let mut seen = HashSet::new();
+    let mut defaulted = false;
+    data.iter().filter_map(|m| {
+        let id = m["value"].as_str().filter(|id| *id != "default" && valid_id(id))?;
+        if !seen.insert(id) { return None; }
+        let name = m["displayName"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or(id);
+        // "Opus 5.6 · For complex work · $4/$20 per Mtok": the version, then the line about it.
+        let mut parts = m["description"].as_str().unwrap_or_default().split(" · ").map(str::trim);
+        let first = parts.next().unwrap_or_default();
+        let (label, about) = if first.starts_with(name) { (first, parts.next()) } else { (name, Some(first)) };
+        let description = about.filter(|a| !a.starts_with('$')).unwrap_or_default().to_string();
+        let efforts = m["supportedEffortLevels"].as_array().filter(|_| m["supportsEffort"] == true).into_iter().flatten()
+            .filter_map(|e| e.as_str().filter(|e| valid_effort(e)).map(str::to_owned)).collect();
+        let is_default = !defaulted && default.is_some() && m["resolvedModel"].as_str() == default;
+        defaulted |= is_default;
+        Some(ModelInfo { id: id.into(), label: label.into(), is_default, efforts, description, default_effort: None })
+    }).collect()
+}
+
+fn cache(agent: AgentKind) -> &'static Mutex<Option<Vec<ModelInfo>>> {
     static CACHE: OnceLock<[Mutex<Option<Vec<ModelInfo>>>; 2]> = OnceLock::new();
     let caches = CACHE.get_or_init(|| [Mutex::new(None), Mutex::new(None)]);
-    let index = match agent { AgentKind::Claude => 0, AgentKind::Codex => 1 };
+    &caches[match agent { AgentKind::Claude => 0, AgentKind::Codex => 1 }]
+}
+
+pub async fn list(agent: AgentKind, refresh: bool) -> Vec<ModelInfo> {
     // Serialize refreshes and initial loads for this agent; the other agent stays independent.
-    let mut cache = caches[index].lock().await;
+    let mut cache = cache(agent).lock().await;
     if !refresh {
         if let Some(models) = cache.as_ref() { return models.clone(); }
     }
-    let models = match agent {
-        AgentKind::Claude => fallback(agent),
-        AgentKind::Codex => match tokio::time::timeout(Duration::from_secs(10), discover_codex()).await {
-            Ok(Ok(models)) => models,
-            result => {
-                eprintln!("[orbit] model/list failed; using Codex fallback: {result:?}");
-                fallback(agent)
-            }
-        },
+    let found = match agent {
+        AgentKind::Claude => tokio::time::timeout(Duration::from_secs(20), discover_claude()).await,
+        AgentKind::Codex => tokio::time::timeout(Duration::from_secs(10), discover_codex()).await,
+    };
+    let models = match found {
+        Ok(Ok(models)) => models,
+        result => {
+            eprintln!("[orbit] {agent:?} model list failed; using the built-in one: {result:?}");
+            fallback(agent)
+        }
     };
     *cache = Some(models.clone());
     models
@@ -94,6 +170,64 @@ async fn discover_codex() -> anyhow::Result<Vec<ModelInfo>> {
     drop(stdin);
     let _ = child.kill().await;
     result
+}
+
+/// Claude Code answers `initialize` with its live model list and no API call. No message is ever
+/// sent. It runs in an empty folder of its own with no project hooks, MCP servers or skills.
+const CLAUDE_PROBE: &[&str] = &[
+    "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+    "--no-session-persistence", "--setting-sources", "local", "--strict-mcp-config", "--disable-slash-commands",
+];
+
+/// A model the user set for Claude Code itself is what a chat with none gets. One that isn't in the
+/// list leaves the default unnamed, which beats naming the wrong model.
+fn own_default(models: &mut [ModelInfo], own: Option<&str>) {
+    let Some(own) = own.filter(|m| !m.is_empty() && *m != "default") else { return };
+    for m in models { m.is_default = m.id == own; }
+}
+
+async fn discover_claude() -> anyhow::Result<Vec<ModelInfo>> {
+    tokio::task::spawn_blocking(|| process::resolve("claude")).await??;
+    let dir = std::env::temp_dir().join(format!("orbit-models-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir(&dir)?;
+    let result = probe_claude(&dir).await;
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut models = result?;
+    // The probe leaves out the user's settings, and with them their hooks, so read the one that matters.
+    let home = std::env::var_os("CLAUDE_CONFIG_DIR").map(Into::into).or_else(|| dirs::home_dir().map(|h| h.join(".claude")));
+    let own = std::env::var("ANTHROPIC_MODEL").ok().filter(|m| !m.is_empty()).or_else(|| {
+        let settings: Value = serde_json::from_str(&std::fs::read_to_string(home?.join("settings.json")).ok()?).ok()?;
+        settings["model"].as_str().map(str::to_owned)
+    });
+    own_default(&mut models, own.as_deref());
+    Ok(models)
+}
+
+async fn probe_claude(dir: &std::path::Path) -> anyhow::Result<Vec<ModelInfo>> {
+    let args: Vec<String> = CLAUDE_PROBE.iter().map(|s| s.to_string()).collect();
+    let mut command = process::command("claude", &args, dir)?;
+    command.env(crate::simplify::NO_CONNECTORS.0, crate::simplify::NO_CONNECTORS.1).stderr(Stdio::null());
+    let mut child = process::spawn(&mut command)?;
+    let mut stdin = child.stdin.take().context("claude stdin")?;
+    let mut lines = BufReader::new(child.stdout.take().context("claude stdout")?).lines();
+    let result = read_claude_catalog(&mut stdin, &mut lines).await;
+    drop(stdin);
+    let _ = child.kill().await;
+    result
+}
+
+async fn read_claude_catalog<W: AsyncWrite + Unpin, R: AsyncBufRead + Unpin>(stdin: &mut W, lines: &mut Lines<R>) -> anyhow::Result<Vec<ModelInfo>> {
+    let ask = json!({ "type": "control_request", "request_id": "1", "request": { "subtype": "initialize" } });
+    stdin.write_all(format!("{ask}\n").as_bytes()).await?;
+    stdin.flush().await?;
+    while let Some(line) = lines.next_line().await? {
+        let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
+        if message["type"] != "control_response" || message["response"]["request_id"] != "1" { continue; }
+        let models = parse_claude_models(&message["response"]["response"]);
+        if models.is_empty() { return Err(anyhow!("claude reported no models")); }
+        return Ok(models);
+    }
+    Err(anyhow!("claude exited before reporting its models"))
 }
 
 async fn read_catalog<W: AsyncWrite + Unpin, R: AsyncBufRead + Unpin>(stdin: &mut W, lines: &mut Lines<R>) -> anyhow::Result<Vec<ModelInfo>> {
@@ -155,11 +289,66 @@ mod tests {
             { "id": "visible" }, { "id": "minimal" },
         ] }));
         assert_eq!(models, vec![
-            ModelInfo { id: "visible".into(), label: "Friendly".into(), is_default: true, efforts: vec!["high".into()] },
-            ModelInfo { id: "minimal".into(), label: "minimal".into(), is_default: false, efforts: vec![] },
+            ModelInfo { id: "visible".into(), label: "Friendly".into(), is_default: true, efforts: vec!["high".into()], description: String::new(), default_effort: None },
+            ModelInfo { id: "minimal".into(), label: "minimal".into(), is_default: false, efforts: vec![], description: String::new(), default_effort: None },
         ]);
         assert!(parse_model_list(&json!({ "error": "bad" })).is_empty());
         assert_eq!(serde_json::to_value(&models[0]).unwrap()["isDefault"], true);
+    }
+
+    #[tokio::test]
+    async fn claude_catalog() {
+        let line = include_str!("../../tests/fixtures/claude_initialize.json");
+        let replies = format!("not json\n{{\"type\":\"system\"}}\n{}\n", line.trim());
+        let models = read_claude_catalog(&mut tokio::io::sink(), &mut BufReader::new(replies.as_bytes()).lines()).await.unwrap();
+        assert_eq!(models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["opus", "fable", "sonnet", "haiku"]);
+        assert_eq!(models.iter().map(|m| m.label.as_str()).collect::<Vec<_>>(), ["Opus 5.6", "Fable 5.2", "Sonnet 5.6", "Haiku 5.5"]);
+        assert_eq!(models[0].description, "For complex work and everyday tasks");
+        assert_eq!(models.iter().map(|m| m.is_default).collect::<Vec<_>>(), [true, false, false, false]);
+        assert_eq!(models[1].efforts, ["low", "medium", "high", "xhigh", "max"]);
+        assert!(parse_claude_models(&json!({ "models": [{ "value": "--x" }, { "value": "default" }] })).is_empty());
+        assert!(read_claude_catalog(&mut tokio::io::sink(), &mut BufReader::new(&b""[..]).lines()).await.is_err());
+    }
+
+    #[test]
+    fn effort_is_only_sent_where_the_model_takes_it() {
+        let mut models = fallback(AgentKind::Claude);
+        models[0].is_default = true;
+        models[3].efforts.clear();
+        let send = |model, effort| supported_effort(Some(&models), model, Some(effort));
+        assert_eq!(send(None, "high").as_deref(), Some("high"));
+        assert_eq!(send(Some("opus"), "max").as_deref(), Some("max"));
+        assert_eq!(send(Some("haiku"), "high"), None);
+        assert_eq!(send(Some("opus"), "ultra"), None);
+        assert_eq!(send(Some("claude-opus-5-5"), "low").as_deref(), Some("low"));
+        assert_eq!(send(Some("local:qwen3:8b"), "low"), None);
+        assert_eq!(send(Some("opus"), "--x"), None);
+        assert_eq!(supported_effort(Some(&models), Some("opus"), None), None);
+        assert_eq!(supported_effort(None, Some("haiku"), Some("high")).as_deref(), Some("high"));
+    }
+
+    #[test]
+    fn defaults_the_user_changed() {
+        let mut models = fallback(AgentKind::Claude);
+        models[0].is_default = true;
+        let named = |m: &[ModelInfo]| m.iter().filter(|m| m.is_default).map(|m| m.id.clone()).collect::<Vec<_>>();
+        own_default(&mut models, Some("default"));
+        assert_eq!(named(&models), ["opus"]);
+        own_default(&mut models, Some("sonnet"));
+        assert_eq!(named(&models), ["sonnet"]);
+        own_default(&mut models, Some("claude-opus-5-5"));
+        assert!(named(&models).is_empty());
+        // Set back to the default: Codex is told the level by name.
+        let mut models = fallback(AgentKind::Codex);
+        models[1].default_effort = Some("low".into());
+        assert_eq!(restored_default(Some(&models), Some(&models[1].id)).as_deref(), Some("low"));
+        assert_eq!(restored_default(None, Some("x")), None);
+    }
+
+    #[test]
+    fn model_ids() {
+        for ok in ["opus", "claude-opus-5-5", "opus[1m]", "local:qwen3:8b", "hf.co/a/b_c", "claude-opus-5-5@20261001"] { assert!(valid_id(ok), "{ok}"); }
+        for bad in ["", "-x", "--model", "a b", "a;b", "a&b", "a\"b", "a\nb", "é"] { assert!(!valid_id(bad), "{bad}"); }
     }
 
     #[tokio::test]

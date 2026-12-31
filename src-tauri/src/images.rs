@@ -57,7 +57,7 @@ pub fn store(home: &Path, workspace_id: &str, bytes: &[u8], media_type: &str) ->
     let path = dir.join(format!("{name}.{ext}"));
     if !path.exists() {
         std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create the images folder: {e}"))?;
-        std::fs::write(&path, bytes).map_err(|e| format!("Could not save the image: {e}"))?;
+        crate::code::fs::replace_file(&path, bytes).map_err(|e| format!("Could not save the image: {e}"))?;
     }
     Ok(ImageRef { path: path.to_string_lossy().to_string(), media_type: media_type.to_string(), data: None })
 }
@@ -114,6 +114,15 @@ pub fn check_send_paths(home: &Path, images: &[ImageRef]) -> Result<(), String> 
         }
     }
     Ok(())
+}
+
+/// The images of a message from the window: inline data dropped, and every path checked.
+pub fn from_window(home: &Path, images: Option<Vec<ImageRef>>) -> Result<Vec<ImageRef>, String> {
+    let images: Vec<ImageRef> = images.unwrap_or_default().into_iter().map(|i| ImageRef { data: None, ..i }).collect();
+    if !images.is_empty() {
+        check_send_paths(home, &images)?;
+    }
+    Ok(images)
 }
 
 /// Reads `path` (relative paths resolve against `base`) as a data URL, if it is an image inside
@@ -192,7 +201,7 @@ pub fn save_file(home: &Path, workspace_id: &str, name: &str, data: &str, media_
     let path = dir.join(&name);
     if !path.exists() {
         std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create the files folder: {e}"))?;
-        std::fs::write(&path, &bytes).map_err(|e| format!("Could not save the file: {e}"))?;
+        crate::code::fs::replace_file(&path, &bytes).map_err(|e| format!("Could not save the file: {e}"))?;
     }
     let media_type = if media_type.trim().is_empty() { "application/octet-stream" } else { media_type };
     Ok(FileRef { path: path.to_string_lossy().to_string(), name, media_type: media_type.to_string(), size: bytes.len() as u64 })
@@ -268,6 +277,17 @@ mod tests {
     }
 
     #[test]
+    fn an_image_from_the_window_must_be_one_orbit_stored() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(images_dir(home.path())).unwrap();
+        let outside = home.path().join("secret.png");
+        std::fs::write(&outside, b"x").unwrap();
+        let image = ImageRef { path: outside.to_string_lossy().into(), media_type: "image/png".into(), data: None };
+        assert!(from_window(home.path(), Some(vec![image])).is_err());
+        assert!(from_window(home.path(), None).unwrap().is_empty());
+    }
+
+    #[test]
     fn save_file_is_idempotent_and_capped() {
         let home = tempfile::tempdir().unwrap();
         let data = base64::engine::general_purpose::STANDARD.encode(b"hello");
@@ -277,7 +297,7 @@ mod tests {
         assert_eq!((a.name.as_str(), a.size), ("notes.txt", 5));
         assert!(Path::new(&a.path).starts_with(files_dir(home.path()).join("ws")));
         assert_eq!(std::fs::read(&a.path).unwrap(), b"hello");
-        assert!(check_file_paths(home.path(), &[a.clone()]).is_ok());
+        assert!(check_file_paths(home.path(), std::slice::from_ref(&a)).is_ok());
         let outside = FileRef { path: home.path().join("state.db").to_string_lossy().to_string(), ..a.clone() };
         std::fs::write(&outside.path, b"x").unwrap();
         assert!(check_file_paths(home.path(), &[outside]).is_err());
@@ -295,7 +315,7 @@ mod tests {
     #[test]
     fn old_events_deserialize() {
         let ev: AgentEvent = serde_json::from_str(r#"{"type":"userMessage","text":"hi","skill":null}"#).unwrap();
-        assert_eq!(ev, AgentEvent::UserMessage { text: "hi".into(), skill: None, images: vec![], files: vec![] });
+        assert_eq!(ev, AgentEvent::UserMessage { text: "hi".into(), skill: None, images: vec![], files: vec![], origin: None });
         let json = serde_json::to_string(&ev).unwrap();
         assert!(!json.contains("images") && !json.contains("files"));
         let ev: AgentEvent = serde_json::from_str(r#"{"type":"toolResult","id":"a","output":"","isError":false}"#).unwrap();
@@ -356,7 +376,7 @@ mod tests {
     fn send_paths_must_be_in_images_dir() {
         let home = tempfile::tempdir().unwrap();
         let saved = save_base64(home.path(), "ws", PNG_B64, "image/png").unwrap();
-        assert!(check_send_paths(home.path(), &[saved.clone()]).is_ok());
+        assert!(check_send_paths(home.path(), std::slice::from_ref(&saved)).is_ok());
         let other = tempfile::tempdir().unwrap();
         let f = other.path().join("a.png");
         std::fs::write(&f, b"x").unwrap();

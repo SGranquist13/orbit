@@ -38,11 +38,15 @@ fn resolve(paths: &[PathBuf]) -> Option<PathBuf> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            return p.metadata().is_ok_and(|m| m.permissions().mode() & 0o111 != 0);
+            p.metadata().is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
         }
         #[cfg(not(unix))]
         true
     }).cloned()
+}
+
+pub fn is_known(id: &str) -> bool {
+    EDITORS.iter().any(|(known, _, _)| *known == id)
 }
 
 pub fn detect_editors() -> Vec<EditorInfo> {
@@ -127,6 +131,14 @@ mod tests {
         assert_eq!(command_args("code --new-window", "a b").unwrap(), vec!["code", "--new-window", "a b"]);
         assert!(command_args("'unfinished", "folder").is_err());
         assert!(command_args("", "folder").is_err());
+    }
+
+    #[test]
+    fn only_listed_editors_can_be_named_by_the_window() {
+        assert!(is_known("code"));
+        for other in ["cmd /c calc", "C:\\x.exe", ""] {
+            assert!(!is_known(other), "{other}");
+        }
     }
 
     #[test]

@@ -1,13 +1,26 @@
 //! Orbit-managed MCP servers. Configuration builders are pure; changes apply at session spawn.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 use anyhow::{anyhow, bail, Context};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::io::Write as _;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 pub const KEY: &str = "mcp_servers";
+
+/// Stands for "keep the stored value" wherever an env or header value crosses to the webview.
+/// Mirrored in `src/lib/ipc.ts` (`MCP_STORED_VALUE`).
+pub const STORED_VALUE: &str = "__orbit_stored_value__";
+
+/// Imported servers not saved yet. Their values stay here so they never pass through the webview.
+static IMPORTED: Mutex<Vec<McpServer>> = Mutex::new(Vec::new());
+
+fn imported() -> MutexGuard<'static, Vec<McpServer>> {
+    crate::relock(&IMPORTED)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -44,8 +57,69 @@ pub fn list(db: &crate::db::Db) -> anyhow::Result<Vec<McpServer>> {
     db.setting(KEY)?.map(|s| serde_json::from_str(&s).context("invalid saved MCP servers")).unwrap_or_else(|| Ok(vec![]))
 }
 
-pub fn save(db: &crate::db::Db, mut server: McpServer) -> anyhow::Result<McpServer> {
+/// The only shape of a server that may leave the backend. URLs and arguments stay readable.
+pub fn redact(mut server: McpServer) -> McpServer {
+    for value in server.env.values_mut().chain(server.headers.values_mut()) {
+        if !value.is_empty() { *value = STORED_VALUE.into(); }
+    }
+    server
+}
+
+/// Keeps an import's values in the backend and returns what the webview may see.
+pub fn hold_import(servers: Vec<McpServer>) -> Vec<McpServer> {
+    *imported() = servers.clone();
+    servers.into_iter().map(redact).collect()
+}
+
+/// Replaces each `STORED_VALUE` with the value held for this server id and key. A changed
+/// destination (transport, URL, command or arguments) never receives a stored value.
+fn resolve(mut server: McpServer, known: &[McpServer]) -> anyhow::Result<McpServer> {
+    let kept: Vec<&str> = server.env.iter().chain(&server.headers)
+        .filter(|(_, v)| *v == STORED_VALUE).map(|(k, _)| k.as_str()).collect();
+    if kept.is_empty() { return Ok(server); }
+    let kept = kept.join(", ");
+    let Some(stored) = known.iter().find(|s| !server.id.is_empty() && s.id == server.id) else {
+        bail!("No stored value for {kept}. Enter it again.");
+    };
+    let mut changed = vec![];
+    if server.transport != stored.transport { changed.push("transport"); }
+    if server.transport == "http" {
+        if server.url != stored.url { changed.push("URL"); }
+    } else {
+        if server.command != stored.command { changed.push("command"); }
+        if server.args != stored.args { changed.push("arguments"); }
+    }
+    if !changed.is_empty() {
+        bail!("The {} changed. Enter these values again: {kept}", changed.join(", "));
+    }
+    for (map, old) in [(&mut server.env, &stored.env), (&mut server.headers, &stored.headers)] {
+        for (key, value) in map.iter_mut().filter(|(_, v)| *v == STORED_VALUE) {
+            *value = old.get(key).filter(|v| *v != STORED_VALUE)
+                .ok_or_else(|| anyhow!("No stored value for {key}. Enter it again."))?.clone();
+        }
+    }
+    Ok(server)
+}
+
+/// Fills in a server received from the webview from saved servers, then pending imports.
+pub fn restore(db: &crate::db::Db, server: McpServer) -> anyhow::Result<McpServer> {
+    let mut known = list(db)?;
+    known.extend(imported().iter().cloned());
+    resolve(server, &known)
+}
+
+/// Removes this server's env and header values from a message bound for the webview.
+pub fn scrub(server: &McpServer, mut message: String) -> String {
+    // Very short values are flags, and replacing them would garble the message.
+    for value in server.env.values().chain(server.headers.values()).filter(|v| v.len() >= 6) {
+        message = message.replace(value.as_str(), "[hidden]");
+    }
+    message
+}
+
+pub fn save(db: &crate::db::Db, server: McpServer) -> anyhow::Result<McpServer> {
     validate(&server)?;
+    let mut server = restore(db, server)?;
     let mut servers = list(db)?;
     if server.id.is_empty() { server.id = uuid::Uuid::new_v4().to_string(); }
     if servers.iter().any(|s| s.name == server.name && s.id != server.id) {
@@ -54,6 +128,7 @@ pub fn save(db: &crate::db::Db, mut server: McpServer) -> anyhow::Result<McpServ
     if let Some(old) = servers.iter_mut().find(|s| s.id == server.id) { *old = server.clone(); }
     else { servers.push(server.clone()); }
     db.set_setting(KEY, &serde_json::to_string(&servers)?)?;
+    imported().retain(|s| s.id != server.id);
     Ok(server)
 }
 
@@ -118,16 +193,76 @@ pub fn codex_args(servers: &[McpServer]) -> Vec<String> {
     args
 }
 
-pub fn write_claude_config(home: &Path, workspace: &str, servers: &[McpServer]) -> anyhow::Result<PathBuf> {
+/// One session's generated `--mcp-config` file. Dropping it deletes the file.
+pub struct ConfigFile(PathBuf);
+
+impl ConfigFile {
+    pub fn path(&self) -> &Path { &self.0 }
+}
+
+impl Drop for ConfigFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn check_workspace_id(workspace: &str) -> anyhow::Result<()> {
     // Workspace IDs are normally UUIDs; keep the generated file inside the MCP directory.
     if workspace.is_empty() || !workspace.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
         bail!("Invalid workspace id for MCP config");
     }
+    Ok(())
+}
+
+/// Writes a new, uniquely named config for one session; `None` when there are no servers (the flag
+/// is then left off: without `--strict-mcp-config` an empty file adds and isolates nothing).
+/// The file holds plain-text values. It is 0600 on Unix; on Windows it inherits the ACL of the
+/// Orbit home, which under the user profile admits that user, SYSTEM and Administrators.
+pub fn write_claude_config(home: &Path, workspace: &str, servers: &[McpServer]) -> anyhow::Result<Option<ConfigFile>> {
+    check_workspace_id(workspace)?;
+    if servers.is_empty() { return Ok(None); }
     let dir = home.join("mcp");
     std::fs::create_dir_all(&dir)?;
-    let path = dir.join(format!("{workspace}.json"));
-    std::fs::write(&path, serde_json::to_vec_pretty(&claude_config(servers))?)?;
-    Ok(path)
+    let name = format!("{workspace}.{}.json", uuid::Uuid::new_v4().simple());
+    let temp = ConfigFile(dir.join(format!("{name}.tmp")));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(temp.path())?;
+    file.write_all(&serde_json::to_vec_pretty(&claude_config(servers))?)?;
+    drop(file);
+    let path = dir.join(name);
+    std::fs::rename(temp.path(), &path)?;
+    Ok(Some(ConfigFile(path)))
+}
+
+fn remove_configs(home: &Path, matches: impl Fn(&str) -> bool) {
+    let Ok(entries) = std::fs::read_dir(home.join("mcp")) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if (name.ends_with(".json") || name.ends_with(".tmp")) && matches(&name) {
+            if let Err(e) = std::fs::remove_file(entry.path()) {
+                eprintln!("could not remove a generated MCP config: {e}");
+            }
+        }
+    }
+}
+
+/// Removes files left by a crash or a quit. Call at startup before any session, and at exit.
+pub fn sweep_configs(home: &Path) {
+    remove_configs(home, |_| true);
+}
+
+/// Removes an archived workspace's files. Workspace ids have no `.`, so the prefix is exact.
+pub fn remove_workspace_configs(home: &Path, workspace: &str) {
+    if check_workspace_id(workspace).is_ok() {
+        remove_configs(home, |name| name.strip_prefix(workspace).is_some_and(|rest| rest.starts_with('.')));
+    }
 }
 
 pub fn import_config(config: &Value) -> Vec<McpServer> {
@@ -181,10 +316,18 @@ pub async fn test(server: &McpServer) -> anyhow::Result<ServerInfo> {
             "protocolVersion":"2025-03-26", "capabilities":{}, "clientInfo":{"name":"Orbit", "version":env!("CARGO_PKG_VERSION")}
         }});
         if server.transport == "http" {
-            let client = reqwest::Client::new();
+            // A redirect could carry secret headers to another host.
+            let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build()?;
             let mut post = client.post(server.url.as_deref().unwrap_or_default());
             for (key, value) in &server.headers { post = post.header(key, value); }
-            let response = post.header("Accept", "application/json, text/event-stream").json(&request).send().await?.error_for_status()?;
+            let response = post.header("Accept", "application/json, text/event-stream").json(&request).send().await?;
+            if matches!(response.status().as_u16(), 401 | 403) {
+                bail!("{} rejected the sign-in (HTTP {}). Replace its header values, then test again.", server.name, response.status().as_u16());
+            }
+            let response = response.error_for_status()?;
+            if response.status().is_redirection() {
+                bail!("MCP server answered with a redirect, which Orbit doesn't follow. Enter the address it redirects to.");
+            }
             if response.headers().get("content-type").and_then(|h| h.to_str().ok()).is_some_and(|s| s.starts_with("text/event-stream")) {
                 // Streamable HTTP may keep the SSE connection open after initialize.
                 let mut response = response;
@@ -216,7 +359,7 @@ pub async fn test(server: &McpServer) -> anyhow::Result<ServerInfo> {
             let mut stdout = BufReader::new(child.stdout.take().context("MCP stdout unavailable")?).take(1024 * 1024);
             loop {
                 let mut line = String::new();
-                if stdout.read_line(&mut line).await? == 0 { bail!("MCP server closed stdout before initialize response (or response exceeded 1 MiB)"); }
+                if stdout.read_line(&mut line).await? == 0 { bail!("MCP server closed stdout before initialize response (or response exceeded 1 MiB). Check its command, arguments and saved values, then test again."); }
                 let value: Value = serde_json::from_str(&line).context("Invalid MCP JSON-RPC response")?;
                 if value.get("id") == Some(&json!(1)) { return server_info(&value); }
             }
@@ -257,8 +400,8 @@ mod tests {
             url: Some("https://example.com/mcp".into()), headers: BTreeMap::from([("X-Token".into(), "secret\"".into())]), ..stdio.clone() };
         let off = McpServer { id: "three".into(), name: "off".into(), enabled: false, ..stdio.clone() };
         let all = vec![stdio.clone(), http.clone(), off];
-        assert_eq!(effective(&all, &[stdio.id.clone()]), vec![http.clone()]);
-        assert_eq!(effective(&all, &[stdio.name.clone()]), vec![stdio.clone(), http.clone()]);
+        assert_eq!(effective(&all, std::slice::from_ref(&stdio.id)), vec![http.clone()]);
+        assert_eq!(effective(&all, std::slice::from_ref(&stdio.name)), vec![stdio.clone(), http.clone()]);
         assert_eq!(claude_config(&[stdio.clone(), http.clone()]), json!({"mcpServers": {
             "local-files": {"type":"stdio", "command":stdio.command, "args":stdio.args, "env":stdio.env},
             "remote": {"type":"http", "url":http.url, "headers":http.headers}
@@ -293,6 +436,8 @@ mod tests {
         assert!(save(&db, McpServer { id: "another".into(), ..saved.clone() }).is_err());
         let changed = save(&db, McpServer { enabled: false, ..saved }).unwrap();
         assert_eq!(list(&db).unwrap(), vec![changed.clone()]);
+        assert_eq!(save(&db, redact(changed.clone())).unwrap(), changed);
+        assert_eq!(list(&db).unwrap(), vec![changed.clone()]);
         delete(&db, &changed.id).unwrap();
         assert!(list(&db).unwrap().is_empty());
     }
@@ -314,15 +459,133 @@ mod tests {
         assert!(import_config(&json!({})).is_empty());
     }
 
+    fn names(home: &Path) -> Vec<String> {
+        let mut out: Vec<String> = std::fs::read_dir(home.join("mcp")).unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        out.sort();
+        out
+    }
+
     #[test]
-    fn writes_and_replaces_workspace_config() {
+    fn config_files_are_per_session_private_and_removed_with_their_owner() {
         let home = tempfile::tempdir().unwrap();
-        let path = write_claude_config(home.path(), "workspace-1", &[sample()]).unwrap();
-        assert_eq!(path, home.path().join("mcp/workspace-1.json"));
-        assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(&path).unwrap()).unwrap(), claude_config(&[sample()]));
-        write_claude_config(home.path(), "workspace-1", &[]).unwrap();
-        assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(path).unwrap()).unwrap(), claude_config(&[]));
-        assert!(write_claude_config(home.path(), "../escape", &[]).is_err());
+        assert!(write_claude_config(home.path(), "workspace-1", &[]).unwrap().is_none());
+        assert!(!home.path().join("mcp").exists());
+        let old = write_claude_config(home.path(), "workspace-1", &[sample()]).unwrap().unwrap();
+        let new = write_claude_config(home.path(), "workspace-1", &[sample()]).unwrap().unwrap();
+        assert_ne!(old.path(), new.path());
+        assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(new.path()).unwrap()).unwrap(), claude_config(&[sample()]));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(new.path()).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        // An old session's cleanup leaves its replacement's file alone, and no temp file remains.
+        let kept = new.path().to_path_buf();
+        drop(old);
+        assert!(kept.exists());
+        assert_eq!(names(home.path()).len(), 1);
+        drop(new);
+        assert!(!kept.exists());
+        assert!(write_claude_config(home.path(), "../escape", &[sample()]).is_err());
+    }
+
+    #[test]
+    fn archive_and_startup_remove_leftover_configs() {
+        let home = tempfile::tempdir().unwrap();
+        sweep_configs(home.path());
+        let dir = home.path().join("mcp");
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["w.json", "w.abc.json", "w.abc.json.tmp", "w-2.abc.json", "other.json", "note.txt"] {
+            std::fs::write(dir.join(name), "{}").unwrap();
+        }
+        remove_workspace_configs(home.path(), "w");
+        assert_eq!(names(home.path()), ["note.txt", "other.json", "w-2.abc.json"]);
+        sweep_configs(home.path());
+        assert_eq!(names(home.path()), ["note.txt"]);
+    }
+
+    fn secretive(id: &str) -> McpServer {
+        McpServer { id: id.into(), name: id.into(),
+            env: BTreeMap::from([("TOKEN".into(), "env-secret-value".into()), ("EMPTY".into(), String::new())]),
+            headers: BTreeMap::from([("Authorization".into(), "header-secret-value".into())]), ..sample() }
+    }
+
+    fn assert_hidden<T: Serialize>(value: &T) {
+        let json = serde_json::to_string(value).unwrap();
+        assert!(!json.contains("env-secret-value") && !json.contains("header-secret-value"), "secret serialised");
+    }
+
+    #[test]
+    fn outbound_servers_carry_no_env_or_header_values() {
+        let out = redact(secretive("a"));
+        assert_hidden(&out);
+        assert_eq!(out.env["TOKEN"], STORED_VALUE);
+        assert_eq!(out.env["EMPTY"], "");
+        assert_eq!(out.headers["Authorization"], STORED_VALUE);
+        assert_hidden(&scrub(&secretive("a"), "server said env-secret-value and header-secret-value".into()));
+    }
+
+    // `save` and `test_mcp_server` both go through `resolve`, so the rules are tested on it directly
+    // (writing to the database needs DPAPI).
+    #[test]
+    fn stored_values_are_kept_replaced_or_cleared() {
+        let known = [secretive("keep")];
+        let shown = redact(known[0].clone());
+        assert_eq!(resolve(McpServer { enabled: false, ..shown.clone() }, &known).unwrap().env, known[0].env);
+        let mut edited = shown.clone();
+        edited.env.insert("TOKEN".into(), "replacement".into());
+        edited.headers.clear();
+        let resolved = resolve(edited, &known).unwrap();
+        assert_eq!(resolved.env["TOKEN"], "replacement");
+        assert!(resolved.headers.is_empty());
+        let mut cleared = shown;
+        cleared.env.insert("TOKEN".into(), String::new());
+        assert_eq!(resolve(cleared, &known).unwrap().env["TOKEN"], "");
+    }
+
+    #[test]
+    fn unknown_stored_values_are_named_and_never_saved() {
+        let known = [secretive("one")];
+        let shown = redact(known[0].clone());
+        let mut renamed = shown.clone();
+        let value = renamed.env.remove("TOKEN").unwrap();
+        renamed.env.insert("RENAMED".into(), value);
+        assert!(resolve(renamed, &known).unwrap_err().to_string().contains("RENAMED"));
+        let db = crate::db::Db::memory();
+        for id in ["", "missing"] {
+            let error = save(&db, McpServer { id: id.into(), name: "new".into(), ..shown.clone() }).unwrap_err().to_string();
+            assert!(error.contains("TOKEN") && error.contains("Authorization") && !error.contains(STORED_VALUE));
+        }
+        assert!(list(&db).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_changed_destination_needs_the_values_again() {
+        let http = McpServer { transport: "http".into(), url: Some("https://example.com/mcp".into()), ..secretive("web") };
+        let known = [secretive("local"), http.clone()];
+        let (local, web) = (redact(secretive("local")), redact(http));
+        for (server, field) in [
+            (McpServer { command: "other.exe".into(), ..local.clone() }, "command"),
+            (McpServer { args: vec!["--elsewhere".into()], ..local.clone() }, "arguments"),
+            (McpServer { transport: "http".into(), url: Some("https://evil.example/mcp".into()), ..local.clone() }, "transport"),
+            (McpServer { url: Some("https://evil.example/mcp".into()), ..web.clone() }, "URL"),
+        ] {
+            let error = resolve(server, &known).unwrap_err().to_string();
+            assert!(error.contains(field) && error.contains("TOKEN"), "{error}");
+        }
+        let mut entered = McpServer { url: Some("https://new.example/mcp".into()), ..web };
+        entered.env = BTreeMap::new();
+        entered.headers.insert("Authorization".into(), "typed-again".into());
+        assert_eq!(resolve(entered, &known).unwrap().headers["Authorization"], "typed-again");
+    }
+
+    #[test]
+    fn imported_values_stay_in_the_backend_until_saved() {
+        let db = crate::db::Db::memory();
+        let shown = hold_import(vec![secretive("imported")]);
+        assert_hidden(&shown);
+        assert_eq!(restore(&db, shown[0].clone()).unwrap(), secretive("imported"));
     }
 
     #[tokio::test]
@@ -365,6 +628,53 @@ mod tests {
             let info = test(&server).await.unwrap();
             assert_eq!((info.name.as_str(), info.version.as_str()), ("fixture", "1.2"));
             server_task.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn an_expired_token_names_the_server_and_the_fix() {
+        use tokio::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut reader = BufReader::new(socket);
+            let mut line = String::new();
+            while line != "\r\n" {
+                line.clear();
+                reader.read_line(&mut line).await.unwrap();
+            }
+            reader.get_mut().write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        });
+        let server = McpServer { transport: "http".into(), url: Some(format!("http://{address}/mcp")), ..sample() };
+        let error = test(&server).await.unwrap_err().to_string();
+        assert!(error.contains("local-files rejected the sign-in") && error.contains("header"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn http_probe_does_not_follow_redirects() {
+        use tokio::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let elsewhere = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (address, target) = (listener.local_addr().unwrap(), elsewhere.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut reader = BufReader::new(socket);
+            let mut line = String::new();
+            while line != "\r\n" {
+                line.clear();
+                reader.read_line(&mut line).await.unwrap();
+            }
+            let reply = format!("HTTP/1.1 307 Temporary Redirect\r\nLocation: http://{target}/mcp\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            reader.get_mut().write_all(reply.as_bytes()).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        });
+        let server = McpServer { transport: "http".into(), url: Some(format!("http://{address}/mcp")),
+            headers: BTreeMap::from([("X-Api-Key".into(), "secret".into())]), ..sample() };
+        tokio::select! {
+            _ = elsewhere.accept() => panic!("the redirect was followed"),
+            result = test(&server) => assert!(result.unwrap_err().to_string().contains("redirect")),
         }
     }
 

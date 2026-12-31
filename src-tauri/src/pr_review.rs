@@ -11,7 +11,8 @@ use std::{
     process::{Command, Stdio},
     sync::{LazyLock, Mutex},
 };
-use tauri::{AppHandle, State};
+use crate::AppHandle;
+use tauri::State;
 use base64::Engine;
 use crate::db::{Repo, Workspace};
 
@@ -196,34 +197,11 @@ fn avatar(v: &Value) -> String {
     s(&v["author"], "avatarUrl")
 }
 
-fn gh_error(e: impl std::fmt::Display) -> String {
-    let message = e.to_string();
-    let lower = message.to_lowercase();
-    if [
-        "gh auth login",
-        "not logged",
-        "authentication",
-        "http 401",
-        "bad credentials",
-    ]
-    .iter()
-    .any(|s| lower.contains(s))
-    {
-        "gh is not logged in. Run `gh auth login` in a terminal.".into()
-    } else if lower.contains("could not resolve to a repository")
-        || lower.contains("could not resolve to a pullrequest")
-    {
-        "Repository or PR not found (or you do not have access)".into()
-    } else {
-        message
-    }
-}
-
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> CmdResult<T> {
     tauri::async_runtime::spawn_blocking(f)
         .await
         .map_err(crate::err)?
-        .map_err(gh_error)
+        .map_err(crate::err)
 }
 fn gh(args: &[&str]) -> Result<String> {
     crate::git::exec("gh", &std::env::temp_dir(), args)
@@ -245,7 +223,7 @@ fn graphql(query: &str, variables: &[(&str, String)]) -> Result<Value> {
     }
     let v = gh_json(&args.iter().map(String::as_str).collect::<Vec<_>>())?;
     if let Some(errors) = v["errors"].as_array().filter(|a| !a.is_empty()) {
-        bail!("{}", Value::Array(errors.clone()));
+        bail!(crate::gh::graphql_problem(errors));
     }
     Ok(v)
 }
@@ -307,7 +285,7 @@ pub async fn pr_review_parse_ref(
 ) -> CmdResult<PrRef> {
     match parse_ref(&input, None) {
         Ok(reference) => return Ok(reference),
-        Err(error) if !error.to_string().starts_with("Pick a repository") => return Err(gh_error(error)),
+        Err(error) if !error.to_string().starts_with("Pick a repository") => return Err(crate::err(error)),
         Err(_) => {}
     }
     let repo = repo_id.map(|id| state.db().repo(&id)).transpose().map_err(crate::err)?;
@@ -596,7 +574,7 @@ fn input_request(args: &[&str], payload: Value) -> Result<Vec<u8>> {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000);
     }
-    let mut child = crate::agent::process::spawn_std(&mut cmd)?;
+    let mut child = crate::gh::spawn(&mut cmd)?;
     let written = child
         .stdin
         .take()
@@ -607,7 +585,7 @@ fn input_request(args: &[&str], payload: Value) -> Result<Vec<u8>> {
     ensure!(
         out.status.success(),
         "GitHub request failed: {}",
-        String::from_utf8_lossy(&out.stderr).trim()
+        crate::gh::problem(&String::from_utf8_lossy(&out.stderr))
     );
     Ok(out.stdout)
 }
@@ -622,7 +600,7 @@ fn graphql_input(query: &str, variables: Value) -> Result<Value> {
     let output = input_request(&["api", "graphql", "--input", "-"], graphql_payload(query, variables))?;
     let value: Value = serde_json::from_slice(&output)?;
     if let Some(errors) = value["errors"].as_array().filter(|e| !e.is_empty()) {
-        bail!("{}", Value::Array(errors.clone()));
+        bail!(crate::gh::graphql_problem(errors));
     }
     Ok(value)
 }
@@ -636,6 +614,7 @@ pub async fn pr_review_submit(
     comments: Vec<NewPrComment>,
 ) -> CmdResult<()> {
     blocking(move || {
+        ensure!(valid_repo(&repo), "Not a repository name");
         let head = gh(&["api", &format!("repos/{repo}/pulls/{number}"), "--jq", ".head.sha"])?;
         ensure!(
             head == commit_id,
@@ -651,6 +630,7 @@ pub async fn pr_review_submit(
 #[tauri::command]
 pub async fn pr_review_comment(repo: String, number: u64, commit_id: String, comment: NewPrComment) -> CmdResult<()> {
     blocking(move || {
+        ensure!(valid_repo(&repo), "Not a repository name");
         let mut payload = comment_payload(&comment)?;
         payload["commit_id"] = json!(commit_id);
         post(&format!("repos/{repo}/pulls/{number}/comments"), payload)
@@ -660,6 +640,7 @@ pub async fn pr_review_comment(repo: String, number: u64, commit_id: String, com
 #[tauri::command]
 pub async fn pr_review_reply(repo: String, number: u64, comment_id: u64, body: String) -> CmdResult<()> {
     blocking(move || {
+        ensure!(valid_repo(&repo), "Not a repository name");
         post(
             &format!("repos/{repo}/pulls/{number}/comments/{comment_id}/replies"),
             json!({"body":body}),
@@ -669,7 +650,11 @@ pub async fn pr_review_reply(repo: String, number: u64, comment_id: u64, body: S
 }
 #[tauri::command]
 pub async fn pr_review_issue_comment(repo: String, number: u64, body: String) -> CmdResult<()> {
-    blocking(move || post(&format!("repos/{repo}/issues/{number}/comments"), json!({"body":body}))).await
+    blocking(move || {
+        ensure!(valid_repo(&repo), "Not a repository name");
+        post(&format!("repos/{repo}/issues/{number}/comments"), json!({"body":body}))
+    })
+    .await
 }
 #[tauri::command]
 pub async fn pr_review_resolve(thread_id: String, resolved: bool) -> CmdResult<()> {
@@ -736,6 +721,7 @@ static FILE_CACHE: LazyLock<Mutex<FileCache>> = LazyLock::new(|| Mutex::new(File
 #[tauri::command]
 pub async fn pr_review_file(repo: String, sha: String, path: String) -> CmdResult<Option<String>> {
     blocking(move || {
+        ensure!(valid_repo(&repo), "Not a repository name");
         let key = (repo.clone(), sha.clone(), path.clone());
         let cached = FILE_CACHE
             .lock()
@@ -763,7 +749,7 @@ pub async fn pr_review_file(repo: String, sha: String, path: String) -> CmdResul
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x0800_0000);
         }
-        let out = crate::agent::process::spawn_std(&mut cmd)?.wait_with_output()?;
+        let out = crate::gh::spawn(&mut cmd)?.wait_with_output()?;
         let value = if out.status.success() {
             file_text(out.stdout)
         } else {
@@ -771,7 +757,7 @@ pub async fn pr_review_file(repo: String, sha: String, path: String) -> CmdResul
             if error.contains("404") || error.contains("Not Found") || error.contains("too large") {
                 None
             } else {
-                bail!("{error}");
+                bail!(crate::gh::problem(&error));
             }
         };
         FILE_CACHE
@@ -861,8 +847,8 @@ pub async fn pr_review_checkout(app: AppHandle, state: State<'_, AppState>, repo
     let upstream = (!cross).then(|| format!("origin/{}", plan.branch));
     let ws = crate::create_workspace_inner(&app, &state, crate::NewWorkspaceArgs {
         repo_id: local.id, name: title, agent: agent.unwrap_or_else(|| state.settings().default_agent), model: None,
-        issue_number: None, profile: None, routine_id: None, branch_prefix: None, teammate: None,
-        start_ref: plan.start, attempt_group: None, branch_suffix: None, branch: Some(plan.branch), existing_branch: plan.existing,
+        issue_number: None, profile: None, routine_id: None, branch_prefix: None,
+        start_ref: plan.start, attempt_group: None, branch_suffix: None, branch: Some(plan.branch), existing_branch: plan.existing, effort: None,
     }).await?;
     if let Some(upstream) = upstream {
         let path = ws.path.clone();
@@ -897,9 +883,11 @@ fn blob_bytes(bytes: Vec<u8>) -> Option<String> {
 fn raw_output(program: &str, cwd: &Path, args: &[&str]) -> Result<std::process::Output> {
     let mut cmd = Command::new(program);
     cmd.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    crate::git::harden_if_untrusted(&mut cmd, cwd)?;
     #[cfg(windows)]
     { use std::os::windows::process::CommandExt; cmd.creation_flags(0x0800_0000); }
-    Ok(crate::agent::process::spawn_std(&mut cmd)?.wait_with_output()?)
+    let child = if program == "gh" { crate::gh::spawn(&mut cmd)? } else { crate::agent::process::spawn_std(&mut cmd)? };
+    Ok(child.wait_with_output()?)
 }
 #[tauri::command]
 pub async fn pr_review_blob(repo: String, sha: String, path: String) -> CmdResult<Option<String>> {
@@ -909,7 +897,7 @@ pub async fn pr_review_blob(repo: String, sha: String, path: String) -> CmdResul
         let out = raw_output("gh", &std::env::temp_dir(), &["api", "-H", "Accept: application/vnd.github.raw", &endpoint])?;
         if out.status.success() { return Ok(blob_bytes(out.stdout)); }
         let error = String::from_utf8_lossy(&out.stderr);
-        if error.contains("404") || error.contains("Not Found") || error.to_lowercase().contains("too large") { Ok(None) } else { bail!("{error}") }
+        if error.contains("404") || error.contains("Not Found") || error.to_lowercase().contains("too large") { Ok(None) } else { bail!(crate::gh::problem(&error)) }
     }).await
 }
 #[tauri::command]
@@ -937,7 +925,7 @@ pub async fn local_review_blob(state: State<'_, AppState>, workspace_id: String,
     }).await
 }
 #[tauri::command]
-pub async fn pr_review_merge(repo: String, number: u64, method: String, delete_branch: bool) -> CmdResult<()> {
+pub async fn pr_review_merge(app: crate::AppHandle, state: State<'_, AppState>, repo: String, number: u64, method: String, delete_branch: bool, workspace_id: Option<String>) -> CmdResult<crate::trunk::MergeOutcome> {
     blocking(move || {
         ensure!(valid_repo(&repo), "Not a repository name");
         let mut args = crate::gh::merge_args(number, &method)?;
@@ -948,7 +936,12 @@ pub async fn pr_review_merge(repo: String, number: u64, method: String, delete_b
             let _ = gh(&["api","--method","DELETE",&format!("repos/{repo}/git/refs/heads/{}",percent_encode(&s(&pr,"headRefName")))]);
         }
         Ok(())
-    }).await
+    }).await?;
+    // A PR with a local workspace gets the same archive and sync steps as a merge from the Ship panel.
+    Ok(match workspace_id {
+        Some(id) => crate::trunk::after_merge(&app, state.inner(), &id).await,
+        None => crate::trunk::MergeOutcome { archived: false },
+    })
 }
 #[tauri::command]
 pub async fn pr_review_ready(repo: String, number: u64) -> CmdResult<()> {
@@ -1021,6 +1014,24 @@ pub async fn pr_review_discard_pending(review_id: String) -> CmdResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A name with more in it than owner/name would pick a different GitHub API address.
+    #[tokio::test]
+    async fn commands_that_build_an_api_address_take_only_a_repository_name() {
+        for repo in ["o/r/issues?x=", "../../user", "o", "o/r#"] {
+            let r = || repo.to_string();
+            let comment = || NewPrComment { path: "a".into(), line: 1, side: "RIGHT".into(), start_line: None, body: "b".into() };
+            for result in [
+                pr_review_submit(r(), 1, "a".into(), "COMMENT".into(), "b".into(), vec![]).await,
+                pr_review_comment(r(), 1, "a".into(), comment()).await,
+                pr_review_reply(r(), 1, 1, "b".into()).await,
+                pr_review_issue_comment(r(), 1, "b".into()).await,
+                pr_review_file(r(), "a".into(), "a".into()).await.map(|_| ()),
+            ] {
+                assert_eq!(result.unwrap_err(), "Not a repository name", "{repo}");
+            }
+        }
+    }
 
     /// Live: real GraphQL/REST calls through gh against a recent merged PR in cli/cli (needs `gh auth login`).
     #[test]
@@ -1280,13 +1291,5 @@ mod tests {
         }
         assert_eq!(cache.values.len(), 300);
         assert!(!cache.values.contains_key(&("o/r".into(), "0".into(), "a".into())));
-    }
-    #[test]
-    fn friendly_errors() {
-        assert!(gh_error("HTTP 401: Bad credentials").starts_with("gh is not logged in."));
-        assert_eq!(
-            gh_error("Could not resolve to a PullRequest"),
-            "Repository or PR not found (or you do not have access)"
-        );
     }
 }

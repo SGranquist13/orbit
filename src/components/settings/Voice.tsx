@@ -1,14 +1,15 @@
 // Settings > Voice: speech model, microphone, dictation, hands-free behaviour, and the voice replies are read in.
-import { Download, LoaderCircle, Trash2, Volume2 } from "lucide-react";
+import { Download, Trash2, Volume2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { KokoroVoiceId, Settings, VoiceModel, VoiceModelId } from "../../lib/ipc";
 import * as tts from "../../lib/tts";
 import { KOKORO_VOICES } from "../../lib/tts/voices";
+import { audioChoices } from "../../lib/voice";
 import { grantMicLabels, listInputDevices, type InputDevice } from "../../lib/voice/mic";
 import { useApp } from "../../stores/app";
 import { useVoice } from "../../stores/voice";
 import { Button, cn } from "../ui";
-import { Row, Segmented, Select, SubHeading, Toggle, save, useSettings } from "./controls";
+import { Advanced, Row, Segmented, Select, SubHeading, Toggle, save, useSettings } from "./controls";
 
 const MODEL_NOTES: Record<string, string> = {
   "tiny.en": "Fastest, least accurate",
@@ -27,7 +28,7 @@ function PackRow({ model, title, active, onSelect }: { model: VoiceModel; title:
   const downloading = !!dl && !dl.error;
   const pct = dl && dl.total > 0 ? Math.round((dl.received / dl.total) * 100) : 0;
   return (
-    <div className="flex items-center gap-3 border-b border-line py-2.5 last:border-b-0">
+    <div className="flex items-center gap-3 py-2">
       {onSelect && (
         <button
           role="radio"
@@ -65,10 +66,14 @@ function PackRow({ model, title, active, onSelect }: { model: VoiceModel; title:
         <Button variant="outline" onClick={() => void useVoice.getState().deleteModel(model.id)} aria-label={`Delete ${model.id}`}>
           <Trash2 className="size-3.5" /> Delete
         </Button>
+      ) : downloading ? (
+        <Button variant="outline" onClick={() => void useVoice.getState().cancelDownload(model.id)} aria-label={`Cancel download of ${model.id}`}>
+          Cancel
+        </Button>
       ) : (
-        <Button variant="outline" disabled={downloading} onClick={() => void useVoice.getState().download(model.id)}>
-          {downloading ? <LoaderCircle className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
-          {downloading ? "Downloading" : dl?.error ? "Retry" : "Download"}
+        <Button variant="outline" onClick={() => void useVoice.getState().download(model.id)}>
+          <Download className="size-3.5" />
+          {dl?.error ? "Retry" : "Download"}
         </Button>
       )}
     </div>
@@ -132,10 +137,12 @@ export function Voice() {
   const kokoro = models.find((m) => m.id === "kokoro");
   const natural = s.voiceTtsEngine === "kokoro";
 
-  const deviceOptions = [{ value: "", label: "System default" }, ...devices.map((d) => ({ value: d.id, label: d.label }))];
-  if (s.voiceDevice && !devices.some((d) => d.id === s.voiceDevice)) deviceOptions.push({ value: s.voiceDevice, label: "Saved microphone (unavailable)" });
-  const systemOptions = [{ value: "", label: "System default" }, ...voices.map((v) => ({ value: v.name, label: `${v.name} (${v.lang})` }))];
-  if (s.voiceTtsVoice && !voices.some((v) => v.name === s.voiceTtsVoice)) systemOptions.push({ value: s.voiceTtsVoice, label: `${s.voiceTtsVoice} (unavailable)` });
+  const deviceOptions = audioChoices(devices, s.voiceDevice, "Saved microphone (unavailable)");
+  const systemOptions = audioChoices(
+    voices.map((v) => ({ id: v.name, label: `${v.name} (${v.lang})` })),
+    s.voiceTtsVoice,
+    `${s.voiceTtsVoice} (unavailable)`,
+  );
 
   const test = async () => {
     if (testing) return tts.stop();
@@ -149,6 +156,8 @@ export function Voice() {
         speed: s.voiceTtsRate,
       });
       if (r.fellBack) setTestNote(r.fellBack.notInstalled ? "The natural voice isn't downloaded yet, so that was your system voice." : `The natural voice failed to load (${r.fellBack.message}), so that was your system voice.`);
+    } catch (e) {
+      setTestNote("Voice test failed. " + String(e) + " Choose another voice or check your audio output and try again.");
     } finally {
       setTesting(false);
     }
@@ -156,7 +165,6 @@ export function Voice() {
 
   return (
     <>
-      <SubHeading>Speech recognition</SubHeading>
       <Row
         label="Speech model"
         field="voiceModel"
@@ -192,16 +200,16 @@ export function Voice() {
       </Row>
 
       <SubHeading>Dictation</SubHeading>
-      <Row label="Send after dictating" field="voiceAutoSend" description="Send the message as soon as the transcript is inserted. Off leaves it in the composer for you to edit.">
+      <Row label="Send after dictating" field="voiceAutoSend" description="Send the message as soon as the transcript is inserted. Off leaves it in the message box for you to edit.">
         <Toggle label="Send after dictating" checked={s.voiceAutoSend} onChange={(v) => void save({ voiceAutoSend: v })} />
       </Row>
       <Row label="Clean up dictation" description="Remove filler words and fix punctuation and file names with a model before inserting. Choose the model in Settings > Models > Voice tidy-up; it is off until you pick one.">
-        <Button variant="outline" onClick={() => useApp.getState().openSettingsAt("models")}>
+        <Button variant="outline" onClick={() => useApp.getState().openSettingsAt("models:modelVoiceTidy")}>
           Open Models
         </Button>
       </Row>
 
-      <SubHeading>Hands-free</SubHeading>
+      <Advanced label="Hands-free and read aloud" hint="Talking back and forth, and the voice that reads replies">
       <Row label="Stop speaking when I talk" field="voiceBargeIn" description="Orbit stops talking the moment you start. Off lets it finish its reply; you can still interrupt by saying stop.">
         <Toggle label="Stop speaking when I talk" checked={s.voiceBargeIn} onChange={(v) => void save({ voiceBargeIn: v })} />
       </Row>
@@ -213,7 +221,7 @@ export function Voice() {
       </Row>
 
       <SubHeading>Read aloud</SubHeading>
-      <Row label="Read replies aloud" field="voiceReadAloud" description="Hands-free only speaks the reply to what you just said. Always reads every finished reply in the workspace you are viewing.">
+      <Row label="Read replies aloud" field="voiceReadAloud" description="Hands-free only speaks the reply to what you just said. Always reads every finished reply in the chat you are viewing.">
         <Segmented
           label="Read replies aloud"
           value={s.voiceReadAloud}
@@ -261,6 +269,7 @@ export function Voice() {
       <Row label="Speed" field="voiceTtsRate">
         <Slider label="Speech speed" field="voiceTtsRate" min={0.5} max={2} step={0.1} format={(v) => `${v.toFixed(1)}x`} />
       </Row>
+      </Advanced>
     </>
   );
 }

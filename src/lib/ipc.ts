@@ -1,6 +1,9 @@
+import { asUser } from "./toolbox/takeover";
+import { confirmAction } from "./confirm";
 // Typed wrappers over the Rust commands and events in src-tauri/src/lib.rs.
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { isToolboxCommand } from "./toolbox/slash";
 
 export type AgentKind = "claude" | "codex";
 
@@ -9,6 +12,12 @@ export interface EditorInfo {
   name: string;
   command: string;
 }
+
+/** The backend's refusal to send a saved local API key to a different server. */
+export const LOCAL_KEY_SERVER_CHANGED = "Re-enter or remove the saved API key before changing the server.";
+
+/** What an outbound env or header value reads as; sending it back keeps the stored one. */
+export const MCP_STORED_VALUE = "__orbit_stored_value__";
 
 export interface McpServer {
   id: string;
@@ -29,6 +38,9 @@ export interface ModelInfo {
   label: string;
   isDefault: boolean;
   efforts: string[];
+  /** One line about the model; "" when the agent gives none. */
+  description: string;
+  defaultEffort: string | null;
 }
 export type WorkspaceStatus = "idle" | "running" | "done" | "error";
 
@@ -37,6 +49,8 @@ export interface Repo {
   name: string;
   path: string;
   baseBranch: string;
+  /** Agents, checks, scripts and terminals only run for trusted projects. */
+  trusted: boolean;
 }
 
 export interface Workspace {
@@ -47,6 +61,8 @@ export interface Workspace {
   path: string;
   agent: AgentKind;
   model: string | null;
+  /** Reasoning effort; null or missing = the model's own default. */
+  effort?: string | null;
   status: WorkspaceStatus;
   agentSessionId: string | null;
   issueNumber: number | null;
@@ -60,6 +76,7 @@ export interface Workspace {
   disabledPacks: string[];
   disabledMcpServers: string[];
   /** Hidden from the inbox until this time (ms epoch); 0 = not snoozed. */
+  pinned?: boolean;
   snoozedUntil: number;
   /** The last Ship gate / check run failed (cleared by a pass or a new message). */
   checksFailed: boolean;
@@ -73,8 +90,120 @@ export interface Workspace {
   /** The routine that started this workspace, if any. */
   routineId: string | null;
   attemptGroup: string | null;
-  /** Slug of the teammate that created this workspace, if any. */
-  teammate: string | null;
+  /** Unresolved reviewer threads on the PR that nobody has addressed yet. */
+  commentsNew: number;
+  /** "Addressed 3 comments, 1 left open" until the next run. */
+  commentsNote: string | null;
+  /** The PR stack's last restack hit a conflict and waits for the agent. */
+  stackStuck: boolean;
+  /** Waiting for this workspace (see `afterMode`) before the queued prompt is sent. */
+  afterWorkspaceId: string | null;
+  /** "merged": its PR merges; "done": its turn finishes cleanly. */
+  afterMode: "merged" | "done" | null;
+  queuedPrompt: string | null;
+  /** Linear issue identifier (ENG-123) and url when the workspace was started from one. */
+  linearIssue: string | null;
+  linearUrl: string | null;
+  /** The remote target (ssh host or Docker sandbox) this workspace runs on; null = this PC. */
+  targetId: string | null;
+}
+
+/** A place a workspace's agent can run besides this PC (Preview). */
+export interface Target {
+  id: string;
+  kind: "ssh" | "docker";
+  name: string;
+  sshHost: string | null;
+  sshPort: number | null;
+  dockerImage: string | null;
+  /** Where repositories and worktrees live on the target. */
+  remoteRoot: string;
+  createdAt: number;
+}
+export interface TargetInput {
+  kind: "ssh" | "docker";
+  name: string;
+  sshHost?: string | null;
+  sshPort?: number | null;
+  dockerImage?: string | null;
+  remoteRoot?: string | null;
+}
+export interface TargetTest {
+  ok: boolean;
+  message: string;
+  tools: { git: string | null; claude: string | null; codex: string | null };
+}
+
+/** One changed file in a stack plan. */
+export interface StackFile { path: string; additions: number; deletions: number }
+/** A proposed or edited layer of a stack, before any branch exists. */
+export interface StackPlanLayer { title: string; body: string; files: string[] }
+export interface StackPlan {
+  files: StackFile[];
+  totalLines: number;
+  layers: StackPlanLayer[];
+  /** The model's split was unusable, so layers are one per top-level directory. */
+  fallback: boolean;
+  /** The change is bigger than `stackSuggestLines`. */
+  suggested: boolean;
+}
+export interface StackLayer {
+  branch: string;
+  title: string;
+  body: string;
+  files: string[];
+  prNumber: number | null;
+  url: string | null;
+  state: "OPEN" | "CLOSED" | "MERGED" | "";
+  isDraft: boolean;
+  checksPassed: number;
+  checksFailed: number;
+  checksPending: number;
+  reviewDecision: string;
+  baseBranch: string;
+  tip: string;
+}
+/** A file whose version a release bumps. */
+export interface VersionFile { path: string; kind: string; version: string }
+export type ReleaseBump = "patch" | "minor" | "major";
+export interface ReleaseInfo {
+  repoId: string;
+  repoName: string;
+  base: string;
+  lastTag: string | null;
+  currentVersion: string | null;
+  files: VersionFile[];
+  commits: number;
+  prs: number;
+  /** Where the draft notes came from. */
+  source: "prs" | "commits" | "unreleased" | "none";
+  notes: string;
+  bump: ReleaseBump;
+  /** The proposed version (no `v`). */
+  version: string;
+  /** The base checkout has no uncommitted changes. */
+  clean: boolean;
+  hasRemote: boolean;
+}
+export interface ReleaseOptions { push: boolean; githubRelease: boolean; draft: boolean }
+export interface ReleaseResult {
+  version: string;
+  tag: string;
+  commit: string;
+  pushed: boolean;
+  releaseUrl: string | null;
+  draft: boolean;
+  /** The outward step that failed after the local release succeeded. */
+  error: string | null;
+}
+
+export interface Stack {
+  workspaceId: string;
+  base: string;
+  layers: StackLayer[];
+  state: "ok" | "needsRebase";
+  note: string | null;
+  createdAt: number;
 }
 
 export interface AttemptSummary {
@@ -108,7 +237,7 @@ export interface AttemptGroup {
 export interface StartAttemptsArgs {
   repoId: string;
   prompt: string;
-  attempts: { agent: AgentKind; model?: string | null }[];
+  attempts: { agent: AgentKind; model?: string | null; effort?: string }[];
   profile?: string | null;
   images?: ImageRef[];
 }
@@ -206,6 +335,17 @@ export interface Overlap {
   files: string[];
 }
 
+/** A pair of live workspaces sharing files, and whether merging both would really conflict. */
+export interface PairForecast {
+  a: string;
+  b: string;
+  files: string[];
+  conflict: boolean;
+  conflictFiles: string[];
+  /** False when git could not simulate the merge and `conflict` only means "same files touched". */
+  exact: boolean;
+}
+
 /** An image on disk (absolute path); load it with `api.readImage`. */
 export interface ImageRef {
   path: string;
@@ -233,14 +373,24 @@ export interface RateLimits {
   status: string | null;
 }
 
+export interface PairNote { path: string; line: number; severity: "warn" | "info"; text: string }
+
 export type AgentEvent =
+  | { type: "pairNotes"; notes: PairNote[] }
+  | { type: "commentsAddressed"; total: number; resolved: number; repliedOnly: number; prNumber: number }
+  | { type: "preview"; image: ImageRef; url: string; width: number; turnSeq?: number }
+  | { type: "info"; message: string }
+  | { type: "orchestration"; status: string; part: number | null; title: string | null; detail: string | null }
   | ({ type: "rateLimits" } & RateLimits)
   | { type: "sessionStarted"; sessionId: string; model: string | null }
-  | { type: "userMessage"; text: string; skill?: string; images?: ImageRef[]; files?: FileRef[] }
+  | { type: "goal"; status: Goal["status"]; reason: string | null; turn: number; maxTurns: number }
+  | { type: "checks"; status: "running" | "passed" | "failed" | "timedOut" | "installFailed"; command: string; tail: string | null; attempt: number; max: number; durationMs: number | null }
+  | { type: "userMessage"; text: string; origin?: "mcp" | "slack" | "linear"; skill?: string; images?: ImageRef[]; files?: FileRef[] }
   | { type: "turnStarted" }
   | { type: "plan"; items: PlanItem[]; explanation: string | null }
   | { type: "textDelta"; text: string }
   | { type: "message"; text: string }
+  | { type: "thinking"; text: string }
   | { type: "toolCall"; id: string; name: string; input: unknown }
   // Live input preview; never persisted or rendered in the chat transcript.
   | { type: "toolDraft"; id: string; name: string; input: Record<string, unknown> }
@@ -258,6 +408,8 @@ export type AgentEvent =
       costUsd: number | null;
       model: string | null;
     }
+  | { type: "handoffBrief"; text: string; fallback: boolean }
+  | { type: "handoffProgress"; active: boolean }
   | { type: "sessionReset" }
   | { type: "error"; message: string }
   | { type: "exited"; code: number | null; stderr: string };
@@ -301,6 +453,8 @@ export interface FileChange {
   additions: number;
   deletions: number;
   untracked: boolean;
+  /** Changes when the file's text does; absent for a deleted file and remote worktrees. */
+  stamp?: string;
 }
 
 export interface Pack {
@@ -355,6 +509,7 @@ export interface PrStatus {
   title: string;
   url: string;
   state: "OPEN" | "CLOSED" | "MERGED";
+  mergedAt?: number | null;
   isDraft: boolean;
   mergeable: string;
   reviewDecision: string;
@@ -371,6 +526,59 @@ export interface Issue {
   author: string;
   updatedAt: string;
   comments: number;
+}
+
+export interface LinearIssue {
+  id: string;
+  identifier: string;
+  title: string;
+  description: string;
+  state: string;
+  /** triage | backlog | unstarted | started | completed | canceled */
+  stateType: string;
+  /** 0 none, 1 urgent .. 4 low */
+  priority: number;
+  priorityLabel: string;
+  labels: string[];
+  url: string;
+  updatedAt: string;
+  teamKey: string;
+  project: string | null;
+  /** The Orbit repo Settings > Integrations maps this issue's team or project to. */
+  repoId: string | null;
+}
+
+export interface LinearTeam {
+  id: string;
+  key: string;
+  name: string;
+}
+
+export interface LinearFilter {
+  mine: boolean;
+  /** Undefined = the Settings default team; "" = every team. */
+  team?: string;
+  query?: string;
+}
+
+export interface SecretStatus {
+  set: boolean;
+  last4: string;
+}
+
+export type SecretKind = "linear" | "slackBot" | "slackApp";
+
+export interface IntegrationsStatus {
+  linear: SecretStatus;
+  slackBot: SecretStatus;
+  slackApp: SecretStatus;
+  /** off | connecting | connected | error: <message> */
+  slack: string;
+}
+
+export interface DebugGuess {
+  isTrace: boolean;
+  repoId: string | null;
 }
 
 export interface StartIssueArgs {
@@ -406,6 +614,8 @@ export interface Summary {
   workspaceId: string;
   lastSeq: number;
   lastActivityTs: number;
+  turnStartedAt?: number | null;
+  activeTool?: string | null;
   lastTurnSeq: number;
   lastTurnError: string | null;
   lastTurnInterrupted: boolean;
@@ -454,32 +664,59 @@ export interface CreateWorkspaceArgs {
   name: string;
   agent: AgentKind;
   model?: string | null;
+  /** Omitted takes the default in Settings; "" leaves it to the model. */
+  effort?: string;
   prompt?: string | null;
   issueNumber?: number | null;
   profile?: string | null;
+  /** Hold the prompt until this workspace merges / finishes. */
+  afterWorkspaceId?: string | null;
+  afterMode?: "merged" | "done" | null;
+  /** Run on this target instead of this PC. */
+  targetId?: string | null;
 }
+
+export type AutoAddressMode = "off" | "suggest" | "auto";
 
 export interface Settings {
   branchPrefix: string;
   defaultAgent: AgentKind;
   defaultModelClaude: string;
   defaultModelCodex: string;
+  defaultEffortClaude: string;
+  defaultEffortCodex: string;
   defaultProfile: string;
   notifications: boolean;
   notifyOnlyUnfocused: boolean;
+  /** Ask GitHub for a newer signed release at startup and daily. Ignored by builds without an update key. */
+  updateChecks: boolean;
+  allowAutomationFullAccess: boolean;
+  accessPending: boolean;
   claudePermissionMode: "bypassPermissions" | "acceptEdits";
   codexSandbox: "danger-full-access" | "workspace-write";
+  /** `off`: agents run unattended as before. `rules`: risky actions pause for your answer. */
+  approvalsMode: "off" | "rules";
+  approvalRules: ApprovalRule[];
+  /** Minutes before an unanswered approval is denied; 0 = wait until answered. */
+  approvalTimeoutMinutes: number;
   extraModelsClaude: string[];
   extraModelsCodex: string[];
   mergeMethod: "squash" | "merge" | "rebase";
   deleteBranchOnMerge: boolean;
+  /** What to do when reviewers leave new comments on the PR. */
+  autoAddressComments: "off" | "suggest" | "auto";
   aiSuggestions: boolean;
   suggestionModel: "haiku" | "sonnet";
   // git handling
+  previewReloadOnTurn: boolean;
+  previewScreenshots: "off" | "changed" | "always";
+  previewSettleMs: number;
   saveCommits: boolean;
   squashWip: boolean;
   commitMessages: "prompt" | "model";
   checksMode: "off" | "warn" | "block";
+  turnChecks: "off" | "report" | "fix";
+  turnCheckRetries: number;
   checkTimeoutMinutes: number;
   setupTimeoutMinutes: number;
   installBeforeChecks: boolean;
@@ -498,17 +735,55 @@ export interface Settings {
   localProvider: "ollama" | "openai";
   /** Empty = the provider's default URL. */
   localUrl: string;
+  /** Write-only: always "" from the backend. Send a value to replace it, "" to clear it. */
   localApiKey: string;
+  localApiKeySet: boolean;
   localTimeoutSecs: number;
   localDefaultModel: string;
   /** Per-task model: "default" | "off" | "local:<model>". */
   modelSuggestions: string;
   modelWorkspaceName: string;
+  modelImprovePrompt: string;
   modelCommitMessage: string;
   modelRoutineSummary: string;
   modelPrDescription: string;
-  modelTeammateReport: string;
-  modelChiefPlan: string;
+  modelTurnReport: string;
+  modelOrchestratePlan: string;
+  orchestratorAgents: "both" | "claude" | "codex";
+  orchestratorLimitShare: number;
+  orchestratorClaudeModel: string;
+  orchestratorCodexModel: string;
+  orchestratorPartTurns: number;
+  orchestratorCrossReview: boolean;
+  orchestratorReviewRounds: number;
+  orchestratorReviewClaudeModel: string;
+  orchestratorReviewCodexModel: string;
+  orchestratorFallback: boolean;
+  handoffBrief: boolean;
+  handoffSuggestAt: number;
+  modelHandoffBrief: string;
+  memoryEnabled: boolean;
+  memorySuggest: "off" | "suggest" | "auto";
+  modelMemorySuggest: string;
+  modelGoalJudge: string;
+  modelStackPlan: string;
+  modelReleaseNotes: string;
+  // Optional for older mock settings seeds; the backend always supplies these defaults.
+  modelPostmortem?: string;
+  modelDigest?: string;
+  weeklyDigest?: boolean;
+  weeklyDigestDay?: number;
+  weeklyDigestTime?: string;
+  mcpServer?: boolean;
+  mcpServerPort?: number;
+  stackSuggestLines: number;
+  modelPairReview: string;
+  pairDefault: boolean;
+  pairMaxPerTurn: number;
+  pairWorkspaces: Record<string, boolean>;
+  testGlobs: string[];
+  goalDefaultTurns: number;
+  goalDefaultMinutes: number;
   /** Turns dictated speech into a clean prompt. "off" (default) sends the transcript as heard. */
   modelVoiceTidy: string;
   voiceModel: VoiceModelId;
@@ -533,8 +808,25 @@ export interface Settings {
   remoteEnabled: boolean;
   remotePort: number;
   remotePush: boolean;
+  /** Team key the Linear list is filtered to; empty = every team. */
+  linearDefaultTeam: string;
+  /** Linear team key or project name (lowercase) -> Orbit repo id or name. */
+  linearRepoMap: Record<string, string>;
+  linearReportBack: boolean;
+  linearAutoComplete: boolean;
+  slackEnabled: boolean;
+  /** Channel ids Slack may start work from; "dm" allows direct messages. */
+  slackChannels: string[];
+  /** Slack user ids allowed to give orders; empty = anyone in an allowed channel. */
+  slackUsers: string[];
   /** Max routine runs going at once (1-8). */
   routineConcurrency: number;
+  /** Start the top backlog item by itself when the fleet is idle. */
+  backlogAutoStart: boolean;
+  /** Minutes without a message from you before the backlog may start something (5-240). */
+  backlogIdleMinutes: number;
+  /** Backlog workspaces running at once (1-4). */
+  backlogConcurrency: number;
   // Code view (editor + terminal)
   editorFontSize: number;
   editorTabSize: number;
@@ -607,6 +899,8 @@ export interface RemoteDevice {
   pushToken: string | null;
   pairedAt: number;
   lastSeenAt: number;
+  /** The last notification that did not arrive; cleared by the next one that does. */
+  pushError?: { at: number; message: string } | null;
 }
 
 /** Output of `environment_info`: each tool is probed independently, so any may be missing. */
@@ -657,8 +951,6 @@ export interface Routine {
   lastRunAt: number | null;
   nextRunAt: number | null;
   lastStatus: RunStatus | null;
-  /** Slug of the teammate that owns this routine; its runs are tasks in that teammate's thread. */
-  teammate: string | null;
 }
 
 export interface RoutineRun {
@@ -685,125 +977,31 @@ export interface RoutineInput {
   /** Bind a standing routine to an existing workspace (scheduling from the chat). */
   standingWorkspaceId?: string | null;
   enabled: boolean;
-  /** Owner: a teammate slug (message routines only). */
-  teammate?: string | null;
 }
 
-/** A named coworker you hand tasks to (src-tauri/src/teammates.rs). */
-export interface Teammate {
-  slug: string;
-  name: string;
-  /** One glyph/letter, or the name of a known icon (see `Avatar`). */
-  avatar: string;
-  description: string;
-  agent: AgentKind;
-  model: string | null;
-  /** Profile id for the workspaces it creates. */
-  profile: string | null;
-  /** Repo ids or names it may work in; empty = any. */
-  repos: string[];
-  /** null = follow the profile. */
-  readonly: boolean | null;
-  instructions: string;
-  /** Has a starter definition shipped with Orbit. */
-  bundled: boolean;
-  /** A custom file replaces the starter definition. */
-  overridden: boolean;
+export interface UpdateFound {
+  version: string;
+  /** Release notes as written; plain text, never rendered. */
+  notes: string | null;
+  date: string | null;
 }
 
-export type TeammateStatus = "working" | "needsYou" | "idle";
-export type TeammateTaskStatus = "running" | "done" | "error" | "waiting";
-
-export interface TeammateMessage {
-  id: string;
-  slug: string;
-  ts: number;
-  role: "user" | "teammate" | "system";
-  text: string;
-  workspaceId: string | null;
-  kind: "message" | "task_started" | "task_report" | "error" | "plan" | "brief" | "handoff";
-  /** Task status when a started/report card was posted. */
-  status: TeammateTaskStatus | null;
-  /** Files changed in the task workspace when a report was posted. */
-  files: number | null;
-  /** Plan id (plan card, combined report), target teammate slug (handoff), or origin kind (brief). */
-  meta: string | null;
+export interface UpdateStatus {
+  currentVersion: string;
+  /** Whether this build was compiled with an update key. */
+  available: boolean;
+  enabled: boolean;
+  found: UpdateFound | null;
+  releasesUrl: string;
 }
 
-export interface TeammateTask {
-  id: string;
-  slug: string;
-  workspaceId: string;
-  repoId: string;
-  status: TeammateTaskStatus;
-  createdAt: number;
-  finishedAt: number | null;
-  summary: string | null;
-  /** The Chief plan, or the task a hand-off came from. */
-  parentTaskId: string | null;
-  originKind: "chief" | "handoff" | "routine" | null;
-  /** Delegating teammate slug (chief, handoff) or the routine's name (routine). */
-  originRef: string | null;
-  /** Hand-off chips the finished report offers. */
-  handoffs: HandoffChip[];
-  /** Slugs this task was already handed to. */
-  handedTo: string[];
-}
-
-export interface HandoffChip {
-  to: string;
-  label: string;
-}
-
-export type PartState = "pending" | "running" | "waiting" | "done" | "failed";
-
-export interface PlanPart {
-  teammate: string;
-  title: string;
-  brief: string;
-  dependsOn: number[];
-  taskId: string | null;
-  failed: string | null;
-}
-
-/** Chief's plan: parts per teammate, with live state per part (`views`, same order as `parts`). */
-export interface PlanView {
-  id: string;
-  slug: string;
-  repoId: string;
-  request: string;
-  summary: string;
-  status: "planning" | "proposed" | "running" | "reporting" | "done" | "cancelled" | "failed";
-  createdAt: number;
-  parts: PlanPart[];
-  views: (PlanPart & { state: PartState; summary: string | null; workspaceId: string | null })[];
-}
-
-/** A teammate plus what the sidebar needs: status, last message, unseen report. */
-export interface TeammateView extends Teammate {
-  status: TeammateStatus;
-  lastMessage: TeammateMessage | null;
-  openTasks: number;
-  unseen: boolean;
-}
-
-export interface TeammateInput {
-  /** Set when editing; absent for a new teammate. */
-  slug?: string | null;
-  name: string;
-  avatar: string;
-  description: string;
-  agent: AgentKind;
-  model?: string | null;
-  profile?: string | null;
-  repos: string[];
-  readonly?: boolean | null;
-  instructions: string;
-}
-
-// Commands without a wrapper here (get_setting, set_setting, get_teammate, stop_session, workspace_summary,
+// Commands without a wrapper here (get_setting, set_setting, stop_session, workspace_summary,
 // workspace_usage) are still registered in Rust: the e2e scripts call workspace_summary via raw invoke and the
 // mobile bridge calls the others directly.
+/** See `lib/toolbox/takeover.ts`. */
+const orTakeOver = <T,>(workspaceId: string, send: () => Promise<T>, endTurn = false) =>
+  asUser(send, (message) => confirmAction(message, "Take over"), () => invoke("toolbox_take_over", { workspaceId, endTurn }));
+
 export const api = {
   startAttempts: (args: StartAttemptsArgs) => invoke<AttemptGroup>("start_attempts", { ...args }),
   attemptGroup: (id: string) => invoke<AttemptGroup>("attempt_group", { id }),
@@ -811,28 +1009,6 @@ export const api = {
   pickAttempt: (groupId: string, workspaceId: string) => invoke<AttemptGroup>("pick_attempt", { groupId, workspaceId }),
   cancelAttempts: (groupId: string) => invoke<AttemptGroup>("cancel_attempts", { groupId }),
   agentModels: (agent: AgentKind, refresh = false) => invoke<ModelInfo[]>("agent_models", { agent, refresh }),
-  listTeammates: () => invoke<TeammateView[]>("list_teammates"),
-  saveTeammate: (input: TeammateInput) => invoke<TeammateView>("save_teammate", { input }),
-  /** Deletes a custom teammate, or resets an overridden starter one to its default. */
-  deleteTeammate: (slug: string) => invoke<void>("delete_teammate", { slug }),
-  teammateThread: (slug: string, limit = 200) => invoke<TeammateMessage[]>("teammate_thread", { slug, limit }),
-  teammateTasks: (slug: string) => invoke<TeammateTask[]>("teammate_tasks", { slug }),
-  /** `newTask`: true forces a new task; omitted continues the open one if there is one. Rejects "Pick a repository…" when it can't choose. */
-  teammateSend: (slug: string, text: string, repoId?: string | null, newTask?: boolean | null) =>
-    invoke<{ workspaceId: string | null; newTask: boolean }>("teammate_send", { slug, text, repoId: repoId ?? null, newTask: newTask ?? null }),
-  /** Chief's plans for its thread (live part state included). */
-  teammatePlans: (slug: string) => invoke<PlanView[]>("teammate_plans", { slug }),
-  chiefPlanStart: (planId: string) => invoke<void>("chief_plan_start", { planId }),
-  /** Replaces a proposed plan's summary and parts (unknown teammates dropped, cycles rejected). */
-  chiefPlanEdit: (planId: string, plan: { summary: string; parts: { teammate: string; title: string; brief: string; dependsOn: number[] }[] }) =>
-    invoke<void>("chief_plan_edit", { planId, plan }),
-  chiefPlanCancel: (planId: string) => invoke<void>("chief_plan_cancel", { planId }),
-  /** Hands a finished task's result to another teammate as a new task. */
-  teammateHandoff: (fromTaskId: string, toSlug: string, note?: string | null) =>
-    invoke<{ workspaceId: string | null; newTask: boolean }>("teammate_handoff", { fromTaskId, toSlug, note: note ?? null }),
-  teammateMarkSeen: (slug: string) => invoke<void>("teammate_mark_seen", { slug }),
-  teammateMemory: (slug: string) => invoke<string>("teammate_memory", { slug }),
-  setTeammateMemory: (slug: string, text: string) => invoke<void>("set_teammate_memory", { slug, text }),
   listRoutines: () => invoke<Routine[]>("list_routines"),
   saveRoutine: (input: RoutineInput) => invoke<Routine>("save_routine", { input }),
   deleteRoutine: (id: string) => invoke<void>("delete_routine", { id }),
@@ -843,29 +1019,59 @@ export const api = {
   previewSchedule: (schedule: Schedule, count = 3) => invoke<number[]>("preview_schedule", { schedule, count }),
   listEditors: () => invoke<EditorInfo[]>("list_editors"),
   openInEditor: (path: string, editor?: string) => invoke<void>("open_in_editor", { path, editor: editor ?? null }),
+  diagnostics: () => invoke<string>("copy_diagnostics"),
+  problemReportDetails: (screen: string, openedFrom: string | null, theme: string) => invoke<string>("problem_report_details", { screen, openedFrom, theme }),
+  problemReport: (happened: string, expected: string, details: string) => invoke<string>("problem_report", { happened, expected, details }),
+  changeRecord: (workspaceId: string) => invoke<ChangeRecord>("change_record", { workspaceId }),
+  saveChangeRecord: (workspaceId: string, destination: string) => invoke<string>("save_change_record", { workspaceId, destination }),
+  updateStatus: () => invoke<UpdateStatus>("update_status"),
+  updateCheck: () => invoke<UpdateStatus>("update_check"),
+  updateInstall: (version: string) => invoke<void>("update_install", { version }),
   getSettings: () => invoke<Settings>("get_settings"),
   updateSettings: (patch: Partial<Settings>) => invoke<Settings>("update_settings", { patch }),
   localModelsStatus: () => invoke<LocalStatus>("local_models_status"),
   testLocalModel: (backend: "ollama" | "openaiCompat", model: string) => invoke<LocalTestResult>("test_local_model", { backend, model }),
   remoteStatus: () => invoke<RemoteStatus>("remote_status"),
   remotePairing: () => invoke<RemotePairing>("remote_pairing"),
+  listTargets: () => invoke<Target[]>("list_targets"),
+  saveTarget: (input: TargetInput, id?: string | null) => invoke<Target>("save_target", { id: id ?? null, input }),
+  deleteTarget: (id: string) => invoke<void>("delete_target", { id }),
+  testTarget: (id: string) => invoke<TargetTest>("test_target", { id }),
   remoteDevices: () => invoke<RemoteDevice[]>("remote_devices"),
   remoteRevoke: (id: string) => invoke<void>("remote_revoke", { id }),
-  environmentInfo: () => invoke<EnvironmentInfo>("environment_info"),
+  environmentInfo: (versionsOnly = false) => invoke<EnvironmentInfo>("environment_info", { versionsOnly }),
+  /** "unknown" (old CLI, API key, other provider) never blocks anything. */
+  agentSignInState: (agent: "claude" | "codex") => invoke<"signedIn" | "signedOut" | "unknown">("agent_sign_in_state", { agent }),
+  /** Opens the CLI's own login in a terminal; `opened` is false where the user has to run `command`. */
+  agentSignIn: (agent: "claude" | "codex") => invoke<{ opened: boolean; command: string }>("agent_sign_in", { agent }),
+  /** Forgets a remembered sign-in failure, since signing in can happen outside Orbit. */
+  agentSignInRetry: (agent: "claude" | "codex") => invoke<void>("agent_sign_in_retry", { agent }),
   listArchivedWorkspaces: () => invoke<Workspace[]>("list_archived_workspaces"),
   restoreWorkspace: (id: string) => invoke<Workspace>("restore_workspace", { id }),
   cleanupMergedWorktrees: (dryRun: boolean) => invoke<CleanupCandidate[]>("cleanup_merged_worktrees", { dryRun }),
   listRepos: () => invoke<Repo[]>("list_repos"),
-  addRepo: (path: string) => invoke<Repo>("add_repo", { path }),
+  /** Native folder dialog, opened by the backend; null when cancelled. */
+  pickRepo: () => invoke<Repo | null>("pick_repo"),
+  /** A new small repository to try Orbit on, added as a project. Never writes into an existing folder. */
+  createSampleProject: () => invoke<Repo>("create_sample_project"),
+  removeRepo: (repoId: string) => invoke<void>("remove_repo", { repoId }),
+  setRepoTrusted: (repoId: string, trusted: boolean) => invoke<Repo>("set_repo_trusted", { repoId, trusted }),
   listWorkspaces: () => invoke<Workspace[]>("list_workspaces"),
   createWorkspace: (args: CreateWorkspaceArgs) => invoke<Workspace>("create_workspace", { ...args }),
-  sendMessage: (id: string, text: string, images?: ImageRef[], files?: FileRef[]) =>
-    invoke<void>("send_message", {
+  /** `planOnly`: this one message runs read-only, so the agent can only plan. */
+  sendMessage: (id: string, text: string, images?: ImageRef[], files?: FileRef[], planOnly?: boolean) =>
+    // Toolbox commands belong to the app, whichever box they were typed in.
+    isToolboxCommand(text) ? Promise.reject(new Error("Type /toolbox commands in a workspace's chat box.")) : orTakeOver(id, () => invoke<void>("send_message", {
       id,
       text,
       ...(images && images.length > 0 ? { images } : {}),
       ...(files && files.length > 0 ? { files } : {}),
-    }),
+      ...(planOnly ? { planOnly } : {}),
+    })),
+  /** A clearer version of the draft from the utility model. Sends nothing. */
+  improvePrompt: (repoId: string, text: string) => invoke<string>("improve_prompt", { repoId, text }),
+  /** What the user typed earlier in this project's chats, newest first. */
+  recentPrompts: (repoId: string) => invoke<string[]>("recent_prompts", { repoId }),
   /** Stores an attached non-image file (base64) and returns the reference to send. */
   saveFile: (workspaceId: string, name: string, data: string, mediaType: string) => invoke<FileRef>("save_file", { workspaceId, name, data, mediaType }),
   /** Stores a pasted/dropped image (base64, no data: prefix) and returns the reference to send. */
@@ -873,11 +1079,14 @@ export const api = {
   /** A data: URL for an image the workspace may show. */
   readImage: (workspaceId: string, path: string) => invoke<string>("read_image", { workspaceId, path }),
   interrupt: (id: string) => invoke<void>("interrupt", { id }),
+  changeModel: (id: string, model: string | null, effort: string | null) => invoke<Workspace>("change_workspace_model", { id, model, effort }),
+  pinWorkspace: (id: string, pinned: boolean) => invoke<Workspace>("pin_workspace", { id, pinned }),
   renameWorkspace: (id: string, name: string) => invoke<void>("rename_workspace", { id, name }),
   /** Summarise the conversation to free context (`/compact`). */
-  compactSession: (id: string) => invoke<void>("compact_session", { id }),
+  compactSession: (id: string) => orTakeOver(id, () => invoke<void>("compact_session", { id }), true),
   /** Fresh agent session in the same worktree; the old context is dropped. */
-  newSession: (id: string) => invoke<void>("new_session", { id }),
+  newSessionWithBrief: (id: string) => orTakeOver(id, () => invoke<void>("new_session_with_brief", { id }), true),
+  newSession: (id: string) => orTakeOver(id, () => invoke<void>("new_session", { id }), true),
   allWorkspaceUsage: () => invoke<WorkspaceUsage[]>("all_workspace_usage"),
   getRateLimits: () => invoke<RateLimits[]>("get_rate_limits"),
   usageReport: (sinceMs: number | null) => invoke<UsageReport>("usage_report", { sinceMs }),
@@ -890,7 +1099,7 @@ export const api = {
   workspaceChanges: (id: string) => invoke<FileChange[]>("workspace_changes", { id }),
   archiveWorkspace: (id: string, removeWorktree: boolean, force = false) =>
     invoke<void>("archive_workspace", { id, removeWorktree, force }),
-  runSkill: (id: string, skillId: string, args: string) => invoke<void>("run_skill", { id, skillId, args }),
+  runSkill: (id: string, skillId: string, args: string) => orTakeOver(id, () => invoke<void>("run_skill", { id, skillId, args })),
   getPins: () => invoke<string[]>("get_pins"),
   setPins: (pins: string[]) => invoke<void>("set_pins", { pins }),
   listMcpServers: () => invoke<McpServer[]>("list_mcp_servers"),
@@ -903,6 +1112,7 @@ export const api = {
   listSkills: () => invoke<Skill[]>("list_skills"),
   listProfiles: (workspaceId?: string) => invoke<Profile[]>("list_profiles", { workspaceId }),
   setWorkspacePacks: (id: string, disabled: string[]) => invoke<Workspace>("set_workspace_packs", { id, disabled }),
+  setPair: (workspaceId: string, on: boolean) => invoke<Settings>("set_pair", { workspaceId, on }),
   setWorkspaceProfile: (id: string, profile: string | null) => invoke<Workspace>("set_workspace_profile", { id, profile }),
   installPack: (url: string) => invoke<Pack>("install_pack", { url }),
   updatePack: (name: string) => invoke<void>("update_pack", { name }),
@@ -913,18 +1123,33 @@ export const api = {
   mergePr: (id: string, number: number) => invoke<{ archived: boolean }>("merge_pr", { id, number }),
   getRepoScripts: (repoId: string) => invoke<RepoScripts>("get_repo_scripts", { repoId }),
   setRepoScripts: (repoId: string, scripts: RepoScripts) => invoke<void>("set_repo_scripts", { repoId, scripts }),
+  setPreviewTarget: (workspaceId: string, path: string, width: number) => invoke<void>("set_preview_target", { workspaceId, path, width }),
   startRun: (workspaceId: string) => invoke<number>("start_run", { workspaceId }),
   stopRun: (workspaceId: string) => invoke<void>("stop_run", { workspaceId }),
   runStatus: (workspaceId: string) => invoke<WorkspaceRunStatus>("run_status", { workspaceId }),
+  waitForRun: (workspaceId: string) => invoke<boolean>("wait_for_run", { workspaceId }),
+  addressComments: (id: string) => orTakeOver(id, () => invoke<void>("address_comments", { id })),
+  stackPlan: (workspaceId: string) => invoke<StackPlan>("stack_plan", { workspaceId }),
+  /** Rejects with a message starting `dirty:` when the tree has uncommitted changes and `commitFirst` is false. */
+  stackCreate: (workspaceId: string, layers: StackPlanLayer[], commitFirst = false) => invoke<Stack>("stack_create", { workspaceId, layers, commitFirst }),
+  stackStatus: (workspaceId: string) => invoke<Stack | null>("stack_status", { workspaceId }),
+  stackRestack: (workspaceId: string) => invoke<Stack | null>("stack_restack", { workspaceId }),
+  releasePlan: (repoId: string) => invoke<ReleaseInfo>("release_plan", { repoId }),
+  /** Bumps, writes the changelog, commits and tags locally; pushes and creates the GitHub release only when `options` says so. */
+  releaseApply: (repoId: string, version: string, notes: string, options: ReleaseOptions) => invoke<ReleaseResult>("release_apply", { repoId, version, notes, options }),
+  releasePolish: (version: string, notes: string) => invoke<string>("release_polish", { version, notes }),
+  stackResolve: (workspaceId: string) => orTakeOver(workspaceId, () => invoke<void>("stack_resolve", { workspaceId })),
+  getRepoAutoAddress: (repoId: string) => invoke<AutoAddressMode | null>("get_repo_auto_address", { repoId }),
+  setRepoAutoAddress: (repoId: string, mode: AutoAddressMode | null) => invoke<void>("set_repo_auto_address", { repoId, mode }),
   getCheckCommand: (repoId: string) => invoke<CheckCommandInfo>("get_check_command", { repoId }),
   setCheckCommand: (repoId: string, cmd: string | null) => invoke<void>("set_check_command", { repoId, cmd }),
   runChecks: (workspaceId: string) => invoke<CheckResult>("run_checks", { workspaceId }),
   /** The Ship gate: checks per `checksMode`, then squash save points. Run `shipkit:ship` only when `ok`. */
-  prepareShip: (workspaceId: string, skipChecks = false) => invoke<PrepareShip>("prepare_ship", { workspaceId, skipChecks }),
+  prepareShip: (workspaceId: string, skipChecks = false) => orTakeOver(workspaceId, () => invoke<PrepareShip>("prepare_ship", { workspaceId, skipChecks }), true),
   runReview: (workspaceId: string) => invoke<Review>("run_review", { workspaceId }),
   latestReview: (workspaceId: string) => invoke<Review | null>("latest_review", { workspaceId }),
   postReview: (workspaceId: string) => invoke<void>("post_review", { workspaceId }),
-  sendFindingsToAgent: (workspaceId: string, indices: number[]) => invoke<void>("send_findings_to_agent", { workspaceId, indices }),
+  sendFindingsToAgent: (workspaceId: string, indices: number[]) => orTakeOver(workspaceId, () => invoke<void>("send_findings_to_agent", { workspaceId, indices })),
   simplifyState: (workspaceId: string) => invoke<SimplifyState>("simplify_state", { workspaceId }),
   /** Starts the read-only analysis; progress and the result arrive as `simplify` events. */
   simplifyFind: (workspaceId: string) => invoke<SimplifyState>("simplify_find", { workspaceId }),
@@ -933,9 +1158,15 @@ export const api = {
   simplifyCancel: (workspaceId: string) => invoke<SimplifyState>("simplify_cancel", { workspaceId }),
   undoLastTurn: (workspaceId: string) => invoke<void>("undo_last_turn", { workspaceId }),
   workspaceOverlaps: () => invoke<Overlap[]>("workspace_overlaps"),
+  /** Recomputes the conflict forecast (cheap when no head moved). */
+  conflictForecast: () => invoke<PairForecast[]>("conflict_forecast"),
+  /** Stops a workspace waiting and returns its held prompt for the composer. */
+  cancelWait: (id: string) => invoke<string | null>("cancel_wait", { id }),
   syncNow: (workspaceId: string) => invoke<Workspace>("sync_now", { workspaceId }),
   markPrReady: (id: string, number: number) => invoke<void>("mark_pr_ready", { id, number }),
   listAttachments: (workspaceId: string) => invoke<Attachment[]>("list_attachments", { workspaceId }),
+  pickAttachFolder: (workspaceId: string) => invoke<Attachment | null>("pick_attach_folder", { workspaceId }),
+  /** Only folders the backend knows or suggested; others go through pickAttachFolder. */
   attachFolder: (workspaceId: string, path: string) => invoke<Attachment>("attach_folder", { workspaceId, path }),
   detachFolder: (id: string) => invoke<void>("detach_folder", { id }),
   setAttachmentEditable: (id: string, editable: boolean) =>
@@ -952,7 +1183,19 @@ export const api = {
   /** Rejects with "No GitHub remote…" when the repo isn't on GitHub. */
   listIssues: (repoId: string) => invoke<Issue[]>("list_issues", { repoId }),
   startIssue: (args: StartIssueArgs) => invoke<Workspace>("start_issue", { ...args }),
+  /** `host/owner/repo` the branch is pushed to, or null without a hosted `origin`. */
+  repoRemote: (workspaceId: string) => invoke<string | null>("repo_remote", { workspaceId }),
   issueUrl: (workspaceId: string) => invoke<string>("issue_url", { workspaceId }),
+  integrationsStatus: () => invoke<IntegrationsStatus>("integrations_status"),
+  /** Empty value clears the token. The UI never receives a token back, only set / last four. */
+  integrationsSetSecret: (kind: SecretKind, value: string) => invoke<IntegrationsStatus>("integrations_set_secret", { kind, value }),
+  integrationsTest: (kind: "linear" | "slack") => invoke<string>("integrations_test", { kind }),
+  linearTeams: () => invoke<LinearTeam[]>("linear_teams"),
+  linearListIssues: (filter: LinearFilter) => invoke<LinearIssue[]>("linear_list_issues", { filter }),
+  startLinearIssue: (args: { repoId: string; identifier: string; profile: string; agent: AgentKind; model: string | null }) =>
+    invoke<Workspace>("start_linear_issue", { ...args }),
+  linearIssueUrl: (workspaceId: string) => invoke<string>("linear_issue_url", { workspaceId }),
+  debugTextGuess: (text: string) => invoke<DebugGuess>("debug_text_guess", { text }),
   /** AI-generated follow-ups; slow (3-5s) and may reject. */
   suggestPrompts: (id: string, reason: string, offered: string[] = []) =>
     invoke<string[]>("suggest_prompts", { id, reason, offered }),
@@ -998,6 +1241,7 @@ export const voiceApi = {
   models: () => invoke<VoiceModel[]>("voice_models"),
   /** Resolves when the download finishes; progress arrives as `voice-download` events. */
   download: (id: VoiceModelId) => invoke<void>("voice_download", { id }),
+  cancelDownload: (id: VoiceModelId) => invoke<void>("voice_download_cancel", { id }),
   deleteModel: (id: VoiceModelId) => invoke<void>("voice_delete_model", { id }),
   /** `audio`: base64 of little-endian f32 PCM, 16 kHz mono. Errors with `no model: …` when Whisper is missing. */
   transcribe: (workspaceId: string, audio: string, mode: "dictate" | "handsfree") => invoke<VoiceResult>("voice_transcribe", { workspaceId, audio, mode }),
@@ -1168,7 +1412,7 @@ export interface LocalReview {
 }
 
 export const reviewApi = {
-  /** Open PRs from the configured searches, newest first; rejects with "gh is not logged in…" when gh can't reach GitHub. */
+  /** Open PRs from the configured searches, newest first; rejects with a short plain reason when gh can't answer. */
   queue: () => invoke<ReviewQueueItem[]>("pr_review_queue"),
   /** Parses a PR URL, `owner/repo#12` or `#12` / `12` (the latter need `repoId`, resolved through its GitHub remote). */
   parseRef: (input: string, repoId: string | null) => invoke<PrRef>("pr_review_parse_ref", { input, repoId }),
@@ -1197,7 +1441,9 @@ export const reviewApi = {
   localBlob: (workspaceId: string, path: string, side: DiffSide) => invoke<string | null>("local_review_blob", { workspaceId, path, side }),
   /** A workspace on the PR's head branch (same-repo PRs push back to it; forks get a local pr/<n>-… branch). Rejects with "Add owner/name to Orbit first" when no repo matches. */
   checkout: (repo: string, number: number, agent: AgentKind | null) => invoke<Workspace>("pr_review_checkout", { repo, number, agent }),
-  merge: (repo: string, number: number, method: MergeMethod, deleteBranch: boolean) => invoke<void>("pr_review_merge", { repo, number, method, deleteBranch }),
+  /** `workspaceId` (the PR's local workspace, if any) gets the same after-merge steps as `mergePr`. */
+  merge: (repo: string, number: number, method: MergeMethod, deleteBranch: boolean, workspaceId: string | null) =>
+    invoke<{ archived: boolean }>("pr_review_merge", { repo, number, method, deleteBranch, workspaceId }),
   /** Draft → ready for review. */
   ready: (repo: string, number: number) => invoke<void>("pr_review_ready", { repo, number }),
   /** Also re-requests a review from someone who already reviewed. */
@@ -1213,6 +1459,12 @@ export const reviewApi = {
 };
 
 export const events = {
+  /** A failure with no command to return it to, such as a transcript write during a turn. */
+  onAppError: (cb: (message: string) => void): Promise<UnlistenFn> => listen<string>("app-error", (e) => cb(e.payload)),
+  onUpdateFound: (cb: (found: UpdateFound) => void): Promise<UnlistenFn> => listen<UpdateFound>("update-found", (e) => cb(e.payload)),
+  onForecast: (cb: (pairs: PairForecast[]) => void): Promise<UnlistenFn> => listen<PairForecast[]>("forecast", (e) => cb(e.payload)),
+  onGoalChanged: (cb: (goal: Goal) => void): Promise<UnlistenFn> => listen<Goal>("goal-changed", (e) => cb(e.payload)),
+  onSettingsChanged: (cb: (settings: Settings) => void): Promise<UnlistenFn> => listen<Settings>("settings-changed", (e) => cb(e.payload)),
   onVoiceDownload: (cb: (d: VoiceDownload) => void): Promise<UnlistenFn> => listen<VoiceDownload>("voice-download", (e) => cb(e.payload)),
   onRateLimits: (cb: (limits: RateLimits) => void): Promise<UnlistenFn> =>
     listen<RateLimits>("rate-limits", (e) => cb(e.payload)),
@@ -1228,10 +1480,10 @@ export const events = {
   onRoutinesChanged: (cb: () => void): Promise<UnlistenFn> => listen("routines-changed", () => cb()),
   onWorkspaceSetup: (cb: (event: WorkspaceSetupEvent) => void): Promise<UnlistenFn> => listen<WorkspaceSetupEvent>("workspace-setup", (e) => cb(e.payload)),
   onWorkspaceRun: (cb: (event: WorkspaceRunEvent) => void): Promise<UnlistenFn> => listen<WorkspaceRunEvent>("workspace-run", (e) => cb(e.payload)),
-  /** A teammate's definition, thread or tasks changed. */
-  onTeammateChanged: (cb: (slug: string) => void): Promise<UnlistenFn> => listen<string>("teammate-changed", (e) => cb(e.payload)),
   onReview: (cb: (event: ReviewEvent) => void): Promise<UnlistenFn> =>
     listen<ReviewEvent>("review", (e) => cb(e.payload)),
+  onReleaseProgress: (cb: (e: { repoId: string; step: string }) => void): Promise<UnlistenFn> =>
+    listen<{ repoId: string; step: string }>("release-progress", (e) => cb(e.payload)),
   onSimplify: (cb: (s: SimplifyState) => void): Promise<UnlistenFn> =>
     listen<SimplifyState>("simplify", (e) => cb(e.payload)),
 };
@@ -1309,6 +1561,8 @@ export interface PtyExit {
 export const CONFLICT_PREFIX = "conflict:";
 
 export const codeApi = {
+  /** Native folder dialog opened by Rust, which also approves the folder. */
+  pickFolder: () => invoke<string | null>("code_pick_folder"),
   listDir: (root: string, rel: string) => invoke<DirEntry[]>("code_list_dir", { root, rel }),
   readFile: (root: string, rel: string) => invoke<FileContent>("code_read_file", { root, rel }),
   /** Returns the new mtime. Rejects with `conflict: …` when `expectedMtime` is stale; pass null to overwrite. */
@@ -1341,4 +1595,332 @@ export const codeEvents = {
   onFs: (cb: (e: CodeFsEvent) => void): Promise<UnlistenFn> => listen<CodeFsEvent>("code-fs", (e) => cb(e.payload)),
   onPtyData: (cb: (e: PtyData) => void): Promise<UnlistenFn> => listen<PtyData>("pty-data", (e) => cb(e.payload)),
   onPtyExit: (cb: (e: PtyExit) => void): Promise<UnlistenFn> => listen<PtyExit>("pty-exit", (e) => cb(e.payload)),
+};
+
+
+export interface MemoryProposal {
+  id: string;
+  scope: "user" | "repo";
+  repoId: string | null;
+  workspaceId: string | null;
+  text: string;
+  reason: string;
+  status: "pending" | "accepted" | "rejected";
+  createdAt: number;
+  decidedAt: number | null;
+}
+
+export const memoryApi = {
+  get: (scope: "user" | "repo", repoId?: string) => invoke<string>("memory_get", { scope, repoId }),
+  set: (scope: "user" | "repo", repoId: string | undefined, text: string) => invoke<void>("memory_set", { scope, repoId, text }),
+  proposals: (repoId?: string) => invoke<MemoryProposal[]>("memory_proposals", { repoId }),
+  accept: (id: string, text?: string) => invoke<void>("memory_accept", { id, text }),
+  reject: (id: string) => invoke<void>("memory_reject", { id }),
+};
+
+/** Persistent objective driven by Orbit after each completed agent turn. */
+export interface GoalCheck { command: string; ok: boolean; tail: string }
+export interface TurnSig { failingHash: number | null; tools: string[]; toolSequence: string[]; changedFiles: boolean; error: boolean }
+export interface Goal {
+  id: string; workspaceId: string; objective: string; checks: string[];
+  testFirst: boolean; phase: "test" | "implement"; startSha: string | null; redSha: string | null; redTail: string | null; redFiles: string[]; testWarningSent: boolean;
+  maxTurns: number; maxTokens: number | null; maxMinutes: number | null;
+  status: "running" | "paused" | "done" | "stuck" | "budget" | "blocked" | "stopped" | "failed";
+  reason: string | null; turnsUsed: number; tokensUsed: number;
+  startedAt: number; updatedAt: number; lastCheck: GoalCheck[] | null; history: TurnSig[];
+}
+export const goalApi = {
+  start: (workspaceId: string, objective: string, checks: string[] = [], maxTurns?: number, maxTokens?: number, maxMinutes?: number, testFirst = false) => orTakeOver(workspaceId, () => invoke<Goal>("goal_start", { workspaceId, objective, checks, maxTurns, maxTokens, maxMinutes, testFirst }), true),
+  pause: (id: string) => invoke<Goal>("goal_pause", { id }),
+  resume: (id: string, extraTurns?: number) => invoke<Goal>("goal_resume", { id, extraTurns }),
+  stop: (id: string) => invoke<Goal>("goal_stop", { id }),
+  get: (workspaceId: string) => invoke<Goal | null>("goal_get", { workspaceId }),
+  list: () => invoke<Goal[]>("goals_list"),
+};
+
+
+export type OrchestrationStatus = "planning" | "proposed" | "paused" | "running" | "merging" | "done" | "failed" | "cancelled";
+export type OrchestrationPartStatus = "waiting" | "running" | "review" | "reviewing" | "merging" | "merged" | "failed" | "cancelled";
+export interface OrchestrationPart {
+  id: string; idx: number; title: string; brief: string; agent: AgentKind; model: string | null;
+  dependsOn: number[]; files: string[]; checks: string[]; workspaceId: string | null;
+  status: OrchestrationPartStatus; reason: string | null; mergedSha: string | null; attempts: number;
+  baseSha: string | null; reviewerWorkspaceId: string | null; reviewVerdict: string | null; reviewFindings: string[]; reviewRounds: number;
+  createdAt: number; updatedAt: number;
+}
+export interface OrchestrationView {
+  id: string; repoId: string; leadWorkspaceId: string; prompt: string; summary: string;
+  status: OrchestrationStatus; createdAt: number; updatedAt: number; error: string | null;
+  parts: OrchestrationPart[]; overlaps: [number, number, string][];
+}
+export type OrchestrationPartInput = Pick<OrchestrationPart, "title" | "brief" | "agent" | "dependsOn" | "files" | "checks"> & { model?: string | null; why?: string };
+export const orchestratorApi = {
+  plan: (repoId: string, prompt: string) => invoke<OrchestrationView>("orchestrate_plan", { repoId, prompt }),
+  edit: (id: string, parts: OrchestrationPartInput[]) => invoke<OrchestrationView>("orchestrate_edit", { id, parts }),
+  start: (id: string) => invoke<OrchestrationView>("orchestrate_start", { id }),
+  cancel: (id: string) => invoke<OrchestrationView>("orchestrate_cancel", { id }),
+  retryPart: (id: string, partIdx: number) => invoke<OrchestrationView>("orchestrate_retry_part", { id, partIdx }),
+  get: (id: string) => invoke<OrchestrationView>("orchestration_get", { id }),
+  list: (repoId?: string) => invoke<OrchestrationView[]>("orchestrations_list", { repoId }),
+  forWorkspace: (workspaceId: string) => invoke<OrchestrationView | null>("orchestration_for_workspace", { workspaceId }),
+  onChanged: (cb: (orchestration: OrchestrationView) => void): Promise<UnlistenFn> => listen<OrchestrationView>("orchestration-changed", e => cb(e.payload)),
+};
+
+/** A saved prompt with blanks: `{{name}}` or `{{name:default}}`. */
+export interface Template {
+  id: string; name: string; body: string;
+  agent: AgentKind | null; model: string | null; profile: string | null;
+  runAsGoal: boolean; goalChecks: string[];
+  createdAt: number; updatedAt: number;
+}
+export interface TemplateInput {
+  id?: string | null; name: string; body: string;
+  agent?: AgentKind | null; model?: string | null; profile?: string | null;
+  runAsGoal?: boolean; goalChecks?: string[];
+}
+export type BacklogStatus = "queued" | "started" | "done" | "dropped";
+export interface BacklogItem {
+  id: string; repoId: string;
+  /** What gets sent: the filled-in text when the item came from a template. */
+  text: string;
+  templateId: string | null; values: Record<string, string>;
+  agent: AgentKind | null; model: string | null; runAsGoal: boolean;
+  priority: number; status: BacklogStatus; workspaceId: string | null;
+  createdAt: number; startedAt: number | null;
+}
+export interface BacklogInput {
+  repoId: string; text?: string | null; templateId?: string | null; values?: Record<string, string>;
+  agent?: AgentKind | null; model?: string | null; runAsGoal?: boolean | null;
+}
+export const templateApi = {
+  list: () => invoke<Template[]>("template_list"),
+  save: (input: TemplateInput) => invoke<Template>("template_save", { input }),
+  remove: (id: string) => invoke<void>("template_delete", { id }),
+};
+// ── Approvals: risky agent actions that wait for you (Rust: approvals.rs). ──
+
+export type ApprovalRuleKind = "command" | "path" | "outsideWorktree" | "network" | "gitForce";
+export type ApprovalRuleAction = "ask" | "deny" | "allow";
+/** `pattern` is a regex for `command`, a glob for `path`, and ignored by the built-in kinds. */
+export interface ApprovalRule {
+  kind: ApprovalRuleKind;
+  pattern: string;
+  action: ApprovalRuleAction;
+}
+export interface Approval {
+  id: string;
+  workspaceId: string;
+  agent: AgentKind;
+  /** `command` or `write`. */
+  kind: "command" | "write" | "tool";
+  summary: string;
+  detail: { tool?: string; why?: string; suggestedPattern?: string };
+  rule: string;
+  status: "pending" | "allowed" | "denied" | "expired";
+  note: string | null;
+  createdAt: number;
+  decidedAt: number | null;
+}
+export type ApprovalDecision = "allow" | "deny" | "always";
+
+export const approvalsApi = {
+  /** Pending approvals across all workspaces, oldest first. */
+  list: () => invoke<Approval[]>("approvals_list"),
+  /** `always` also adds an allow rule from `pattern` (default: the suggested one). `note` is shown to the agent on deny. */
+  decide: (id: string, decision: ApprovalDecision, note?: string, pattern?: string) => invoke<void>("approval_decide", { id, decision, note, pattern }),
+  defaultRules: () => invoke<ApprovalRule[]>("approval_default_rules"),
+  onChanged: async (cb: () => void): Promise<UnlistenFn> => {
+    const unlisten = await Promise.all([listen("approval-requested", () => cb()), listen("approval-resolved", () => cb())]);
+    return () => unlisten.forEach((u) => u());
+  },
+};
+
+// Board and Backlog share one app-lifetime native listener. Only mounted views
+// receive updates, including across rapid view changes or StrictMode remounts.
+const backlogWatchers = new Set<() => void>();
+let backlogListener: Promise<UnlistenFn> | undefined;
+async function watchBacklog(cb: () => void): Promise<UnlistenFn> {
+  backlogWatchers.add(cb);
+  try {
+    backlogListener ??= listen("backlog-changed", () => {
+      for (const notify of backlogWatchers) notify();
+    });
+    await backlogListener;
+  } catch (error) {
+    backlogWatchers.delete(cb);
+    backlogListener = undefined;
+    throw error;
+  }
+  return () => { backlogWatchers.delete(cb); };
+}
+
+export const backlogApi = {
+  list: (repoId?: string) => invoke<BacklogItem[]>("backlog_list", { repoId }),
+  add: (input: BacklogInput) => invoke<BacklogItem>("backlog_add", { input }),
+  edit: (id: string, text: string, agent: AgentKind | null, model: string | null, runAsGoal: boolean) => invoke<BacklogItem>("backlog_edit", { id, text, agent, model, runAsGoal }),
+  reorder: (repoId: string, ids: string[]) => invoke<BacklogItem[]>("backlog_reorder", { repoId, ids }),
+  drop: (id: string) => invoke<void>("backlog_drop", { id }),
+  startNow: (id: string) => invoke<Workspace>("backlog_start_now", { id }),
+  onChanged: watchBacklog,
+};
+
+export interface TranscriptFilters { repo?: string; agent?: string; kind?: string; since?: number }
+export interface TranscriptHit { workspaceId: string; workspaceName: string; archived: boolean; seq: number; kind: string; snippet: string; ts: number }
+/** What Orbit stored about a chat's change (change_record.rs). The fields the window reads. */
+export interface ChangeRecord {
+  chat: string;
+  rows: { key: "plan" | "tested" | "reviewed" | "decisions"; state: "check" | "none" | "bad"; text: string }[];
+  open: string[];
+  empty: boolean;
+  prText: string;
+}
+export interface ExportRunOptions { includeDiffs: boolean; includeToolOutput: boolean; redactPaths: boolean; destination?: string }
+export const historyApi = {
+  search: (query: string, filters: TranscriptFilters = {}) => invoke<TranscriptHit[]>("search_transcripts", { query, filters }),
+  fileAtCommit: (root: string, rel: string, sha: string) => invoke<string | null>("code_file_at_commit", { root, rel, sha }),
+  changes: (root: string, sha: string, previous?: string, rel?: string) => invoke<{ files: string[]; diff: string }>("code_turn_changes", { root, sha, previous: previous ?? null, rel: rel ?? null }),
+  exportRun: (workspaceId: string, options: ExportRunOptions) => invoke<string>("export_run", { workspaceId, options }),
+};
+
+// ---- Agent Toolbox (src-tauri/src/toolbox) ----
+
+export type Severity = "critical" | "high" | "medium" | "low" | "nit";
+export type HandoffAction = "draftPr" | "commitLocal" | "fixRemaining" | "followUp";
+export interface ToolboxStage { agent: AgentKind; model: string | null; effort?: string | null; instructions: string }
+export interface ToolboxLane { id: string; enabled: boolean; prompt: string; agent: AgentKind | null; model: string | null; effort?: string | null }
+export interface Toolbox {
+  id: string;
+  name: string;
+  version: number;
+  builtin: boolean;
+  guidance: string;
+  context: { includeFiles: string[]; excludeGlobs: string[] };
+  planner: ToolboxStage;
+  implementer: ToolboxStage;
+  /** The implementer also gets the connectors of the user's Claude setup. Left out when off. */
+  useConnectedApps?: boolean;
+  environment: { setup: string[]; test: string[]; teardown: string[]; timeoutSeconds: number; retryFailedOnce: boolean };
+  lanes: ToolboxLane[];
+  loop: { stopThreshold: "none" | "nit" | "low" | "medium"; maxIterations: number; reReview: "targeted" | "full"; maxTokens: number | null; maxMinutes: number | null };
+  onFailure: "pause" | "wipBranch" | "rollback";
+  handoff: { actions: HandoffAction[]; conventionalCommits: boolean };
+  commandDenylist: string[];
+}
+
+/** Choices for one run, over the toolbox it starts from. */
+export interface RunOptions {
+  stopThreshold: Toolbox["loop"]["stopThreshold"];
+  maxIterations: number;
+  maxTokens: number | null;
+  maxMinutes: number | null;
+  lanes: string[];
+  extraCheck: string;
+  planner: { agent: AgentKind; model: string | null; effort?: string | null };
+  implementer: { agent: AgentKind; model: string | null; effort?: string | null };
+  useConnectedApps: boolean;
+  test: string[];
+}
+
+export type RunState = "planning" | "awaitingApproval" | "preflight" | "implementing" | "testing" | "reviewing" | "handoff" | "escaped" | "stopped" | "complete" | "failed" | "interrupted";
+export interface ToolboxPlan { summary: string; filesToModify: string[]; steps: string[]; risks: string[]; markdown: string }
+export interface ToolboxFinding {
+  signature: string;
+  lane: string;
+  severity: Severity;
+  file: string;
+  line: number | null;
+  title: string;
+  description: string;
+  suggestedFix: string | null;
+  status: "open" | "fixed";
+}
+export interface LaneRun {
+  id: string;
+  status: "queued" | "running" | "passed" | "findings" | "skipped" | "failed";
+  summary: string | null;
+  counts: Record<Severity, number>;
+}
+export interface ToolboxRun {
+  id: string;
+  repoId: string;
+  workspaceId: string | null;
+  toolboxId: string;
+  toolboxName: string;
+  task: string;
+  state: RunState;
+  resumeFrom: RunState | null;
+  iteration: number;
+  maxIterations: number;
+  plan: ToolboxPlan | null;
+  lanes: LaneRun[];
+  findings: ToolboxFinding[];
+  tests: { ok: boolean; command: string; tail: string } | null;
+  tokensUsed: number;
+  /** `tokensUsed` by step. A run from an older version has less here than it used. */
+  tokensByStep: { planning: number; writing: number; reviewing: number; shipping: number };
+  /** The planning, writing and reviewer calls that completed; empty for runs from an older version. */
+  calls: { step: "planning" | "writing" | "reviewing"; agent: AgentKind; tokens: number }[];
+  maxTokens: number | null;
+  activeSeconds: number;
+  maxMinutes: number | null;
+  additions: number;
+  deletions: number;
+  files: number;
+  reason: string | null;
+  prUrl: string | null;
+  createdAt: number;
+  updatedAt: number;
+  /** The finish actions allowed right now; the engine decides, the UI only draws them. */
+  actions: HandoffAction[];
+  canResume: boolean;
+  /** The plan's markdown (what the implementer reads) says something other than its fields. */
+  markdownDiffers: boolean
+  /** A draft PR is being opened: the state stays as it was, but the run is at work. */
+  shipping: boolean;
+  /** The agent to sign in to, when the run failed for want of it. */
+  signIn?: "claude" | "codex" | null;
+}
+export interface ToolboxResolution {
+  toolbox: Toolbox;
+  source: "override" | "project" | "binding" | "template";
+  commands: string[];
+  commandsApproved: boolean;
+  commandsHash: string;
+  problem: string | null;
+  warnings: string[];
+  /** Why a built-in toolbox has these test commands. */
+  testNotes: string[];
+  /** The project's check command, to offer as a test command. */
+  checkCommand: string | null;
+}
+
+export const toolboxApi = {
+  list: () => invoke<Toolbox[]>("toolbox_list"),
+  save: (toolbox: Toolbox) => invoke<Toolbox>("toolbox_save", { toolbox }),
+  delete: (id: string) => invoke<void>("toolbox_delete", { id }),
+  validate: (toolbox: Toolbox) => invoke<string[]>("toolbox_validate", { toolbox }),
+  import: (yaml: string) => invoke<Toolbox & { warnings: string[] }>("toolbox_import", { yaml }),
+  export: (id: string) => invoke<string>("toolbox_export", { id }),
+  saveText: (name: string, text: string) => invoke<boolean>("toolbox_save_text", { name, text }),
+  /** The text of a .yaml file the user picks in a native dialog; null when they pick none. */
+  openText: () => invoke<string | null>("toolbox_open_text"),
+  bind: (repoId: string, toolboxId: string | null) => invoke<void>("toolbox_bind", { repoId, toolboxId }),
+  resolve: (repoId: string, toolboxId?: string | null) => invoke<ToolboxResolution>("toolbox_resolve", { repoId, toolboxId: toolboxId ?? null }),
+  approve: (repoId: string, hash: string) => invoke<ToolboxResolution>("toolbox_approve_commands", { repoId, hash }),
+  /** `anyway` (here, implement and resume) skips the signed-out check for this one call. */
+  plan: (repoId: string, task: string, toolboxId?: string | null, options?: RunOptions | null, anyway = false) =>
+    invoke<ToolboxRun>("toolbox_plan", { repoId, task, toolboxId: toolboxId ?? null, options: options ?? null, anyway }),
+  planSave: (runId: string, plan: ToolboxPlan) => invoke<ToolboxRun>("toolbox_plan_save", { runId, plan }),
+  implement: (runId: string, anyway = false) => invoke<void>("toolbox_implement", { runId, anyway }),
+  takeOver: (workspaceId: string, endTurn = false) => invoke<void>("toolbox_take_over", { workspaceId, endTurn }),
+  stop: (runId: string) => invoke<void>("toolbox_stop", { runId }),
+  resume: (runId: string, anyway = false) => invoke<void>("toolbox_resume", { runId, anyway }),
+  runs: (repoId?: string) => invoke<ToolboxRun[]>("toolbox_runs", { repoId: repoId ?? null }),
+  finish: (runId: string, action: HandoffAction, text?: string) => invoke<ToolboxRun>("toolbox_finish", { runId, action, text: text ?? null }),
+  dismiss: (runId: string) => invoke<void>("toolbox_dismiss", { runId }),
+  /** The run's toolbox and the size of the files its plan names, for the estimate of what is left. */
+  planSize: (runId: string) => invoke<{ toolbox: Toolbox; bytes: number; newFiles: number }>("toolbox_plan_size", { runId }),
+  onRun: (cb: (run: ToolboxRun) => void): Promise<UnlistenFn> => listen<ToolboxRun>("toolbox-run", (e) => cb(e.payload)),
+  onOutput: (cb: (p: { runId: string; line: string }) => void): Promise<UnlistenFn> =>
+    listen<{ runId: string; line: string }>("toolbox-output", (e) => cb(e.payload)),
 };

@@ -1,4 +1,4 @@
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { showInFolder } from "../../lib/openExternal";
 import { Archive, FolderOpen, LoaderCircle, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { timeAgo } from "../../lib/attention";
@@ -6,7 +6,7 @@ import { confirmAction } from "../../lib/confirm";
 import { api, type CleanupCandidate, type Workspace } from "../../lib/ipc";
 import { useApp } from "../../stores/app";
 import { Button } from "../ui";
-import { Row, SubHeading } from "./controls";
+import { Advanced, Row, SubHeading } from "./controls";
 import { useEnv, useEnvironment } from "./env";
 
 function formatBytes(n: number) {
@@ -16,6 +16,7 @@ function formatBytes(n: number) {
 }
 
 export function Data() {
+  const [copied, setCopied] = useState(false);
   const { info } = useEnvironment();
   const repos = useApp((s) => s.repos);
   const [archived, setArchived] = useState<Workspace[] | null>(null);
@@ -59,7 +60,7 @@ export function Data() {
     if (!candidates?.length) return;
     const n = candidates.length;
     const ok = await confirmAction(
-      `Archive ${n} merged workspace${n === 1 ? "" : "s"} and remove ${n === 1 ? "its" : "their"} worktree${n === 1 ? "" : "s"}? Branches are kept and you can restore them from Settings.`,
+      `Archive ${n} merged chat${n === 1 ? "" : "s"} and remove ${n === 1 ? "its" : "their"} worktree${n === 1 ? "" : "s"}? Branches are kept and you can restore them from Settings.`,
       "Clean up",
     );
     if (!ok) return;
@@ -82,33 +83,20 @@ export function Data() {
     }
   };
 
-  const repoName = (id: string) => repos.find((r) => r.id === id)?.name ?? "unknown repo";
+  const repoName = (id: string) => repos.find((r) => r.id === id)?.name ?? "unknown project";
 
   return (
     <>
-      <Row label="Orbit home" description={<span className="selectable">{info?.orbitHome ?? "Locating…"}</span>}>
-        <Button variant="outline" disabled={!info} onClick={() => info && void revealItemInDir(info.orbitHome).catch(() => {})}>
-          <FolderOpen className="size-3.5" /> Open folder
-        </Button>
-      </Row>
-      <Row label="Database size" description="Workspaces, transcripts and settings (state.db).">
-        <span className="text-[12px] font-medium tabular-nums text-dim">{info ? formatBytes(info.dbSizeBytes) : "…"}</span>
-      </Row>
-      <Row label="Worktrees on disk" description="Folders under worktrees/, including those of archived workspaces.">
-        <span className="text-[12px] font-medium tabular-nums text-dim">{info ? info.worktreeCount : "…"}</span>
-      </Row>
-
-      <SubHeading>Clean up merged worktrees</SubHeading>
       <Row
-        label="Find merged branches"
-        description="Workspaces whose branch is merged into the base branch (or whose PR is merged) and whose worktree has no uncommitted changes."
+        label="Clean up merged chats"
+        description="Chats whose branch is merged into the base branch (or whose PR is merged) and whose worktree has no uncommitted changes."
       >
         <Button variant="outline" onClick={() => void scan()} disabled={scanning || cleaning}>
           {scanning && <LoaderCircle className="size-3.5 animate-spin" />} {scanning ? "Scanning…" : "Scan"}
         </Button>
       </Row>
       {candidates && (
-        <div className="border-b border-line py-2.5">
+        <div className="py-2.5">
           {candidates.length === 0 ? (
             <p className="text-[12px] text-mute">Nothing to clean up.</p>
           ) : (
@@ -133,16 +121,16 @@ export function Data() {
         </div>
       )}
 
-      <SubHeading>Archived workspaces</SubHeading>
-      <div className="border-t border-line">
+      <SubHeading>Archived chats</SubHeading>
+      <div>
         {archived === null && <p className="py-2.5 text-[12px] text-mute">Loading…</p>}
-        {archived?.length === 0 && <p className="py-2.5 text-[12px] text-mute">No archived workspaces.</p>}
+        {archived?.length === 0 && <p className="py-2.5 text-[12px] text-mute">No archived chats.</p>}
         {archived?.map((w) => (
-          <div key={w.id} className="flex items-center gap-3 border-b border-line py-2 text-[12px]">
+          <div key={w.id} data-archived-row className="flex items-center gap-3 py-2 text-[13px]">
             <Archive className="size-3.5 shrink-0 text-mute" />
             <span className="min-w-0 flex-1">
-              <span className="block truncate font-medium">{w.name}</span>
-              <span className="block truncate text-[11.5px] text-mute">
+              <span title={w.name} className="block truncate font-medium">{w.name}</span>
+              <span title={`${repoName(w.repoId)} · ${w.branch}`} className="block truncate text-[11.5px] text-mute">
                 {repoName(w.repoId)} · {w.branch} · {timeAgo(w.updatedAt)}
               </span>
             </span>
@@ -153,6 +141,29 @@ export function Data() {
           </div>
         ))}
       </div>
+      <Advanced label="Details and diagnostics" hint="Where Orbit keeps data, how big it is">
+      <Row label="Diagnostics" description="App version, platform and recent turn times and outcomes. Prompts, paths and credentials are excluded.">
+        <Button onClick={async () => {
+          setCopied(false);
+          try {
+            await navigator.clipboard.writeText(await api.diagnostics());
+            setCopied(true);
+          } catch (e) { setError(`Could not copy diagnostics. Check clipboard access and try again. ${String(e)}`); }
+        }}>{copied ? "Diagnostics copied" : "Copy diagnostics"}</Button>
+      </Row>
+      <Row label="Orbit home" description={<span className="selectable">{info?.orbitHome ?? "Locating…"}</span>}>
+        <Button variant="outline" disabled={!info} onClick={() => info && void showInFolder(info.orbitHome)}>
+          <FolderOpen className="size-3.5" /> Open folder
+        </Button>
+      </Row>
+      <Row label="Database size" description="Chats, their history and settings (state.db).">
+        <span className="text-[12px] font-medium tabular-nums text-dim">{info ? formatBytes(info.dbSizeBytes) : "…"}</span>
+      </Row>
+      <Row label="Worktrees on disk" description="Folders under worktrees/, including those of archived chats.">
+        <span className="text-[12px] font-medium tabular-nums text-dim">{info ? info.worktreeCount : "…"}</span>
+      </Row>
+
+      </Advanced>
     </>
   );
 }

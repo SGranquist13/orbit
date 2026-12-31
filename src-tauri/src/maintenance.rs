@@ -55,7 +55,7 @@ pub struct EnvironmentInfo {
 }
 
 /// Runs `bin args` with a short timeout and the host-agent env scrubbed. Returns (success, stdout+stderr).
-async fn probe(bin: &str, args: &[&str], cwd: &Path) -> Option<(bool, String)> {
+pub(crate) async fn probe(bin: &str, args: &[&str], cwd: &Path) -> Option<(bool, String)> {
     let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     let mut cmd = process::command(bin, &args, cwd).ok()?;
     cmd.stdin(std::process::Stdio::null());
@@ -95,14 +95,15 @@ pub fn parse_scopes(text: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-pub async fn environment_info(home: &Path) -> EnvironmentInfo {
+/// First run needs local versions only. Leave account and network probes to Settings.
+pub async fn environment_info(home: &Path, versions_only: bool) -> EnvironmentInfo {
     let (claude_v, codex_v, codex_login, gh_v, gh_user, gh_status, git_v) = tokio::join!(
         probe("claude", &["--version"], home),
         probe("codex", &["--version"], home),
-        probe("codex", &["login", "status"], home),
+        async { if versions_only { None } else { probe("codex", &["login", "status"], home).await } },
         probe("gh", &["--version"], home),
-        probe("gh", &["api", "user", "--jq", ".login"], home),
-        probe("gh", &["auth", "status"], home),
+        async { if versions_only { None } else { probe("gh", &["api", "user", "--jq", ".login"], home).await } },
+        async { if versions_only { None } else { probe("gh", &["auth", "status"], home).await } },
         probe("git", &["--version"], home),
     );
     let ver = |p: &Option<(bool, String)>| p.as_ref().filter(|(ok, _)| *ok).and_then(|(_, t)| parse_version(t));

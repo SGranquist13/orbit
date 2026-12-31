@@ -19,6 +19,39 @@ use tokio_tungstenite::WebSocketStream;
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const DEFAULT_PORT: u16 = 47821;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// The WebSocket upgrade is one short request, so a silent socket is dropped sooner.
+const UPGRADE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Unauthenticated connections one address may hold, so one device can't take every slot.
+const PENDING_PER_ADDRESS: usize = 4;
+
+type Pending = Arc<Mutex<std::collections::HashMap<IpAddr, usize>>>;
+
+/// One address's unauthenticated connection, counted until dropped.
+struct PendingSlot(Pending, IpAddr);
+
+impl PendingSlot {
+    fn take(pending: &Pending, ip: IpAddr) -> Option<Self> {
+        let mut map = crate::relock(pending);
+        let n = map.entry(ip).or_default();
+        if *n >= PENDING_PER_ADDRESS {
+            return None;
+        }
+        *n += 1;
+        Some(Self(pending.clone(), ip))
+    }
+}
+
+impl Drop for PendingSlot {
+    fn drop(&mut self) {
+        let mut map = crate::relock(&self.0);
+        if let Some(n) = map.get_mut(&self.1) {
+            *n -= 1;
+            if *n == 0 {
+                map.remove(&self.1);
+            }
+        }
+    }
+}
 const PING_EVERY: Duration = Duration::from_secs(20);
 pub const PAIRING_TTL: Duration = Duration::from_secs(5 * 60);
 
@@ -32,6 +65,15 @@ pub struct Device {
     pub push_token: Option<String>,
     pub paired_at: i64,
     pub last_seen_at: i64,
+    /// The last notification that did not arrive; cleared by the next one that does.
+    #[serde(default)]
+    pub push_error: Option<PushError>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PushError {
+    pub at: i64,
+    pub message: String,
 }
 
 /// Orbit-specific half of the bridge.
@@ -39,7 +81,7 @@ pub trait Backend: Send + Sync + 'static {
     /// Runs one allowlisted RPC (everything except `registerPush`, which the server handles itself).
     fn rpc(&self, method: &str, params: Value) -> Result<Value, String>;
     fn devices(&self) -> Vec<Device>;
-    fn save_devices(&self, devices: &[Device]);
+    fn save_devices(&self, devices: &[Device]) -> Result<(), String>;
 }
 
 struct Pairing {
@@ -94,13 +136,13 @@ impl Hub {
     pub fn new_pairing_ttl(&self, ttl: Duration) -> (String, i64) {
         let code = b64u(&random_bytes::<16>());
         let expires_at_ms = now_ms() + ttl.as_millis() as i64;
-        *self.pairing.lock().unwrap() = Some(Pairing { code: code.clone(), expires: Instant::now() + ttl });
+        *crate::relock(&self.pairing) = Some(Pairing { code: code.clone(), expires: Instant::now() + ttl });
         (code, expires_at_ms)
     }
 
     /// Consumes the code if it is the current one. Errors are protocol codes.
     fn take_pairing(&self, code: &str) -> Result<(), &'static str> {
-        let mut slot = self.pairing.lock().unwrap();
+        let mut slot = crate::relock(&self.pairing);
         match slot.as_ref() {
             Some(p) if p.code == code => {
                 let expired = Instant::now() >= p.expires;
@@ -116,12 +158,13 @@ impl Hub {
     }
 
     /// Read-modify-write on the persisted device list, serialized across connections.
-    pub fn mutate_devices<R>(&self, backend: &dyn Backend, f: impl FnOnce(&mut Vec<Device>) -> R) -> R {
-        let _g = self.devices_lock.lock().unwrap();
+    /// The second value says whether the change was saved.
+    pub fn mutate_devices<R>(&self, backend: &dyn Backend, f: impl FnOnce(&mut Vec<Device>) -> R) -> (R, Result<(), String>) {
+        let _g = crate::relock(&self.devices_lock);
         let mut list = backend.devices();
         let r = f(&mut list);
-        backend.save_devices(&list);
-        r
+        let saved = backend.save_devices(&list);
+        (r, saved)
     }
 }
 
@@ -161,15 +204,22 @@ pub async fn start(cfg: ServerConfig, backend: Arc<dyn Backend>, hub: Arc<Hub>) 
     let addr = listener.local_addr()?;
     let (shutdown, mut stop) = watch::channel(false);
     let cfg = Arc::new(cfg);
+    let mut rate = crate::listener_limit::Limit::new(24);
+    let slots = Arc::new(tokio::sync::Semaphore::new(32));
+    let pending = Pending::default();
     tokio::spawn(async move {
         loop {
             tokio::select! {
                 _ = stop.changed() => break,
                 accepted = listener.accept() => {
-                    let Ok((stream, _)) = accepted else { continue };
+                    let Ok((stream, from)) = accepted else { continue };
+                    let Some(waiting) = PendingSlot::take(&pending, from.ip()) else { continue };
+                    if !rate.accept() { continue; }
+                    let Ok(slot) = slots.clone().try_acquire_owned() else { continue };
                     let (cfg, backend, hub, stop) = (cfg.clone(), backend.clone(), hub.clone(), stop.clone());
                     tokio::spawn(async move {
-                        let _ = handle_connection(stream, cfg, backend, hub, stop).await;
+                        let _slot = slot;
+                        let _ = handle_connection(stream, waiting, cfg, backend, hub, stop).await;
                     });
                 }
             }
@@ -177,6 +227,8 @@ pub async fn start(cfg: ServerConfig, backend: Arc<dyn Backend>, hub: Arc<Hub>) 
     });
     Ok(RunningServer { addr, shutdown })
 }
+
+const MAX_INBOUND: usize = 1024 * 1024;
 
 type Ws = WebSocketStream<TcpStream>;
 
@@ -191,6 +243,11 @@ async fn send_error(ws: &mut Ws, code: &str, message: &str) {
 
 #[allow(clippy::result_large_err)] // the signature is fixed by tungstenite's handshake callback
 fn check_path(req: &Request, resp: Response) -> Result<Response, ErrorResponse> {
+    if req.headers().contains_key("origin") {
+        let mut r = ErrorResponse::new(Some("native clients only".into()));
+        *r.status_mut() = StatusCode::FORBIDDEN;
+        return Err(r);
+    }
     if req.uri().path() == "/v1" {
         Ok(resp)
     } else {
@@ -207,12 +264,18 @@ struct Authed {
 
 async fn handle_connection(
     stream: TcpStream,
+    waiting: PendingSlot,
     cfg: Arc<ServerConfig>,
     backend: Arc<dyn Backend>,
     hub: Arc<Hub>,
     mut stop: watch::Receiver<bool>,
 ) -> Result<(), ()> {
-    let mut ws = tokio_tungstenite::accept_hdr_async(stream, check_path).await.map_err(|_| ())?;
+    let limits = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
+        .max_message_size(Some(MAX_INBOUND)).max_frame_size(Some(MAX_INBOUND));
+    let mut ws = tokio::time::timeout(UPGRADE_TIMEOUT,
+        tokio_tungstenite::accept_hdr_async_with_config(stream, check_path, Some(limits)))
+        .await.map_err(|_| ())?.map_err(|_| ())?;
+    let mut rate = crate::listener_limit::Limit::new(64);
     // Subscribe before the handshake completes so nothing is missed between `ready` and the loop.
     let mut messages = hub.messages.subscribe();
     let mut revoked = hub.revoked.subscribe();
@@ -236,6 +299,7 @@ async fn handle_connection(
         }
     };
     let Authed { device, peer } = authed;
+    drop(waiting);
     let ready = cfg.keypair.seal_json(&peer, &json!({ "deviceId": device.id, "orbit": { "name": cfg.name, "version": cfg.version } }));
     send_json(&mut ws, &json!({ "t": "ready", "box": ready })).await?;
 
@@ -266,6 +330,7 @@ async fn handle_connection(
             }
             frame = ws.next() => {
                 let Some(Ok(frame)) = frame else { break };
+                if !rate.accept() { break; }
                 match frame {
                     Message::Text(t) => {
                         let Some(req) = open_box_frame(&cfg.keypair, &peer, t.as_str()) else {
@@ -333,15 +398,19 @@ fn register_push(backend: &dyn Backend, hub: &Hub, device_id: &str, params: &Val
         Some(Value::String(_)) | Some(Value::Null) | None => None,
         _ => return Err("token must be a string or null".into()),
     };
-    let found = hub.mutate_devices(backend, |list| match list.iter_mut().find(|d| d.id == device_id) {
+    let (found, saved) = hub.mutate_devices(backend, |list| match list.iter_mut().find(|d| d.id == device_id) {
         Some(d) => {
+            // A new token (or none) makes an old failure moot; the same one does not.
+            if d.push_token != token {
+                d.push_error = None;
+            }
             d.push_token = token;
             true
         }
         None => false,
     });
     if found {
-        Ok(Value::Null)
+        saved.map(|()| Value::Null)
     } else {
         Err("unknown device".into())
     }
@@ -384,7 +453,7 @@ async fn handshake(ws: &mut Ws, cfg: &ServerConfig, backend: &dyn Backend, hub: 
         hub.take_pairing(code).map_err(|c| (c, if c == "code_expired" { "pairing code expired" } else { "unknown pairing code" }.to_string()))?;
         let name: String = body.get("name").and_then(Value::as_str).unwrap_or("Phone").trim().chars().take(64).collect();
         let name = if name.is_empty() { "Phone".to_string() } else { name };
-        let device = hub.mutate_devices(backend, |list| {
+        let (device, saved) = hub.mutate_devices(backend, |list| {
             // Re-pairing the same phone keeps one record (and its id).
             let id = list
                 .iter()
@@ -392,13 +461,16 @@ async fn handshake(ws: &mut Ws, cfg: &ServerConfig, backend: &dyn Backend, hub: 
                 .map(|d| d.id.clone())
                 .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
             list.retain(|d| d.id != id);
-            let device = Device { id, name, public_key: pk_b64.clone(), push_token: None, paired_at: now, last_seen_at: now };
+            let device = Device { id, name, public_key: pk_b64.clone(), push_token: None, paired_at: now, last_seen_at: now, push_error: None };
             list.push(device.clone());
             device
         });
+        // An unsaved phone would be unknown on its next connection, so say so now.
+        saved.map_err(|_| ("protocol", "Orbit couldn't save this pairing. Free up disk space, then pair again with a new code.".to_string()))?;
         Ok(Authed { device, peer })
     } else {
-        let device = hub.mutate_devices(backend, |list| {
+        // A failed save only loses the "last seen" time.
+        let (device, _) = hub.mutate_devices(backend, |list| {
             list.iter_mut().find(|d| d.public_key == pk_b64).map(|d| {
                 d.last_seen_at = now;
                 d.clone()
@@ -419,6 +491,7 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         devices: Mutex<Vec<Device>>,
+        full_disk: std::sync::atomic::AtomicBool,
     }
     impl Backend for Fake {
         fn rpc(&self, method: &str, params: Value) -> Result<Value, String> {
@@ -431,8 +504,12 @@ mod tests {
         fn devices(&self) -> Vec<Device> {
             self.devices.lock().unwrap().clone()
         }
-        fn save_devices(&self, d: &[Device]) {
+        fn save_devices(&self, d: &[Device]) -> Result<(), String> {
+            if self.full_disk.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err("disk full".into());
+            }
             *self.devices.lock().unwrap() = d.to_vec();
+            Ok(())
         }
     }
 
@@ -441,6 +518,31 @@ mod tests {
         backend: Arc<Fake>,
         hub: Arc<Hub>,
         orbit: Keypair,
+    }
+
+    #[tokio::test]
+    async fn rejects_browser_origins_and_oversize_before_auth() {
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        let r = rig().await;
+        let mut req = format!("ws://{}/v1",r.server.addr).into_client_request().unwrap();
+        req.headers_mut().insert("Origin","http://localhost:1420".parse().unwrap());
+        assert!(matches!(tokio_tungstenite::connect_async(req).await,
+            Err(tokio_tungstenite::tungstenite::Error::Http(r)) if r.status() == StatusCode::FORBIDDEN));
+        let mut ws = connect(&r,"/v1").await.unwrap();
+        recv_json(&mut ws).await;
+        let sent = ws.send(Message::text("x".repeat(MAX_INBOUND+1))).await;
+        if sent.is_ok() {
+            // Windows can deliver the handshake rejection before closing the socket.
+            let mut next = tokio::time::timeout(Duration::from_secs(5),ws.next()).await.unwrap();
+            if let Some(Ok(Message::Text(text))) = &next {
+                let error: Value = serde_json::from_str(text.as_str()).unwrap();
+                assert_eq!(error["t"], "error");
+                assert_eq!(error["code"], "protocol");
+                assert_eq!(error["message"], "expected a text frame");
+                next = tokio::time::timeout(Duration::from_secs(5),ws.next()).await.unwrap();
+            }
+            assert!(matches!(next,None|Some(Err(_))|Some(Ok(Message::Close(_)))));
+        }
     }
 
     async fn rig() -> Rig {
@@ -460,6 +562,8 @@ mod tests {
 
     type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
+    // A test helper: the library's own error type, returned as is so tests can match on it.
+    #[allow(clippy::result_large_err)]
     async fn connect(r: &Rig, path: &str) -> Result<Client, tokio_tungstenite::tungstenite::Error> {
         let (ws, _) = tokio_tungstenite::connect_async(format!("ws://{}{}", r.server.addr, path)).await?;
         Ok(ws)
@@ -568,6 +672,50 @@ mod tests {
         assert!(r.backend.devices()[0].last_seen_at >= saved[0].last_seen_at);
     }
 
+    #[test]
+    fn registering_a_new_token_clears_the_old_failure() {
+        let failed = Device { id: "d".into(), name: "n".into(), public_key: "pk".into(), push_token: Some("a".into()),
+            paired_at: 0, last_seen_at: 0, push_error: Some(PushError { at: 1, message: "m".into() }) };
+        let backend = Fake::default();
+        backend.save_devices(&[failed]).unwrap();
+        let hub = Hub::new();
+        register_push(&backend, &hub, "d", &json!({ "token": "a" })).unwrap();
+        assert!(backend.devices()[0].push_error.is_some());
+        register_push(&backend, &hub, "d", &json!({ "token": "b" })).unwrap();
+        assert!(backend.devices()[0].push_error.is_none());
+    }
+
+    #[tokio::test]
+    async fn one_address_cannot_hold_every_waiting_slot() {
+        let r = rig().await;
+        let mut held = Vec::new();
+        for _ in 0..PENDING_PER_ADDRESS {
+            let mut ws = connect(&r, "/v1").await.unwrap();
+            recv_json(&mut ws).await;
+            held.push(ws);
+        }
+        assert!(connect(&r, "/v1").await.is_err());
+        drop(held);
+        // Freed once the server has seen them close.
+        for _ in 0..50 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if connect(&r, "/v1").await.is_ok() {
+                return;
+            }
+        }
+        panic!("the waiting slots were never freed");
+    }
+
+    #[tokio::test]
+    async fn pairing_that_cannot_be_saved_is_refused() {
+        let r = rig().await;
+        r.backend.full_disk.store(true, std::sync::atomic::Ordering::Relaxed);
+        let (code, _) = r.hub.new_pairing();
+        let e = attempt(&r, &Keypair::generate(), |d, o, c| pair_msg(d, o, &code, c)).await;
+        assert_err(&e, "protocol");
+        assert!(r.backend.devices().is_empty());
+    }
+
     #[tokio::test]
     async fn rejects_bad_expired_and_replayed_codes() {
         let r = rig().await;
@@ -607,7 +755,7 @@ mod tests {
     async fn rejects_unknown_device_bad_challenge_bad_box_and_protocol() {
         let r = rig().await;
 
-        let e = attempt(&r, &Keypair::generate(), |d, o, c| auth_msg(d, o, c)).await;
+        let e = attempt(&r, &Keypair::generate(), auth_msg).await;
         assert_err(&e, "unknown_device");
 
         // Replayed challenge: a valid auth for a paired device, but sealed for another connection's challenge.
@@ -739,8 +887,9 @@ mod tests {
             fn devices(&self) -> Vec<Device> {
                 self.devices.lock().unwrap().clone()
             }
-            fn save_devices(&self, d: &[Device]) {
+            fn save_devices(&self, d: &[Device]) -> Result<(), String> {
                 *self.devices.lock().unwrap() = d.to_vec();
+                Ok(())
             }
         }
         let hub = Arc::new(Hub::new());

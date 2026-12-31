@@ -7,11 +7,15 @@ use std::{
     path::Path,
     sync::{Mutex, OnceLock},
 };
-use tauri::{AppHandle, Emitter, State};
+use crate::AppHandle;
+use tauri::{Emitter, State};
 struct Terminal {
-    master: Box<dyn MasterPty + Send>,
+    // Drop stdin before the master so ConPTY can finish its initial
+    // cursor query even when the tab closed before xterm could reply.
     writer: Box<dyn Write + Send>,
+    master: Box<dyn MasterPty + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
+    cwd: std::path::PathBuf,
 }
 fn terminals() -> &'static Mutex<HashMap<String, Terminal>> {
     static TERMINALS: OnceLock<Mutex<HashMap<String, Terminal>>> = OnceLock::new();
@@ -88,7 +92,9 @@ fn open(
     on_data: impl Fn(PtyData) + Send + 'static,
     on_exit: impl Fn(PtyExit) + Send + 'static,
 ) -> Result<String> {
+    crate::agent::transport::refuse_remote(Path::new(cwd), crate::agent::transport::Feature::Terminal)?;
     let cwd = resolve_inside(Path::new(cwd), "")?;
+    let started_in = cwd.clone();
     let pair = native_pty_system().openpty(size(cols, rows)).map_err(error)?;
     let mut cmd = shell(config)?;
     cmd.cwd(cwd);
@@ -111,6 +117,7 @@ fn open(
             master: pair.master,
             writer,
             killer,
+            cwd: started_in,
         },
     );
     let wait_id = id.clone();
@@ -150,6 +157,7 @@ fn open(
 }
 #[tauri::command]
 pub fn pty_open(app: AppHandle, state: State<'_, crate::AppState>, cwd: String, cols: u16, rows: u16) -> Result<String> {
+    let cwd = crate::trust::allowed_terminal(&state, &cwd)?.to_string_lossy().into_owned();
     let config = state.settings().terminal_shell;
     let exit_app = app.clone();
     open(
@@ -180,13 +188,33 @@ pub fn pty_resize(id: String, cols: u16, rows: u16) -> Result<()> {
 #[tauri::command]
 pub fn pty_close(id: String) -> Result<()> {
     let removed = crate::relock(terminals()).remove(&id);
-    // Dropping the master closes the pseudoconsole, which ends the shell even when the kill
-    // itself fails (ConPTY can report a timeout for a process that is already going away).
     if let Some(mut terminal) = removed {
+        // Revoke access and stop the child now. ClosePseudoConsole can
+        // wait for our reader to emit its final data on the UI thread,
+        // so never drop the master on the command's UI thread.
         let _ = terminal.killer.kill();
-        drop(terminal);
+        drop(terminal.writer);
+        #[cfg(windows)]
+        tauri::async_runtime::spawn_blocking(move || drop(terminal.master));
     }
     Ok(())
+}
+/// Ends shells opened inside `dir`, before it is deleted (Windows won't delete a shell's folder).
+pub(crate) fn close_under(dir: &Path) {
+    let dir = crate::related::canonical(dir);
+    let open: Vec<String> = crate::relock(terminals()).iter().filter(|(_, t)| crate::related::canonical(&t.cwd).starts_with(&dir)).map(|(id, _)| id.clone()).collect();
+    for id in open {
+        let _ = pty_close(id);
+    }
+}
+/// Ends shells whose folder belongs to a project that is no longer trusted.
+pub(crate) fn close_untrusted(state: &crate::AppState) {
+    let open: Vec<(String, std::path::PathBuf)> = crate::relock(terminals()).iter().map(|(id, t)| (id.clone(), t.cwd.clone())).collect();
+    for (id, cwd) in open {
+        if crate::trust::allowed_terminal(state, &cwd.to_string_lossy()).is_err() {
+            let _ = pty_close(id);
+        }
+    }
 }
 pub fn close_all() {
     let all = std::mem::take(&mut *crate::relock(terminals()));
@@ -204,6 +232,23 @@ mod tests {
         b.extend_from_slice(&[0x98, 0x80, 0xff, b'x', 0xc3]);
         assert_eq!(decode(&mut b, false), "😀�x");
         assert_eq!(decode(&mut b, true), "�");
+    }
+    #[cfg(windows)]
+    #[test]
+    fn closing_before_the_terminal_answers_the_cursor_query_does_not_block() {
+        let t = tempfile::tempdir().unwrap();
+        for _ in 0..3 {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let (ended, exit) = std::sync::mpsc::channel();
+            let id = open(&t.path().to_string_lossy(), 80, 24, "", |_| {}, move |_| {
+                let _ = ended.send(());
+            }).unwrap();
+            pty_resize(id.clone(), 100, 30).unwrap();
+            std::thread::spawn(move || tx.send(pty_close(id)).ok());
+            rx.recv_timeout(std::time::Duration::from_secs(5)).expect("close blocked before first input").unwrap();
+            // Ends by itself, but slowly while the rest of the suite keeps the machine busy.
+            exit.recv_timeout(std::time::Duration::from_secs(20)).expect("shell or pipe stayed open");
+        }
     }
     #[test]
     fn shell_echo() {

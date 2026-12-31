@@ -2,14 +2,16 @@
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashSet,
+    collections::{hash_map::Entry, HashMap},
     fs,
     io::Write,
     path::{Path, PathBuf},
-    sync::{Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter};
+use crate::AppHandle;
+use tauri::Emitter;
+use tokio::sync::Notify;
 
 pub struct Model {
     pub id: &'static str,
@@ -221,20 +223,24 @@ pub struct Progress {
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
 }
-static DOWNLOADS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-fn downloads() -> &'static Mutex<HashSet<String>> {
+static DOWNLOADS: OnceLock<Mutex<HashMap<String, Arc<Notify>>>> = OnceLock::new();
+/// Running downloads by pack id, each with the signal that cancels it.
+fn downloads() -> &'static Mutex<HashMap<String, Arc<Notify>>> {
     DOWNLOADS.get_or_init(Default::default)
 }
 struct DownloadGuard {
     id: String,
     partials: Vec<PathBuf>,
+    cancel: Arc<Notify>,
 }
 impl DownloadGuard {
     fn acquire(id: &str, partials: Vec<PathBuf>) -> Result<Self, String> {
-        if !crate::relock(downloads()).insert(id.to_string()) {
-            return Err("download already in progress".into());
-        }
-        Ok(Self { id: id.into(), partials })
+        let cancel = Arc::new(Notify::new());
+        match crate::relock(downloads()).entry(id.to_string()) {
+            Entry::Occupied(_) => return Err("download already in progress".into()),
+            Entry::Vacant(slot) => slot.insert(cancel.clone()),
+        };
+        Ok(Self { id: id.into(), partials, cancel })
     }
 }
 impl Drop for DownloadGuard {
@@ -249,14 +255,38 @@ impl Drop for DownloadGuard {
 fn install(partial: &Path, target: &Path, actual: &str, expected: &str) -> Result<(), String> {
     if actual != expected {
         fs::remove_file(partial).map_err(crate::err)?;
-        return Err("model sha256 mismatch".into());
+        return Err("The download didn't match the expected file (checksum mismatch), so it wasn't installed. Retry. If it repeats, something on your network is changing downloads.".into());
     }
     fs::rename(partial, target).map_err(crate::err)
+}
+fn network(e: reqwest::Error) -> String {
+    format!("Couldn't download the model: {e}. Check your connection, then retry.")
+}
+fn disk(e: std::io::Error) -> String {
+    format!("Couldn't write the model file: {e}. Free disk space or check the folder's permissions, then retry.")
+}
+/// No limit on the whole download, only on silence: a dead connection must end in an error, or the
+/// pack shows "Downloading" until Orbit is restarted.
+fn downloader(silence: Duration) -> Result<reqwest::Client, String> {
+    reqwest::Client::builder().connect_timeout(silence).read_timeout(silence).build().map_err(network)
+}
+/// Stops the download of this pack, if one is running. Its partial file is removed with it.
+pub fn cancel(id: &str) {
+    if let Some(signal) = crate::relock(downloads()).get(id) {
+        signal.notify_one();
+    }
+}
+/// Drops the transfer (closing its file) as soon as `cancel` fires. Cancelling is not a failure.
+async fn until_cancelled(cancel: &Notify, transfer: impl std::future::Future<Output = Result<(), String>>) -> Result<(), String> {
+    tokio::select! {
+        result = transfer => result,
+        _ = cancel.notified() => Ok(()),
+    }
 }
 pub async fn download(home: &Path, app: &AppHandle, id: &str) -> Result<(), String> {
     let files = download_files(home, id)?;
     let partials: Vec<_> = files.iter().map(|f| f.target.with_added_extension("partial")).collect();
-    let _guard = DownloadGuard::acquire(id, partials.clone())?;
+    let guard = DownloadGuard::acquire(id, partials.clone())?;
     let mut progress = Progress {
         id: id.into(),
         received: files.iter().filter(|f| f.target.is_file()).map(|f| f.size).sum(),
@@ -265,8 +295,8 @@ pub async fn download(home: &Path, app: &AppHandle, id: &str) -> Result<(), Stri
         error: None,
     };
     let _ = app.emit("voice-download", &progress);
-    let result = async {
-        let client = reqwest::Client::new();
+    let transfer = async {
+        let client = downloader(Duration::from_secs(60))?;
         let mut last = Instant::now();
         for (file_spec, partial) in files.iter().zip(&partials) {
             if file_spec.target.is_file() {
@@ -277,35 +307,35 @@ pub async fn download(home: &Path, app: &AppHandle, id: &str) -> Result<(), Stri
                 .get(&file_spec.url)
                 .send()
                 .await
-                .map_err(crate::err)?
+                .map_err(network)?
                 .error_for_status()
-                .map_err(crate::err)?;
-            let mut file = fs::File::create(partial).map_err(crate::err)?;
+                .map_err(network)?;
+            let mut file = fs::File::create(partial).map_err(disk)?;
             let mut hash = Sha256::new();
             let mut received = 0;
-            while let Some(chunk) = response.chunk().await.map_err(crate::err)? {
+            while let Some(chunk) = response.chunk().await.map_err(network)? {
                 received += chunk.len() as u64;
                 if received > file_spec.size {
-                    return Err("model exceeds catalog size".into());
+                    return Err("The download was larger than expected, so it wasn't installed. Retry.".into());
                 }
                 progress.received += chunk.len() as u64;
-                file.write_all(&chunk).map_err(crate::err)?;
+                file.write_all(&chunk).map_err(disk)?;
                 hash.update(&chunk);
                 if last.elapsed() >= Duration::from_millis(100) {
                     let _ = app.emit("voice-download", &progress);
                     last = Instant::now();
                 }
             }
-            file.sync_all().map_err(crate::err)?;
+            file.sync_all().map_err(disk)?;
             drop(file);
             if received != file_spec.size {
-                return Err("model does not match catalog size".into());
+                return Err("The download was incomplete. Check your connection, then retry.".into());
             }
             install(partial, &file_spec.target, &format!("{:x}", hash.finalize()), file_spec.sha256)?;
         }
         Ok(())
-    }
-    .await;
+    };
+    let result = until_cancelled(&guard.cancel, transfer).await;
     progress.done = Some(result.is_ok());
     progress.error = result.as_ref().err().cloned();
     let _ = app.emit("voice-download", &progress);
@@ -314,7 +344,7 @@ pub async fn download(home: &Path, app: &AppHandle, id: &str) -> Result<(), Stri
 pub fn delete(home: &Path, id: &str) -> Result<(), String> {
     let files = download_files(home, id)?;
     let guard = crate::relock(downloads());
-    if guard.contains(id) {
+    if guard.contains_key(id) {
         return Err("download already in progress".into());
     }
     if id == "kokoro" {
@@ -334,6 +364,26 @@ pub fn delete(home: &Path, id: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn a_silent_server_ends_the_download() {
+        // Accepted by the system, never answered.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let reply = tokio::time::timeout(Duration::from_secs(10), downloader(Duration::from_millis(200)).unwrap().get(url).send()).await;
+        assert!(reply.expect("the client gave up by itself").is_err());
+    }
+    #[tokio::test]
+    async fn cancelling_stops_the_download_and_removes_the_partial_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let partial = tmp.path().join("m.partial");
+        let guard = DownloadGuard::acquire("cancel-test", vec![partial.clone()]).unwrap();
+        fs::write(&partial, "half").unwrap();
+        cancel("cancel-test");
+        assert_eq!(until_cancelled(&guard.cancel, std::future::pending()).await, Ok(()));
+        drop(guard);
+        assert!(!partial.exists());
+        assert!(!crate::relock(downloads()).contains_key("cancel-test"));
+    }
     #[test]
     fn kokoro_catalog_and_allowlist() {
         let tmp = tempfile::tempdir().unwrap();

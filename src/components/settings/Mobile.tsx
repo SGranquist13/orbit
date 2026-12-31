@@ -6,6 +6,11 @@ import { useApp } from "../../stores/app";
 import { Button } from "../ui";
 import { Dot, Row, SubHeading, TextInput, Toggle, save, useSettings } from "./controls";
 
+const ago = (at: number) => {
+  const t = timeAgo(at);
+  return t === "now" ? "just now" : `${t} ago`;
+};
+
 function useCountdown(expiresAt: number | null) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -20,12 +25,12 @@ function PairingPanel({ pairing, onRefresh, onClose }: { pairing: RemotePairing;
   const left = useCountdown(pairing.expiresAt);
   const expired = left <= 0;
   return (
-    <div className="flex flex-wrap items-start gap-5 border-b border-line py-4">
+    <div data-pairing-uri={pairing.uri} className="flex flex-wrap items-start gap-5 py-4">
       {/* Functional exception to the greyscale rule: a QR code needs dark-on-light contrast to scan. */}
       <div
         aria-label="Pairing QR code"
         role="img"
-        className={`size-[220px] shrink-0 rounded-[4px] border-[1.5px] border-line-strong bg-white p-0 [&>svg]:size-full ${expired ? "opacity-20" : ""}`}
+        className={`size-[220px] shrink-0 rounded-lg border-[1.5px] border-line-strong bg-white p-0 [&>svg]:size-full ${expired ? "opacity-20" : ""}`}
         dangerouslySetInnerHTML={{ __html: pairing.svg }}
       />
       <div className="min-w-0 flex-1 space-y-2.5 text-[12px]">
@@ -130,7 +135,7 @@ export function Mobile() {
       <Row
         label="Allow phone connections"
         field="remoteEnabled"
-        description="Lets the Orbit phone app watch and drive your workspaces. Everything is end-to-end encrypted and only paired phones can connect. While on, Orbit listens on all network interfaces (not just this computer)."
+        description="Encrypted, and only paired phones can connect. While on, Orbit listens on all network interfaces, not just this computer."
       >
         <Toggle label="Allow phone connections" checked={s.remoteEnabled} onChange={(v) => void save({ remoteEnabled: v })} />
       </Row>
@@ -170,17 +175,22 @@ export function Mobile() {
         </Button>
       </Row>
       {pairing && <PairingPanel pairing={pairing} onRefresh={() => void showPairing()} onClose={() => setPairing(null)} />}
-      <div className="border-b border-line">
+      <div>
         {devices.length === 0 && !loadError && <p className="py-2.5 text-[12px] text-mute">No phones paired yet.</p>}
         {devices.length === 0 && loadError && <p className="selectable py-2.5 text-[12px] text-bad">Couldn't load paired phones: {loadError}</p>}
         {devices.map((d) => (
-          <div key={d.id} className="flex items-center gap-3 border-b border-line py-2 text-[12px] last:border-b-0">
+          <div key={d.id} className="flex items-center gap-3 py-2 text-[12px] last:border-b-0">
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{d.name}</span>
               <span className="block truncate text-[11.5px] text-mute">
                 Last seen {timeAgo(d.lastSeenAt)} · paired {new Date(d.pairedAt).toLocaleDateString()}
                 {d.pushToken ? " · notifications on" : ""}
               </span>
+              {d.pushError && (
+                <span className="selectable block leading-relaxed text-[11.5px] text-bad">
+                  Last notification failed {ago(d.pushError.at)}. {d.pushError.message}
+                </span>
+              )}
             </span>
             <Button variant="outline" onClick={() => void revoke(d)}>
               Revoke
@@ -192,7 +202,7 @@ export function Mobile() {
       <Row
         label="Push notifications"
         field="remotePush"
-        description="Notify paired phones when a turn finishes. Only the workspace name and whether it finished or failed are sent, through Expo's push service."
+        description="Notify paired phones when a turn finishes. Only the chat name and whether it finished or failed are sent, through Expo's push service."
       >
         <Toggle label="Push notifications" checked={s.remotePush} onChange={(v) => void save({ remotePush: v })} />
       </Row>

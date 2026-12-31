@@ -1,22 +1,25 @@
-import { ChevronLeft, ChevronRight, Code2, Columns2, Eye, LoaderCircle, Rows2, Space, WrapText } from "lucide-react";
-import { useEffect } from "react";
+import { ChevronLeft, ChevronRight, Code2, Columns2, Eye, LoaderCircle, Rows2, Space, WrapText, Check, PanelLeft, SlidersHorizontal } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useApp } from "../../stores/app";
 import { rangeShas, usePrReview, type Range } from "../../stores/prReview";
 import type { PrDetail } from "../../lib/ipc";
 import { isImage, isRich } from "./RichDiff";
-import { Kbd, cn } from "../ui";
+import { Button, EmptyState, ErrorState, IconButton, PageHeader, cn, Menu } from "../ui";
 import { Conversation } from "./Conversation";
 import { FileTree, StatusLetter } from "./FileTree";
 import { ReviewDiff } from "./ReviewDiff";
-import { ReviewHeader } from "./ReviewHeader";
-import { ReviewQueue } from "./ReviewQueue";
+import { ReviewHeader, refreshReview } from "./ReviewHeader";
+import { ReviewQueue, ReviewRefresh } from "./ReviewQueue";
 import { DiffStat } from "../ui";
 
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 /** The Review view: a queue of local workspaces and GitHub PRs, and a careful file-by-file review of one. */
 export function ReviewView() {
-  const { opened, loading, error, file, tab } = usePrReview();
+  const { opened, loading, error, file, tab, stale } = usePrReview();
+  const [showQueue, setShowQueue] = useState(false);
+  const [showFiles, setShowFiles] = useState(true);
+  useEffect(() => { setShowQueue(false); }, [opened]);
   const settings = useApp((s) => s.settings);
   const layout = usePrReview((s) => s.layout) ?? settings?.reviewDiffLayout ?? "unified";
   const wrap = usePrReview((s) => s.wrap) ?? settings?.reviewWrapLines ?? false;
@@ -29,9 +32,25 @@ export function ReviewView() {
   const files = rangeView ? rangeView.files.map((f) => ({ ...f, viewed: opened?.files.find((x) => x.path === f.path)?.viewed ?? false })) : (opened?.files ?? []);
   const current = files.find((f) => f.path === file) ?? null;
 
+  // Look again when the app re-reads this workspace's changes (tool results, turn ends, rewinds) and when
+  // the window comes back from an outside editor. A failed look changes nothing; "Mark reviewed" checks again.
+  useEffect(() => {
+    const check = () => void usePrReview.getState().checkFresh().catch(() => {});
+    check();
+    window.addEventListener("focus", check);
+    const unsubscribe = useApp.subscribe((s, prev) => {
+      const id = usePrReview.getState().opened?.local?.workspaceId;
+      if (id && s.changes[id] !== prev.changes[id]) check();
+    });
+    return () => {
+      window.removeEventListener("focus", check);
+      unsubscribe();
+    };
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (useApp.getState().paletteOpen || e.defaultPrevented || typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
       const s = usePrReview.getState();
       if (!s.opened) return;
       if (e.key === "]") s.step(1);
@@ -47,17 +66,28 @@ export function ReviewView() {
   }, []);
 
   return (
-    <div className="flex min-w-0 flex-1 bg-bg" data-view="review">
-      <ReviewQueue />
-      <main className="flex min-w-0 flex-1 flex-col">
+    <div className="@container/review flex min-w-0 flex-1 flex-col bg-bg" data-view="review">
+      <PageHeader title="Review"><ReviewRefresh /></PageHeader>
+      <div className="flex min-h-0 flex-1">
+      <div className={cn("flex shrink-0 flex-col", opened && (showQueue ? "@max-[1060px]/review:flex-1" : "@max-[1060px]/review:hidden"))}>
+        {opened && <Button className="m-2 self-start @min-[1060px]/review:hidden" onClick={() => setShowQueue(false)}>Back to changes</Button>}
+        <ReviewQueue />
+      </div>
+      <main className={cn("@container/detail flex min-w-0 flex-1 flex-col", opened && showQueue && "@max-[1060px]/review:hidden")}>
         {!opened ? (
           <Empty loading={loading} error={error} />
         ) : (
           <>
-            <ReviewHeader opened={opened} />
-            {error && <div className="selectable border-b border-bad/40 px-5 py-1.5 text-[12px] text-bad">{error.startsWith("stale:") ? "New commits were pushed since you loaded this PR. Reload to see them." : error}</div>}
+            <ReviewHeader opened={opened} leading={<Button className="@min-[1060px]/review:hidden" onClick={() => setShowQueue(true)}>Review queue</Button>} />
+            {stale && (
+              <div role="status" className="mx-4 mb-2 flex shrink-0 items-center gap-3 rounded-2xl bg-panel px-4 py-2 text-[13px]" data-testid="review-stale">
+                This changed since you opened it.
+                <Button variant="outline" onClick={() => void refreshReview()}>Refresh</Button>
+              </div>
+            )}
+            {error && <div className="selectable mx-4 mb-2 rounded-2xl bg-panel px-4 py-2 text-[13px] text-bad">{error.startsWith("stale:") ? "New commits were pushed since you loaded this PR. Reload to see them." : error}</div>}
             {opened.pr && (
-              <div className="flex h-9 shrink-0 items-end gap-4 border-b-[1.5px] border-line px-5">
+              <div className="flex h-9 shrink-0 items-end gap-4 border-b border-line px-4">
                 <Tab active={tab === "files"} onClick={() => usePrReview.getState().setTab("files")} count={opened.files.length}>Files</Tab>
                 <Tab active={tab === "conversation"} onClick={() => usePrReview.getState().setTab("conversation")} count={opened.pr.comments.length + opened.pr.reviews.filter((r) => r.body.trim()).length}>
                   Conversation
@@ -72,7 +102,7 @@ export function ReviewView() {
               <div className="grid flex-1 place-items-center text-[12.5px] text-mute">No changes to review.</div>
             ) : (
               <div className="flex min-h-0 flex-1">
-                <div className="flex w-[300px] shrink-0 flex-col border-r-[1.5px] border-line">
+                <div className={cn("flex w-[216px] shrink-0 flex-col bg-panel @min-[900px]/detail:w-[272px]", !showFiles && "hidden")}>
                   {opened.pr && opened.pr.commits.length > 0 && <RangePicker pr={opened.pr} range={range} />}
                   <div className="min-h-0 flex-1">
                     <FileTree opened={opened} files={files} selected={file} />
@@ -80,34 +110,36 @@ export function ReviewView() {
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col">
                   {current && (
-                    <div className="flex h-9 shrink-0 items-center gap-2 border-b-[1.5px] border-line px-3">
+                    <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 px-3 py-1">
                       <StatusLetter status={current.status} />
-                      <code className="selectable min-w-0 truncate font-mono text-[11.5px] text-fg" title={current.path}>
+                      <code className="selectable min-w-0 flex-1 basis-32 break-all font-mono text-[12px] text-fg" title={current.path}>
                         {current.previousPath && <span className="text-mute">{current.previousPath} → </span>}
                         {current.path}
                       </code>
                       <DiffStat additions={current.additions} deletions={current.deletions} />
-                      <span className="flex-1" />
                       <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px] text-dim hover:text-fg" title="Toggle viewed (V)">
                         <input type="checkbox" checked={current.viewed} onChange={(e) => usePrReview.getState().setViewed(current.path, e.target.checked)} className="accent-[var(--fg)]" data-testid="review-viewed" />
                         Viewed
                       </label>
-                      <span className="mx-1 h-4 w-[1.5px] bg-line" />
-                      {isRich(current.path) && (
-                        <Seg active={preview} onClick={() => usePrReview.getState().setPreview(!preview)} title={preview ? "Show the source diff" : "Show it rendered"}><Eye className="size-3.5" /></Seg>
-                      )}
-                      {!isImage(current.path) && (
-                        <Seg active={hideWhitespace} onClick={() => usePrReview.getState().setHideWhitespace(!hideWhitespace)} title="Hide whitespace changes (W)"><Space className="size-3.5" /></Seg>
-                      )}
-                      <Seg active={layout === "unified"} onClick={() => usePrReview.getState().setLayout("unified")} title="Unified"><Rows2 className="size-3.5" /></Seg>
-                      <Seg active={layout === "split"} onClick={() => usePrReview.getState().setLayout("split")} title="Split"><Columns2 className="size-3.5" /></Seg>
-                      <Seg active={wrap} onClick={() => usePrReview.getState().setWrap(!wrap)} title="Wrap lines"><WrapText className="size-3.5" /></Seg>
-                      <span className="mx-1 h-4 w-[1.5px] bg-line" />
+                      <div className="ml-auto flex flex-wrap items-center gap-1">
                       <Seg onClick={() => void usePrReview.getState().openInCode(current.path)} title={current.status === "removed" ? "Deleted in this change" : "Open in Code (O)"} disabled={current.status === "removed"}>
                         <Code2 className="size-3.5" />
                       </Seg>
                       <Seg onClick={() => usePrReview.getState().step(-1)} title="Previous file ([)"><ChevronLeft className="size-3.5" /></Seg>
                       <Seg onClick={() => usePrReview.getState().step(1)} title="Next file (])"><ChevronRight className="size-3.5" /></Seg>
+                      <ViewMenu>
+                        {(item) => (
+                          <>
+                            {item("Show file list", <PanelLeft className="size-4" />, showFiles, () => setShowFiles(!showFiles))}
+                            {isRich(current.path) && item("Show rendered", <Eye className="size-4" />, preview, () => usePrReview.getState().setPreview(!preview))}
+                            {!isImage(current.path) && item("Hide whitespace changes (W)", <Space className="size-4" />, hideWhitespace, () => usePrReview.getState().setHideWhitespace(!hideWhitespace))}
+                            {item("Unified", <Rows2 className="size-4" />, layout === "unified", () => usePrReview.getState().setLayout("unified"))}
+                            {item("Split", <Columns2 className="size-4" />, layout === "split", () => usePrReview.getState().setLayout("split"))}
+                            {item("Wrap lines", <WrapText className="size-4" />, wrap, () => usePrReview.getState().setWrap(!wrap))}
+                          </>
+                        )}
+                      </ViewMenu>
+                      </div>
                     </div>
                   )}
                   <div className="min-h-0 flex-1 overflow-auto">
@@ -119,24 +151,43 @@ export function ReviewView() {
           </>
         )}
       </main>
+      </div>
     </div>
   );
 }
 
 function Tab({ active, onClick, count, children }: { active: boolean; onClick: () => void; count: number; children: React.ReactNode }) {
   return (
-    <button onClick={onClick} className={cn("-mb-[1.5px] flex h-9 items-center gap-1.5 border-b-[1.5px] px-0.5 text-[12.5px] font-medium", active ? "border-fg text-fg" : "border-transparent text-mute hover:text-fg")}>
+    <button aria-pressed={active} onClick={onClick} className={cn("-mb-[1.5px] flex h-9 items-center gap-1.5 border-b-[1.5px] px-0.5 text-[12.5px] font-medium", active ? "border-fg text-fg" : "border-transparent text-mute hover:text-fg")}>
       {children}
-      <span className="rounded-[3px] bg-raised px-1 text-[10.5px] tabular-nums text-mute">{count}</span>
+      <span className="text-[12px] tabular-nums text-mute">{count}</span>
     </button>
+  );
+}
+
+/** How the diff is shown: set once, so out of the way. */
+function ViewMenu({ children }: { children: (item: (label: string, icon: React.ReactNode, on: boolean, act: () => void) => React.ReactNode) => React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const item = (label: string, icon: React.ReactNode, on: boolean, act: () => void) => (
+    <Button role="menuitemcheckbox" aria-checked={on} title={label} className="w-full justify-start" onClick={() => { setOpen(false); act(); }}>
+      {icon} {label} {on && <Check className="ml-auto size-4" />}
+    </Button>
+  );
+  return (
+    <div className="relative">
+      <IconButton label="View options" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><SlidersHorizontal className="size-3.5" /></IconButton>
+      {open && (
+        <Menu aria-label="View options" onDismiss={() => setOpen(false)} className="absolute right-0 top-9 z-30 w-64 rounded-[14px] bg-raised p-1.5 shadow-pop">{children(item)}</Menu>
+      )}
+    </div>
   );
 }
 
 function Seg({ active, onClick, title, disabled, children }: { active?: boolean; onClick: () => void; title: string; disabled?: boolean; children: React.ReactNode }) {
   return (
-    <button onClick={onClick} title={title} aria-label={title} aria-pressed={active} disabled={disabled} className={cn("grid size-7 place-items-center rounded-[4px] disabled:opacity-40", active ? "bg-raised text-fg" : "text-mute hover:bg-hover hover:text-fg")}>
+    <IconButton onClick={onClick} label={title} title={title} aria-pressed={active} disabled={disabled} className={cn("grid size-7 place-items-center rounded-lg disabled:opacity-40", active ? "bg-raised text-fg" : "text-mute hover:bg-hover hover:text-fg")}>
       {children}
-    </button>
+    </IconButton>
   );
 }
 
@@ -147,13 +198,13 @@ function RangePicker({ pr, range }: { pr: PrDetail; range: Range }) {
   const pick = (v: string) =>
     void usePrReview.getState().setRange(v === "all" ? { kind: "all" } : v === "since" ? { kind: "since" } : { kind: "commit", oid: v.slice(7) });
   return (
-    <div className="border-b-[1.5px] border-line px-3 py-2.5">
+    <div className="px-3 pt-2.5">
       <select
         value={value}
         onChange={(e) => pick(e.target.value)}
         aria-label="Changes to show"
         data-testid="review-range"
-        className="h-7 w-full rounded-[4px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] font-medium text-fg focus:outline-none"
+        className="h-8 w-full rounded-lg bg-raised px-2 text-[13px] text-fg"
       >
         <option value="all">All changes ({pr.commits.length} commit{pr.commits.length === 1 ? "" : "s"})</option>
         {since && <option value="since">{since.label}</option>}
@@ -176,18 +227,10 @@ function Empty({ loading, error }: { loading: boolean; error: string | null }) {
       {loading ? (
         <LoaderCircle className="size-4 animate-spin text-mute" />
       ) : (
-        <div className="max-w-[380px] text-center">
-          <p className="label text-mute">Review</p>
-          <p className="mt-2 text-[13px] text-dim">Pick a workspace to read what its agent changed, or a pull request to review it here instead of on GitHub.</p>
-          {error && <p className="selectable mt-3 text-[12px] text-bad">{error}</p>}
-          <div className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1.5 text-[11.5px] text-mute">
-            <span className="flex items-center gap-1.5"><Kbd>[</Kbd><Kbd>]</Kbd> files</span>
-            <span className="flex items-center gap-1.5"><Kbd>V</Kbd> viewed</span>
-            <span className="flex items-center gap-1.5"><Kbd>W</Kbd> whitespace</span>
-            <span className="flex items-center gap-1.5"><Kbd>O</Kbd> open in Code</span>
-            <span className="flex items-center gap-1.5"><Kbd>Shift</Kbd> click for a range</span>
-          </div>
-        </div>
+        <EmptyState>
+          <p>Choose local changes or a pull request to review.</p>
+          {error && <ErrorState>{error}</ErrorState>}
+        </EmptyState>
       )}
     </div>
   );

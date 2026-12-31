@@ -1,7 +1,7 @@
 //! Claude Code adapter: one long-lived `claude -p` process per session speaking
 //! stream-json on stdin/stdout.
 
-use super::{process, push_tail, AgentEvent, AgentKind, Command, EventSink, ImageRef, LimitWindow, RateLimits, SessionConfig};
+use super::{process, push_tail, AgentEvent, AgentKind, ApprovalDecision, ApprovalGate, ApprovalRequest, Command, EventSink, ImageRef, LimitWindow, RateLimits, SessionConfig};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,6 +27,15 @@ Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh issue create:*),Bash(gh labe
 // Availability via --tools does not bypass the read-only --allowedTools permission rules.
 const SESSION_TOOLS: &str = "Task,Bash,PowerShell,Edit,Write,Read,Glob,Grep,NotebookEdit,WebFetch,WebSearch,Skill,ToolSearch,TaskStop,TaskCreate,TaskUpdate,TaskList,TaskGet";
 
+/// Approvals mode runs in the default permission mode with the permission prompt tool on stdio:
+/// whatever is not allowed here (Bash, PowerShell, Edit, Write, NotebookEdit, MCP tools) reaches
+/// Orbit as a `can_use_tool` request, where `approvals::classify` answers it. The tools below can't
+/// change anything outside the worktree, so they never need asking.
+const APPROVAL_ALLOW: &str = "Read,Grep,Glob,LS,WebSearch,WebFetch,TodoWrite,Task,TaskCreate,TaskUpdate,TaskList,TaskGet,TaskStop,Skill,ToolSearch";
+
+/// The only tools a plan-only message gets.
+const PLAN_TOOLS: &str = "Task,Read,Glob,Grep,WebFetch,WebSearch,ToolSearch,TaskStop,TaskCreate,TaskUpdate,TaskList,TaskGet";
+
 /// Must match the fixed home-relative permission rule, even when ORBIT_HOME is customized.
 pub fn scratch_dir() -> anyhow::Result<std::path::PathBuf> {
     let home = dirs::home_dir().ok_or_else(|| anyhow::anyhow!("could not find your home folder for Claude scratch files"))?;
@@ -42,10 +51,13 @@ pub fn args(cfg: &SessionConfig) -> Vec<String> {
         "stream-json",
         "--verbose",
         "--include-partial-messages",
+        // Without this a headless run returns empty thinking blocks. Older versions ignore the key.
+        "--settings",
+        r#"{"showThinkingSummaries":true}"#,
         "--tools",
-        SESSION_TOOLS,
+        if cfg.plan_only { PLAN_TOOLS } else { SESSION_TOOLS },
         "--permission-mode",
-        if cfg.readonly { "default" } else { cfg.permission_mode.as_str() },
+        if cfg.readonly || cfg.approvals.is_some() { "default" } else { cfg.permission_mode.as_str() },
     ]
     .iter()
     .map(|s| s.to_string())
@@ -53,8 +65,15 @@ pub fn args(cfg: &SessionConfig) -> Vec<String> {
     if let Some(path) = &cfg.mcp_config {
         a.extend(["--mcp-config".into(), path.display().to_string()]);
     }
+    if cfg.own_mcp_only || cfg.plan_only {
+        a.push("--strict-mcp-config".into());
+    }
     if let Some(model) = &cfg.model {
         a.extend(["--model".into(), super::local_model(model).unwrap_or(model).to_string()]);
+    }
+    // The CLAUDE_CODE_EFFORT_LEVEL variable would override this; `process` removes it.
+    if let Some(effort) = &cfg.effort {
+        a.extend(["--effort".into(), effort.clone()]);
     }
     if let Some(id) = &cfg.resume {
         a.extend(["--resume".into(), id.clone()]);
@@ -69,10 +88,48 @@ pub fn args(cfg: &SessionConfig) -> Vec<String> {
         a.extend(["--allowedTools".into(), READONLY_ALLOW.into()]);
         a.extend(["--disallowedTools".into(), READONLY_DENY.into()]);
     }
+    if cfg.approvals.is_some() && !cfg.readonly {
+        a.extend(["--permission-prompt-tool".into(), "stdio".into()]);
+        a.extend(["--allowedTools".into(), APPROVAL_ALLOW.into()]);
+    }
     if let Some(text) = &cfg.instructions {
         a.extend(["--append-system-prompt".into(), text.clone()]);
     }
     a
+}
+
+/// A `can_use_tool` control request: Claude is waiting for the host to allow or deny one call.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PermissionRequest {
+    pub request_id: String,
+    pub tool_name: String,
+    pub input: Value,
+}
+
+/// Recognises a `can_use_tool` control request on stdout (none of the other lines).
+pub fn parse_permission_request(line: &str) -> Option<PermissionRequest> {
+    let v: Value = serde_json::from_str(line).ok()?;
+    if v["type"] != "control_request" || v["request"]["subtype"] != "can_use_tool" {
+        return None;
+    }
+    Some(PermissionRequest {
+        request_id: v["request_id"].as_str()?.to_string(),
+        tool_name: v["request"]["tool_name"].as_str()?.to_string(),
+        input: v["request"]["input"].clone(),
+    })
+}
+
+/// The `control_response` that answers a permission request. Allow echoes the original input.
+pub fn permission_response_line(req: &PermissionRequest, decision: &ApprovalDecision) -> String {
+    let response = match decision {
+        ApprovalDecision::Allow => json!({ "behavior": "allow", "updatedInput": req.input }),
+        ApprovalDecision::Deny(note) => json!({ "behavior": "deny", "message": ApprovalDecision::deny_message(note) }),
+    };
+    json!({
+        "type": "control_response",
+        "response": { "subtype": "success", "request_id": req.request_id, "response": response }
+    })
+    .to_string()
 }
 
 /// Env that points Claude Code at Ollama's Anthropic-compatible `/v1/messages` endpoint for a
@@ -155,6 +212,10 @@ pub struct ClaudeParser {
     /// A `/compact` happened this turn, so the context shrank without an assistant message.
     compacted: Option<u64>,
     model: Option<String>,
+    /// Whether this process resumed an earlier session, whose cost its totals include.
+    resumed: bool,
+    /// `total_cost_usd` of the latest result line of this process.
+    spent: Option<f64>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -341,6 +402,7 @@ impl ClaudeParser {
                 let mut events: Vec<_> = content(&v)
                     .iter()
                     .filter_map(|block| match block["type"].as_str()? {
+                        "thinking" => block["thinking"].as_str().filter(|t| !t.trim().is_empty()).map(|t| AgentEvent::Thinking { text: t.to_string() }),
                         "text" => Some(AgentEvent::Message { text: block["text"].as_str()?.to_string() }),
                         "tool_use" => Some(AgentEvent::ToolCall {
                             id: block["id"].as_str()?.to_string(),
@@ -395,14 +457,15 @@ impl ClaudeParser {
             }
             Some("result") => {
                 self.tool_blocks.clear();
+                let cost_usd = self.turn_cost(&v);
                 let is_error = v["is_error"].as_bool().unwrap_or(false) || v["subtype"] != "success";
                 let mut out = Vec::new();
-                if let Some(usage) = self.usage(&v) {
+                if let Some(usage) = self.usage(&v, cost_usd) {
                     out.push(usage);
                 }
                 out.push(AgentEvent::TurnCompleted {
                     duration_ms: v["duration_ms"].as_u64(),
-                    cost_usd: v["total_cost_usd"].as_f64(),
+                    cost_usd,
                     is_error,
                     error: is_error.then(|| v["result"].as_str().unwrap_or("turn failed").to_string()),
                     interrupted: false,
@@ -413,15 +476,34 @@ impl ClaudeParser {
         }
     }
 
+    /// What this turn cost. `total_cost_usd` counts the whole session, earlier processes included, so it
+    /// is compared with the previous result. The first result after a resume has none: it gets the
+    /// share of the total that this turn's tokens make up, weighted by what each kind costs.
+    fn turn_cost(&mut self, v: &Value) -> Option<f64> {
+        let total = v["total_cost_usd"].as_f64()?;
+        let before = self.spent.replace(total);
+        if let Some(before) = before {
+            return Some(if total >= before { total - before } else { total });
+        }
+        if !self.resumed {
+            return Some(total);
+        }
+        // Relative to input: output costs 5, a one-hour cache write 2 and a cache read 0.1.
+        let weigh = |u: &Value, keys: [&str; 4]| keys.iter().zip([1.0, 5.0, 2.0, 0.1]).map(|(k, w)| u[*k].as_f64().unwrap_or(0.0) * w).sum::<f64>();
+        let turn = weigh(&v["usage"], ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]);
+        let session: f64 = v["modelUsage"].as_object().into_iter().flat_map(|m| m.values())
+            .map(|u| weigh(u, ["inputTokens", "outputTokens", "cacheCreationInputTokens", "cacheReadInputTokens"])).sum();
+        Some(if session > turn { total * turn / session } else { total })
+    }
+
     /// `Usage` for a `result` line, consuming this turn's tracked context state.
-    fn usage(&mut self, v: &Value) -> Option<AgentEvent> {
+    fn usage(&mut self, v: &Value, cost_usd: Option<f64>) -> Option<AgentEvent> {
         let context_tokens = self.last_context.take().or(self.compacted);
         self.compacted = None;
         let u = &v["usage"];
         let n = |k: &str| u[k].as_u64().unwrap_or(0);
         let (input_tokens, output_tokens) = (n("input_tokens"), n("output_tokens"));
         let (cache_read_tokens, cache_write_tokens) = (n("cache_read_input_tokens"), n("cache_creation_input_tokens"));
-        let cost_usd = v["total_cost_usd"].as_f64();
         if input_tokens + output_tokens + cache_read_tokens + cache_write_tokens == 0 && cost_usd.is_none() {
             return None;
         }
@@ -573,11 +655,14 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
         std::fs::create_dir_all(&scratch)
             .map_err(|e| anyhow::anyhow!("could not create Claude scratch folder {}: {e}", scratch.display()))?;
     }
-    let mut cmd = process::command("claude", &args(&cfg), &cfg.cwd)?;
+    let mut cmd = process::command_via(&cfg.transport, "claude", &args(&cfg), &cfg.cwd)?;
     for (k, v) in local_env(&cfg) {
         cmd.env(k, v);
     }
-    let mut child = process::spawn(&mut cmd)?;
+    if cfg.own_mcp_only || cfg.plan_only {
+        cmd.env(crate::simplify::NO_CONNECTORS.0, crate::simplify::NO_CONNECTORS.1);
+    }
+    let (mut child, tree) = process::spawn_tree(&mut cmd)?;
     let mut stdin = child.stdin.take().expect("piped stdin");
     let stdout = child.stdout.take().expect("piped stdout");
     let stderr = child.stderr.take().expect("piped stderr");
@@ -585,10 +670,23 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
     let interrupt_pending = Arc::new(AtomicBool::new(false));
     let out_sink = sink.clone();
     let pending = interrupt_pending.clone();
-    tokio::spawn(async move {
+    // Lines the reader wants written to stdin (permission answers, which arrive after the user decides).
+    let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<String>();
+    let gate: Option<ApprovalGate> = cfg.approvals.clone().filter(|_| !cfg.readonly);
+    super::run_session(sink.clone(), async move {
         let mut lines = BufReader::new(stdout).lines();
-        let mut parser = ClaudeParser::default();
+        let mut parser = ClaudeParser { resumed: cfg.resume.is_some(), ..Default::default() };
         while let Ok(Some(line)) = lines.next_line().await {
+            if let Some(gate) = &gate {
+                if let Some(req) = parse_permission_request(&line) {
+                    let (gate, reply) = (gate.clone(), reply_tx.clone());
+                    tokio::spawn(async move {
+                        let decision = gate(ApprovalRequest { tool: req.tool_name.clone(), input: req.input.clone() }).await;
+                        let _ = reply.send(permission_response_line(&req, &decision));
+                    });
+                    continue;
+                }
+            }
             for ev in parser.parse(&line) {
                 out_sink(relabel_interrupted(ev, &pending));
             }
@@ -603,13 +701,18 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
         }
     });
 
-    tokio::spawn(async move {
+    super::run_session(sink.clone(), async move {
         let mut tail = Vec::new();
         let mut interrupts = 0u64;
         let code = loop {
             tokio::select! {
                 status = child.wait() => break status.ok().and_then(|s| s.code()),
                 Some(line) = err_rx.recv() => push_tail(&mut tail, line),
+                Some(line) = reply_rx.recv() => {
+                    let _ = stdin.write_all(format!("{line}
+").as_bytes()).await;
+                    let _ = stdin.flush().await;
+                }
                 cmd = rx.recv() => {
                     let line = match cmd {
                         Some(Command::User { text, images }) => {
@@ -631,12 +734,14 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
                         }
                     };
                     if stdin.write_all(format!("{line}\n").as_bytes()).await.is_err() {
-                        sink(AgentEvent::Error { message: "claude stdin closed".into() });
+                        sink(AgentEvent::Error { message: "Claude's process stopped taking input, so your last message didn't reach it. Send it again.".into() });
                     }
                     let _ = stdin.flush().await;
                 }
             }
         };
+        // Whatever the agent started goes with it, and before anyone is told it has gone.
+        drop(tree);
         while let Ok(line) = err_rx.try_recv() {
             push_tail(&mut tail, line);
         }
@@ -801,6 +906,12 @@ mod tests {
         assert_eq!(event(json!({"type":"content_block_stop","index":1})).len(), 1);
         event(json!({"type":"message_start"}));
         assert!(event(delta(2, &first)).is_empty());
+    }
+
+    #[test]
+    fn thinking_summaries_are_kept_and_empty_blocks_dropped() {
+        let line = json!({"type":"assistant","message":{"content":[{"type":"thinking","thinking":"","signature":"x"},{"type":"thinking","thinking":"Check the slug first.","signature":"y"}]}}).to_string();
+        assert_eq!(parse_line(&line), vec![AgentEvent::Thinking { text: "Check the slug first.".into() }]);
     }
 
     fn parse_fixture(name: &str) -> Vec<AgentEvent> {
@@ -1003,15 +1114,16 @@ mod tests {
         let cfg = SessionConfig {
             kind: super::super::AgentKind::Claude,
             cwd: dir,
-            model: Some("haiku".into()),
+            model: Some("haiku".into()), effort: None,
             resume: None,
             plugin_dirs: vec![],
             add_dirs: vec![],
             instructions: None,
-            readonly: false,
+            own_mcp_only: false,
+            readonly: false, plan_only: false,
             permission_mode: "bypassPermissions".into(),
             sandbox: "danger-full-access".into(),
-            mcp_servers: vec![], mcp_config: None, local_url: None,
+            mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None,
         };
         let handle = super::super::spawn(cfg, 0, std::sync::Arc::new(move |ev| {
             let _ = tx.send(ev);
@@ -1046,7 +1158,7 @@ mod tests {
         let png = dir.join("red.png");
         std::fs::write(&png, base64::engine::general_purpose::STANDARD.decode(crate::images::RED_PNG_B64).unwrap()).unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let cfg = SessionConfig { kind: super::super::AgentKind::Claude, cwd: dir, model: Some("haiku".into()), resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, readonly: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None };
+        let cfg = SessionConfig { kind: super::super::AgentKind::Claude, cwd: dir, model: Some("haiku".into()), effort: None, resume: None, plugin_dirs: vec![], add_dirs: vec![], instructions: None, own_mcp_only: false, readonly: false, plan_only: false, permission_mode: "bypassPermissions".into(), sandbox: "danger-full-access".into(), mcp_servers: vec![], mcp_config: None, local_url: None, transport: Default::default(), approvals: None };
         let handle = super::super::spawn(cfg, 0, std::sync::Arc::new(move |ev| { let _ = tx.send(ev); })).unwrap();
         handle.send(Command::User {
             text: "What colour is this image? One word.".into(),
@@ -1151,9 +1263,172 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_costs_only_what_it_added_to_the_session() {
+        let result = |total: f64, read: u64, session_read: u64| json!({
+            "type": "result", "subtype": "success", "is_error": false, "total_cost_usd": total,
+            "usage": { "input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": read },
+            "modelUsage": { "claude-sonnet-5-6": { "cacheReadInputTokens": session_read } },
+        }).to_string();
+        let cost = |p: &mut ClaudeParser, line: String| match &p.parse(&line)[..] {
+            [AgentEvent::Usage { cost_usd: Some(a), .. }, AgentEvent::TurnCompleted { cost_usd: Some(b), .. }] => { assert_eq!(a, b); (a * 1000.0).round() / 1000.0 }
+            other => panic!("{other:?}"),
+        };
+        let mut p = ClaudeParser::default();
+        assert_eq!(cost(&mut p, result(0.30, 10, 10)), 0.30);
+        assert_eq!(cost(&mut p, result(0.32, 10, 20)), 0.02);
+        // A resumed session starts from the old total: a quarter of its tokens are this turn's.
+        let mut p = ClaudeParser { resumed: true, ..Default::default() };
+        assert_eq!(cost(&mut p, result(0.40, 10, 40)), 0.10);
+        assert_eq!(cost(&mut p, result(0.45, 10, 50)), 0.05);
+    }
+
+    #[test]
     fn subagent_messages_are_skipped() {
         let line = r#"{"type":"assistant","parent_tool_use_id":"toolu_9","message":{"content":[{"type":"text","text":"inner"}]}}"#;
         assert!(parse_line(line).is_empty());
+    }
+
+    fn base_cfg() -> SessionConfig {
+        SessionConfig {
+            kind: super::super::AgentKind::Claude,
+            cwd: ".".into(),
+            model: Some("opus".into()), effort: None,
+            resume: Some("abc".into()),
+            plugin_dirs: vec!["/packs/ecc".into()],
+            add_dirs: vec!["/code/shared-ui".into()],
+            instructions: Some("ctx".into()),
+            own_mcp_only: false,
+            readonly: false, plan_only: false,
+            permission_mode: "bypassPermissions".into(),
+            sandbox: "danger-full-access".into(),
+            mcp_servers: vec![], mcp_config: Some("/mcp/workspace.json".into()), local_url: None, transport: Default::default(), approvals: None,
+        }
+    }
+
+    fn allow_all_gate() -> ApprovalGate {
+        Arc::new(|_req| Box::pin(async { ApprovalDecision::Allow }))
+    }
+
+    #[test]
+    fn approvals_off_spawn_args_are_exactly_the_unattended_ones() {
+        // Frozen copy of the arguments before approvals existed: any change here changes every session.
+        let expected: Vec<String> = [
+            "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+            "--settings", r#"{"showThinkingSummaries":true}"#,
+            "--tools", SESSION_TOOLS, "--permission-mode", "bypassPermissions", "--mcp-config", "/mcp/workspace.json",
+            "--model", "opus", "--resume", "abc", "--plugin-dir", "/packs/ecc", "--add-dir", "/code/shared-ui",
+            "--append-system-prompt", "ctx",
+        ].iter().map(|s| s.to_string()).collect();
+        assert_eq!(args(&base_cfg()), expected);
+        assert!(!args(&base_cfg()).iter().any(|a| a == "--effort"));
+        let effort = SessionConfig { effort: Some("max".into()), ..base_cfg() };
+        assert!(args(&effort).join(" ").contains("--effort max"));
+        let accept = SessionConfig { permission_mode: "acceptEdits".into(), ..base_cfg() };
+        assert!(args(&accept).windows(2).any(|p| p == ["--permission-mode", "acceptEdits"]));
+        assert!(!args(&accept).iter().any(|a| a.contains("permission-prompt")));
+    }
+
+    #[test]
+    fn a_session_without_connected_apps_still_gets_orbits_own_servers() {
+        let strict = SessionConfig { own_mcp_only: true, ..base_cfg() };
+        let mut with = args(&strict);
+        let at = with.iter().position(|a| a == "--strict-mcp-config").expect("the flag");
+        assert_eq!(with[at - 2..at], ["--mcp-config", "/mcp/workspace.json"]);
+        with.remove(at);
+        assert_eq!(with, args(&base_cfg()), "nothing else changes");
+        // With no server of Orbit's own, the flag alone leaves none at all.
+        let none = SessionConfig { mcp_config: None, ..strict };
+        assert!(args(&none).iter().any(|a| a == "--strict-mcp-config"));
+    }
+
+    #[test]
+    fn approvals_on_runs_default_mode_with_the_stdio_prompt_tool() {
+        let cfg = SessionConfig { approvals: Some(allow_all_gate()), ..base_cfg() };
+        let a = args(&cfg);
+        assert!(a.windows(2).any(|p| p == ["--permission-mode", "default"]));
+        assert!(!a.iter().any(|x| x == "bypassPermissions" || x == "acceptEdits"));
+        assert!(a.windows(2).any(|p| p == ["--permission-prompt-tool", "stdio"]));
+        assert!(a.windows(2).any(|p| p == ["--allowedTools", APPROVAL_ALLOW]));
+        // Everything that can change files or run commands must reach the prompt tool.
+        for risky in ["Bash", "PowerShell", "Edit", "Write", "MultiEdit", "NotebookEdit"] {
+            assert!(!APPROVAL_ALLOW.split(',').any(|t| t == risky), "{risky} must not be pre-allowed");
+        }
+        // Nothing else about the arguments changes.
+        let mut without = a.clone();
+        let at = without.iter().position(|x| x == "--permission-prompt-tool").unwrap();
+        without.drain(at..at + 4);
+        let default_mode = SessionConfig { permission_mode: "default".into(), ..base_cfg() };
+        assert_eq!(without, args(&default_mode));
+    }
+
+    #[test]
+    fn a_plan_only_message_has_no_tool_that_can_change_anything() {
+        let a = args(&SessionConfig { readonly: true, plan_only: true, ..base_cfg() });
+        let tools = &a[a.iter().position(|x| x == "--tools").unwrap() + 1];
+        for tool in ["Edit", "Write", "NotebookEdit", "Bash", "PowerShell", "Skill"] {
+            assert!(!tools.split(',').any(|t| t == tool), "{tool} in {tools}");
+        }
+        assert!(a.windows(2).any(|p| p == ["--permission-mode", "default"]));
+        assert!(a.iter().any(|x| x == "--strict-mcp-config"));
+    }
+
+    #[test]
+    fn readonly_sessions_ignore_approvals() {
+        let readonly = SessionConfig { readonly: true, ..base_cfg() };
+        let gated = SessionConfig { readonly: true, approvals: Some(allow_all_gate()), ..base_cfg() };
+        assert_eq!(args(&gated), args(&readonly));
+        assert!(!args(&gated).iter().any(|a| a == "--permission-prompt-tool"));
+    }
+
+    #[test]
+    fn permission_requests_parse_from_the_real_stream() {
+        // Recorded from Claude Code 2.1.295 (`--permission-prompt-tool stdio`, default mode, haiku): `touch`
+        // asks, while read-only commands such as `echo` are allowed by Claude itself and never reach Orbit.
+        let source = include_str!("../../tests/fixtures/claude_can_use_tool.jsonl");
+        let found: Vec<PermissionRequest> = source.lines().filter_map(parse_permission_request).collect();
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].tool_name, "Bash");
+        assert_eq!(found[0].input["command"], "touch approve_me.txt");
+        assert_eq!(found[0].request_id, "6c2547bb-ddd9-4359-b841-ff56b5408f2b");
+        // Real allow and deny round trips were accepted by Claude in exactly this response shape.
+        let allow: Value = serde_json::from_str(&permission_response_line(&found[0], &ApprovalDecision::Allow)).unwrap();
+        assert_eq!(allow["response"]["response"]["behavior"], "allow");
+        assert_eq!(allow["response"]["response"]["updatedInput"], found[0].input);
+        let mut parser = ClaudeParser::default();
+        assert!(source.lines().flat_map(|l| parser.parse(l)).all(|e| !matches!(e, AgentEvent::TurnCompleted { .. })));
+    }
+
+    #[test]
+    fn permission_requests_parse_from_the_synthetic_stream() {
+        // Synthetic: shaped after the Claude Agent SDK control protocol (can_use_tool), not recorded.
+        let source = include_str!("../../tests/fixtures/claude_can_use_tool_synthetic.jsonl");
+        let found: Vec<PermissionRequest> = source.lines().filter_map(parse_permission_request).collect();
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].request_id, "req-bash-1");
+        assert_eq!(found[0].tool_name, "Bash");
+        assert_eq!(found[0].input["command"], "git push --force origin main");
+        assert_eq!(found[1].tool_name, "Write");
+        assert_eq!(found[1].input["file_path"], r"C:\Temp\notes.txt");
+        // The ordinary parser must not turn control lines into events.
+        let mut parser = ClaudeParser::default();
+        assert!(source.lines().flat_map(|l| parser.parse(l)).all(|e| matches!(e, AgentEvent::Message { .. } | AgentEvent::TextDelta { .. })));
+    }
+
+    #[test]
+    fn permission_responses_match_the_control_protocol() {
+        let req = PermissionRequest { request_id: "req-1".into(), tool_name: "Bash".into(), input: json!({ "command": "echo hi" }) };
+        let allow: Value = serde_json::from_str(&permission_response_line(&req, &ApprovalDecision::Allow)).unwrap();
+        assert_eq!(allow, json!({
+            "type": "control_response",
+            "response": { "subtype": "success", "request_id": "req-1", "response": { "behavior": "allow", "updatedInput": { "command": "echo hi" } } }
+        }));
+        let deny: Value = serde_json::from_str(&permission_response_line(&req, &ApprovalDecision::Deny(None))).unwrap();
+        assert_eq!(deny["response"]["response"], json!({ "behavior": "deny", "message": "The user denied this action" }));
+        let noted: Value = serde_json::from_str(&permission_response_line(&req, &ApprovalDecision::Deny(Some("use a PR instead".into())))).unwrap();
+        assert_eq!(noted["response"]["response"]["message"], "use a PR instead");
+        assert_eq!(noted["response"]["request_id"], "req-1");
+        assert!(parse_permission_request("not json").is_none());
+        assert!(parse_permission_request(&interrupt_line(3)).is_none());
     }
 
     #[test]
@@ -1161,15 +1436,16 @@ mod tests {
         let cfg = SessionConfig {
             kind: super::super::AgentKind::Claude,
             cwd: ".".into(),
-            model: Some("opus".into()),
+            model: Some("opus".into()), effort: None,
             resume: Some("abc".into()),
             plugin_dirs: vec!["/packs/ecc".into()],
             add_dirs: vec!["/code/shared-ui".into(), "/code/api".into()],
             instructions: Some("ctx".into()),
-            readonly: false,
+            own_mcp_only: false,
+            readonly: false, plan_only: false,
             permission_mode: "bypassPermissions".into(),
             sandbox: "danger-full-access".into(),
-            mcp_servers: vec![], mcp_config: Some("/mcp/workspace.json".into()), local_url: None,
+            mcp_servers: vec![], mcp_config: Some("/mcp/workspace.json".into()), local_url: None, transport: Default::default(), approvals: None,
         };
         let rw = args(&cfg).join(" ");
         assert!(args(&cfg).windows(2).any(|pair| pair == ["--tools", SESSION_TOOLS]));

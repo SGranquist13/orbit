@@ -1,12 +1,19 @@
+import { useApp } from "../../stores/app";
 import { useEffect, useState } from "react";
 import { api, type EditorInfo } from "../../lib/ipc";
-import { Row, Select, TextInput, Toggle, save, useSettings } from "./controls";
+import { useKeybindingLabels } from "../../lib/useKeybinding";
+import { useTheme, type ThemeMode } from "../../lib/theme";
+import { detailLevels, useDetail, type Detail } from "../../stores/detail";
+import { Advanced, Row, Segmented, Select, TextInput, Toggle, save, useSettings } from "./controls";
 
 export function Editor() {
+  const keyLabel = useKeybindingLabels();
+  const mode = useTheme((t) => t.mode);
+  const level = useDetail((d) => d.level);
   const s = useSettings();
   const [editors, setEditors] = useState<EditorInfo[]>([]);
   useEffect(() => {
-    api.listEditors().then(setEditors).catch(() => setEditors([]));
+    api.listEditors().then(setEditors).catch(e => useApp.getState().setError("Couldn’t detect installed editors. Choose a custom command in Settings > Editor. " + String(e)));
   }, []);
   if (!s) return null;
   const cmd = s.editorCommand;
@@ -14,10 +21,25 @@ export function Editor() {
   const choice = cmd == null ? "" : isCustom ? "__custom" : cmd;
   return (
     <>
+      <Row label="Theme" description={keyLabel("workbench.theme") ? `${keyLabel("workbench.theme")} switches dark and light.` : undefined}>
+        <Segmented<ThemeMode>
+          label="Theme"
+          value={mode}
+          options={[
+            { value: "system", label: "System" },
+            { value: "dark", label: "Dark" },
+            { value: "light", label: "Light" },
+          ]}
+          onChange={(v) => useTheme.getState().setMode(v)}
+        />
+      </Row>
+      <Row label="How much a chat shows" description={`${detailLevels.find((l) => l.id === level)!.hint}. ${keyLabel("chat.detail") ? `${keyLabel("chat.detail")} switches it in a chat.` : ""}`}>
+        <Segmented<Detail> label="How much a chat shows" value={level} options={detailLevels.map((l) => ({ value: l.id, label: l.label }))} onChange={(v) => useDetail.getState().set(v)} />
+      </Row>
       <Row
         label="External editor"
         field="editorCommand"
-        description="Used by Open in editor. Custom: a command line; {path} marks where the folder goes (added at the end if missing)"
+        description={choice === "__custom" ? "A command line; {path} is where the folder goes." : "Used by Open in editor."}
       >
         <div className="flex flex-col items-end gap-1.5">
           <Select
@@ -54,6 +76,7 @@ export function Editor() {
       <Row label="Word wrap" field="editorWordWrap">
         <Toggle label="Word wrap" checked={s.editorWordWrap} onChange={(v) => void save({ editorWordWrap: v })} />
       </Row>
+      <Advanced hint="Autosave, watching the agent type, terminal shell">
       <Row label="Autosave" field="editorAutosave">
         <Select
           label="Autosave"
@@ -69,7 +92,7 @@ export function Editor() {
       <Row
         label="Follow the agent while it works"
         field="editorFollowAgent"
-        description="Workspace folders open in Watch mode while their agent runs"
+        description="Chat folders open in Watch mode while their agent runs"
       >
         <Toggle
           label="Follow the agent while it works"
@@ -97,6 +120,7 @@ export function Editor() {
           onCommit={(v) => void save({ terminalShell: v })}
         />
       </Row>
+      </Advanced>
     </>
   );
 }

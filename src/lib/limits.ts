@@ -25,15 +25,13 @@ export function resetText(resetsAt: number | null, now = Date.now()): string | n
   return `resets ${day} ${time}`;
 }
 
-/** Worst level across every agent and window; `rejected` counts as at the limit. */
-export function worstLimit(all: RateLimits[]): { level: "ok" | "warn" | "bad"; pct: number } {
-  let pct = 0;
-  let rejected = false;
-  for (const l of all) {
-    if (l.status === "rejected") rejected = true;
-    for (const w of l.windows) pct = Math.max(pct, w.usedPercent);
-  }
-  return { level: rejected ? "bad" : limitLevel(pct), pct: rejected ? Math.max(pct, 100) : pct };
-}
-
 export const clampPct = (w: LimitWindow) => Math.min(100, Math.max(0, Math.round(w.usedPercent)));
+
+/** The window of one plan that is closest to its limit. A refused request counts as at the limit. */
+export function tightestLimit(l: RateLimits, now = Date.now()): { level: "ok" | "warn" | "bad"; pct: number; kind: string | null } | null {
+  // A window that has reset since the last report says nothing about now.
+  const live = l.windows.filter((w) => w.resetsAt === null || w.resetsAt * 1000 > now);
+  const top = live.reduce<LimitWindow | null>((a, w) => (a && a.usedPercent >= w.usedPercent ? a : w), null);
+  if (l.status === "rejected" && (live.length > 0 || l.windows.length === 0)) return { level: "bad", pct: 100, kind: top?.kind ?? null };
+  return top && { level: limitLevel(top.usedPercent), pct: clampPct(top), kind: top.kind };
+}

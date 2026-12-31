@@ -15,26 +15,45 @@ const command = (id: string, title: string, group: Command["group"], when: When,
   when,
   defaults,
 });
+/** What a command used to be called, so searching the old words still finds it. */
+export function formerTitle(id: string): string {
+  const jump = /^workbench\.workspace(\d)$/.exec(id);
+  if (jump) return `Jump to workspace ${jump[1]}`;
+  return {
+    "workbench.newWorkspace": "New workspace",
+    "workbench.searchTranscripts": "Search all transcripts",
+    "workbench.shareRun": "Share run as HTML",
+    "agent.openChat": "Open workspace chat",
+  }[id] ?? "";
+}
 export const commands: Command[] = [
+  command("workbench.searchTranscripts", "Search all chats", "General", "global", "ctrl+k ctrl+f"),
+  command("workbench.shareRun", "Share chat as HTML...", "General", "global"),
   command("workbench.commandPalette", "Command palette", "General", "global", "ctrl+shift+p", "f1"),
   command("code.quickOpen", "Quick open file", "Code", "global", "ctrl+p"),
   command("code.focusExplorer", "Code view + focus explorer", "Code", "global", "ctrl+shift+e"),
   command("workbench.openInEditor", "Open in external editor", "General", "global"),
+  command("workbench.back", "Go back", "General", "global", "alt+arrowleft"),
+  command("workbench.forward", "Go forward", "General", "global", "alt+arrowright"),
   command("workbench.toggleSidebar", "Toggle sidebar", "General", "global", "ctrl+b"),
   command("code.toggleActivity", "Toggle Activity column", "Code", "global", "ctrl+alt+b"),
+  command("workbench.togglePreview", "Toggle preview", "General", "global", "ctrl+k p"),
   command("workbench.toggleShip", "Toggle Ship panel", "General", "global", "ctrl+shift+g"),
-  ...["inbox", "code", "routines", "teammates", "issues", "review"].map((v, i) =>
-    command(`views.${v}`, `Open ${v}`, "Views", "global", `alt+${i + 1}`),
+  command("views.control", "Open Mission control", "Views", "global", "alt+4"),
+  command("views.toolbox", "Open Agent Toolbox", "Views", "global", "alt+9"),
+  ...([["inbox", 1], ["code", 2], ["routines", 3], ["issues", 5], ["review", 6], ["memory", 7], ["board", 8]] as const).map(([v, n]) =>
+    command(`views.${v}`, `Open ${v}`, "Views", "global", `alt+${n}`),
   ),
-  command("workbench.newWorkspace", "New workspace", "General", "notEditor", "ctrl+n"),
+  command("workbench.newWorkspace", "New chat", "General", "notEditor", "ctrl+n"),
   ...Array.from({ length: 9 }, (_, i) =>
-    command(`workbench.workspace${i + 1}`, `Jump to workspace ${i + 1}`, "General", "notEditor", `ctrl+${i + 1}`),
+    command(`workbench.workspace${i + 1}`, `Go to chat ${i + 1}`, "General", "notEditor", `ctrl+${i + 1}`),
   ),
   command("workbench.settings", "Settings", "General", "global", "ctrl+,"),
   command("workbench.keyboardShortcuts", "Keyboard shortcuts", "General", "global", "ctrl+k ctrl+s"),
   command("workbench.theme", "Switch theme", "General", "global", "ctrl+k ctrl+t"),
   command("workbench.focusMode", "Focus mode", "General", "global", "ctrl+k z"),
-  command("agent.openChat", "Open workspace chat", "Agent", "global", "ctrl+alt+i"),
+  command("chat.detail", "Change how much a chat shows", "General", "notEditor", "ctrl+o"),
+  command("agent.openChat", "Open the chat", "Agent", "global", "ctrl+alt+i"),
   command("voice.dictate", "Dictate (tap to toggle, hold to talk)", "Agent", "global", "ctrl+shift+space"),
   command("voice.handsFree", "Toggle hands-free", "Agent", "global"),
   command("agent.askSelection", "Ask about selection", "Agent", "editor", "ctrl+i"),

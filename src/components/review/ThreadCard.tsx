@@ -1,5 +1,5 @@
 import { Check, ChevronRight, CornerDownRight, Pencil, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { PrComment, PrThread } from "../../lib/ipc";
 import { usePrReview } from "../../stores/prReview";
 import type { ReviewComment } from "../../stores/review";
@@ -42,8 +42,8 @@ export function CommentBody({ body, original }: { body: string; original?: strin
     <div className="space-y-2">
       {parts.map((p, i) =>
         p.suggestion ? (
-          <div key={i} className="overflow-hidden rounded-[4px] border-[1.5px] border-line">
-            <div className="border-b border-line bg-raised px-2 py-1 text-[11px] font-medium text-mute">Suggested change</div>
+          <div key={i} className="overflow-hidden rounded-lg bg-bg">
+            <div className="px-2 py-1 text-[12px] text-mute">Suggested change</div>
             <div className="rv-code overflow-x-auto py-1">
               <div className="w-max min-w-full">
                 {(original ?? []).map((l, k) => (
@@ -56,7 +56,7 @@ export function CommentBody({ body, original }: { body: string; original?: strin
             </div>
           </div>
         ) : p.md!.trim() ? (
-          <div key={i} className="prose-chat selectable text-[12.5px] leading-[1.55]">
+          <div key={i} className="prose-chat selectable text-[14px] leading-[1.55]">
             <MarkdownText text={p.md!} />
           </div>
         ) : null,
@@ -70,7 +70,7 @@ function CommentItem({ c, original }: { c: PrComment; original?: string[] }) {
     <div className="flex gap-2.5">
       <Avatar login={c.author} url={c.avatarUrl} />
       <div className="min-w-0 flex-1">
-        <div className="mb-1 flex items-baseline gap-2 text-[11.5px]">
+        <div className="mb-1 flex items-baseline gap-2 text-[12px]">
           <span className="font-semibold text-fg">{c.author}</span>
           <span className="text-mute">{ago(c.createdAt)}</span>
         </div>
@@ -80,7 +80,7 @@ function CommentItem({ c, original }: { c: PrComment; original?: string[] }) {
   );
 }
 
-const cardCls = "mx-3 my-1.5 rounded-[5px] border-[1.5px] border-line-strong bg-panel font-sans text-fg shadow-hard-sm";
+const cardCls = "mx-3 my-2 rounded-2xl bg-panel font-sans text-fg";
 
 /** A GitHub review thread: its comments, a reply box and Resolve. Resolved threads start collapsed. */
 export function ThreadCard({ thread, original }: { thread: PrThread; original?: string[] }) {
@@ -102,7 +102,7 @@ export function ThreadCard({ thread, original }: { thread: PrThread; original?: 
       </button>
     );
   const submit = async () => {
-    if (!reply?.trim() || !first) return;
+    if (!reply?.trim() || !first || sending) return;
     setSending(true);
     if (await send(first.id, reply.trim())) setReply(null);
     setSending(false);
@@ -110,20 +110,20 @@ export function ThreadCard({ thread, original }: { thread: PrThread; original?: 
   return (
     <div className={cardCls} data-thread={thread.id}>
       {(thread.isOutdated || thread.isResolved) && (
-        <div className="flex items-center gap-2 border-b border-line px-3 py-1 text-[11px] text-mute">
-          {thread.isOutdated && <span className="rounded-[3px] border border-line-strong px-1.5 font-medium">Outdated</span>}
+        <div className="flex items-center gap-3 px-4 pt-3 text-[12px] text-mute">
+          {thread.isOutdated && <span className="font-medium">Outdated</span>}
           {thread.isResolved && <span className="flex items-center gap-1 font-medium"><Check className="size-3 text-ok" /> Resolved</span>}
           <button onClick={() => setOpen(false)} className="ml-auto hover:text-fg">Hide</button>
         </div>
       )}
-      <div className="space-y-3 px-3 py-2.5">
+      <div className="space-y-3 px-4 py-3">
         {thread.comments.map((c, i) => (
           <CommentItem key={c.id} c={c} original={i === 0 ? original : undefined} />
         ))}
       </div>
-      <div className="flex items-center gap-2 border-t border-line px-3 py-2">
+      <div className="flex items-center gap-2 px-4 pb-3">
         {reply === null ? (
-          <button onClick={() => setReply("")} className="flex h-7 flex-1 items-center gap-1.5 rounded-[4px] border-[1.5px] border-line bg-bg px-2.5 text-left text-[12px] text-mute hover:border-line-strong">
+          <button onClick={() => setReply("")} className="flex h-8 flex-1 items-center gap-1.5 rounded-lg bg-raised px-2.5 text-left text-[13px] text-mute hover:bg-hover">
             <CornerDownRight className="size-3.5" /> Reply…
           </button>
         ) : (
@@ -139,7 +139,7 @@ export function ThreadCard({ thread, original }: { thread: PrThread; original?: 
               }}
               rows={3}
               placeholder="Reply (Markdown; Ctrl+Enter to send)"
-              className="selectable w-full resize-y rounded-[4px] border-[1.5px] border-line bg-bg px-2.5 py-1.5 text-[12.5px] focus:border-line-strong focus:outline-none"
+              className="selectable w-full resize-y rounded-lg border border-transparent bg-raised px-2.5 py-1.5 text-[13px] focus:border-line-strong"
             />
             <div className="flex justify-end gap-1.5">
               <Button onClick={() => setReply(null)}>Cancel</Button>
@@ -163,15 +163,15 @@ export function ThreadCard({ thread, original }: { thread: PrThread; original?: 
 export function DraftCard({ c, github, original, onEdit, onDelete }: { c: ReviewComment; github: boolean; original?: string[]; onEdit: () => void; onDelete: () => void }) {
   return (
     <div className={cardCls} data-draft={c.id}>
-      <div className="flex items-center gap-2 border-b border-line px-3 py-1 text-[11px] text-mute">
-        <span className="rounded-[3px] border border-warn/60 px-1.5 font-medium text-warn" title={github ? "Saved on GitHub as part of your pending review; nobody sees it until you submit" : "Sent to the agent with Send to agent"}>Pending</span>
+      <div className="flex items-center gap-2 px-4 pt-2 text-[12px] text-mute">
+        <span className="flex items-center gap-1.5 font-medium text-fg before:size-2 before:rounded-full before:bg-fg" title={github ? "Saved on GitHub as part of your pending review; nobody sees it until you submit" : "Sent to the agent with Send to agent"}>Pending</span>
         <span>{c.startLine === c.endLine ? `Line ${c.startLine}` : `Lines ${c.startLine}–${c.endLine}`}{c.side === "old" ? " (base)" : ""}</span>
         <span className="ml-auto flex gap-1">
-          <button onClick={onEdit} title="Edit" className="grid size-6 place-items-center rounded-[3px] hover:bg-hover hover:text-fg"><Pencil className="size-3.5" /></button>
-          <button onClick={onDelete} title="Delete" className="grid size-6 place-items-center rounded-[3px] hover:bg-hover hover:text-bad"><Trash2 className="size-3.5" /></button>
+          <button onClick={onEdit} title="Edit" className="grid size-6 place-items-center rounded-md hover:bg-hover hover:text-fg"><Pencil className="size-3.5" /></button>
+          <button onClick={onDelete} title="Delete" className="grid size-6 place-items-center rounded-md hover:bg-hover hover:text-bad"><Trash2 className="size-3.5" /></button>
         </span>
       </div>
-      <div className="px-3 py-2.5">
+      <div className="px-4 pb-3 pt-1">
         <CommentBody body={c.text} original={original} />
       </div>
     </div>
@@ -182,6 +182,8 @@ export function DraftCard({ c, github, original, onEdit, onDelete }: { c: Review
 export function Composer({
   label,
   initial,
+  typed,
+  onType,
   github,
   canSuggest,
   selected,
@@ -192,6 +194,8 @@ export function Composer({
 }: {
   label: string;
   initial: string;
+  typed?: string;
+  onType: (text: string) => void;
   github: boolean;
   canSuggest: boolean;
   selected: string[];
@@ -200,16 +204,19 @@ export function Composer({
   onPostNow?: (text: string) => Promise<boolean>;
   saving?: boolean;
 }) {
-  const [text, setText] = useState(initial);
+  const [text, setText] = useState(typed ?? initial);
+  useEffect(() => {
+    onType(text);
+  }, [text]);
   const [posting, setPosting] = useState(false);
   const busy = usePrReview((s) => s.busy);
   const suggest = () => setText((t) => `${t}${t && !t.endsWith("\n") ? "\n" : ""}\`\`\`suggestion\n${selected.join("\n")}\n\`\`\`\n`);
   return (
-    <div className={cn(cardCls, "p-2.5")} data-composer="">
+    <div className={cn(cardCls, "p-3")} data-composer="">
       <div className="mb-1.5 flex items-center gap-2 text-[11px] text-mute">
         <span className="font-medium">{label}</span>
         {canSuggest && (
-          <button onClick={suggest} title="Insert the selected lines as a suggestion" className="ml-auto rounded-[3px] border border-line px-1.5 py-0.5 font-medium hover:border-line-strong hover:text-fg">
+          <button onClick={suggest} title="Insert the selected lines as a suggestion" className="ml-auto rounded-md px-1.5 py-0.5 font-medium hover:bg-hover hover:text-fg">
             ± Suggest change
           </button>
         )}
@@ -221,11 +228,11 @@ export function Composer({
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === "Escape") onCancel();
-          if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && text.trim()) onDraft(text.trim());
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && text.trim() && !saving && !posting) onDraft(text.trim());
         }}
         rows={4}
         placeholder={github ? "Leave a comment (Markdown; Ctrl+Enter adds it to your review)" : "Comment for the agent (Ctrl+Enter to add)"}
-        className="selectable w-full resize-y rounded-[4px] border-[1.5px] border-line bg-bg px-2.5 py-1.5 font-sans text-[12.5px] focus:border-line-strong focus:outline-none"
+        className="selectable w-full resize-y rounded-lg border border-transparent bg-raised px-2.5 py-1.5 font-sans text-[13px]"
       />
       <div className="mt-1.5 flex justify-end gap-1.5">
         <Button onClick={onCancel}>Cancel</Button>

@@ -1,5 +1,6 @@
 // Review view state: the queue, the open review (a local workspace or a GitHub PR), file texts and viewed marks.
 // Local draft comments live in ./review (useReview, shared with the Code view); GitHub drafts are your pending review on GitHub.
+import { actionFailure, errorDetail } from "../lib/actionErrors";
 import { create } from "zustand";
 import { confirmAction } from "../lib/confirm";
 import { codeApi, reviewApi, type FileChange, type LocalReview, type MergeMethod, type NewPrComment, type PrDetail, type PrFileStatus, type ReviewQueueItem, type ReviewVerdict, type Workspace } from "../lib/ipc";
@@ -58,13 +59,13 @@ function read<T>(k: string, fallback: T): T {
 function write(k: string, v: unknown) {
   try {
     localStorage.setItem(k, JSON.stringify(v));
-  } catch {
-    /* storage unavailable: marks stay in memory */
+  } catch (e) {
+    useApp.getState().setError(actionFailure("Review marks are only saved for this session.", e, "Check local storage before closing Orbit."));
   }
 }
 
-/** A local file counts as viewed until its diff stat changes. */
-const fileSig = (f: Pick<FileChange, "additions" | "deletions">) => `${f.additions}/${f.deletions}`;
+/** A local file counts as viewed until its line counts or its text change. */
+const fileSig = (f: Pick<FileChange, "additions" | "deletions" | "stamp">) => `${f.additions}/${f.deletions}${f.stamp ? `/${f.stamp}` : ""}`;
 /** The whole local review's state, for "new since your review". */
 export const localSig = (files: FileChange[]) =>
   files
@@ -102,6 +103,8 @@ interface PrReviewState {
   /** Local "Mark reviewed": workspace id → localSig at that moment. */
   reviewed: Record<string, string>;
   busy: "submit" | "comment" | "draft" | "checkout" | "merge" | null;
+  /** The open local review no longer matches the worktree. Stays set until it is loaded again. */
+  stale: boolean;
   /** Session overrides of the Settings defaults (null = use the setting). */
   hideWhitespace: boolean | null;
   /** Rendered Markdown / SVG instead of the source diff. */
@@ -120,7 +123,9 @@ interface PrReviewState {
   setWrap: (wrap: boolean) => void;
   loadTexts: (path: string) => Promise<Texts>;
   setViewed: (path: string, viewed: boolean) => void;
-  markReviewed: () => void;
+  markReviewed: () => Promise<void>;
+  /** Compares the open local review with the worktree and sets `stale`; false when it changed or could not be checked. */
+  checkFresh: () => Promise<boolean>;
   submit: (event: ReviewVerdict, body: string) => Promise<boolean>;
   postNow: (c: Omit<ReviewComment, "id" | "excerpt">) => Promise<boolean>;
   reply: (commentId: number, body: string) => Promise<boolean>;
@@ -201,6 +206,7 @@ export const usePrReview = create<PrReviewState>((set, get) => {
     localViewed: read(VIEWED, {}),
     reviewed: read(REVIEWED, {}),
     busy: null,
+    stale: false,
     hideWhitespace: null,
     preview: false,
     range: { kind: "all" },
@@ -222,7 +228,7 @@ export const usePrReview = create<PrReviewState>((set, get) => {
       const key = targetKey(t);
       const seq = ++openSeq;
       const same = get().opened?.key === key;
-      set({ loading: true, error: null, ...(same ? {} : { opened: null, file: null, tab: "files" as const, range: { kind: "all" } as Range, rangeView: null }) });
+      set({ loading: true, error: null, ...(same ? {} : { opened: null, stale: false, file: null, tab: "files" as const, range: { kind: "all" } as Range, rangeView: null }) });
       try {
         let opened: Opened;
         if (t.kind === "local") {
@@ -236,7 +242,9 @@ export const usePrReview = create<PrReviewState>((set, get) => {
         // A newer open() may have started meanwhile; only the latest wins.
         if (seq !== openSeq) return;
         const file = get().file && opened.files.some((f) => f.path === get().file) ? get().file : (opened.files[0]?.path ?? null);
-        set({ opened, file, loading: false });
+        // Texts read since the last load may be newer than their key says, so read them again.
+        const texts = t.kind === "local" ? Object.fromEntries(Object.entries(get().texts).filter(([k]) => !k.startsWith(`${key}@`))) : get().texts;
+        set({ opened, file, texts, stale: false, loading: false });
         // Keep a non-"all" range across reloads (its files are refetched against the new head).
         if (same && get().range.kind !== "all") await get().setRange(get().range);
       } catch (e) {
@@ -249,7 +257,7 @@ export const usePrReview = create<PrReviewState>((set, get) => {
       if (o) await get().open(o.target);
     },
 
-    close: () => set({ opened: null, file: null, error: null }),
+    close: () => set({ opened: null, file: null, error: null, stale: false }),
 
     selectFile: (path) => set({ file: path }),
 
@@ -286,9 +294,13 @@ export const usePrReview = create<PrReviewState>((set, get) => {
       } else {
         const root = o.local!.root;
         const [old, disk] = await Promise.all([
-          f.status === "added" ? Promise.resolve(null) : codeApi.fileAt(root, f.path, "base").catch(() => null),
-          codeApi.readFile(root, f.path).catch(() => null),
-        ]);
+          f.status === "added" ? null : codeApi.fileAt(root, f.path, "base"),
+          codeApi.readFile(root, f.path).catch(e => {
+            if (f.status !== "added" && errorDetail(e).startsWith("missing:")) return null;
+            throw e;
+          }),
+        ]).catch(e => { throw new Error(actionFailure("Couldn’t read " + f.path + ".", e, "Check the file permissions and reload the review.")); });
+        if (!disk && old === null) throw new Error("This file is missing from the worktree and base. Reload the review.");
         const unreadable = !!disk && (disk.binary || disk.tooLarge);
         texts = { old, new: disk?.text ?? null, unreadable };
       }
@@ -302,7 +314,17 @@ export const usePrReview = create<PrReviewState>((set, get) => {
       const files = o.files.map((f) => (f.path === path ? { ...f, viewed } : f));
       set({ opened: { ...o, files } });
       if (o.pr) {
-        reviewApi.viewed(o.pr.id, path, viewed).catch((e) => set({ error: clean(e) }));
+        const changed = files.find(f => f.path === path);
+        const previous = o.files.find(f => f.path === path);
+        reviewApi.viewed(o.pr.id, path, viewed).catch(e => {
+          const error = actionFailure("Couldn’t save the viewed status for " + path + ".", e, "Reload the review to check its current state.");
+          // Keep later clicks and updates to other files intact.
+          if (get().opened?.key !== o.key) return useApp.getState().setError(error);
+          set(s => ({
+            error,
+            opened: s.opened && { ...s.opened, files: s.opened.files.map(f => f === changed && previous ? previous : f) },
+          }));
+        });
         return;
       }
       const f = o.local?.files.find((x) => x.path === path);
@@ -315,10 +337,28 @@ export const usePrReview = create<PrReviewState>((set, get) => {
       set({ localViewed });
     },
 
-    markReviewed: () => {
+    checkFresh: async () => {
+      const local = get().opened?.local;
+      if (!local) return true;
+      const fresh = await reviewApi.local(local.workspaceId);
+      // Another load replaced the review while this ran.
+      if (get().opened?.local !== local) return false;
+      if (localSig(fresh.files) !== localSig(local.files)) set({ stale: true });
+      return !get().stale;
+    },
+
+    markReviewed: async () => {
+      const local = get().opened?.local;
+      if (!local) return;
+      try {
+        if (!(await get().checkFresh())) return;
+      } catch (e) {
+        set({ error: actionFailure("Couldn’t check for newer changes, so nothing was marked.", e, "Reload the review and try again.") });
+        return;
+      }
       const o = get().opened;
-      if (!o?.local) return;
-      const reviewed = { ...get().reviewed, [o.key]: localSig(o.local.files) };
+      if (o?.local !== local) return;
+      const reviewed = { ...get().reviewed, [o.key]: localSig(local.files) };
       write(REVIEWED, reviewed);
       set({ reviewed });
       for (const f of o.files) if (!f.viewed) get().setViewed(f.path, true);
@@ -326,7 +366,8 @@ export const usePrReview = create<PrReviewState>((set, get) => {
 
     submit: async (event, body) => {
       const o = get().opened;
-      if (!o?.pr) return false;
+      // Ctrl+Enter can arrive again while the first submit is on its way.
+      if (!o?.pr || get().busy === "submit") return false;
       const pr = o.pr;
       set({ busy: "submit", error: null });
       try {
@@ -437,7 +478,11 @@ export const usePrReview = create<PrReviewState>((set, get) => {
       if (!pr) return false;
       if (!(await confirmAction(`${method === "squash" ? "Squash and merge" : method === "rebase" ? "Rebase and merge" : "Merge"} #${pr.number} into ${pr.baseRef}?`, "Merge"))) return false;
       set({ busy: "merge" });
-      const ok = await write$(() => reviewApi.merge(pr.repo, pr.number, method, deleteBranch));
+      const ok = await write$(async () => {
+        const out = await reviewApi.merge(pr.repo, pr.number, method, deleteBranch, pr.workspaceId);
+        // Orbit archived the workspace and removed its worktree.
+        if (out?.archived && pr.workspaceId) useApp.getState().removeWorkspace(pr.workspaceId);
+      });
       set({ busy: null });
       if (ok) void get().loadQueue();
       return ok;

@@ -24,15 +24,6 @@
   --color-info: var(--info);
   --color-merged: var(--merged);
   --color-overlay: var(--overlay);
-  --color-avatar-1: var(--avatar-1);
-  --color-avatar-2: var(--avatar-2);
-  --color-avatar-3: var(--avatar-3);
-  --color-avatar-4: var(--avatar-4);
-  --color-avatar-5: var(--avatar-5);
-  --color-avatar-6: var(--avatar-6);
-  --color-avatar-7: var(--avatar-7);
-  --color-avatar-8: var(--avatar-8);
-  --color-avatar-ink: var(--avatar-ink);
 
   --shadow-hard: var(--hard-shadow);
   --shadow-hard-sm: var(--hard-shadow-sm);
@@ -43,113 +34,84 @@
 }
 
 /* Colour rule: chrome is greyscale. Hue only ever means something:
-   run (working), ok (done / additions), bad (error / deletions), warn, info, merged.
+   run (working), ok (done / additions), bad (error / deletions), info, merged.
+   There is no yellow. `warn` is the strongest neutral: what waits on you is bright, not coloured.
    `accent` is the neutral emphasis colour (the brightest ink), not a brand hue. */
 
-/* ── Void (dark) ───────────────────────────────────────────── */
+/* â”€â”€ Void (dark) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg: #050506;
-  --panel: #0b0b0d;
-  --raised: #121215;
-  --hover: #19191d;
-  --line: #1f1f24;
-  --line-strong: #34343b;
-  --fg: #ececef;
-  --dim: #a2a2aa;
-  --mute: #63636c;
-  --ink: #050506;
-  --paper: #ececef;
-  --accent: #ececef;
-  --accent-fg: #050506;
+  --bg: #151618;
+  --panel: #1c1d20;
+  --raised: #242528;
+  --hover: #2c2d31;
+  --line: #323337;
+  --line-strong: #484a50;
+  --fg: #f1f1f2;
+  --dim: #c3c4c7;
+  --mute: #a0a2a9;
+  --ink: #111214;
+  --paper: #f3f3f4;
+  --accent: #ededef;
+  --accent-fg: #17181a;
 
-  --run: #f2b53a;
-  --ok: #3fd88a;
-  --warn: #f2b53a;
-  --bad: #ff5468;
-  --info: #72a2ff;
-  --merged: #b28cff;
+  --run: #8fb8ff;
+  --ok: #60d9a0;
+  --warn: #f1f1f2;
+  --bad: #ff8793;
+  --info: #94baff;
+  --merged: #c2a5ff;
 
-  --overlay: rgb(0 0 0 / 0.7);
+  --overlay: rgb(0 0 0 / 0.52);
 
-  /* Teammate avatars: the one colourful exception (CLAUDE.md). Status never uses these. */
-  --avatar-1: #4fc9b0;
-  --avatar-2: #8a63f2;
-  --avatar-3: #fb9a35;
-  --avatar-4: #3d8ef5;
-  --avatar-5: #f5698a;
-  --avatar-6: #5fcf5f;
-  --avatar-7: #fbbf2c;
-  --avatar-8: #9a6bf0;
-  --avatar-ink: #1d1b26;
-  --avatar-badge: #1c1d25;
-  --avatar-badge-ink: #e6e8f2;
-  --avatar-ring: #5a7df0;
-  --avatar-lens: #3d8ef5;
-  --avatar-alert: #ff5c6c;
-  --avatar-spark: #ffc83a;
-  --hard-shadow: 4px 4px 0 0 #000, 4px 4px 0 1px var(--line-strong);
-  --hard-shadow-sm: 2px 2px 0 0 #000, 2px 2px 0 1px var(--line-strong);
-  --pop-shadow: 0 24px 60px -12px rgb(0 0 0 / 0.85), 0 0 0 1px var(--line-strong);
+  --hard-shadow: 0 2px 8px rgb(0 0 0 / 0.06);
+  --hard-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.12);
+  --pop-shadow: 0 12px 36px -8px rgb(0 0 0 / 0.2), 0 0 0 1px var(--line);
 }
 
-/* ── Paper (light) ─────────────────────────────────────────── */
+/* â”€â”€ Paper (light) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #f3f3f1;
-  --panel: #eaeae7;
-  --raised: #fbfbfa;
-  --hover: #e0e0dc;
-  --line: #d4d4cf;
-  --line-strong: #111113;
-  --fg: #111113;
-  --dim: #46464c;
-  --mute: #84848a;
-  --ink: #111113;
-  --paper: #fbfbfa;
-  --accent: #111113;
-  --accent-fg: #fbfbfa;
+  --bg: #fafaf9;
+  --panel: #f1f1ef;
+  --raised: #ffffff;
+  --hover: #e7e7e5;
+  --line: #e0e0dd;
+  --line-strong: #c4c5c3;
+  --fg: #202122;
+  --dim: #464849;
+  --mute: #616364;
+  --ink: #171819;
+  --paper: #ffffff;
+  --accent: #242526;
+  --accent-fg: #ffffff;
 
-  --run: #b57900;
-  --ok: #0b8a4a;
-  --warn: #b57900;
-  --bad: #d4183c;
-  --info: #2a55e8;
-  --merged: #7440e6;
+  --run: #2556c4;
+  --ok: #126641;
+  --warn: #202122;
+  --bad: #b02b40;
+  --info: #2854ab;
+  --merged: #6944aa;
 
-  --overlay: rgb(243 243 241 / 0.75);
+  --overlay: rgb(20 21 23 / 0.23);
 
-  /* Teammate avatars: the one colourful exception (CLAUDE.md). Status never uses these. */
-  --avatar-1: #35b79d;
-  --avatar-2: #7448e6;
-  --avatar-3: #f0861c;
-  --avatar-4: #2b78e4;
-  --avatar-5: #ec527a;
-  --avatar-6: #47bb48;
-  --avatar-7: #f0ac12;
-  --avatar-8: #8450e4;
-  --avatar-ink: #1d1b26;
-  --avatar-badge: #23242d;
-  --avatar-badge-ink: #eef0f8;
-  --avatar-ring: #4a68e0;
-  --avatar-lens: #2b78e4;
-  --avatar-alert: #f0455a;
-  --avatar-spark: #f0ac12;
-  --hard-shadow: 4px 4px 0 0 var(--ink);
-  --hard-shadow-sm: 2px 2px 0 0 var(--ink);
-  --pop-shadow: 6px 6px 0 0 var(--ink), 0 0 0 1.5px var(--ink);
+  --hard-shadow: 0 2px 8px rgb(0 0 0 / 0.06);
+  --hard-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.12);
+  --pop-shadow: 0 12px 36px -8px rgb(0 0 0 / 0.2), 0 0 0 1px var(--line);
 }
 
-/* The black-hole art is white-on-black: screen it onto dark, invert + multiply onto light. */
+/* Keep the stippled original on Void. Paper has its own vector drawing. */
+.orbit-paper, [data-theme="light"] .orbit-dark { display: none; }
+[data-theme="light"] .orbit-paper { display: block; }
+.on-light, [data-theme="light"] .on-dark { display: none; }
+[data-theme="light"] .on-light { display: inline-block; }
 .orbit-art {
-  mix-blend-mode: screen;
+  mask: url("./assets/orbit.png") center / contain no-repeat;
+  mask-mode: luminance;
+  background: var(--fg);
 }
-[data-theme="light"] .orbit-art {
-  filter: invert(1);
-  mix-blend-mode: multiply;
-}
-
+.orbit-core { background: var(--ink); }
 html,
 body,
 #root {
@@ -201,16 +163,26 @@ input:focus-visible {
   outline: none;
 }
 
-/* Small uppercase labels for section headings and metadata. */
+/* Quiet section headings and metadata. */
 .label {
   font-family: var(--font-sans);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--mute);
 }
 
-/* ── Dither ────────────────────────────────────────────────────
+/* The working mark: a small planet going round. */
+@keyframes orbit-float { 50% { transform: translateY(-6px); } }
+.orbit-float { animation: orbit-float 5s ease-in-out infinite; }
+@keyframes orbit-turn { to { transform: rotate(1turn); } }
+.orbit-turn { transform-origin: 12px 12px; animation: orbit-turn 2.4s linear infinite; }
+/* The prompt box while its agent works. */
+.working-glow {
+  border-color: color-mix(in srgb, var(--run) 45%, var(--line-strong));
+  box-shadow: 0 0 44px -10px color-mix(in srgb, var(--run) 45%, transparent);
+}
+
+/* â”€â”€ Dither â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
    1-bit ordered-dither textures. They are masks, so the element's
    background colour (usually bg-current / a token) shows through.
    Gradient masks (--dither-*) are generated at boot by lib/dither.ts. */
@@ -266,10 +238,10 @@ input:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dither-sweep, .dither-march, .animate-pulse-dot, .streaming-caret::after { animation: none; }
+  .dither-sweep, .dither-march, .animate-pulse-dot, .orbit-turn, .orbit-float, .streaming-caret::after { animation: none; }
 }
 
-/* ── Markdown in assistant messages ─────────────────────────── */
+/* â”€â”€ Markdown in assistant messages â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .prose-chat {
   line-height: 1.65;
   font-size: 14px;
@@ -323,20 +295,6 @@ input:focus-visible {
   vertical-align: -0.15em;
   background: var(--accent);
   animation: caret 1s steps(1) infinite;
-}
-
-/* Working teammates blink every few seconds. */
-@keyframes avatar-blink {
-  0%, 92%, 100% { transform: scaleY(1); }
-  95% { transform: scaleY(0.1); }
-}
-.avatar-blink .avatar-eyes {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: avatar-blink 4.5s infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .avatar-blink .avatar-eyes { animation: none; }
 }
 
 /* MergeView owns the shared vertical scroll so unchanged lines stay aligned. */
@@ -411,3 +369,97 @@ input:focus-visible {
 .rv-code .tok-meta, .rv-code .tok-heading { color: var(--fg); font-weight: 500; }
 /* Transparent-image backdrop for the Review view's image diffs. */
 .checker { background: repeating-conic-gradient(var(--raised) 0% 25%, var(--panel) 0% 50%) 0 0 / 14px 14px; }
+
+@layer base {
+  /* The default half-opacity placeholder falls to about 3:1 in Paper. */
+  ::placeholder { color: var(--mute); }
+}
+textarea[data-composer-input]:focus-visible { outline: none !important; }
+.orbit-dialog { padding: 12px; grid-template-rows: minmax(0,1fr); }
+/* In a layer, so a dialog's own width and corners win over these limits. */
+@layer components {
+.orbit-dialog > :is(div,section,[cmdk-root]), .orbit-popover {
+  max-width: min(96vw, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 16px;
+}
+}
+.orbit-dialog[data-testid="new-workspace"] > div { overflow: hidden; }
+.orbit-popover { background: var(--raised); box-shadow: var(--pop-shadow); }
+:where(input,textarea,select,button,a,[tabindex]):focus-visible {
+  outline: 2px solid var(--dim) !important;
+  outline-offset: -2px;
+}
+/* A field shows its caret too, so its ring can be thin. */
+:where(input:not([type=checkbox],[type=radio],[type=range]),textarea):focus-visible { outline-width: 1px !important; outline-offset: -1px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation: none !important; scroll-behavior: auto !important; }
+}
+
+
+/* Every text field outside the prompt box: filled, padded, with a border only while typing in it. */
+@layer components {
+.orbit-field { border: 1px solid transparent; border-radius: 8px; background: var(--raised); padding: 6px 10px; color: var(--fg); }
+.orbit-field:focus { border-color: var(--line-strong); }
+.orbit-dialog .orbit-field, .orbit-popover .orbit-field { background: var(--panel); }
+}
+
+/* Drop-down lists are drawn by Orbit, not Windows. Where the web view can't, the system list opens. */
+@supports (appearance: base-select) {
+  select:not([multiple]), ::picker(select) { appearance: base-select !important; }
+  select:not([multiple]) { align-items: center; min-block-size: 0; }
+  select.appearance-none::picker-icon { display: none; }
+  select:not(.appearance-none)::picker-icon {
+    content: "";
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin: -3px 3px 0 auto;
+    border: solid var(--mute);
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+  }
+  ::picker(select) {
+    box-sizing: border-box;
+    min-width: max(anchor-size(width), 160px);
+    max-width: min(360px, calc(100vw - 16px));
+    max-height: min(340px, 60vh);
+    margin-block: 6px;
+    position-try-order: normal;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--raised);
+    color: var(--fg);
+    box-shadow: var(--pop-shadow);
+    overflow-y: auto;
+  }
+  select { column-gap: 8px; }
+  ::picker(select) { text-align: left; }
+  select optgroup { padding-top: 6px; color: var(--mute); font-size: 12px; font-weight: 500; }
+  select optgroup option { padding-left: 10px; color: var(--fg); }
+  select option {
+    min-height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+    gap: 8px;
+    align-items: center;
+    font-size: 13px;
+    font-weight: 400;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  select option:is(:hover, :focus-visible) { background: var(--hover); outline: none; }
+  select option:disabled { color: var(--mute); cursor: default; }
+  select option::checkmark { order: 1; margin-left: auto; color: var(--dim); }
+}
+@supports (appearance: base-select) {
+  /* Lines the list up with the chip that holds it. */
+  .orbit-chip select::picker(select) { margin: 13px 0 13px -31px; }
+}
+/* The ring goes round the whole chip, not the text inside it. */
+.orbit-chip:has(select:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.orbit-chip select:focus-visible { outline: none; }

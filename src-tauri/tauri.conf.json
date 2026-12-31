@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Orbit",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "identifier": "io.github.sgranquist13.orbit",
   "build": {
     "beforeDevCommand": "bun run dev",
@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Orbit",
         "width": 1440,
         "height": 900,
@@ -23,8 +24,8 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: asset: http://asset.localhost https://avatars.githubusercontent.com; connect-src 'self' ipc: http://ipc.localhost blob: data:",
-      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' http://localhost:1420; worker-src 'self' blob: http://localhost:1420; style-src 'self' 'unsafe-inline' http://localhost:1420; font-src 'self' data:; img-src 'self' data: blob: asset: http://asset.localhost https://avatars.githubusercontent.com; connect-src 'self' ipc: http://ipc.localhost http://localhost:1420 ws://localhost:1420 blob: data:",
+      "csp": "default-src 'self'; frame-src http://localhost:* http://127.0.0.1:*; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: asset: http://asset.localhost https://avatars.githubusercontent.com; connect-src 'self' ipc: http://ipc.localhost blob: data:",
+      "devCsp": "default-src 'self'; frame-src http://localhost:* http://127.0.0.1:*; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' http://localhost:1420; worker-src 'self' blob: http://localhost:1420; style-src 'self' 'unsafe-inline' http://localhost:1420; font-src 'self' data:; img-src 'self' data: blob: asset: http://asset.localhost https://avatars.githubusercontent.com; connect-src 'self' ipc: http://ipc.localhost http://localhost:1420 ws://localhost:1420 blob: data:",
       "headers": {
         "Cross-Origin-Opener-Policy": "same-origin",
         "Cross-Origin-Embedder-Policy": "credentialless"
@@ -36,11 +37,18 @@
     "targets": [
       "nsis"
     ],
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "installer/header.bmp",
+        "sidebarImage": "installer/sidebar.bmp"
+      }
+    },
     "publisher": "SGranquist13",
     "copyright": "Copyright (c) 2026 SGranquist13",
     "category": "DeveloperTool",
     "shortDescription": "Run a fleet of coding agents in parallel git worktrees and ship.",
-    "longDescription": "Orbit is a desktop IDE for running Claude Code and Codex agents side by side in isolated git worktrees, then shipping their work: attention inbox, pull requests, CI, issues, skill packs, AI teammates and routines.",
+    "longDescription": "Orbit is a desktop IDE for running Claude Code and Codex agents side by side in isolated git worktrees, then shipping their work: attention inbox, pull requests, CI, issues, skill packs and routines.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

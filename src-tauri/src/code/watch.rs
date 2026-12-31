@@ -8,7 +8,8 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
-use tauri::{AppHandle, Emitter};
+use crate::AppHandle;
+use tauri::{Emitter, Manager};
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeFsEvent {
@@ -41,6 +42,8 @@ fn final_kinds(events: Vec<(&'static str, String)>, exists: impl Fn(&str) -> boo
 }
 #[tauri::command]
 pub fn code_watch(app: AppHandle, root: String) -> Result<()> {
+    // Once per watch; events then come only from under this root.
+    crate::trust::allowed_root(&app.state::<crate::AppState>(), &root)?;
     let base = resolve_inside(Path::new(&root), "")?;
     let mut watches = crate::relock(watches());
     if let Some(w) = watches.get_mut(&base) {

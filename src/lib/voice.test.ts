@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { needsSetup, classifyUtterance, f32ToBase64, handsFreePhase, hfInitial, hfReduce, insertAtCursor, isStopWord, resampleLinear, rms, speakable, type HfEffect, type HfEvent, type HfState } from "./voice";
+import { audioChoices, needsSetup, classifyUtterance, f32ToBase64, handsFreePhase, hfInitial, hfReduce, insertAtCursor, isStopWord, resampleLinear, rms, speakable, type HfEffect, type HfEvent, type HfState } from "./voice";
+
+test("anonymous and duplicate audio devices keep one default and preserve unavailable selections", () => {
+  const rows = [{ id: "", label: "Microphone 1" }, { id: "usb", label: "Desk" }, { id: "usb", label: "Other" }];
+  expect(audioChoices(rows, "headset", "Unavailable")).toEqual([
+    { value: "", label: "System default" },
+    { value: "usb", label: "Desk" },
+    { value: "headset", label: "Unavailable" },
+  ]);
+  expect(audioChoices(rows, "usb", "Unavailable").length).toBe(2);
+});
 
 /** Runs events through the reducer, returning the final state and every effect in order. */
 function run(events: HfEvent[], start: HfState = { ...hfInitial, on: true }) {

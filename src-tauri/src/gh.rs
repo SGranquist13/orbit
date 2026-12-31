@@ -8,6 +8,51 @@ fn gh(cwd: &Path, args: &[&str]) -> anyhow::Result<String> {
     crate::git::exec("gh", cwd, args)
 }
 
+/// What the UI shows when `gh` fails, from what it printed: a short reason, never the command line.
+/// Callers match on gh's own wording ("no pull requests found", "already exists"), so an unknown
+/// failure keeps its last line.
+pub(crate) fn problem(printed: &str) -> String {
+    let text = printed.trim();
+    let lower = text.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| lower.contains(w));
+    // ssh or docker could not reach the target, which says nothing about GitHub.
+    if has(&["ssh: ", "permission denied (publickey", "docker daemon", "no such container"]) {
+        return text.into();
+    }
+    let last = text.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or_default();
+    let last = last.strip_prefix("gh: ").unwrap_or(last);
+    if has(&["gh auth login", "not logged", "http 401", "bad credentials"]) {
+        "GitHub CLI is not signed in. Run `gh auth login` in a terminal.".into()
+    } else if has(&["no git remotes", "none of the git remotes", "not a github", "no github remote"]) {
+        "No GitHub remote found for this repo".into()
+    } else if has(&["error connecting to", "dial tcp", "no such host", "could not resolve host", "connection refused", "connection reset", "i/o timeout", "tls handshake", "network is unreachable"]) {
+        "Couldn't reach GitHub. Check your network connection.".into()
+    } else if has(&["command not found", "gh: not found"]) {
+        crate::git::not_installed("gh")
+    } else if has(&["rate limit"]) {
+        last.into()
+    } else if has(&["http 403", "http 404", "saml enforcement", "resource not accessible", "could not resolve to a repository", "could not resolve to a pullrequest"]) {
+        "GitHub says you don't have access to this, or it doesn't exist.".into()
+    } else if last.is_empty() {
+        "GitHub CLI failed without saying why.".into()
+    } else {
+        last.into()
+    }
+}
+
+/// The same for errors in a GraphQL reply.
+pub(crate) fn graphql_problem(errors: &[Value]) -> String {
+    problem(errors.first().and_then(|e| e["message"].as_str()).unwrap_or_default())
+}
+
+/// Starts a `gh` command that needs its own pipes, saying plainly when gh is missing.
+pub(crate) fn spawn(cmd: &mut std::process::Command) -> anyhow::Result<std::process::Child> {
+    crate::agent::process::spawn_std(cmd).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => anyhow::anyhow!(crate::git::not_installed("gh")),
+        _ => anyhow::anyhow!("Couldn't start GitHub CLI: {e}"),
+    })
+}
+
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Checks {
@@ -25,15 +70,18 @@ pub struct PrStatus {
     pub url: String,
     /// OPEN | CLOSED | MERGED
     pub state: String,
+    pub merged_at: Option<i64>,
     pub is_draft: bool,
     /// MERGEABLE | CONFLICTING | UNKNOWN
     pub mergeable: String,
     /// APPROVED | CHANGES_REQUESTED | REVIEW_REQUIRED | ""
     pub review_decision: String,
     pub checks: Checks,
+    /// The branch the PR targets.
+    pub base_ref: String,
 }
 
-const PR_FIELDS: &str = "number,title,url,state,isDraft,mergeable,reviewDecision,statusCheckRollup";
+const PR_FIELDS: &str = "number,title,url,state,mergedAt,isDraft,mergeable,reviewDecision,statusCheckRollup,baseRefName";
 
 /// The PR for `branch`, or None if there isn't one.
 pub fn pr_status(worktree: &Path, branch: &str) -> anyhow::Result<Option<PrStatus>> {
@@ -77,12 +125,12 @@ pub fn post_review(worktree: &Path, review: &crate::review::Review) -> anyhow::R
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     { use std::os::windows::process::CommandExt; cmd.creation_flags(0x0800_0000); }
-    let mut child = crate::agent::process::spawn_std(&mut cmd)?;
+    let mut child = spawn(&mut cmd)?;
     let payload = serde_json::to_vec(&review_payload(review))?;
     let written = child.stdin.take().ok_or_else(|| anyhow::anyhow!("gh stdin unavailable"))?.write_all(&payload);
     let out = child.wait_with_output()?;
     written?;
-    anyhow::ensure!(out.status.success(), "GitHub review failed: {}", String::from_utf8_lossy(&out.stderr).trim());
+    anyhow::ensure!(out.status.success(), "GitHub review failed: {}", problem(&String::from_utf8_lossy(&out.stderr)));
     Ok(())
 }
 
@@ -121,11 +169,39 @@ fn parse_pr(v: &Value) -> PrStatus {
         title: s("title"),
         url: s("url"),
         state: s("state"),
+        merged_at: v["mergedAt"].as_str()
+            .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+            .map(|at| at.timestamp_millis()),
         is_draft: v["isDraft"].as_bool().unwrap_or(false),
         mergeable: s("mergeable"),
         review_decision: s("reviewDecision"),
         checks: summarize_checks(&v["statusCheckRollup"]),
+        base_ref: s("baseRefName"),
     }
+}
+
+/// Opens a PR for `head` against `base`; returns its number and URL.
+pub fn pr_create(worktree: &Path, base: &str, head: &str, title: &str, body: &str) -> anyhow::Result<(u64, String)> {
+    let url = gh(worktree, &["pr", "create", "--base", base, "--head", head, "--title", title, "--body", body])?;
+    let url = url.lines().rev().find(|l| l.contains("/pull/")).unwrap_or_default().trim().to_string();
+    let number = url.rsplit('/').next().and_then(|n| n.parse().ok()).ok_or_else(|| anyhow::anyhow!("gh pr create returned no PR URL: {url}"))?;
+    Ok((number, url))
+}
+
+/// Retargets an open PR.
+pub fn pr_set_base(worktree: &Path, number: u64, base: &str) -> anyhow::Result<()> {
+    gh(worktree, &["pr", "edit", &number.to_string(), "--base", base])?;
+    Ok(())
+}
+
+pub fn pr_set_body(worktree: &Path, number: u64, body: &str) -> anyhow::Result<()> {
+    gh(worktree, &["pr", "edit", &number.to_string(), "--body", body])?;
+    Ok(())
+}
+
+pub fn pr_close(worktree: &Path, number: u64) -> anyhow::Result<()> {
+    gh(worktree, &["pr", "close", &number.to_string()])?;
+    Ok(())
 }
 
 /// Rollup items are either CheckRuns (`status`/`conclusion`) or StatusContexts (`state`).
@@ -168,16 +244,7 @@ const ISSUE_FIELDS: &str = "number,title,url,state,labels,author,updatedAt,comme
 /// Open issues of the repo at `repo_path`. Errors starting with "No GitHub remote" mean
 /// the repo isn't on GitHub (or `gh` can't tell which repo it is).
 pub fn list_issues(repo_path: &Path) -> anyhow::Result<Vec<Issue>> {
-    match gh(repo_path, &["issue", "list", "--state", "open", "--limit", "100", "--json", ISSUE_FIELDS]) {
-        Ok(out) => parse_issues(&out),
-        Err(e) => {
-            let lower = e.to_string().to_lowercase();
-            if lower.contains("no git remotes") || lower.contains("none of the git remotes") || lower.contains("not a github") {
-                anyhow::bail!("No GitHub remote found for this repo");
-            }
-            Err(e)
-        }
-    }
+    parse_issues(&gh(repo_path, &["issue", "list", "--state", "open", "--limit", "100", "--json", ISSUE_FIELDS])?)
 }
 
 /// The URL of issue `number` in the repo at `cwd`.
@@ -218,6 +285,27 @@ fn parse_issue(v: &Value) -> Issue {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn failures_read_as_a_short_reason() {
+        let cases = [
+            ("To get started with GitHub CLI, please run:  gh auth login", "not signed in"),
+            ("gh: Bad credentials (HTTP 401)", "not signed in"),
+            ("error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com", "Couldn't reach GitHub"),
+            ("gh: Resource not accessible by personal access token (HTTP 403)", "don't have access"),
+            ("GraphQL: Could not resolve to a Repository with the name 'a/b'. (repository)", "don't have access"),
+            ("no git remotes found", "No GitHub remote"),
+            ("bash: gh: command not found", "not installed"),
+            ("gh: API rate limit exceeded for user ID 1. (HTTP 403)", "rate limit"),
+        ];
+        for (printed, shown) in cases {
+            assert!(problem(printed).contains(shown), "{printed} -> {}", problem(printed));
+        }
+        assert_eq!(problem("some detail\ngh: Something odd happened\n"), "Something odd happened");
+        assert_eq!(problem("no pull requests found for branch \"x\""), "no pull requests found for branch \"x\"");
+        assert_eq!(problem("ssh: Could not resolve hostname box\nCheck the host"), "ssh: Could not resolve hostname box\nCheck the host");
+        assert_eq!(problem(""), "GitHub CLI failed without saying why.");
+    }
 
     #[test]
     fn review_payload_anchors_comments_to_commit() {
@@ -262,6 +350,10 @@ mod tests {
             "isDraft": true, "mergeable": "MERGEABLE", "reviewDecision": "", "statusCheckRollup": []
         }));
         assert_eq!(pr.number, 42);
+        assert_eq!(pr.merged_at, None);
+        assert!(PR_FIELDS.split(',').any(|field| field == "mergedAt"));
+        let merged = parse_pr(&json!({"state":"MERGED","mergedAt":"2025-01-01T00:00:00Z"}));
+        assert_eq!(merged.merged_at, Some(1_735_689_600_000));
         assert!(pr.is_draft);
         assert_eq!(pr.checks, Checks::default());
     }

@@ -1,18 +1,18 @@
 import { Gauge } from "lucide-react";
 import { agentLabel, cn } from "./ui";
-import { clampPct, resetText, windowLabel, worstLimit } from "../lib/limits";
+import type { AgentKind } from "../lib/ipc";
+import { clampPct, resetText, tightestLimit, windowLabel } from "../lib/limits";
 import { useApp } from "../stores/app";
 
-/** Quiet composer-footer warning: only appears once a plan window reaches 80%. Click opens Settings > Usage. */
-export function LimitsBadge() {
-  const limits = useApp((s) => s.rateLimits);
-  const all = Object.values(limits).filter((l): l is NonNullable<typeof l> => !!l);
-  const { level, pct } = worstLimit(all);
-  if (level === "ok") return null;
-  const tip = all
-    .flatMap((l) =>
-      l.windows.map((w) => `${agentLabel[l.agent]} ${windowLabel(w.kind)}: ${clampPct(w)}%${resetText(w.resetsAt) ? `, ${resetText(w.resetsAt)}` : ""}`),
-    )
+/** Quiet composer-footer warning about this chat's own Claude or Codex plan, once a window reaches 80%.
+ *  It names the plan and the window: Orbit has no limit of its own. Click opens Settings > Usage. */
+export function LimitsBadge({ agent }: { agent: AgentKind }) {
+  const limits = useApp((s) => s.rateLimits[agent]);
+  const tight = limits ? tightestLimit(limits) : null;
+  if (!limits || !tight || tight.level === "ok") return null;
+  const plan = `${agentLabel[agent]} plan`;
+  const tip = limits.windows
+    .map((w) => `${plan}, ${windowLabel(w.kind)} limit: ${clampPct(w)}% used${resetText(w.resetsAt) ? `, ${resetText(w.resetsAt)}` : ""}`)
     .join("\n");
   return (
     <button
@@ -20,11 +20,11 @@ export function LimitsBadge() {
       onClick={() => useApp.getState().openSettingsAt("usage")}
       title={`${tip}\nOpen plan limits`}
       className={cn(
-        "flex h-6 items-center gap-1 rounded-[3px] px-1.5 text-[11px] font-medium tabular-nums hover:bg-hover",
-        level === "bad" ? "text-bad" : "text-warn",
+        "flex h-6 items-center gap-1 rounded-md px-1.5 text-[12px] whitespace-nowrap tabular-nums hover:bg-hover",
+        tight.level === "bad" ? "text-bad" : "text-fg",
       )}
     >
-      <Gauge className="size-3" /> {Math.min(100, Math.round(pct))}%
+      <Gauge className="size-3" /> {agentLabel[agent]} {tight.kind ? `${windowLabel(tight.kind).toLowerCase()} ` : ""}limit {tight.pct}% used
     </button>
   );
 }

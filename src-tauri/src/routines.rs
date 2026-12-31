@@ -10,7 +10,8 @@ use crate::{archive_inner, create_workspace_inner, err, git, run_skill_with, App
 use chrono::{DateTime, Datelike, Duration, Local, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use tauri::{AppHandle, Emitter, State};
+use crate::AppHandle;
+use tauri::{Emitter, State};
 
 const TICK_SECS: u64 = 30;
 const SUMMARY_CHARS: usize = 500;
@@ -290,8 +291,6 @@ pub struct Routine {
     pub next_run_at: Option<i64>,
     /// Status of the most recent run, for the list's dot (computed on read).
     pub last_status: Option<String>,
-    /// Slug of the teammate that owns this routine: its runs are tasks in that teammate's thread.
-    pub teammate: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -326,35 +325,12 @@ pub struct RoutineInput {
     #[serde(default)]
     pub standing_workspace_id: Option<String>,
     pub enabled: bool,
-    /// Owner: a teammate slug, or None for a plain routine.
-    #[serde(default)]
-    pub teammate: Option<String>,
 }
 
 // ---------------------------------------------------------------- pure decisions
 
-/// The teammate a run goes through, if any. Only message routines can be owned: a teammate takes a task,
-/// not a skill call or a Simplify pass.
-pub fn owner_of(r: &Routine) -> Option<&str> {
-    r.teammate.as_deref().filter(|_| matches!(r.action, Action::Prompt { .. }))
-}
-
-/// Rules for owned routines: message only, and a fresh workspace each run (each run is a new task).
-pub fn check_owner(teammate: Option<&str>, action: &Action, mode: Mode) -> Result<(), String> {
-    if teammate.is_none() {
-        return Ok(());
-    }
-    if !matches!(action, Action::Prompt { .. }) {
-        return Err("A teammate's routine sends a message; skills and Simplify run without an owner".into());
-    }
-    if mode != Mode::Fresh {
-        return Err("A teammate's routine starts a new task each run".into());
-    }
-    Ok(())
-}
-
-/// Which due routines to start this tick, oldest due first. Busy ones are skipped (and rescheduled);
-/// at the concurrency cap the rest stay due for the next tick.
+/// Which due routines to start this tick, oldest due first. Busy ones are skipped (and rescheduled),
+/// except a one-off, which has no next time and so waits; at the concurrency cap the rest stay due too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Due {
     Start,
@@ -368,7 +344,10 @@ pub fn plan_tick(routines: &[Routine], now: i64, running: usize, cap: usize, bus
     let mut plan = vec![];
     for r in due {
         if busy(r) {
-            plan.push((r.id.clone(), Due::Skip));
+            // Skipping a one-off would switch it off and lose its message.
+            if r.schedule.kind != ScheduleKind::Once {
+                plan.push((r.id.clone(), Due::Skip));
+            }
         } else if slots > 0 {
             slots -= 1;
             plan.push((r.id.clone(), Due::Start));
@@ -453,14 +432,8 @@ fn default_name(action: &Action) -> String {
         Action::Skill { skill_id, .. } => format!("/{skill_id}"),
         Action::Simplify => "Simplify recent changes".to_string(),
     };
-    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.chars().count() > 48 {
-        format!("{}…", line.chars().take(47).collect::<String>())
-    } else if line.is_empty() {
-        "Routine".into()
-    } else {
-        line
-    }
+    let title = crate::git::short_title(&line, 48);
+    if title.is_empty() { "Routine".into() } else { title }
 }
 
 fn routine_note(name: &str) -> String {
@@ -478,7 +451,7 @@ fn changed(app: &AppHandle) {
 fn is_busy(state: &AppState, r: &Routine) -> bool {
     let running_run = state.db().routine_has_running_run(&r.id).unwrap_or(false);
     let standing_running = r.mode == Mode::Standing
-        && r.standing_workspace_id.as_deref().is_some_and(|id| state.db().workspace(id).map(|w| w.status == "running").unwrap_or(false));
+        && r.standing_workspace_id.as_deref().is_some_and(|id| crate::toolbox::busy(id) || state.db().workspace(id).map(|w| w.status == "running").unwrap_or(false));
     running_run || standing_running
 }
 
@@ -487,8 +460,14 @@ pub fn start(app: AppHandle, state: AppState) {
     tauri::async_runtime::spawn(async move {
         // Runs that were in flight when Orbit last closed can never complete.
         let _ = state.db().fail_stale_runs(db::now(), "Orbit closed during the run");
+        crate::backlog::init(&state);
         loop {
-            tick(&app, &state).await;
+            let (a, s) = (app.clone(), state.clone());
+            crate::contained(async move { crate::insights::digest_tick(&a, &s).await }).await;
+            let (a, s) = (app.clone(), state.clone());
+            crate::contained(async move { tick(&a, &s).await }).await;
+            let (a, s) = (app.clone(), state.clone());
+            crate::contained(async move { crate::backlog::pickup(&a, &s).await; }).await;
             tokio::time::sleep(std::time::Duration::from_secs(TICK_SECS)).await;
         }
     });
@@ -517,7 +496,7 @@ async fn tick(app: &AppHandle, state: &AppState) {
                     started_at: now,
                     finished_at: Some(now),
                     status: "skipped".into(),
-                    summary: Some("The previous run was still going".into()),
+                    summary: Some("Skipped: the previous run or its chat was still working".into()),
                 };
                 let _ = state.db().insert_run(&run);
                 changed(app);
@@ -565,34 +544,20 @@ pub async fn start_run(app: &AppHandle, state: &AppState, routine_id: &str) -> R
     }
 }
 
-/// An owned routine: the run is a task in the teammate's thread, marked as scheduled.
-async fn launch_via_teammate(app: &AppHandle, state: &AppState, routine: &Routine, slug: &str) -> Result<Workspace, String> {
-    let Action::Prompt { text } = &routine.action else { return Err("not a message routine".into()) };
-    let t = crate::teammates::get(&state.home, slug).ok_or_else(|| format!("The owner `{slug}` no longer exists"))?;
-    let repos = state.db().repos().map_err(err)?;
-    let repo_id = crate::teammates::pick_repo(Some(&routine.repo_id), &t.repos, &repos)?;
-    let start = crate::teammates::Start {
-        slug: slug.to_string(),
-        repo_id,
-        name: Some(format!("{} {}", routine.name, Local::now().format("%Y-%m-%d %H:%M"))),
-        display: text.clone(),
-        payload: format!("{}\n\n{text}", routine_note(&routine.name)),
-        origin: crate::teammates::Origin { parent_task_id: None, kind: Some("routine".into()), reference: Some(routine.name.clone()) },
-        start_ref: None,
-        user_message: false,
-    };
-    crate::teammates::start_task(app, state, start).await.map(|(_, ws)| ws)
+/// What to tell the user when the chat a routine or scheduled message was set for is gone (archived),
+/// so a new one is about to take its place.
+fn replaced_chat_note(routine: &Routine, chat_found: bool) -> Option<&'static str> {
+    (routine.mode == Mode::Standing && routine.standing_workspace_id.is_some() && !chat_found)
+        .then_some("The chat this was scheduled for is archived, so this runs in a new chat.")
 }
 
 async fn launch(app: &AppHandle, state: &AppState, routine: &Routine) -> Result<Workspace, String> {
-    if let Some(slug) = owner_of(routine) {
-        return launch_via_teammate(app, state, routine, slug).await;
-    }
     let existing = routine
         .standing_workspace_id
         .as_deref()
         .filter(|_| routine.mode == Mode::Standing)
         .and_then(|id| state.db().workspaces().ok().and_then(|list| list.into_iter().find(|w| w.id == id)));
+    let replaced = replaced_chat_note(routine, existing.is_some());
     let ws = match existing {
         Some(ws) => ws,
         None => {
@@ -604,7 +569,7 @@ async fn launch(app: &AppHandle, state: &AppState, routine: &Routine) -> Result<
                 app,
                 state,
                 NewWorkspaceArgs {
-            branch: None, existing_branch: false,
+            branch: None, existing_branch: false, effort: None,
                     attempt_group: None,
                     branch_suffix: None,
                     repo_id: routine.repo_id.clone(),
@@ -615,7 +580,6 @@ async fn launch(app: &AppHandle, state: &AppState, routine: &Routine) -> Result<
                     profile: routine.profile.clone(),
                     routine_id: Some(routine.id.clone()),
                     branch_prefix: (routine.action == Action::Simplify).then(|| SIMPLIFY_PREFIX.to_string()),
-                    teammate: None,
                     start_ref: None,
                 },
             )
@@ -626,6 +590,10 @@ async fn launch(app: &AppHandle, state: &AppState, routine: &Routine) -> Result<
             ws
         }
     };
+    // First in the new chat, so it is clear why this is not the chat that was chosen.
+    if let Some(message) = replaced {
+        crate::note_once(app, state, &ws.id, message.into());
+    }
     let note = routine_note(&routine.name);
     match &routine.action {
         Action::Prompt { text } => {
@@ -716,7 +684,7 @@ async fn ship_refactors(app: &AppHandle, state: &AppState, ws_id: &str, name: &s
         }
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     }
-    let prep = crate::trunk::prepare_ship_inner(app, state, ws_id, false).await?;
+    let prep = crate::trunk::prepare_ship_inner(app, state, ws_id, false, false).await?;
     if !prep.ok {
         return Ok(Some("The checks failed on the combined result, so nothing was shipped; the commits stay on the branch.".into()));
     }
@@ -725,6 +693,11 @@ async fn ship_refactors(app: &AppHandle, state: &AppState, ws_id: &str, name: &s
         notes = format!("{notes}\n\n{draft}");
     }
     set_stage(ws_id, Some(Stage::Shipping));
+    // E2E budget guard: prove the real ship gate was reached without a third agent turn.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("ORBIT_TEST_SIMPLIFY_SKIP_SHIP").is_some() {
+        return Ok(Some("E2E: reached ship stage; shipping skipped.".into()));
+    }
     if let Err(e) = run_skill_with(app, state, ws_id, "shipkit:ship", "", &format!("{notes}\n\n{}", routine_note(name))) {
         set_stage(ws_id, Some(Stage::Simplifying));
         return Err(e);
@@ -782,6 +755,7 @@ struct Finish {
 /// Finishes the run row synchronously, then (off the event thread) decides whether the run was quiet,
 /// notifies if not, and asks the summary model for a better summary. The row never waits on the model.
 fn finish_run_with(app: &AppHandle, state: &AppState, run: RoutineRun, ws_id: &str, ws: Option<Workspace>, f: Finish) {
+    let memory_events = crate::memory::turn_events(&state.db().events(ws_id).unwrap_or_default());
     let _ = state.db().finish_run(&run.id, f.status, Some(&f.summary), db::now());
     changed(app);
     let (app, state, ws_id) = (app.clone(), state.clone(), ws_id.to_string());
@@ -816,27 +790,31 @@ fn finish_run_with(app: &AppHandle, state: &AppState, run: RoutineRun, ws_id: &s
             f.digest.clone()
         };
         let files = probe.as_ref().map(|p| p.files.clone());
-        refine_summary(&app, &state, &run.id, &ws_id, &name, &digest, files.as_deref(), quiet).await;
+        let quiet = refine_summary(&app, &state, &run.id, &ws_id, &name, &digest, files.as_deref(), quiet).await;
+        if !quiet && !f.ignore_reflog { crate::memory::suggest(&app, &state, &ws_id, memory_events); }
     });
 }
 
 /// Asks the summary model (`llm::Task::RoutineSummary`) for the run's summary and whether there was
 /// nothing to do. Any failure leaves the fallback summary in place.
 #[allow(clippy::too_many_arguments)]
-async fn refine_summary(app: &AppHandle, state: &AppState, run_id: &str, ws_id: &str, name: &str, digest: &[String], files: Option<&[String]>, already_quiet: bool) {
+async fn refine_summary(app: &AppHandle, state: &AppState, run_id: &str, ws_id: &str, name: &str, digest: &[String], files: Option<&[String]>, already_quiet: bool) -> bool {
     let prompt = summary_prompt(name, digest, files.unwrap_or(&[]));
     let schema = summary_schema();
     let call = crate::llm::complete_json(state, crate::llm::Task::RoutineSummary, SUMMARY_SYSTEM, &prompt, &schema);
-    let Some(reply) = crate::trunk::bounded(std::time::Duration::from_secs(90), call).await else { return };
-    let Some((summary, nothing_to_do)) = parse_summary(&reply) else { return };
+    let Some(reply) = crate::trunk::bounded(std::time::Duration::from_secs(90), call).await else { return already_quiet };
+    let Some((summary, nothing_to_do)) = parse_summary(&reply) else { return already_quiet };
     let _ = state.db().set_run_summary(run_id, &summary);
     // Only a probe that saw the worktree can vouch for "no file changes".
+    let mut quiet = already_quiet;
     if !already_quiet && files.is_some_and(|f| is_quiet_by_model(Mode::Fresh, "done", f.len(), nothing_to_do))
         && state.db().set_run_status_if(run_id, "done", "quiet").unwrap_or(false)
     {
         archive_quiet(app, state, ws_id).await;
+        quiet = true;
     }
     changed(app);
+    quiet
 }
 
 async fn archive_quiet(app: &AppHandle, state: &AppState, ws_id: &str) {
@@ -913,13 +891,8 @@ pub fn save_routine(app: AppHandle, state: State<AppState>, input: RoutineInput)
         Action::Skill { skill_id, .. } if skill_id.trim().is_empty() => return Err("pick a skill".into()),
         _ => {}
     }
-    let teammate = input.teammate.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
-    check_owner(teammate.as_deref(), &input.action, input.mode)?;
-    if let Some(slug) = &teammate {
-        if slug == crate::chief::SLUG {
-            return Err("Chief plans work for others; give the routine to the teammate that does it".into());
-        }
-        crate::teammates::get(&state.home, slug).ok_or_else(|| format!("No teammate `{slug}`"))?;
+    if let Action::Prompt { text } = &input.action {
+        crate::toolbox::refuse_command(text).map_err(err)?;
     }
     state.db().repo(&input.repo_id).map_err(|_| "pick a repository".to_string())?;
     let now = db::now();
@@ -951,7 +924,6 @@ pub fn save_routine(app: AppHandle, state: State<AppState>, input: RoutineInput)
         last_run_at: existing.as_ref().and_then(|r| r.last_run_at),
         next_run_at: next,
         last_status: None,
-        teammate,
     };
     if existing.is_some() {
         state.db().update_routine(&routine).map_err(err)?;
@@ -1168,38 +1140,7 @@ mod tests {
             last_run_at: None,
             next_run_at: next,
             last_status: None,
-            teammate: None,
         }
-    }
-
-    #[test]
-    fn owned_routines_route_through_the_teammate() {
-        let mut r = routine("r", true, None);
-        assert_eq!(owner_of(&r), None);
-        r.teammate = Some("builder".into());
-        assert_eq!(owner_of(&r), Some("builder"));
-        // Only message routines can be owned; a skill or Simplify routine ignores a stale owner.
-        r.action = Action::Simplify;
-        assert_eq!(owner_of(&r), None);
-        r.action = Action::Skill { skill_id: "a:b".into(), args: String::new() };
-        assert_eq!(owner_of(&r), None);
-
-        let prompt = Action::Prompt { text: "x".into() };
-        assert!(check_owner(None, &Action::Simplify, Mode::Standing).is_ok());
-        assert!(check_owner(Some("builder"), &prompt, Mode::Fresh).is_ok());
-        assert!(check_owner(Some("builder"), &Action::Simplify, Mode::Fresh).is_err());
-        assert!(check_owner(Some("builder"), &prompt, Mode::Standing).is_err());
-        // The owner survives the database round trip.
-        let db = Db::memory();
-        db.insert_repo(&db::Repo { id: "r".into(), name: "repo".into(), path: "/x".into(), base_branch: "main".into() }).unwrap();
-        let mut owned = routine("owned", true, Some(5));
-        owned.repo_id = "r".into();
-        owned.teammate = Some("reviewer".into());
-        db.insert_routine(&owned).unwrap();
-        assert_eq!(db.routine("owned").unwrap().teammate.as_deref(), Some("reviewer"));
-        owned.teammate = None;
-        db.update_routine(&owned).unwrap();
-        assert_eq!(db.routine("owned").unwrap().teammate, None);
     }
 
     #[test]
@@ -1220,11 +1161,15 @@ mod tests {
         // Busy routines are skipped without using a slot.
         let busy = |r: &Routine| r.id == "older";
         assert_eq!(plan_tick(&list, 1_000, 1, 2, &busy), vec![("older".into(), Due::Skip), ("late".into(), Due::Start)]);
+        // A busy one-off waits instead: skipping it would switch it off without ever sending.
+        let mut once = routine("older", true, Some(100));
+        once.schedule.kind = ScheduleKind::Once;
+        assert!(plan_tick(&[once], 1_000, 0, 2, &busy).is_empty());
     }
 
     #[test]
     fn agent_housekeeping_does_not_count_as_changes() {
-        let fc = |path: &str, untracked: bool| git::FileChange { path: path.into(), additions: 1, deletions: 0, untracked };
+        let fc = |path: &str, untracked: bool| git::FileChange { path: path.into(), additions: 1, deletions: 0, untracked, stamp: None };
         let files = significant_files(vec![
             fc(".claude/settings.local.json", true),
             fc(".codex/state", true),
@@ -1280,7 +1225,7 @@ mod tests {
         let ev = |seq: i64, event: AgentEvent| db::StoredEvent { seq, ts: 0, event, commit_sha: None };
         let events = vec![
             ev(1, AgentEvent::Message { text: "old run".into() }),
-            ev(2, AgentEvent::UserMessage { text: "go".into(), skill: None, images: vec![], files: vec![] }),
+            ev(2, AgentEvent::UserMessage { text: "go".into(), skill: None, images: vec![], files: vec![], origin: None }),
             ev(3, AgentEvent::Message { text: "one".into() }),
             ev(4, AgentEvent::TurnStarted),
             ev(5, AgentEvent::Message { text: "two".into() }),
@@ -1317,9 +1262,21 @@ mod tests {
     }
 
     #[test]
+    fn a_replaced_chat_is_said() {
+        let mut r = routine("rt1", true, None);
+        r.mode = Mode::Standing;
+        assert!(replaced_chat_note(&r, false).is_none(), "the first run makes its chat");
+        r.standing_workspace_id = Some("ws1".into());
+        assert!(replaced_chat_note(&r, true).is_none());
+        assert!(replaced_chat_note(&r, false).is_some());
+        r.mode = Mode::Fresh;
+        assert!(replaced_chat_note(&r, false).is_none());
+    }
+
+    #[test]
     fn db_round_trip_runs_and_stale_cleanup() {
         let db = Db::memory();
-        db.insert_repo(&db::Repo { id: "r".into(), name: "repo".into(), path: "/x".into(), base_branch: "main".into() }).unwrap();
+        db.insert_repo(&db::Repo { id: "r".into(), name: "repo".into(), path: "/x".into(), base_branch: "main".into(), trusted: true }).unwrap();
         let mut r = routine("rt1", true, Some(1_000));
         r.repo_id = "r".into();
         r.schedule = cron("*/5 * * * *");

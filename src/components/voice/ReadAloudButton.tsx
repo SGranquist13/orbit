@@ -13,7 +13,7 @@ export function ReadAloudButton({ id, text, className }: { id: string; text: str
       title={speaking ? "Stop reading" : "Read aloud"}
       aria-label={speaking ? "Stop reading" : "Read aloud"}
       className={cn(
-        "grid size-6 place-items-center rounded-[3px] text-mute transition-opacity hover:bg-hover hover:text-fg",
+        "grid size-6 place-items-center rounded-md text-mute transition-opacity hover:bg-hover hover:text-fg",
         speaking ? "text-run opacity-100" : "opacity-0 focus-visible:opacity-100 group-hover/reply:opacity-100",
         className,
       )}

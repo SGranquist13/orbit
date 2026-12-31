@@ -1,69 +1,51 @@
+import { usePrReview } from "../stores/prReview";
+import { usePreview } from "../stores/preview";
+import { asksQuestion, hasApproval } from "../lib/attention";
+import { Popover, Button, WorkingMark, cn } from "./ui";
+import { historyWindow, PAGE, type TranscriptRange } from "../lib/transcriptWindow";
+import { useTranscriptNavigation } from "../stores/transcriptNavigation";
+import { OrchestrationCard } from "./OrchestrationCard";
+import { ChatResult, useWorkspaceRun } from "./toolbox/ChatCard";
+import { ChatNotices, latestFailure } from "./ChatNotices";
+import { ChatMenu } from "./ChatMenu";
+import { LiveCard } from "./LiveCard";
 import { useKeybindingLabels } from "../lib/useKeybinding";
-import { open } from "@tauri-apps/plugin-dialog";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import {
-  ArrowUp,
-  Code2,
-  CalendarClock,
-  Check,
-  ChevronRight,
-  CircleAlert,
-  CircleDot,
-  FilePen,
-  FileText,
-  ImagePlus,
-  Image as ImageIcon,
-  Folder,
-  GitBranch,
-  History,
-  Globe,
-  LoaderCircle,
-  Lock,
-  PenLine,
-  Plus,
-  Rocket,
-  Search,
-  Shrink,
-  Sparkles,
-  Square,
-  SquareArrowOutUpRight,
-  ChevronDown,
-  SquareTerminal,
-  Wrench,
-  X,
-  Zap,
-} from "lucide-react";
-import { Fragment, Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronRight, CircleAlert, FilePen, FileText, Image as ImageIcon, GitBranch, GitPullRequest, History, Globe, MoreHorizontal, Search, Square, SquareTerminal, Wrench, X, Zap } from "lucide-react";
+import { Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 const MarkdownText = lazy(() => import("./MarkdownText"));
-import { defaultSchedule, describeShort, textToAction } from "../lib/routines";
-import { MAX_FILE_BYTES, formatSize, isImageFile, prepareImage, toDataUrl } from "../lib/images";
-import { FileChip, FileRow, ImageRow } from "./ChatImage";
-import { activeProfile, api, workspacePackItems, type Attachment, type EditorInfo, type FileRef, type ImageRef, type Schedule, type PrStatus, type Related, type Skill, type Workspace } from "../lib/ipc";
-import { fold, formatCost, formatDuration, formatTokens, toolSummary, type Block, type ToolCallView } from "../lib/transcript";
-import { editorLabel } from "../lib/openEditor";
+import { ChatImage, FileRow, ImageRow } from "./ChatImage";
+import { type PrStatus, type Related, type Workspace } from "../lib/ipc";
+import { carriedOn as wentOn, describeTools, failureTail, fold, formatCost, formatDuration, formatTokens, toolSummary, type Block, type ToolCallView } from "../lib/transcript";
+import { firstLine } from "../lib/chatText";
 import { useCode } from "../stores/code";
-import { useApp } from "../stores/app";
-import { ContextMeter } from "./ContextMeter";
-import { LimitsBadge } from "./LimitsBadge";
-import { discardReview, sendReview, useReviewComments } from "../stores/review";
-import { SchedulePreview, WhenControl } from "./ScheduleControls";
-import { TeammateLabel } from "./TeammateAvatar";
-import { RunButton, SetupRow } from "./WorktreeScripts";
-import { HandsFreeBar } from "./voice/HandsFreeBar";
-import { HandsFreeButton, MicButton, VoiceNotice } from "./voice/MicButton";
+import { diffTotals, useApp } from "../stores/app";
+import { detailLevels, useDetail, type Detail } from "../stores/detail";
+import { Composer } from "./prompt/Composer";
+import { SetupRow } from "./WorktreeScripts";
 import { ReadAloudButton } from "./voice/ReadAloudButton";
-import { insertAtCursor } from "../lib/voice";
-import { useVoice, type VoiceTextDetail } from "../stores/voice";
-import { AgentIcon, Button, Kbd, StatusDot, agentLabel, cn } from "./ui";
+import { commentsSummary } from "../lib/comments";
 
-export function Chat({ ws }: { ws: Workspace }) {
+/** `mail` is the Inbox's reading pane: its own buttons in the header, and quick replies over the box. */
+export function Chat({ ws, mail }: { ws: Workspace; mail?: { back: React.ReactNode; actions: React.ReactNode; replies: React.ReactNode } }) {
   const keyLabel = useKeybindingLabels();
   const events = useApp((s) => s.transcripts[ws.id]);
   const live = useApp((s) => s.live[ws.id] ?? "");
-  const blocks = useMemo(() => fold(events ?? []), [events]);
+  const level = useDetail((s) => s.level);
+  const blocks = useMemo(() => fold(events ?? [], level === "all"), [events, level]);
   const running = ws.status === "running";
+  const [overflow, setOverflow] = useState(false);
+  const summary = useApp(s => s.summaries[ws.id]);
+  const pendingApproval = useApp(s => hasApproval(s.approvals,ws.id));
+  const blocked = useApp(s => s.goals[ws.id]?.status === "blocked");
+  const totals = diffTotals(useApp(s => s.changes[ws.id]));
+  const shipOpen = useApp(s => s.shipOpen);
   const focusMode = useApp((s) => s.focusMode);
+  const needs = pendingApproval || blocked || (!running && !!summary && summary.lastSeq > ws.seenSeq && asksQuestion(summary.lastAssistantText));
+  const review = () => {
+    useApp.getState().setView("review");
+    void usePrReview.getState().open({kind:"local",workspaceId:ws.id});
+  };
 
   return (
     <div
@@ -78,118 +60,71 @@ export function Chat({ ws }: { ws: Workspace }) {
         window.dispatchEvent(new CustomEvent("orbit-attach-files", { detail: { workspaceId: ws.id, files } }));
       }}
     >
-      <header className="relative flex h-12 shrink-0 items-center gap-3 overflow-hidden px-6" data-tauri-drag-region>
-        <StatusDot status={ws.status} />
-        <h1 className="truncate text-[15px] font-semibold tracking-[-0.02em]">{ws.name}</h1>
-        <span className="flex items-center gap-1 truncate rounded-[3px] border border-line px-1.5 py-px text-[10.5px] font-medium text-mute">
-          <GitBranch className="size-3" strokeWidth={2.5} />
-          {ws.branch}
-        </span>
-        {ws.teammate && <TeammateLabel slug={ws.teammate} className="rounded-[3px] border border-line px-1.5 py-px" />}
-        {ws.issueNumber != null && (
-          <button
-            onClick={() =>
-              api
-                .issueUrl(ws.id)
-                .then((url) => openUrl(url))
-                .catch((e) => useApp.getState().setError(String(e)))
-            }
-            title="Open the linked issue on GitHub"
-            className="relative flex shrink-0 items-center gap-1 rounded-[3px] border border-line px-1.5 py-px text-[10.5px] font-medium tabular-nums text-mute hover:text-fg"
-          >
-            <CircleDot className="size-3" strokeWidth={2.5} />#{ws.issueNumber}
-          </button>
-        )}
-        {running && <span className="dither-sweep bg-run opacity-[0.14]" />}
-        <AttachmentBar ws={ws} />
-        <span className="flex-1" />
-        <RunButton ws={ws} />
-        <Button title={"Open in Code" + (keyLabel("views.code") ? ` (${keyLabel("views.code")})` : "")} className="relative shrink-0 px-1.5" onClick={() => void useCode.getState().openRoot(ws.path, { workspaceId: ws.id }).then(() => useApp.getState().setView("code"))}><Code2 className="size-3.5" /></Button>
-        <EditorButton ws={ws} />
-        {focusMode ? (
-          <Button onClick={() => useApp.getState().setFocusMode(false)} className="relative shrink-0">
-            Exit focus {keyLabel("workbench.focusMode") && <Kbd>{keyLabel("workbench.focusMode")}</Kbd>}
-          </Button>
-        ) : (
-          <>
-            <SimplifyButton ws={ws} />
+      <header data-running={running || undefined} className="@container relative flex h-14 shrink-0 items-center gap-2 px-5" data-tauri-drag-region>
+        {mail?.back}
+        <h1 title={ws.name} className="min-w-12 truncate text-[15px] font-semibold">{ws.name}</h1>
+        {needs ? <span data-state-pill="needs" className="flex h-7 shrink-0 items-center rounded-full bg-fg px-3 text-[13px] font-medium text-bg">Needs you</span>
+          : running && <span data-state-pill="working" className="flex h-7 shrink-0 items-center gap-2 rounded-full bg-raised pl-2 pr-3 text-[13px] text-run"><WorkingMark size={15} />Working</span>}
+        <span className="flex-1" data-tauri-drag-region />
+        {mail ? <div className="flex shrink-0 items-center gap-1">{mail.actions}</div> : focusMode ? <Button onClick={() => useApp.getState().setFocusMode(false)}>Exit focus</Button> :
+          <div className="flex shrink-0 items-center gap-1">
+            {shipOpen && <Button className="@max-[560px]:hidden" onClick={() => useApp.getState().setShipOpen(false)}>Chat</Button>}
+            <Button onClick={review} title={"Review changes" + (keyLabel("views.review") ? ` (${keyLabel("views.review")})` : "")}>
+              Changes
+              {(totals.additions > 0 || totals.deletions > 0) && <span className="tabular-nums text-mute @max-[520px]:hidden">+{totals.additions} −{totals.deletions}</span>}
+            </Button>
             <ShipButton ws={ws} />
-          </>
-        )}
+          </div>}
+        {!mail && <div className="relative shrink-0">
+          <Button aria-label="Workspace actions" title="Chat menu" aria-haspopup="menu" aria-expanded={overflow} onClick={() => setOverflow(!overflow)} className={cn("w-8 justify-center px-0", overflow && "bg-hover")}><MoreHorizontal className="size-4" /></Button>
+          {overflow && <>
+            <div className="fixed inset-0 z-20" onMouseDown={() => setOverflow(false)} />
+            <ChatMenu ws={ws} running={running} onClose={() => setOverflow(false)} />
+          </>}
+        </div>}
       </header>
-      <div className="border-t-[1.5px] border-line" />
       <RelatedPopover ws={ws} />
+      <DetailNote />
 
-      <PlanCard wsId={ws.id} running={running} />
       <Transcript blocks={blocks} live={live} running={running} loading={!events} wsId={ws.id} />
+      <div className="shrink-0 px-4"><ChatNotices ws={ws} blocks={blocks} running={running} /></div>
+      {mail?.replies}
       <Composer ws={ws} running={running} />
     </div>
   );
 }
 
-/** Native folder picker, then attaches the folder to the workspace. */
-export async function pickAttachFolder(workspaceId: string) {
-  const path = await open({ directory: true, title: "Attach a project folder" });
-  if (typeof path !== "string") return;
-  await useApp.getState().attachFolder(workspaceId, path);
-}
-
-const chipBase = "flex h-5 shrink-0 items-center gap-1 rounded-[3px] border border-line px-1.5 text-[10.5px] font-medium text-mute";
-
-/** Attached folders as quiet chips after the branch pill; overflow scrolls sideways instead of wrapping the header. */
-function AttachmentBar({ ws }: { ws: Workspace }) {
-  const attachments = useApp((s) => s.attachments[ws.id]) ?? [];
-  const suggestions = useApp((s) => s.related[ws.id]) ?? [];
+/** Says which level is now on, for a moment after it changes. */
+function DetailNote() {
+  const level = useDetail((s) => s.level);
+  const changed = useDetail((s) => s.changed);
+  const [seen, setSeen] = useState(changed);
+  const keyLabel = useKeybindingLabels();
+  useEffect(() => {
+    if (changed === seen) return;
+    const id = window.setTimeout(() => setSeen(changed), 1800);
+    return () => clearTimeout(id);
+  }, [changed, seen]);
   return (
-    <div className="relative flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
-      {attachments.map((a) => (
-        <AttachmentChip key={a.id} ws={ws} a={a} />
-      ))}
-      <button
-        onClick={() => void pickAttachFolder(ws.id)}
-        title="Attach another project folder so the agent can read it"
-        className="flex h-5 shrink-0 items-center gap-1 rounded-[3px] px-1.5 text-[10.5px] font-medium text-mute hover:bg-hover hover:text-fg"
-      >
-        <Plus className="size-3" strokeWidth={2.5} /> Attach
-      </button>
-      {suggestions.length > 0 && (
-        <button
-          onClick={() => useApp.getState().setRelatedOpen(!useApp.getState().relatedOpen)}
-          title="Projects that use, or are used by, this repository"
-          className="flex h-5 shrink-0 items-center gap-1 rounded-[3px] px-1.5 text-[10.5px] font-medium text-mute hover:bg-hover hover:text-fg"
-        >
-          <Sparkles className="size-3" /> {suggestions.length} related
-        </button>
+    <div role="status" className="pointer-events-none absolute inset-x-0 top-16 z-30 flex justify-center">
+      {changed !== seen && (
+        <div data-detail-note={level} className="w-[300px] rounded-[14px] bg-raised p-2 text-[13px] shadow-pop">
+          <div className="flex justify-between px-3 pb-1.5 pt-1 text-[12px] text-mute"><span>How much to show</span><span>{keyLabel("chat.detail") && `${keyLabel("chat.detail")} to switch`}</span></div>
+          {detailLevels.map((l) => (
+            <div key={l.id} className={cn("flex items-center rounded-[10px] px-3 py-1.5", l.id === level && "bg-hover")}>
+              <div className="flex-1"><div className="font-medium">{l.label}</div><div className="text-[12px] text-mute">{l.hint}</div></div>
+              {l.id === level && <Check className="size-4" />}
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );
 }
 
-function AttachmentChip({ ws, a }: { ws: Workspace; a: Attachment }) {
-  const tip = a.editable && a.worktreePath ? `${a.path}\nEditable worktree: ${a.worktreePath}\nBranch: ${a.branch}` : `${a.path}\nRead-only`;
-  const Icon = a.editable ? PenLine : Lock;
-  return (
-    <span className={chipBase} title={tip}>
-      <button onClick={() => useApp.getState().setRelatedOpen(true)} className="flex items-center gap-1 hover:text-fg">
-        <Folder className="size-3" strokeWidth={2.5} />
-        {a.name}
-      </button>
-      <button
-        onClick={() => void useApp.getState().setAttachmentEditable(ws.id, a.id, !a.editable)}
-        title={a.editable ? "Editable: click to make read-only (keeps its worktree)" : "Read-only: click to let the agent edit it in a separate worktree"}
-        className={cn("grid size-4 place-items-center rounded-[3px] hover:bg-hover", a.editable ? "text-fg" : "text-mute")}
-      >
-        <Icon className="size-3" />
-      </button>
-      <button
-        onClick={() => void useApp.getState().detachFolder(ws.id, a.id)}
-        title="Detach folder"
-        className="grid size-4 place-items-center rounded-[3px] hover:bg-hover hover:text-fg"
-      >
-        <X className="size-3" />
-      </button>
-    </span>
-  );
+/** Native folder picker, then attaches the folder to the workspace. */
+export function pickAttachFolder(workspaceId: string) {
+  return useApp.getState().pickAttachFolder(workspaceId);
 }
 
 const relationLabel: Record<Related["relation"], string> = { dependent: "uses this", dependency: "used by this" };
@@ -216,9 +151,9 @@ function RelatedPopover({ ws }: { ws: Workspace }) {
   return (
     <>
       <div className="fixed inset-0 z-20" onMouseDown={close} />
-      <div className="absolute left-6 top-[52px] z-30 w-[420px] max-w-[calc(100%-3rem)] rounded-[6px] border-[1.5px] border-line-strong bg-raised p-1.5 shadow-hard">
+      <Popover onDismiss={() => close()} className="absolute right-5 top-[52px] z-30 w-[420px] max-w-[calc(100%-2.5rem)] rounded-[14px] bg-raised p-2 shadow-pop">
         <div className="flex items-center gap-2 px-2 py-1.5">
-          <span className="label flex-1 text-mute">Related projects</span>
+          <span className="flex-1 text-[13px] text-mute">Related projects</span>
           {suggestions.length > 1 && (
             <Button
               onClick={() => {
@@ -233,7 +168,7 @@ function RelatedPopover({ ws }: { ws: Workspace }) {
         {suggestions.length === 0 && <p className="px-2 pb-2 text-[12px] text-mute">No unattached related projects found.</p>}
         <ul>
           {suggestions.map((r) => (
-            <li key={r.path} className="flex items-center gap-3 rounded-[3px] px-2 py-1.5 hover:bg-hover">
+            <li key={r.path} className="flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-hover">
               <div className="min-w-0 flex-1" title={r.path}>
                 <div className="flex items-baseline gap-2">
                   <span className="truncate text-[12.5px] font-medium text-fg">{r.name}</span>
@@ -249,8 +184,8 @@ function RelatedPopover({ ws }: { ws: Workspace }) {
         </ul>
         {attachments.length > 0 && (
           <>
-            <div className="dither-rule my-1.5 bg-line-strong" />
-            <div className="label px-2 py-1 text-mute">Always attach for {repoName}</div>
+            <div className="my-1.5 border-t border-line" />
+            <div className="px-2 py-1 text-[13px] text-mute">Always attach for {repoName}</div>
             <ul>
               {attachments.map((a) => {
                 const on = defaults.includes(a.path);
@@ -259,9 +194,9 @@ function RelatedPopover({ ws }: { ws: Workspace }) {
                     <button
                       onClick={() => void store.setRelatedDefault(ws.repoId, a.path, !on)}
                       title={a.path}
-                      className="flex w-full items-center gap-2 rounded-[3px] px-2 py-1.5 text-left hover:bg-hover"
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-hover"
                     >
-                      <span className={cn("grid size-3.5 shrink-0 place-items-center rounded-[3px] border-[1.5px] border-line-strong", on && "bg-accent text-accent-fg")}>
+                      <span className={cn("grid size-3.5 shrink-0 place-items-center rounded-md border-[1.5px] border-line-strong", on && "bg-accent text-accent-fg")}>
                         {on && <Check className="size-2.5" strokeWidth={3.5} />}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-dim">{a.name}</span>
@@ -272,50 +207,25 @@ function RelatedPopover({ ws }: { ws: Workspace }) {
             </ul>
           </>
         )}
-      </div>
+      </Popover>
     </>
   );
 }
 
-/** Header toggle for the Simplify panel; a quiet dither sweep while the pass is working. */
-function SimplifyButton({ ws }: { ws: Workspace }) {
-  const open = useApp((s) => s.simplifyOpen);
-  const phase = useApp((s) => s.simplify[ws.id]?.phase);
-  const working = phase === "finding" || phase === "applying";
-  return (
-    <Button
-      onClick={() => useApp.getState().setSimplifyOpen(!open)}
-      title="Find and apply simplifications in this workspace's changes"
-      className={cn("relative shrink-0 overflow-hidden", open && "bg-raised text-fg")}
-    >
-      {working && <span className="dither-sweep bg-run opacity-[0.14]" />}
-      <Shrink className="size-3.5" /> Simplify
-    </Button>
-  );
-}
-
-/** Header toggle for the Ship panel, with a quiet hint of what is in it (PR + checks, or changed files). */
+/** Header toggle for the Ship panel, with the PR and its checks once there is one. */
 function ShipButton({ ws }: { ws: Workspace }) {
   const keyLabel = useKeybindingLabels();
   const open = useApp((s) => s.shipOpen);
   const pr = useApp((s) => s.prs[ws.id]);
-  const fileCount = useApp((s) => s.changes[ws.id]?.length ?? 0);
   return (
     <Button
-      onClick={() => useApp.getState().setShipOpen(!open)}
+      aria-pressed={open}
+      onClick={() => {usePreview.getState().setTab(ws.id,false);useApp.getState().setShipOpen(!open);}}
       title={"Toggle Ship panel" + (keyLabel("workbench.toggleShip") ? ` (${keyLabel("workbench.toggleShip")})` : "")}
-      className={cn("relative shrink-0", open && "bg-raised text-fg")}
+      className={cn("shrink-0 bg-hover text-fg hover:bg-line", open && "bg-line")}
     >
-      <Rocket className="size-3.5" /> Ship
-      {pr ? (
-        <PrHint pr={pr} />
-      ) : (
-        fileCount > 0 && (
-          <span className="tabular-nums text-mute">
-            {fileCount} {fileCount === 1 ? "file" : "files"}
-          </span>
-        )
-      )}
+      <GitPullRequest className="size-4" /> Ship
+      {pr && <PrHint pr={pr} />}
     </Button>
   );
 }
@@ -325,11 +235,22 @@ function PrHint({ pr }: { pr: PrStatus }) {
   const merged = pr.state === "MERGED";
   const dot = failed > 0 ? "bg-bad" : pending > 0 ? "bg-run" : passed > 0 ? "bg-ok" : null;
   return (
-    <span className="flex items-center gap-1.5">
-      <span className={cn("tabular-nums", merged ? "text-merged" : "text-mute")}>#{pr.number}</span>
-      {dot && !merged && <span className={cn("size-1.5", dot)} />}
+    <span className="flex items-center gap-1.5 @max-[560px]:hidden">
+      <span className="tabular-nums text-mute">#{pr.number}</span>
+      {dot && !merged && <span className={cn("size-1.5 rounded-full", dot)} />}
     </span>
   );
+}
+
+/** Folded tool groups anchor to their first event; use the nearest preceding block. */
+export function scrollToSeq(container: HTMLElement, seq: number): boolean {
+  const rows = [...container.querySelectorAll<HTMLElement>("[data-event-seq]")];
+  const row = rows.find(el => Number(el.dataset.eventSeq) === seq) ?? rows.filter(el => Number(el.dataset.eventSeq) < seq).sort((a, b) => Number(b.dataset.eventSeq) - Number(a.dataset.eventSeq))[0] ?? rows[0];
+  if (!row) return false;
+  row.querySelector<HTMLButtonElement>('[data-tool-group-toggle][aria-expanded="false"]')?.click();
+  row.scrollIntoView({ block: "center" });
+  row.animate([{ backgroundColor: "var(--color-hover)" }, { backgroundColor: "transparent" }], { duration: 1600 });
+  return true;
 }
 
 /** Asks the open chat's composer to show its image picker (palette entry). */
@@ -339,76 +260,152 @@ export function requestAttachImage() {
 
 function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[]; live: string; running: boolean; loading: boolean; wsId: string }) {
   const loadError = useApp((s) => s.transcriptErrors[wsId]);
+  // A held "start after" task says what it is waiting for above; "nothing runs until you send" would contradict it.
+  const waiting = useApp((s) => !!s.workspaces.find((w) => w.id === wsId)?.queuedPrompt);
   const rewound = useApp((s) => s.rewound[wsId]);
+  const toolboxRun = useWorkspaceRun(wsId);
+  const level = useDetail((s) => s.level);
+  const split = useApp((s) => Object.values(s.orchestrations).some((o) => o.leadWorkspaceId === wsId));
+  // In "Just the answers" a search hit still has to be visible.
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const failure = running ? null : latestFailure(blocks);
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const target = useTranscriptNavigation(s => s.target);
+  const [reading, setReading] = useState<TranscriptRange | null>(null);
+  const comeBack = useTranscriptNavigation(s => s.reading);
+  const wanted = target?.workspaceId === wsId ? target : comeBack?.workspaceId === wsId ? comeBack : null;
+  const jump = useMemo(() => wanted && !loading ? historyWindow(blocks, wanted.seq) : null, [blocks, loading, wanted]);
+  const range = jump ?? (reading && reading.start < blocks.length ? reading : historyWindow(blocks));
+  const start = range.start;
+  const end = Math.min(range.end ?? blocks.length, blocks.length);
+  const atLatest = end === blocks.length;
+  const anchor = useRef<{ row: HTMLElement; top: number } | null>(null);
+  useLayoutEffect(() => {
+    if (anchor.current && ref.current) {
+      const { row, top } = anchor.current;
+      if (row.isConnected) ref.current.scrollTop += row.getBoundingClientRect().top - top;
+      anchor.current = null;
+    }
+    if (jump && target && ref.current && scrollToSeq(ref.current, target.seq)) {
+      setRevealed(jump ? blocks.slice(0, jump.end ?? blocks.length).findLast((b) => Number(b.key) <= target.seq)?.key ?? null : null);
+      stick.current = false;
+      setReading(jump);
+      useTranscriptNavigation.setState({ target: null });
+    }
+    if (jump && comeBack && comeBack === wanted && ref.current) {
+      const row = ref.current.querySelector(`[data-event-seq="${comeBack.seq}"]`);
+      if (row) {
+        stick.current = false;
+        ref.current.scrollTop += row.getBoundingClientRect().top - ref.current.getBoundingClientRect().top - comeBack.top;
+        setReading(jump);
+      }
+      useTranscriptNavigation.setState({ reading: null });
+    }
+  }, [jump, target, start, comeBack, wanted]);
+
+  const earlier = () => {
+    const row = ref.current?.querySelector<HTMLElement>("[data-event-seq]");
+    if (row) anchor.current = { row, top: row.getBoundingClientRect().top };
+    stick.current = false;
+    setReading({ start: Math.max(0, start - PAGE), end: range.end });
+  };
 
   // Follow the stream only while the user is already at the bottom.
   useLayoutEffect(() => {
     const el = ref.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [blocks, live, running]);
+    if (el && atLatest && stick.current && !wanted) el.scrollTop = el.scrollHeight;
+  }, [blocks, live, running, atLatest, reading, toolboxRun?.state, level, split]);
 
   const onScroll = () => {
     const el = ref.current;
-    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (!el) return;
+    stick.current = atLatest && el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    // Freeze the start when scrolling back, so incoming messages cannot push
+    // the row being read out of the mounted window.
+    if (!stick.current && !reading && !jump) setReading(range);
   };
 
-  const lastTools = blocks.findLastIndex((b) => b.kind === "tools");
-  const awaitingAgent = running && !live && blocks[blocks.length - 1]?.kind === "user";
-
   return (
-    <div ref={ref} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-[880px] space-y-5 px-6 py-8">
+    <div ref={ref} data-transcript onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-[max(0px,calc(1rem-var(--scrollbar,0px)))] [scrollbar-gutter:stable_both-edges]">
+      {/* The same edges as the message box: the scrollbar's room is kept on both sides and taken off the padding. */}
+      <div className="mx-auto max-w-[760px] space-y-5 py-6">
         <SetupRow wsId={wsId} />
         {loading && loadError && (
-          <div className="flex items-start gap-3 rounded-[4px] border-[1.5px] border-bad px-3.5 py-2.5">
-            <p className="selectable flex-1 whitespace-pre-wrap text-[12px] font-medium text-bad">Couldn't load this conversation: {loadError}</p>
+          <div className="flex items-start gap-3 rounded-2xl bg-panel p-4">
+            <p className="selectable flex-1 whitespace-pre-wrap text-[13px] text-bad">Couldn't load this conversation: {loadError}</p>
             <Button onClick={() => void useApp.getState().loadTranscript(wsId)}>Retry</Button>
           </div>
         )}
-        {!loading && blocks.length === 0 && (
+        {!loading && !waiting && !toolboxRun && blocks.length === 0 && (
           <div className="space-y-1 pt-24 text-center">
-            <p className="label text-mute">Give the agent a task to get started</p>
-            <p className="text-[12px] text-mute">Attach folders or switch profile first if you need to; nothing runs until you send.</p>
+            <p className="text-[24px] font-semibold tracking-tight">What should we do?</p>
+            <p className="text-[14px] text-mute">Nothing runs until you send.</p>
           </div>
         )}
-        {blocks.map((b, i) => (
-          <Fragment key={b.key}>
-            <BlockView block={b} wsId={wsId} active={running && i === lastTools && i === blocks.length - 1} />
+        {start > 0 && <Button onClick={earlier}>Show earlier messages</Button>}
+        {blocks.slice(start, end).map((b, i) => (
+          <div key={b.key} data-event-seq={b.key} className="empty:hidden">
+            <BlockView block={b} wsId={wsId} carriedOn={b.kind === "tools" && wentOn(blocks, start + i)} level={revealed === b.key && level === "answers" ? "steps" : level} latestFailure={failure?.key === b.key} running={running && b.kind === "tools"} />
             {rewound && b.key === String(rewound.seq) && (
               <div data-rewind-divider className="flex items-center gap-3 text-[11px] font-medium text-mute">
-                <span className="dither-rule flex-1 bg-line-strong" />
+                <span className="h-px flex-1 bg-line" />
                 <span>Rewound to turn {rewound.turn}</span>
-                <span className="dither-rule flex-1 bg-line-strong" />
+                <span className="h-px flex-1 bg-line" />
               </div>
             )}
-          </Fragment>
+          </div>
         ))}
-        {live && (
+        {!atLatest && <div className="flex gap-2">
+          <Button onClick={() => setReading({ start, end: end + PAGE >= blocks.length ? null : end + PAGE })}>Show newer messages</Button>
+          <Button variant="outline" onClick={() => { stick.current = true; setReading(null); }}>Jump to latest</Button>
+        </div>}
+        {atLatest && live && (
           <div className="prose-chat streaming-caret selectable whitespace-pre-wrap text-fg">{live}</div>
         )}
-        {awaitingAgent && (
-          <div className="flex items-center gap-3">
-            <span className="dither-march h-2.5 w-14 bg-run" />
-            <span className="label text-mute">Thinking</span>
-          </div>
-        )}
+        {atLatest && <OrchestrationCard wsId={wsId} />}
+        {atLatest && <PlanCard wsId={wsId} running={running} />}
+        {atLatest && running && <LiveCard wsId={wsId} />}
+        {atLatest && !running && <ChatResult wsId={wsId} />}
       </div>
     </div>
   );
 }
 
-const BlockView = memo(function BlockView({ block, active, wsId }: { block: Block; active: boolean; wsId: string }) {
+async function openPairNote(wsId: string, path: string, line: number) {
+  const ws = useApp.getState().workspaces.find(w => w.id === wsId);
+  if (!ws) return;
+  await useCode.getState().openRoot(ws.path, { workspaceId: ws.id });
+  await useCode.getState().openFileAt(path, { line, start: 0, end: 0 }, ws.path);
+  useApp.getState().setView("code");
+}
+
+const BlockView = memo(function BlockView({ block, wsId, carriedOn, level, latestFailure, running }: { block: Block; wsId: string; carriedOn: boolean; level: Detail; latestFailure: boolean; running: boolean }) {
+  const quietLine = "text-[13px] text-mute";
+  // Its notice sits above the prompt box.
+  if (latestFailure) return null;
   switch (block.kind) {
+    case "thinking":
+      return <p data-thinking className="selectable whitespace-pre-wrap border-l border-line pl-4 text-[13px] leading-relaxed text-mute">Thinking: {block.text}</p>;
+    case "pairNotes":
+      return <details data-pair-notes className="group text-[13px] text-mute"><summary className="flex cursor-pointer list-none items-center gap-2 hover:text-fg"><ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />Pair: {block.notes.length} {block.notes.length === 1 ? "note" : "notes"}</summary><ul className="mt-2 space-y-1 pl-5">{block.notes.map((n, i) => <li key={i}><button className="text-left hover:text-fg" onClick={() => void openPairNote(wsId, n.path, n.line)}><span className="font-mono text-[12px]">{n.path}:{n.line}</span> {n.text}</button></li>)}</ul></details>;
+    case "preview":
+      return <figure data-preview-image className="my-2 space-y-1"><ChatImage workspaceId={wsId} image={block.image} /><figcaption className="text-[11px] text-mute">{block.url} ({block.width}px)</figcaption></figure>;
+    case "info":
+      return <p className="whitespace-pre-wrap text-[12px] text-mute">{block.message}</p>;
+    case "commentsAddressed":
+      return <p data-comments-addressed className="text-[12px] text-mute">{commentsSummary(block.total, block.resolved, block.repliedOnly)} on #{block.prNumber}</p>;
     case "user":
       return (
         <div className="group/user flex items-start justify-end gap-1.5">
           {block.rewindSeq !== undefined && <RewindActions wsId={wsId} seq={block.rewindSeq} />}
-          <div data-user-message className="selectable max-w-[80%] whitespace-pre-wrap rounded-[16px] rounded-br-[5px] border border-line bg-hover px-4 py-2.5 text-[14px] leading-relaxed text-fg">
+          <div data-user-message className="selectable max-w-[80%] whitespace-pre-wrap rounded-[18px] bg-hover px-4 py-2.5 text-[14px] leading-relaxed text-fg [overflow-wrap:anywhere]">
+            {block.origin === "slack" && <span data-message-origin="slack" className="mr-1.5 text-[12px] font-medium text-dim">Sent by Slack</span>}
+            {block.origin === "mcp" && <span data-message-origin="mcp" className="mr-1.5 text-[11.5px] font-medium text-mute">Sent by MCP</span>}
+            {block.origin === "linear" && <span data-message-origin="linear" className="mr-1.5 text-[12px] font-medium text-dim">Sent from Linear</span>}
             {block.skill && (
-              <span className="mr-1.5 inline-flex items-center gap-1 rounded-[6px] border border-line-strong/60 bg-raised px-1.5 py-px align-[1px] text-[11.5px] font-medium text-dim">
-                <Zap className="size-3" />/{block.skill}
+              <span className="mr-1.5 inline-flex items-center gap-1 rounded-[10px] border border-line-strong/60 bg-raised px-1.5 py-px align-[1px] text-[11.5px] font-medium text-dim">
+                <Zap className="size-3" />{(block.skill === "orbit:checks" || block.skill === "orbit:goal" || block.skill === "orbit:orchestrator" || block.skill === "orbit:address-comments") ? "Sent by Orbit" : `/${block.skill}`}
               </span>
             )}
             {block.images && block.images.length > 0 && <ImageRow workspaceId={wsId} images={block.images} className={cn("justify-end", (block.text || block.files?.length) && "mb-2")} />}
@@ -429,47 +426,81 @@ const BlockView = memo(function BlockView({ block, active, wsId }: { block: Bloc
         </div>
       );
     case "tools":
-      return <ToolGroup calls={block.calls} active={active} wsId={wsId} />;
+      // "Just the answers" keeps only a failure it stopped on.
+      if (level === "answers" && (carriedOn || !block.calls.some((c) => c.isError))) return null;
+      // At Steps the live card already says what is happening now.
+      if (level !== "all" && running && block.calls.every((c) => c.output === undefined)) return null;
+      return <ToolGroup key={level} calls={block.calls} wsId={wsId} carriedOn={carriedOn} everything={level === "all"} />;
     case "turnEnd":
+      if (block.interrupted) return <div data-turn-end className={cn(quietLine, "flex items-center gap-1.5")}><Square className="size-2.5 fill-current" /> {block.note ?? "Interrupted"}</div>;
+      if (block.error) return (
+        <details data-turn-end className={quietLine}>
+          <summary className="cursor-pointer truncate">Stopped: {firstLine(block.error)}</summary>
+          <p className="selectable mt-1 whitespace-pre-wrap">{block.error}</p>
+        </details>
+      );
+      // Time, tokens and cost are there when asked for: on hover, on focus, or in Everything.
       return (
-        <div className="flex items-center gap-3 text-[11px] font-medium tabular-nums text-mute">
-          {block.interrupted ? (
-            <span className="flex items-center gap-1.5 text-mute">
-              <Square className="size-2.5 fill-current" /> Interrupted
-            </span>
-          ) : block.error ? (
-            <span className="selectable flex items-start gap-1.5 text-bad">
-              <CircleAlert className="mt-px size-3.5 shrink-0" />
-              {block.error}
-            </span>
-          ) : (
-            <>
-              {block.durationMs !== null && <span>{formatDuration(block.durationMs)}</span>}
-              {block.tokens !== null && <span>{formatTokens(block.tokens)} tok</span>}
-              {block.costUsd !== null && <span>{formatCost(block.costUsd)}</span>}
-            </>
-          )}
-          <span className="dither-rule flex-1 bg-line-strong" />
+        <div data-turn-end className={cn("-mb-2 !mt-1 text-[12px] tabular-nums text-mute", level !== "all" && "opacity-0 focus-within:opacity-100 hover:opacity-100 has-[[open]]:opacity-100")}>
+          <details><summary className="w-fit cursor-pointer">Turn details</summary><div className="mt-1 flex gap-3">
+            {block.durationMs !== null && <span>{formatDuration(block.durationMs)}</span>}
+            {block.tokens !== null && <span>{formatTokens(block.tokens)} tokens</span>}
+            {block.costUsd !== null && <span>{formatCost(block.costUsd)}</span>}
+          </div></details>
         </div>
       );
+    case "orchestration":
+      if (level === "answers") return null;
+      return <div data-orchestration={block.event.status} className={quietLine}>Orbit: {block.event.title ? `${block.event.title}, ` : ""}{block.event.status}{block.event.detail && `: ${block.event.detail}`}</div>;
+    case "goal":
+      return <div data-goal={block.event.status} className={quietLine}>Goal {block.event.status === "running" && block.event.turn === 0 ? "started" : block.event.status === "done" ? `met after ${block.event.turn} turn${block.event.turn === 1 ? "" : "s"}` : block.event.status}{block.event.reason && `: ${block.event.reason}`}</div>;
+    case "checks": {
+      const ev = block.event;
+      const label = {
+        running: "Checks running",
+        passed: "Checks passed",
+        failed: "Checks failed",
+        timedOut: "Checks timed out",
+        installFailed: "Check dependencies failed to install",
+      }[ev.status];
+      const line = (
+        <span className="inline-flex items-center gap-1.5">
+          <span className={cn("size-1.5 rounded-full", ev.status === "passed" ? "bg-ok" : ev.status === "running" ? "bg-run" : "bg-bad")} />
+          {label}{" \u00b7 "}<code className="font-mono">{ev.command}</code>
+          {ev.durationMs !== null && ` \u00b7 ${formatDuration(ev.durationMs)}`}
+        </span>
+      );
+      return (
+        <div data-checks={ev.status} className={quietLine}>
+          {ev.tail ? (
+            <details>
+              <summary className="cursor-pointer">{line}</summary>
+              <pre className="selectable mt-2 max-h-64 overflow-auto whitespace-pre-wrap font-mono text-dim">{ev.tail}</pre>
+            </details>
+          ) : line}
+          {block.sentFix && <div className="mt-1">Sent to the agent (attempt {ev.attempt} of {ev.max})</div>}
+        </div>
+      );
+    }
     case "plan":
       return (
-        <div className="text-[11px] font-medium tabular-nums text-mute">
+        level !== "all" ? null : <div className={cn(quietLine, "tabular-nums")}>
           Updated plan ({block.done}/{block.total})
         </div>
       );
-    case "sessionReset":
+    case "handoffBrief":
       return (
-        <div className="flex items-center gap-3 text-[11px] font-medium text-mute">
-          <span className="dither-rule flex-1 bg-line-strong" />
-          <span>New session, context cleared</span>
-          <span className="dither-rule flex-1 bg-line-strong" />
-        </div>
+        <details className="selectable text-[13px] text-dim">
+          <summary className="cursor-pointer text-mute">Hand-off brief{block.fallback ? " (generation failed; original task and files only)" : ""}</summary>
+          <Suspense fallback={<div>{block.text}</div>}><MarkdownText text={block.text} workspaceId={wsId} /></Suspense>
+        </details>
       );
+    case "sessionReset":
+      return <div className={quietLine}>New session, context cleared</div>;
     case "error":
       return (
-        <div className="selectable flex items-start gap-2 whitespace-pre-wrap rounded-[4px] border-[1.5px] border-bad bg-bad/10 px-3 py-2 text-[11.5px] font-medium text-bad">
-          <CircleAlert className="mt-px size-3.5 shrink-0" />
+        <div className="selectable flex items-start gap-2 whitespace-pre-wrap text-[13px] text-dim">
+          <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-bad" />
           {block.message}
         </div>
       );
@@ -481,43 +512,36 @@ function PlanCard({ wsId, running }: { wsId: string; running: boolean }) {
   const plan = useApp((s) => s.plans[wsId]);
   const key = `orbit.planCollapsed.${wsId}`;
   const [collapsed, setCollapsed] = useState(() => {
-    try { return localStorage.getItem(key) === "1"; } catch { return false; }
+    try { return localStorage.getItem(key) !== "0"; } catch { return true; }
   });
   useEffect(() => {
     useApp.getState().ensurePlan(wsId);
   }, [wsId, running]);
   useEffect(() => {
-    try { setCollapsed(localStorage.getItem(key) === "1"); } catch { setCollapsed(false); }
+    try { setCollapsed(localStorage.getItem(key) !== "0"); } catch { setCollapsed(true); }
   }, [wsId, key]);
   if (!plan || plan.items.length === 0) return null;
   const done = plan.items.filter((i) => i.status === "done").length;
   const toggle = () => {
     setCollapsed(!collapsed);
-    try { localStorage.setItem(key, collapsed ? "0" : "1"); } catch { /* storage unavailable */ }
+    try { localStorage.setItem(key, collapsed ? "0" : "1"); } catch { useApp.getState().setError("Couldn’t remember the plan layout. Check local storage before closing Orbit."); }
   };
   return (
-    <div data-testid="plan-card" className="shrink-0 border-b-[1.5px] border-line bg-panel px-6 py-2">
-      <button onClick={toggle} aria-expanded={!collapsed} className="flex w-full items-center gap-1.5 text-[11px] font-medium tabular-nums text-mute hover:text-fg">
-        <ChevronRight className={cn("size-3 transition-transform", !collapsed && "rotate-90")} strokeWidth={2.5} />
+    <div data-testid="plan-card">
+      <button onClick={toggle} aria-expanded={!collapsed} className="flex items-center gap-1.5 text-[13px] tabular-nums text-mute hover:text-fg">
+        <ChevronRight className={cn("size-3.5 transition-transform", !collapsed && "rotate-90")} />
         <span>Plan · {done}/{plan.items.length}</span>
       </button>
       {!collapsed && (
-        <ul className="mt-1.5 flex max-h-40 flex-col gap-1 overflow-y-auto">
+        <ul className="mt-2 flex max-h-48 flex-col gap-1 overflow-y-auto pl-5">
           {plan.items.map((item, i) => (
-            <li key={i} className="relative flex items-start gap-2 overflow-hidden text-[12px] leading-5">
-              {item.status === "inProgress" && running && <span className="dither-sweep bg-run opacity-20" />}
-              <span className="relative mt-[3px] flex size-3.5 shrink-0 items-center justify-center">
-                {item.status === "done" ? (
-                  <Check className="size-3.5 text-ok" strokeWidth={2.5} />
-                ) : item.status === "inProgress" ? (
-                  <span className="size-2 bg-run" />
-                ) : (
-                  <span className="size-2 rounded-full border-[1.5px] border-line-strong" />
-                )}
+            <li key={i} className="flex items-start gap-2 text-[13px] leading-5">
+              <span className="mt-[3px] flex size-3.5 shrink-0 items-center justify-center">
+                {item.status === "done" ? <Check className="size-3.5 text-ok" />
+                  : item.status === "inProgress" && running ? <WorkingMark />
+                  : <span className="size-2 rounded-full border-[1.5px] border-line-strong" />}
               </span>
-              <span className={cn("relative min-w-0", item.status === "done" ? "text-mute line-through" : item.status === "inProgress" ? "text-fg" : "text-dim")}>
-                {item.text}
-              </span>
+              <span className={cn("min-w-0", item.status === "done" ? "text-mute line-through" : item.status === "inProgress" ? "text-fg" : "text-dim")}>{item.text}</span>
             </li>
           ))}
         </ul>
@@ -529,7 +553,7 @@ function PlanCard({ wsId, running }: { wsId: string; running: boolean }) {
 /** Hover actions on one of your messages: restore code and conversation to just before it, or branch from there. */
 function RewindActions({ wsId, seq }: { wsId: string; seq: number }) {
   const busy = useApp((s) => s.workspaces.find((w) => w.id === wsId)?.status === "running");
-  const btn = "grid size-6 place-items-center rounded-[4px] text-mute hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-40";
+  const btn = "grid size-6 place-items-center rounded-lg text-mute hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-40";
   return (
     <div className="mt-2 flex gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/user:opacity-100">
       <button type="button" data-rewind-here title={busy ? "Stop the agent to rewind" : "Rewind to here"} aria-label="Rewind to here" disabled={busy} className={btn} onClick={() => void useApp.getState().rewindTo(wsId, seq)}>
@@ -542,32 +566,30 @@ function RewindActions({ wsId, seq }: { wsId: string; seq: number }) {
   );
 }
 
-function ToolGroup({ calls, active, wsId }: { calls: ToolCallView[]; active: boolean; wsId: string }) {
-  const [open, setOpen] = useState(false);
-  const last = calls[calls.length - 1];
+/** A failure the agent worked past stays one quiet word; one that stopped it shows its last lines. */
+function ToolGroup({ calls, wsId, carriedOn, everything }: { calls: ToolCallView[]; wsId: string; carriedOn: boolean; everything: boolean }) {
+  const [open, setOpen] = useState(everything);
   const failed = calls.filter((c) => c.isError).length;
   const images = calls.flatMap((c) => c.images ?? []);
   return (
-    <div className="text-[12.5px]">
-      <button onClick={() => setOpen((o) => !o)} className="group flex max-w-full items-center gap-2 text-mute hover:text-fg">
-        <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} strokeWidth={2.75} />
-        <span className="label shrink-0">
-          {calls.length} tool call{calls.length === 1 ? "" : "s"}
+    <div className="text-[13px]">
+      <button data-tool-group-toggle aria-expanded={open} onClick={() => setOpen((o) => !o)} className="group flex max-w-full items-center gap-2 text-mute hover:text-fg">
+        <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
+        <span className="min-w-0 truncate">
+          {calls.every((c) => c.output === undefined) ? "In progress" : describeTools(calls)}
         </span>
-        {failed > 0 && <span className="label shrink-0 text-bad">· {failed} failed</span>}
-        {active && !open && (
-          <span className="flex min-w-0 items-center gap-2 truncate font-mono text-[11px] text-dim">
-            <span className="dither-march h-2 w-6 shrink-0 bg-run" />
-            {last.name} {toolSummary(last.name, last.input)}
-          </span>
-        )}
+        {failed > 0 && <span className={cn("shrink-0", !carriedOn && "text-bad")}>· {failed} failed</span>}
       </button>
+      {!open && !carriedOn && calls.filter((c) => c.isError).map((c) => (
+        <div key={c.id} data-tool-failure className="selectable mt-1.5 line-clamp-4 whitespace-pre-wrap border-l border-line pl-4 font-mono text-[12px] text-dim [overflow-wrap:anywhere]">
+          {c.name} failed{"\n"}{failureTail(c.output || toolSummary(c.name, c.input))}
+        </div>
+      ))}
       {!open && images.length > 0 && <ImageRow workspaceId={wsId} images={images} className="mt-2 pl-5" />}
       {open && (
-        <ul className="relative mt-2 space-y-px pl-3.5">
-          <span className="dither-50 absolute inset-y-0 left-0 w-0.5 bg-line-strong" />
+        <ul className="mt-2 space-y-px border-l border-line pl-3">
           {calls.map((c) => (
-            <ToolRow key={c.id} call={c} wsId={wsId} />
+            <ToolRow key={c.id} call={c} wsId={wsId} everything={everything} />
           ))}
         </ul>
       )}
@@ -585,8 +607,8 @@ function toolIcon(name: string) {
   return Wrench;
 }
 
-function ToolRow({ call, wsId }: { call: ToolCallView; wsId: string }) {
-  const [open, setOpen] = useState(false);
+function ToolRow({ call, wsId, everything }: { call: ToolCallView; wsId: string; everything: boolean }) {
+  const [open, setOpen] = useState(everything);
   const Icon = toolIcon(call.name);
   const summary = toolSummary(call.name, call.input);
   const pending = call.output === undefined;
@@ -598,9 +620,9 @@ function ToolRow({ call, wsId }: { call: ToolCallView; wsId: string }) {
       >
         <Icon className="size-3.5 shrink-0 text-mute" />
         <span className="shrink-0 font-medium text-dim">{call.name}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-mute">{summary}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-mute">{summary}</span>
         {pending ? (
-          <LoaderCircle className="size-3 shrink-0 animate-spin text-mute" />
+          <WorkingMark />
         ) : call.isError ? (
           <X className="size-3 shrink-0 text-bad" />
         ) : (
@@ -609,685 +631,10 @@ function ToolRow({ call, wsId }: { call: ToolCallView; wsId: string }) {
       </button>
       {open && call.images && call.images.length > 0 && <ImageRow workspaceId={wsId} images={call.images} className="mb-1.5 ml-6 mt-1" />}
       {open && (call.output || !call.images?.length) && (
-        <pre className="selectable mb-1.5 ml-6 mt-1 max-h-72 overflow-auto rounded-md border border-line bg-panel p-2.5 font-mono text-[11px] leading-relaxed text-dim">
+        <pre className="selectable mb-1.5 ml-6 mt-1 max-h-72 overflow-auto rounded-lg bg-panel p-2.5 font-mono text-[12px] leading-relaxed text-dim">
           {call.output || JSON.stringify(call.input, null, 2)}
         </pre>
       )}
     </li>
-  );
-}
-
-/** Ranks skills for `/` autocomplete: id prefix, name prefix, id substring, description substring. */
-function rankSkills(skills: Skill[], q: string) {
-  const query = q.toLowerCase();
-  const score = (s: Skill) => {
-    const id = s.id.toLowerCase();
-    if (id.startsWith(query)) return 0;
-    if (s.name.toLowerCase().startsWith(query)) return 1;
-    if (id.includes(query)) return 2;
-    if (s.description.toLowerCase().includes(query)) return 3;
-    return -1;
-  };
-  return skills
-    .map((s) => [score(s), s] as const)
-    .filter(([n]) => n >= 0)
-    .sort((a, b) => a[0] - b[0] || a[1].id.localeCompare(b[1].id))
-    .map(([, s]) => s);
-}
-
-/** `/shipkit:ship` or, when unambiguous, `/ship`. */
-function resolveSkill(skills: Skill[], token: string) {
-  const exact = skills.find((s) => s.id === token);
-  if (exact) return exact;
-  const byName = skills.filter((s) => s.name === token);
-  return byName.length === 1 ? byName[0] : undefined;
-}
-
-function SkillChips({ ws, text, onRun }: { ws: Workspace; text: string; onRun: () => void }) {
-  const skills = useApp((s) => s.skills);
-  const pins = useApp((s) => s.pins);
-  const profiles = useApp((s) => s.profiles);
-  const [preview, setPreview] = useState<Skill | null>(null);
-  // A profile with its own skills replaces the global pins.
-  const own = activeProfile(profiles, ws)?.skills ?? [];
-  const pinned = workspacePackItems((own.length > 0 ? own : pins).map((id) => skills.find((s) => s.id === id)).filter((s): s is Skill => !!s), ws);
-  const args = text.trim();
-  const run = (s: Skill) => {
-    setPreview(null);
-    void useApp.getState().runSkill(ws.id, s.id, text);
-    onRun();
-  };
-  return (
-    <div className="relative mx-auto mb-2.5 max-w-[880px]" onKeyDown={(e) => e.key === "Escape" && setPreview(null)}>
-      {preview && (
-        <>
-          <div className="fixed inset-0 z-10" onMouseDown={() => setPreview(null)} />
-          <div className="absolute bottom-full left-0 z-20 mb-2 w-[420px] max-w-full space-y-2.5 rounded-[6px] border-[1.5px] border-line-strong bg-raised p-3.5 shadow-hard" data-skill-preview={preview.id}>
-            <div className="flex items-center gap-2">
-              <Zap className="size-3.5 text-accent" strokeWidth={2.75} />
-              <span className="text-[13px] font-semibold">{preview.name}</span>
-              <span className="text-[11px] uppercase text-mute/70">{preview.kind}</span>
-            </div>
-            <p className="text-[12.5px] leading-relaxed text-dim">{preview.description || "No description."}</p>
-            <div>
-              <div className="label mb-1 text-mute">Will send to {agentLabel[ws.agent]}</div>
-              <code className="selectable block whitespace-pre-wrap break-words rounded-[4px] border border-line bg-bg px-2.5 py-2 text-[12px] leading-relaxed">
-                /{preview.id}
-                {args ? ` ${args}` : ""}
-              </code>
-              {!args && preview.argumentHint && <p className="mt-1 text-[11.5px] text-mute">Optional input: {preview.argumentHint}. Type it in the box below first to include it.</p>}
-            </div>
-            <div className="flex items-center gap-2">
-              <Button variant="primary" onClick={() => run(preview)}>
-                <Zap className="size-3.5" /> Run in this workspace
-              </Button>
-              <Button variant="ghost" onClick={() => setPreview(null)}>
-                Cancel
-              </Button>
-            </div>
-          </div>
-        </>
-      )}
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="label mr-0.5 text-mute">Skills</span>
-        {pinned.map((s) => (
-          <button
-            key={s.id}
-            title={`${s.description}
-
-Click to preview what it will do before it runs.`}
-            onClick={() => setPreview(preview?.id === s.id ? null : s)}
-            aria-expanded={preview?.id === s.id}
-            className={cn(
-              "group flex h-6 items-center gap-1.5 rounded-[3px] border-[1.5px] px-2 text-[11px] font-semibold uppercase tracking-wide transition-colors hover:border-accent hover:bg-accent hover:text-accent-fg",
-              preview?.id === s.id ? "border-accent bg-accent text-accent-fg" : "border-line-strong text-dim",
-            )}
-          >
-            <Zap className={cn("size-3 group-hover:text-accent-fg", preview?.id === s.id ? "text-accent-fg" : "text-accent")} strokeWidth={2.75} />
-            {s.name}
-          </button>
-        ))}
-        <button
-          onClick={() => useApp.getState().setPacksOpen(true)}
-          title="Add or manage skill shortcuts"
-          aria-label="Add or manage skill shortcuts"
-          className="grid size-6 place-items-center rounded-[3px] text-mute hover:bg-hover hover:text-fg"
-        >
-          <Plus className="size-3.5" />
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** Footer label for the workspace's role; click to switch it. */
-function ProfileMenu({ ws, running }: { ws: Workspace; running: boolean }) {
-  const profiles = useApp((s) => s.profiles);
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLSpanElement>(null);
-  const current = activeProfile(profiles, ws);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  if (workspacePackItems(profiles, ws).length === 0) return null;
-  return (
-    <span ref={ref} className="relative flex items-center gap-1.5">
-      <span className="text-mute">·</span>
-      <button
-        data-profile-trigger
-        onClick={() => setOpen((o) => !o)}
-        title={`${current?.description ?? "No role set"}\n\nSwitch profile`}
-        className="flex items-center gap-1 rounded-[3px] px-1 text-dim hover:bg-hover hover:text-fg"
-      >
-        {current?.readonly && <Lock className="size-3" />}
-        {current?.name ?? "No role"}
-      </button>
-      {open && (
-        <ul className="absolute bottom-full left-0 z-20 mb-2 w-[320px] overflow-hidden rounded-[6px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard">
-          {current && (
-            <li>
-              <button
-                data-profile=""
-                disabled={running}
-                onClick={() => {
-                  setOpen(false);
-                  void useApp.getState().setProfile(ws.id, null);
-                }}
-                className="flex w-full flex-col rounded-[3px] px-2.5 py-1.5 text-left hover:bg-hover disabled:opacity-40"
-              >
-                <span className="text-[12px] font-medium text-fg">No role</span>
-                <span className="truncate text-[11px] font-normal text-mute">Remove the role instructions</span>
-              </button>
-            </li>
-          )}
-          {workspacePackItems(profiles, ws).map((p) => (
-            <li key={p.id}>
-              <button
-                data-profile={p.id}
-                disabled={running}
-                title={running ? "Wait for the current turn to finish" : undefined}
-                onClick={() => {
-                  setOpen(false);
-                  if (p.id !== current?.id) void useApp.getState().setProfile(ws.id, p.id);
-                }}
-                className={cn(
-                  "flex w-full flex-col rounded-[3px] px-2.5 py-1.5 text-left hover:bg-hover disabled:opacity-40",
-                  p.id === current?.id && "bg-hover",
-                )}
-              >
-                <span className="flex items-center gap-1.5 text-[12px] font-medium text-fg">
-                  {p.name}
-                  {p.readonly && <Lock className="size-3 text-mute" />}
-                </span>
-                <span className="truncate text-[11px] font-normal text-mute">{p.description}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </span>
-  );
-}
-
-/** Clock button + popover: turns the composer text into a routine bound to this workspace. */
-function ScheduleButton({ ws, text, onScheduled }: { ws: Workspace; text: string; onScheduled: (when: string) => void }) {
-  const open = useApp((s) => s.scheduleOpen);
-  const skills = useApp((s) => s.skills);
-  const [schedule, setSchedule] = useState<Schedule>(() => defaultSchedule("once"));
-  const [busy, setBusy] = useState(false);
-  const close = () => useApp.getState().setScheduleOpen(false);
-
-  const confirm = async () => {
-    if (!text.trim() || busy) return;
-    setBusy(true);
-    try {
-      await api.saveRoutine({
-        repoId: ws.repoId,
-        name: "",
-        schedule,
-        action: textToAction(text, skills),
-        agent: ws.agent,
-        model: ws.model,
-        profile: ws.profile,
-        mode: "standing",
-        standingWorkspaceId: ws.id,
-        enabled: true,
-      });
-      void useApp.getState().refreshRoutines();
-      close();
-      onScheduled(describeShort(schedule));
-    } catch (e) {
-      useApp.getState().setError(String(e).replace(/^Error:\s*/, ""));
-    }
-    setBusy(false);
-  };
-
-  return (
-    <div className="relative">
-      <button
-        onClick={() => useApp.getState().setScheduleOpen(!open)}
-        title="Schedule this message"
-        aria-label="Schedule this message"
-        aria-expanded={open}
-        className={cn(
-          "grid size-8 place-items-center rounded-[4px] border-[1.5px] text-dim transition-colors hover:bg-hover hover:text-fg",
-          open ? "border-fg text-fg" : "border-line-strong",
-        )}
-      >
-        <CalendarClock className="size-4" />
-      </button>
-      {open && (
-        <>
-          <div className="fixed inset-0 z-10" onMouseDown={close} />
-          <div
-            className="absolute bottom-full right-0 z-20 mb-2 w-[420px] space-y-3 rounded-[6px] border-[1.5px] border-line-strong bg-raised p-3.5 shadow-hard"
-            onKeyDown={(e) => e.key === "Escape" && close()}
-          >
-            <div className="text-[12.5px] font-medium">Send this message later</div>
-            <WhenControl schedule={schedule} onChange={setSchedule} />
-            <SchedulePreview schedule={schedule} />
-            <p className="text-[11.5px] leading-relaxed text-mute">
-              {text.trim() ? "It will run in this workspace." : "Write the message in the box first."}
-            </p>
-            <div className="flex items-center gap-2">
-              <Button variant="primary" disabled={!text.trim() || busy} onClick={() => void confirm()}>
-                {busy ? <LoaderCircle className="size-3.5 animate-spin" /> : <CalendarClock className="size-3.5" />} Schedule
-              </Button>
-              <Button variant="ghost" onClick={close}>
-                Cancel
-              </Button>
-            </div>
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-interface Pending {
-  id: number;
-  name: string;
-  size: number;
-  preview?: string; // object URL for images
-  image?: ImageRef;
-  file?: FileRef;
-  error?: string;
-}
-let pendingId = 0;
-
-/** Thumbnail strip above the input: images as thumbs, other files as chips. */
-function PendingStrip({ items, onRemove }: { items: Pending[]; onRemove: (id: number) => void }) {
-  return (
-    <div className="flex flex-wrap gap-2 px-3 pt-3" data-pending-strip>
-      {items.map((p) =>
-        p.preview ? (
-          <span key={p.id} className="group relative inline-flex" data-pending-image>
-            <img
-              src={p.preview}
-              alt={p.name}
-              title={p.name}
-              className={cn("size-14 rounded-[4px] border-[1.5px] border-line object-cover", !p.image && !p.error && "opacity-50", p.error && "border-bad")}
-            />
-            {!p.image && !p.error && <LoaderCircle className="absolute inset-0 m-auto size-4 animate-spin text-fg" />}
-            <RemoveX label={p.name} onClick={() => onRemove(p.id)} />
-          </span>
-        ) : (
-          <FileChip key={p.id} file={p} uploading={!p.file && !p.error} error={p.error} onRemove={() => onRemove(p.id)} />
-        ),
-      )}
-    </div>
-  );
-}
-
-function RemoveX({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={`Remove ${label}`}
-      className="absolute -right-1.5 -top-1.5 hidden size-4 place-items-center rounded-full border border-line-strong bg-raised text-dim hover:text-fg group-hover:grid"
-    >
-      <X className="size-2.5" strokeWidth={3} />
-    </button>
-  );
-}
-
-/** Drafted diff comments waiting to be sent, shown next to the context meter. */
-function ReviewChip({ wsId }: { wsId: string }) {
-  const drafts = useReviewComments(wsId);
-  if (!drafts.length) return null;
-  return (
-    <span data-review-chip className="flex items-center gap-1.5 text-[11px] text-mute">
-      <span className="font-medium text-dim">Review ({drafts.length})</span>
-      <button type="button" onClick={() => void sendReview(wsId)} className="rounded-[3px] border border-line px-1.5 py-0.5 text-fg hover:bg-hover">
-        Send
-      </button>
-      <button type="button" onClick={() => void discardReview(wsId)} className="rounded-[3px] border border-line px-1.5 py-0.5 hover:bg-hover hover:text-fg">
-        Discard
-      </button>
-    </span>
-  );
-}
-
-function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
-  const [text, setText] = useState("");
-  const [pending, setPending] = useState<Pending[]>([]);
-  const fileInput = useRef<HTMLInputElement>(null);
-
-  const addFiles = (files: File[]) => {
-    for (const f of files) {
-      const id = ++pendingId;
-      const isImg = isImageFile(f);
-      const item: Pending = { id, name: f.name || "image", size: f.size, preview: isImg ? URL.createObjectURL(f) : undefined };
-      if (!isImg && f.size > MAX_FILE_BYTES) {
-        setPending((p) => [...p, { ...item, error: `Over ${formatSize(MAX_FILE_BYTES)}` }]);
-        continue;
-      }
-      setPending((p) => [...p, item]);
-      void (async () => {
-        try {
-          if (isImg) {
-            const { data, mediaType } = await prepareImage(f);
-            const image = await api.saveImage(ws.id, data, mediaType);
-            setPending((p) => p.map((x) => (x.id === id ? { ...x, image } : x)));
-          } else {
-            const data = (await toDataUrl(f)).replace(/^data:[^,]*,/, "");
-            const file = await api.saveFile(ws.id, f.name, data, f.type || "application/octet-stream");
-            setPending((p) => p.map((x) => (x.id === id ? { ...x, file } : x)));
-          }
-        } catch (e) {
-          setPending((p) => p.map((x) => (x.id === id ? { ...x, error: String(e).replace(/^Error:\s*/, "").slice(0, 60) } : x)));
-        }
-      })();
-    }
-  };
-  const removePending = (id: number) =>
-    setPending((p) => {
-      const gone = p.find((x) => x.id === id);
-      if (gone?.preview) URL.revokeObjectURL(gone.preview);
-      return p.filter((x) => x.id !== id);
-    });
-  const addRef = useRef(addFiles);
-  addRef.current = addFiles;
-
-  // Drops on the chat, and the palette's "Attach file…".
-  useEffect(() => {
-    const onFiles = (e: Event) => {
-      const d = (e as CustomEvent<{ workspaceId: string; files: File[] }>).detail;
-      if (d.workspaceId === ws.id) addRef.current(d.files);
-    };
-    const onPick = () => fileInput.current?.click();
-    window.addEventListener("orbit-attach-files", onFiles);
-    window.addEventListener("orbit-attach-image", onPick);
-    return () => {
-      window.removeEventListener("orbit-attach-files", onFiles);
-      window.removeEventListener("orbit-attach-image", onPick);
-    };
-  }, [ws.id]);
-
-  // Attachments belong to a workspace; switching away drops unsent ones.
-  useEffect(() => () => setPending([]), [ws.id]);
-  const [highlight, setHighlight] = useState(0);
-  const skills = useApp((s) => s.skills);
-  const ref = useRef<HTMLTextAreaElement>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  // Dictated text lands at the cursor; with "send after dictating" on it goes straight out.
-  const cursorAfter = useRef<number | null>(null);
-  const autoSend = useRef<string | null>(null);
-  const textRef = useRef(text);
-  textRef.current = text;
-  useEffect(() => {
-    const onVoice = (e: Event) => {
-      const d = (e as CustomEvent<VoiceTextDetail>).detail;
-      if (d.workspaceId !== ws.id || d.handled) return;
-      d.handled = true;
-      const el = ref.current;
-      const cur = textRef.current;
-      const r = insertAtCursor(cur, el?.selectionStart ?? cur.length, el?.selectionEnd ?? cur.length, d.text);
-      cursorAfter.current = r.cursor;
-      if (useApp.getState().settings?.voiceAutoSend) autoSend.current = r.value;
-      setText(r.value);
-      el?.focus();
-    };
-    window.addEventListener("orbit-voice-text", onVoice);
-    return () => window.removeEventListener("orbit-voice-text", onVoice);
-  }, [ws.id]);
-  useLayoutEffect(() => {
-    if (cursorAfter.current === null) return;
-    ref.current?.setSelectionRange(cursorAfter.current, cursorAfter.current);
-    cursorAfter.current = null;
-  }, [text]);
-  useEffect(() => {
-    if (autoSend.current !== null && autoSend.current === text) {
-      autoSend.current = null;
-      void send();
-    }
-  });
-
-  // Autocomplete only while typing the first token of a slash command.
-  const slashQuery = /^\/(\S*)$/.exec(text)?.[1];
-  const matches = slashQuery === undefined ? [] : rankSkills(workspacePackItems(skills, ws), slashQuery).slice(0, 8);
-  useEffect(() => setHighlight(0), [slashQuery]);
-
-  // Draft is per workspace and survives switching away.
-  useEffect(() => {
-    setText(sessionStorage.getItem(`draft:${ws.id}`) ?? "");
-    ref.current?.focus();
-  }, [ws.id]);
-
-  useEffect(() => {
-    sessionStorage.setItem(`draft:${ws.id}`, text);
-    const el = ref.current;
-    if (el) {
-      el.style.height = "auto";
-      el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
-    }
-  }, [text, ws.id]);
-
-  const uploading = pending.some((p) => !p.image && !p.file && !p.error);
-  const ready = pending.filter((p) => p.image || p.file);
-  const slashCmd = /^\/(\S+)\s*([\s\S]*)$/.exec(text.trim());
-  // Skills are sent as a command: attachments can't ride along.
-  const isSkill = !!slashCmd && !!resolveSkill(skills, slashCmd[1]);
-  const canSend = (!!text.trim() || ready.length > 0) && !uploading && !(isSkill && ready.length > 0);
-
-  const send = async () => {
-    const t = text.trim();
-    if (!canSend) return;
-    const sent = pending;
-    setText("");
-    setPending([]);
-    const slash = /^\/(\S+)\s*([\s\S]*)$/.exec(t);
-    const skill = slash && resolveSkill(skills, slash[1]);
-    try {
-      // Unknown slash commands pass through untouched (e.g. Claude's own /compact).
-      if (skill) await api.runSkill(ws.id, skill.id, slash[2]);
-      else {
-        const images = sent.flatMap((p) => (p.image ? [p.image] : []));
-        const files = sent.flatMap((p) => (p.file ? [p.file] : []));
-        await api.sendMessage(ws.id, t, images, files);
-      }
-      for (const p of sent) if (p.preview) URL.revokeObjectURL(p.preview);
-    } catch (e) {
-      setText(t);
-      setPending(sent);
-      useApp.getState().setError(String(e));
-    }
-  };
-
-  const onPaste = (e: React.ClipboardEvent) => {
-    const files = [...e.clipboardData.items].flatMap((i) => (i.kind === "file" ? [i.getAsFile()].filter((f): f is File => !!f) : []));
-    if (files.length === 0) return;
-    e.preventDefault();
-    addFiles(files);
-  };
-
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    const voice = useVoice.getState();
-    if (e.key === "Escape" && voice.status === "listening" && voice.mode === "dictate" && voice.workspaceId === ws.id) {
-      // Cancel the recording before Esc gets to interrupt the agent.
-      e.preventDefault();
-      void voice.cancel();
-      return;
-    }
-    if (matches.length > 0) {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        const d = e.key === "ArrowDown" ? 1 : -1;
-        setHighlight((h) => (h + d + matches.length) % matches.length);
-        return;
-      }
-      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
-        e.preventDefault();
-        setText(`/${matches[highlight].id} `);
-        return;
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setText("");
-        return;
-      }
-    }
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      void send();
-    } else if (e.key === "Escape" && running) {
-      e.preventDefault();
-      void useApp.getState().interrupt(ws.id);
-    }
-  };
-
-  return (
-    <div className="shrink-0 px-6 pb-6">
-      <SkillChips ws={ws} text={text} onRun={() => setText("")} />
-      <HandsFreeBar wsId={ws.id} />
-      <VoiceNotice wsId={ws.id} />
-      {notice && (
-        <p role="status" className="mx-auto mb-2 flex max-w-[880px] items-center gap-1.5 text-[12px] font-medium text-mute">
-          <Check className="size-3" strokeWidth={3} /> {notice}
-        </p>
-      )}
-      <div className="relative mx-auto max-w-[880px] rounded-[6px] border-[1.5px] border-line-strong bg-raised transition-shadow focus-within:shadow-hard">
-        {running && (
-          <span className="absolute inset-x-0 -top-[1.5px] h-[3px] overflow-hidden">
-            <span className="dither-sweep bg-run" />
-          </span>
-        )}
-        {matches.length > 0 && (
-          <ul className="absolute inset-x-0 bottom-full mb-3 overflow-hidden rounded-[6px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard">
-            {matches.map((s, i) => (
-              <li key={s.id}>
-                <button
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    setText(`/${s.id} `);
-                  }}
-                  onMouseEnter={() => setHighlight(i)}
-                  className={cn(
-                    "flex w-full items-baseline gap-3 rounded-[3px] px-2.5 py-1.5 text-left",
-                    i === highlight && "bg-accent [&_span]:text-accent-fg",
-                  )}
-                >
-                  <span className="shrink-0 text-[12px] font-semibold text-fg">/{s.id}</span>
-                  {s.argumentHint && <span className="shrink-0 text-[11px] text-mute">{s.argumentHint}</span>}
-                  <span className="min-w-0 flex-1 truncate text-[11.5px] text-mute">{s.description}</span>
-                  <span className="shrink-0 text-[10px] uppercase text-mute/70">{s.kind}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {pending.length > 0 && <PendingStrip items={pending} onRemove={removePending} />}
-        {isSkill && ready.length > 0 && <p className="px-4 pt-2 text-[11.5px] font-medium text-mute">Skills can't take attachments. Remove them or send as a plain message.</p>}
-        <input
-          ref={fileInput}
-          type="file"
-          multiple
-          hidden
-          data-attach-input
-          onChange={(e) => {
-            addFiles([...(e.target.files ?? [])]);
-            e.target.value = "";
-          }}
-        />
-        <textarea
-          ref={ref}
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            const v = useVoice.getState();
-            if (v.handsFree.phase !== "off" && v.handsFree.workspaceId === ws.id) void v.cancel(); // typing takes over from hands-free
-          }}
-          onKeyDown={onKeyDown}
-          onPaste={onPaste}
-          rows={3}
-          placeholder={running ? `Steer ${agentLabel[ws.agent]}, sent mid-run…` : `Ask ${agentLabel[ws.agent]} to do something, or type / for skills`}
-          className="block w-full resize-none bg-transparent px-4 pt-4 text-[14px] font-medium leading-relaxed text-fg placeholder:text-mute focus:outline-none"
-        />
-        <div className="flex items-center gap-2 px-3 pb-2.5 pt-1">
-          <span className="flex items-center gap-1.5 whitespace-nowrap px-1.5 py-1 text-[12px] font-medium text-dim">
-            <AgentIcon agent={ws.agent} />
-            {agentLabel[ws.agent]}
-            {ws.model && <span className="text-mute">· {ws.model}</span>}
-            <ProfileMenu ws={ws} running={running} />
-          </span>
-          <span className="flex-1" />
-          <LimitsBadge />
-          <ReviewChip wsId={ws.id} />
-          <ContextMeter ws={ws} running={running} />
-          {running && (
-            <span className="flex items-center gap-1.5 whitespace-nowrap text-[11px] text-mute">
-              <Kbd>Esc</Kbd> to interrupt
-            </span>
-          )}
-          <HandsFreeButton wsId={ws.id} />
-          <MicButton wsId={ws.id} />
-          <button
-            onClick={() => fileInput.current?.click()}
-            disabled={isSkill}
-            title="Attach a file or image (or paste / drop)"
-            aria-label="Attach file"
-            className="grid size-8 place-items-center rounded-[4px] border-[1.5px] border-line-strong text-dim transition-colors hover:bg-hover hover:text-fg disabled:opacity-30"
-          >
-            <ImagePlus className="size-4" />
-          </button>
-          <ScheduleButton
-            ws={ws}
-            text={text}
-            onScheduled={(when) => {
-              setText("");
-              setNotice(`Scheduled: ${when}`);
-              window.setTimeout(() => setNotice(null), 6000);
-            }}
-          />
-          {running && !text.trim() && pending.length === 0 ? (
-            <button
-              onClick={() => void useApp.getState().interrupt(ws.id)}
-              title="Interrupt (Esc)"
-              className="grid size-8 place-items-center rounded-[4px] border-[1.5px] border-line-strong text-fg hover:bg-fg hover:text-bg"
-            >
-              <Square className="size-3 fill-current" />
-            </button>
-          ) : (
-            <button
-              onClick={() => void send()}
-              disabled={!canSend}
-              title="Send (Enter)"
-              className="grid size-8 place-items-center rounded-[4px] bg-accent text-accent-fg shadow-hard-sm transition-[transform,box-shadow,opacity] hover:brightness-110 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none disabled:opacity-25 disabled:shadow-none"
-            >
-              <ArrowUp className="size-4" strokeWidth={3} />
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Header control: open the worktree in the external editor; the arrow picks another detected editor for once. */
-function EditorButton({ ws }: { ws: Workspace }) {
-  const [editors, setEditors] = useState<EditorInfo[]>([]);
-  const [menu, setMenu] = useState(false);
-  const command = useApp((s) => s.settings?.editorCommand);
-  const keyLabel = useKeybindingLabels();
-  useEffect(() => {
-    api.listEditors().then(setEditors).catch(() => setEditors([]));
-  }, []);
-  const open = (editor?: string) => {
-    setMenu(false);
-    api.openInEditor(ws.path, editor).catch((e) => useApp.getState().setError(String(e).replace(/^Error:\s*/, "")));
-  };
-  const name = editorLabel(editors, command);
-  const kb = keyLabel("workbench.openInEditor");
-  return (
-    <span className="relative flex shrink-0 items-center" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setMenu(false); }}>
-      <Button title={`Open in ${name}` + (kb ? ` (${kb})` : "")} aria-label="Open in editor" className="px-1.5" onClick={() => open()}>
-        <SquareArrowOutUpRight className="size-3.5" />
-      </Button>
-      {editors.length > 1 && (
-        <Button title="Open with another editor" aria-label="Choose editor" className="px-0.5" onClick={() => setMenu((m) => !m)}>
-          <ChevronDown className="size-3" />
-        </Button>
-      )}
-      {menu && (
-        <div role="menu" className="absolute right-0 top-full z-30 mt-1 min-w-[150px] rounded-[4px] border-[1.5px] border-line-strong bg-panel p-1 shadow-hard-sm">
-          {editors.map((e) => (
-            <button key={e.id} role="menuitem" onClick={() => open(e.id)} className="block w-full rounded-[3px] px-2 py-1 text-left text-[12px] hover:bg-hover">
-              {e.name}
-            </button>
-          ))}
-        </div>
-      )}
-    </span>
   );
 }

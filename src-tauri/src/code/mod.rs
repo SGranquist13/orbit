@@ -16,6 +16,8 @@ pub(super) fn relative(root: &Path, path: &Path) -> String {
 /// Check each existing ancestor before traversing further, including symlinks.
 /// New suffixes are allowed, but never above the canonical root.
 pub fn resolve_inside(root: &Path, rel: &str) -> Result<PathBuf> {
+    // The Code view and terminal read this PC's disk; a remote workspace's worktree is not on it.
+    crate::agent::transport::refuse_remote(root, crate::agent::transport::Feature::CodeView)?;
     let root = dunce::canonicalize(root).map_err(error)?;
     let mut path = root.clone();
     for c in Path::new(rel).components() {

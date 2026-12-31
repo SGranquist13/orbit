@@ -1,10 +1,9 @@
-import { LoaderCircle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { attemptLetter, attemptsReady, formatCost, formatDuration, rankAttempts } from "../lib/attempts";
 import { confirmAction } from "../lib/confirm";
 import { api, type Attempt } from "../lib/ipc";
 import { useApp } from "../stores/app";
-import { AgentIcon, Button, DiffStat, StatusDot, agentLabel, cn } from "./ui";
+import { AgentIcon, Button, DiffStat, PageHeader, StatusDot, WorkingMark, agentLabel, cn } from "./ui";
 
 const checksLabel = { pass: "Checks passed", fail: "Checks failed", timedOut: "Checks timed out", none: "No checks" } as const;
 const checksTone = { pass: "text-ok", fail: "text-bad", timedOut: "text-bad", none: "text-mute" } as const;
@@ -76,7 +75,7 @@ export function Attempts() {
 
   const keep = async (att: Attempt) => {
     const ok = await confirmAction(
-      `Keep attempt ${letterOf(att.workspaceId)} and archive the other ${group.workspaceIds.length - 1}?\n\nTheir worktrees are removed; the branches are kept.`,
+      `Keep attempt ${letterOf(att.workspaceId)} and archive the other ${group.workspaceIds.length - 1}?\n\nTheir worktrees are removed, except any with unsaved work; the branches are kept.`,
       "Keep this one",
     );
     if (!ok) return;
@@ -106,45 +105,46 @@ export function Attempts() {
   const status = group.status === "picked" ? `Kept ${letterOf(group.winnerWorkspaceId ?? "")}` : group.status === "cancelled" ? "Cancelled" : ready ? "Ready to compare" : "Running";
   return (
     <main className="flex min-w-0 flex-1 flex-col bg-bg" data-testid="attempts-view">
-      <header className="flex h-12 shrink-0 items-center gap-3 px-6" data-tauri-drag-region>
-        <h1 className="min-w-0 truncate text-[15px] font-semibold tracking-[-0.02em]">{group.prompt.split("\n")[0]}</h1>
-        <span className="label shrink-0 text-mute">Best of {group.workspaceIds.length}</span>
-        <span className="shrink-0 text-[12px] font-medium text-dim" data-testid="attempts-status">{status}</span>
-        <span className="flex-1" />
+      <PageHeader title={group.prompt.split("\n")[0]} tabs={<>
+        <span className="shrink-0 text-[13px] text-mute">Best of {group.workspaceIds.length}</span>
+        <span className="shrink-0 rounded-full bg-panel px-2.5 py-1 text-[12px] text-dim" data-testid="attempts-status">{status}</span>
+      </>}>
         {live && (
           <Button variant="outline" onClick={() => void cancel()} disabled={busy}>
             Cancel all
           </Button>
         )}
-      </header>
-      <div className="border-t-[1.5px] border-line" />
-
+      </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="grid gap-3 px-6 py-4" style={{ gridTemplateColumns: `repeat(${group.attempts.length}, minmax(0, 1fr))` }}>
+        <div className="grid gap-3 px-5 py-4" style={{ gridTemplateColumns: `repeat(${group.attempts.length}, minmax(0, 1fr))` }}>
           {group.attempts.map((att) => {
             const ws = workspaces.find((w) => w.id === att.workspaceId);
+            // Cut off (Orbit closed, say): no turn is coming, so it can still be kept.
+            const stopped = !att.finished && !!ws && ws.status !== "running";
             const s = att.summary;
             const letter = letterOf(att.workspaceId);
             const winner = group.winnerWorkspaceId === att.workspaceId;
             const list = changes[att.workspaceId] ?? [];
             const picked = chosen.includes(att.workspaceId);
             return (
-              <section key={att.workspaceId} data-attempt={letter} className={cn("min-w-0 rounded-[6px] border-[1.5px] p-3", picked ? "border-fg" : "border-line-strong")}>
+              <section key={att.workspaceId} data-attempt={letter} className={cn("min-w-0 rounded-2xl bg-panel p-4", picked && "ring-1 ring-fg")}>
                 <div className="flex items-center gap-2">
                   <span className="text-[14px] font-semibold">{letter}</span>
                   {ws ? <AgentIcon agent={ws.agent} className="size-3.5 opacity-80" /> : null}
                   <span className="min-w-0 flex-1 truncate text-[12px] text-dim">{ws ? `${agentLabel[ws.agent]}${ws.model ? ` · ${ws.model}` : ""}` : "Archived"}</span>
-                  {best?.workspaceId === att.workspaceId && <span data-testid="best-label" className="label text-mute">Best</span>}
-                  {winner && <span className="label text-mute">Kept</span>}
+                  {best?.workspaceId === att.workspaceId && <span data-testid="best-label" className="text-[12px] text-fg">Best</span>}
+                  {winner && <span className="text-[12px] text-fg">Kept</span>}
                 </div>
                 <div className="mt-2 flex items-center gap-2 text-[12px] font-medium">
                   {ws ? <StatusDot status={ws.status} /> : null}
                   {att.finished ? (
                     s ? <span className={checksTone[s.checks]}>{checksLabel[s.checks]}</span> : (
-                      <span className="flex items-center gap-1 text-mute"><LoaderCircle className="size-3 animate-spin" /> Running checks</span>
+                      <span className="flex items-center gap-1.5 text-mute"><WorkingMark /> Running checks</span>
                     )
+                  ) : stopped ? (
+                    <span className="text-mute">Stopped before finishing</span>
                   ) : (
-                    <span className="flex items-center gap-1 text-mute"><LoaderCircle className="size-3 animate-spin" /> Working</span>
+                    <span className="flex items-center gap-1.5 text-mute"><WorkingMark /> Working</span>
                   )}
                 </div>
                 <dl className="mt-2.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12px]">
@@ -157,7 +157,7 @@ export function Attempts() {
                   <dt className="text-mute">Cost</dt>
                   <dd className="tabular-nums">{formatCost(att.costUsd)}</dd>
                 </dl>
-                <ul className="mt-2.5 max-h-40 space-y-px overflow-y-auto border-t border-line pt-2">
+                <ul className="mt-4 max-h-40 space-y-1 overflow-y-auto">
                   {list.length === 0 && <li className="text-[11.5px] text-mute">No changed files</li>}
                   {list.map((f) => (
                     <li key={f.path} className="flex items-center gap-2 text-[11.5px]">
@@ -180,7 +180,7 @@ export function Attempts() {
                     </Button>
                   )}
                   {live && (
-                    <Button variant="primary" className="whitespace-nowrap" onClick={() => void keep(att)} disabled={busy || !att.finished}>
+                    <Button variant="primary" className="whitespace-nowrap" onClick={() => void keep(att)} disabled={busy || (!att.finished && !stopped)}>
                       Keep this one
                     </Button>
                   )}
@@ -191,18 +191,18 @@ export function Attempts() {
         </div>
 
         {live && (
-          <div className="mx-6 mb-6 overflow-hidden rounded-[6px] border-[1.5px] border-line-strong" data-testid="attempts-diff">
-            <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-4 py-2 text-[12px]">
+          <div className="mx-6 mb-6 overflow-hidden rounded-2xl bg-panel" data-testid="attempts-diff">
+            <div className="flex flex-wrap items-center gap-1.5 px-4 py-3 text-[12px]">
               {a && b ? (
                 <>
                   <span className="font-medium text-dim">
                     {letterOf(a)} to {letterOf(b)}
                   </span>
-                  <button onClick={() => setPath(null)} className={cn("rounded-[3px] px-1.5 py-0.5 font-medium", path === null ? "bg-hover text-fg" : "text-mute hover:text-dim")}>
+                  <button onClick={() => setPath(null)} className={cn("rounded-md px-1.5 py-0.5 font-medium", path === null ? "bg-hover text-fg" : "text-mute hover:text-dim")}>
                     All files
                   </button>
                   {files.map((f) => (
-                    <button key={f} onClick={() => setPath(f)} className={cn("rounded-[3px] px-1.5 py-0.5 font-mono", path === f ? "bg-hover text-fg" : "text-mute hover:text-dim")}>
+                    <button key={f} onClick={() => setPath(f)} className={cn("rounded-md px-1.5 py-0.5 font-mono", path === f ? "bg-hover text-fg" : "text-mute hover:text-dim")}>
                       {f}
                     </button>
                   ))}

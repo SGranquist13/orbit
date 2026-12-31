@@ -10,16 +10,23 @@ use crate::git;
 use crate::{emit_workspace, err, AppState, CmdResult};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::RwLock;
 use std::time::Duration;
-use tauri::{AppHandle, State};
+use crate::AppHandle;
+use tauri::State;
 
-/// Serialises Orbit's own mutating git operations (commit, reset, rebase) so they never trip over
-/// each other's `index.lock`.
-static GIT_LOCK: Mutex<()> = Mutex::new(());
+/// Each workspace owns a separate worktree index. Turn completion holds
+/// that workspace's operation lock across the whole save, including the
+/// optional message provider. Independent saves may share this gate. Git
+/// actions that can touch multiple worktrees still take it exclusively.
+static GIT_LOCK: RwLock<()> = RwLock::new(());
 
-pub(crate) fn lock() -> std::sync::MutexGuard<'static, ()> {
-    GIT_LOCK.lock().unwrap_or_else(|p| p.into_inner())
+pub(crate) fn lock() -> std::sync::RwLockWriteGuard<'static, ()> {
+    GIT_LOCK.write().unwrap_or_else(|p| p.into_inner())
+}
+
+pub(crate) fn save_lock() -> std::sync::RwLockReadGuard<'static, ()> {
+    GIT_LOCK.read().unwrap_or_else(|p| p.into_inner())
 }
 
 // ---- pure logic ----
@@ -288,43 +295,59 @@ pub fn try_rebase(worktree: &Path, base: &str) -> RebaseOutcome {
 
 /// After a turn: commit the worktree as a save point (if enabled), then refresh behind/ahead.
 /// Runs on a blocking thread; never holds the db lock across git calls.
-pub fn save_point(app: &AppHandle, state: &AppState, ws_id: &str) -> Option<String> {
+/// The commit of this turn's state if there is one, and what to tell the user when saving it failed.
+pub fn save_point(app: &AppHandle, state: &AppState, ws_id: &str) -> (Option<String>, Option<String>) {
     let settings = state.settings();
     let found = state.db().workspace(ws_id);
     let ws = match found {
         Ok(w) => w,
-        Err(_) => return None,
+        Err(_) => return (None, None),
     };
-    let mut saved = true;
-    // A Simplify step commits (or reverts) its own result; a save point would swallow it as `wip:`.
-    if settings.save_commits && !crate::simplify::active(ws_id) {
-        let text = state.db().last_user_text(ws_id).unwrap_or_default();
-        let msg = if settings.commit_messages == "model" { written_message(state, &settings, Path::new(&ws.path), &text) } else { wip_message(&text) };
-        let _g = lock();
-        if let Err(e) = commit_save_point(Path::new(&ws.path), &msg) {
-            saved = false;
-            eprintln!("save point for {} failed: {e}", ws.name);
-        }
+    // Committing runs the repository's hooks, so an untrusted project gets no save point.
+    let trusted = state.db().require_trusted_repo(&ws.repo_id, "saving a commit");
+    if trusted.is_err() {
+        return (None, None);
     }
-    // A dirty tree without save commits has no accurate checkpoint. Never attach an older SHA.
-    let sha = {
-        let _g = lock();
-        if saved && git::is_clean(Path::new(&ws.path)) {
-            git::run(Path::new(&ws.path), &["rev-parse", "HEAD"]).ok()
+    // A Simplify step commits (or reverts) its own result. Prepare the
+    // optional message before taking the Git guard, outside any model wait.
+    let path = Path::new(&ws.path);
+    let message = (settings.save_commits && !crate::simplify::active(ws_id)).then(|| {
+        let text = state.db().last_user_text(ws_id).unwrap_or_default();
+        if settings.commit_messages == "model" {
+            written_message(state, &settings, path, &text)
         } else {
-            None
+            wip_message(&text)
+        }
+    });
+    // Read HEAD in the same critical section as the commit so a rebase or
+    // rewind cannot slip in between them. Never attach an older SHA on error.
+    let mut failure = None;
+    let sha = {
+        let _git = save_lock();
+        let saved = message.as_deref().map(|msg| commit_save_point(path, msg)).transpose();
+        match saved {
+            Err(e) => {
+                failure = Some(save_failed(&format!("{e:#}")));
+                None
+            }
+            Ok(_) if git::is_clean(path) => git::run(path, &["rev-parse", "HEAD"]).ok(),
+            Ok(_) => None,
         }
     };
     let base = state.db().repo(&ws.repo_id).map(|r| r.base_branch).unwrap_or_default();
     if let Some(w) = sync_one(state, ws_id, &base, "suggest") {
         emit_workspace(app, &w);
     }
-    sha
+    (sha, failure)
+}
+
+fn save_failed(reason: &str) -> String {
+    format!("Orbit couldn't save a commit for this turn. Your changes are still in the workspace folder.\n{reason}\nFix that, then send another message to save them.")
 }
 
 /// Stages everything and returns (stat, diff) of what a save point would commit; None when the tree is clean.
 fn staged_summary(worktree: &Path) -> Option<(String, String)> {
-    let _g = lock();
+    let _g = save_lock();
     if git::is_clean(worktree) {
         return None;
     }
@@ -346,21 +369,25 @@ fn written_message(state: &AppState, settings: &crate::settings::Settings, workt
 
 /// Syncs one workspace per `mode`; returns the updated row if anything stored changed.
 fn sync_one(state: &AppState, id: &str, base: &str, mode: &str) -> Option<Workspace> {
+    // Orchestrator dependencies must retain ancestry to the lead's merged commits.
+    let orchestration = state.db().orchestration_for_workspace(id).ok().flatten();
+    let mode = if mode == "auto" && orchestration.is_some_and(|o| matches!(o.status.as_str(), "planning" | "proposed" | "running" | "paused" | "merging")) { "suggest" } else { mode };
     let ws = state.db().workspace(id).ok()?;
     let path = PathBuf::from(&ws.path);
-    if !path.is_dir() {
+    // Auto-sync skips remote workspaces in this Preview (their worktree is not on this disk).
+    if crate::targets::refuses(&ws, crate::agent::transport::Feature::AutoSync) || !path.is_dir() {
         return None;
     }
     let (behind, ahead) = behind_ahead(&path, base).ok()?;
     let mut conflicts = ws.sync_conflicts.clone();
-    match sync_action(mode, behind, git::is_clean(&path), ws.status == "running") {
+    match sync_action(mode, behind, git::is_clean(&path), ws.status == "running" || crate::toolbox::busy(&ws.id)) {
         SyncAction::Skip => return None,
         SyncAction::Record => {}
         SyncAction::Rebase => {
             let _g = lock();
             // The agent may have started since we looked; re-check right before touching the tree.
             let fresh = state.db().workspace(id).ok()?;
-            if fresh.status == "running" || !git::is_clean(&path) {
+            if fresh.status == "running" || crate::toolbox::busy(id) || !git::is_clean(&path) {
                 return None;
             }
             match try_rebase(&path, base) {
@@ -392,13 +419,25 @@ pub async fn sync_repo(app: &AppHandle, state: &AppState, repo_id: &str, priorit
         Ok(r) => r,
         Err(_) => return,
     };
+    // A rebase can run the repository's hooks and filters: an untrusted project only gets its counts.
+    let mode = if only.is_none() && !repo.trusted && mode == "auto" { "suggest".to_string() } else { mode };
     let (rp, base) = (PathBuf::from(&repo.path), repo.base_branch.clone());
     let _ = tauri::async_runtime::spawn_blocking(move || git::run(&rp, &["fetch", "origin", &base, "--quiet"])).await;
     let mut list: Vec<Workspace> = state.db().workspaces().unwrap_or_default();
     list.retain(|w| w.repo_id == repo_id && only.is_none_or(|o| o == w.id));
     list.sort_by_key(|w| priority.iter().position(|p| *p == w.id).unwrap_or(usize::MAX));
     for w in list {
-        let (st, id, base, mode) = (state.clone(), w.id.clone(), repo.base_branch.clone(), mode.clone());
+        // E2E trace proves overlap priority without replacing any sync operations.
+        #[cfg(debug_assertions)]
+        if let Some(file) = std::env::var_os("ORBIT_TEST_SYNC_TRACE") {
+            use std::io::Write;
+            if let Ok(mut out) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+                let _ = writeln!(out, "{}", w.id);
+            }
+        }
+        // An unfinished toolbox run is measured from where it started, so only the user moves its base.
+        let mode = if only.is_none() && mode == "auto" && crate::toolbox::unfinished(state, &w.id) { "suggest".to_string() } else { mode.clone() };
+        let (st, id, base) = (state.clone(), w.id.clone(), repo.base_branch.clone());
         if let Ok(Some(updated)) = tauri::async_runtime::spawn_blocking(move || sync_one(&st, &id, &base, &mode)).await {
             emit_workspace(app, &updated);
         }
@@ -410,10 +449,15 @@ pub fn start(app: AppHandle, state: AppState) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(20)).await;
         loop {
-            let repos = state.db().repos().unwrap_or_default();
-            for r in repos {
-                sync_repo(&app, &state, &r.id, &[], None).await;
-            }
+            let (app, state_now) = (app.clone(), state.clone());
+            crate::contained(async move {
+                let repos = state_now.db().repos().unwrap_or_default();
+                for r in repos {
+                    sync_repo(&app, &state_now, &r.id, &[], None).await;
+                }
+                crate::forecast::refresh(&app, &state_now).await;
+                crate::deps::sweep(&app, &state_now);
+            }).await;
             let minutes = state.settings().sync_interval_minutes.max(1) as u64;
             tokio::time::sleep(Duration::from_secs(minutes * 60)).await;
         }
@@ -425,7 +469,7 @@ fn changed_files(ws: &Workspace, base: &str) -> Vec<String> {
 }
 
 /// Overlaps among live workspaces of each repo.
-fn compute_overlaps(workspaces: Vec<Workspace>, repos: &[crate::db::Repo]) -> Vec<Overlap> {
+pub(crate) fn compute_overlaps(workspaces: Vec<Workspace>, repos: &[crate::db::Repo]) -> Vec<Overlap> {
     let mut out = vec![];
     for repo in repos {
         let changed: Vec<(String, Vec<String>)> = workspaces
@@ -447,7 +491,21 @@ pub struct MergeOutcome {
 /// Runs after a successful merge: archive the workspace (if enabled), then sync the repo's other
 /// workspaces, those overlapping the merged one first.
 pub async fn after_merge(app: &AppHandle, state: &AppState, ws_id: &str) -> MergeOutcome {
+    crate::insights::mark_merged(state, ws_id);
     let settings = state.settings();
+    // Dependents start from the updated base, so they go before the archive step removes this workspace.
+    crate::deps::on_merged(app, state, ws_id);
+    {
+        // Tell Linear (comment / complete) before the archive step removes the worktree `gh` reads the PR from.
+        let (handle, st, id) = (app.clone(), state.clone(), ws_id.to_string());
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let ws = st.db().workspace(&id);
+            if let Ok(ws) = ws {
+                if let Ok(pr) = crate::gh::pr_status(std::path::Path::new(&ws.path), &ws.branch) { crate::insights::observe_pr(&st, &id, pr.as_ref()); }
+            }
+            crate::linear::on_merged(&handle, &st, &id)
+        }).await;
+    }
     let Ok(ws) = state.db().workspace(ws_id) else { return MergeOutcome { archived: false } };
     let Ok(repo) = state.db().repo(&ws.repo_id) else { return MergeOutcome { archived: false } };
     let all = state.db().workspaces().unwrap_or_default();
@@ -470,21 +528,34 @@ pub async fn after_merge(app: &AppHandle, state: &AppState, ws_id: &str) -> Merg
     MergeOutcome { archived }
 }
 
+/// Whether every commit on `branch` is also on its upstream (or, without one, on the base branch).
+/// `Some(false)`: there are unpushed commits. None: git can't say, so the branch must not be deleted.
+fn unpushed(repo: &Path, branch: &str, base: &str) -> Option<bool> {
+    if let Ok(n) = git::run(repo, &["rev-list", "--count", &format!("{branch}@{{u}}..refs/heads/{branch}")]) {
+        return Some(n.trim() == "0");
+    }
+    git::run(repo, &["merge-base", "--is-ancestor", &format!("refs/heads/{branch}"), &base_ref(repo, base)]).ok().map(|_| true)
+}
+
 /// Archives a merged workspace and removes its worktree (and, optionally, its local branch).
-/// Keeps everything when the worktree has uncommitted or unpushed work.
+/// Keeps everything when the worktree has uncommitted or unpushed work, and keeps the branch when
+/// git can't say whether its commits exist anywhere else.
 async fn archive_merged(state: &AppState, ws: &Workspace, repo: &crate::db::Repo, delete_branch: bool) -> bool {
     let (repo_path, wt, branch) = (PathBuf::from(&repo.path), PathBuf::from(&ws.path), ws.branch.clone());
-    let wt2 = wt.clone();
-    let safe = tauri::async_runtime::spawn_blocking(move || {
-        !wt2.is_dir()
-            || (git::is_clean(&wt2)
-                && git::run(&wt2, &["rev-list", "--count", "@{u}..HEAD"]).map(|n| n.trim() == "0").unwrap_or(true))
+    let (wt2, repo2, branch2, base) = (wt.clone(), repo_path.clone(), branch.clone(), repo.base_branch.clone());
+    let (safe, branch_is_elsewhere) = tauri::async_runtime::spawn_blocking(move || {
+        (!wt2.is_dir() || git::is_clean(&wt2), unpushed(&repo2, &branch2, &base))
     })
     .await
-    .unwrap_or(false);
-    if !safe {
+    .unwrap_or((false, None));
+    if !safe || branch_is_elsewhere == Some(false) {
         return false;
     }
+    let delete_branch = delete_branch && branch_is_elsewhere == Some(true);
+    // Nothing may hold the folder that is about to go.
+    crate::setup::cancel(&ws.id).await;
+    crate::setup::kill_run(&ws.id);
+    crate::code::pty::close_under(&wt);
     let taken = state.sessions_lock().remove(&ws.id);
     if let Some(h) = taken {
         h.send(Command::Shutdown);
@@ -503,10 +574,22 @@ async fn archive_merged(state: &AppState, ws: &Workspace, repo: &crate::db::Repo
     if !removed {
         return false;
     }
-    state.db().archive_workspace(&ws.id).is_ok()
+    let archived = state.db().archive_workspace(&ws.id).is_ok();
+    if archived {
+        crate::mcp::remove_workspace_configs(&state.home, &ws.id);
+    }
+    archived
 }
 
 // ---- commands ----
+
+// E2E only: the harness fast-forwards its scratch base locally instead of merging a real PR.
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub async fn test_after_local_merge(app: AppHandle, state: State<'_, AppState>, workspace_id: String) -> CmdResult<MergeOutcome> {
+    if std::env::var_os("ORBIT_TEST_SYNC_TRACE").is_none() { return Err("E2E sync trace is disabled".into()); }
+    Ok(after_merge(&app, state.inner(), &workspace_id).await)
+}
 
 #[tauri::command]
 pub fn get_check_command(state: State<AppState>, repo_id: String) -> CmdResult<CheckCommandInfo> {
@@ -534,9 +617,10 @@ pub fn run_options(state: &AppState) -> checks::RunOptions {
 }
 
 async fn run_and_record(app: &AppHandle, state: &AppState, ws: &Workspace, cmd: String, flag_on_fail: bool) -> CmdResult<CheckResult> {
+    state.db().require_trusted_repo(&ws.repo_id, "running checks").map_err(err)?;
     let wt = PathBuf::from(&ws.path);
-    let opts = run_options(state);
-    let result = tauri::async_runtime::spawn_blocking(move || checks::run(&wt, &cmd, opts)).await.map_err(err)?;
+    let st = state.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || crate::turn_checks::run_check(&st, &wt, &cmd)).await.map_err(err)?;
     let failed = flag_on_fail && !result.ok;
     let updated = state.db().set_checks(&ws.id, failed, &result.command, &result.output_tail).map_err(err)?;
     emit_workspace(app, &updated);
@@ -547,6 +631,9 @@ async fn run_and_record(app: &AppHandle, state: &AppState, ws: &Workspace, cmd: 
 pub async fn run_checks(app: AppHandle, state: State<'_, AppState>, workspace_id: String) -> CmdResult<CheckResult> {
     let state: AppState = state.inner().clone();
     let ws = state.db().workspace(&workspace_id).map_err(err)?;
+    if crate::targets::refuses(&ws, crate::agent::transport::Feature::TurnChecks) {
+        return Err(format!("{}: running checks", crate::agent::transport::NOT_AVAILABLE));
+    }
     let cmd = resolve_command(&state, &ws).ok_or("No check command found for this repo. Set one in Settings > Git.")?;
     run_and_record(&app, &state, &ws, cmd, true).await
 }
@@ -571,10 +658,20 @@ pub async fn prepare_ship(
     workspace_id: String,
     skip_checks: Option<bool>,
 ) -> CmdResult<PrepareShip> {
-    prepare_ship_inner(&app, state.inner(), &workspace_id, skip_checks == Some(true)).await
+    // Asked before anything changes, so a refusal or a declined takeover leaves all as it was.
+    crate::toolbox::admit(&workspace_id).map_err(err)?;
+    // Shipping squashes save points, which would pull the branch out from under a Simplify step.
+    crate::simplify::admit(&workspace_id, None).map_err(err)?;
+    let done = prepare_ship_inner(&app, state.inner(), &workspace_id, skip_checks == Some(true), false).await;
+    if !done.as_ref().is_ok_and(|d| d.ok) {
+        crate::diagnostics::note(&state.home, "ship failed");
+    }
+    done
 }
 
-pub(crate) async fn prepare_ship_inner(app: &AppHandle, state: &AppState, workspace_id: &str, skip_checks: bool) -> CmdResult<PrepareShip> {
+/// `own_run`: a toolbox run opening its own draft PR, which is the one caller that may rewrite the
+/// worktree while that run holds it.
+pub(crate) async fn prepare_ship_inner(app: &AppHandle, state: &AppState, workspace_id: &str, skip_checks: bool, own_run: bool) -> CmdResult<PrepareShip> {
     let ws = state.db().workspace(workspace_id).map_err(err)?;
     if ws.status == "running" {
         return Err("Wait for the current turn to finish before shipping".into());
@@ -590,7 +687,8 @@ pub(crate) async fn prepare_ship_inner(app: &AppHandle, state: &AppState, worksp
                 emit_workspace(app, &w);
             }
         }
-    } else if settings.checks_mode != "off" {
+    } else if settings.checks_mode != "off" && !crate::targets::refuses(&ws, crate::agent::transport::Feature::TurnChecks) {
+        // (Check commands run on this PC, so a remote workspace goes to Ship without the gate in this Preview.)
         if let Some(cmd) = resolve_command(state, &ws) {
             let r = run_and_record(app, state, &ws, cmd, true).await?;
             let (proceed, _) = gate(&settings.checks_mode, r.ok);
@@ -604,9 +702,13 @@ pub(crate) async fn prepare_ship_inner(app: &AppHandle, state: &AppState, worksp
     let wt = PathBuf::from(&ws.path);
     let mut squashed = 0;
     if settings.squash_wip {
-        let (wt, base) = (wt.clone(), base.clone());
+        let (wt, base, id) = (wt.clone(), base.clone(), ws.id.clone());
         squashed = tauri::async_runtime::spawn_blocking(move || {
             let _g = lock();
+            // A run may have started while the checks ran.
+            if !own_run {
+                crate::toolbox::admit(&id)?;
+            }
             squash_wip(&wt, &base)
         })
         .await
@@ -645,14 +747,21 @@ pub async fn undo_last_turn(app: AppHandle, state: State<'_, AppState>, workspac
     if ws.status == "running" {
         return Err("Stop the agent before undoing its last turn".into());
     }
+    if crate::toolbox::busy(&ws.id) {
+        return Err("Stop the toolbox run before undoing its last turn".into());
+    }
+    crate::rewind::refuse_while_driven(&state, &workspace_id)?;
     let wt = PathBuf::from(&ws.path);
+    let id = ws.id.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _g = lock();
+        anyhow::ensure!(!crate::toolbox::busy(&id), "Stop the toolbox run before undoing its last turn");
         undo_save_point(&wt)
     })
     .await
     .map_err(err)?
     .map_err(err)?;
+    crate::turn_checks::cancel(&ws.id);
     let base = state.db().repo(&ws.repo_id).map(|r| r.base_branch).unwrap_or_default();
     let st = state.clone();
     let id = ws.id.clone();
@@ -677,14 +786,47 @@ pub async fn sync_now(app: AppHandle, state: State<'_, AppState>, workspace_id: 
     if ws.status == "running" {
         return Err("Wait for the current turn to finish before syncing".into());
     }
+    // A rebase runs the repository's hooks and filters.
+    state.db().require_trusted_repo(&ws.repo_id, "syncing this chat").map_err(err)?;
+    if crate::targets::refuses(&ws, crate::agent::transport::Feature::AutoSync) {
+        return Err("Syncing isn't available for remote workspaces yet.".into());
+    }
     sync_repo(&app, &state, &ws.repo_id, &[], Some(&ws.id)).await;
-    let latest = state.db().workspace(&workspace_id).map_err(err);
-    latest
+    let latest = state.db().workspace(&workspace_id).map_err(err)?;
+    let path = PathBuf::from(&latest.path);
+    let clean = tauri::async_runtime::spawn_blocking(move || git::is_clean(&path)).await.map_err(err)?;
+    match not_synced(&latest, clean) {
+        Some(why) => Err(why.into()),
+        None => Ok(latest),
+    }
+}
+
+/// Why a workspace the user asked to sync is still behind with nothing on screen to explain it.
+fn not_synced(ws: &Workspace, clean: bool) -> Option<&'static str> {
+    if ws.behind == 0 || !ws.sync_conflicts.is_empty() {
+        None
+    } else if !clean {
+        Some("Not synced: this chat has uncommitted changes. Commit or discard them, then sync again.")
+    } else {
+        Some("Not synced: git couldn't rebase this branch, or a run is still using it.")
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sync_that_did_nothing_says_why() {
+        let mut ws = Workspace { behind: 2, ..Default::default() };
+        assert!(not_synced(&ws, false).unwrap().contains("uncommitted"));
+        assert!(not_synced(&ws, true).is_some());
+        ws.sync_conflicts = vec!["a.rs".into()];
+        assert_eq!(not_synced(&ws, false), None, "conflicts are shown in the inbox");
+        ws.sync_conflicts.clear();
+        ws.behind = 0;
+        assert_eq!(not_synced(&ws, false), None);
+    }
 
     fn tmp() -> PathBuf {
         let d = std::env::temp_dir().join(format!("orbit-trunk-{}", uuid::Uuid::new_v4()));
@@ -717,6 +859,24 @@ mod tests {
 
     fn head_subject(d: &Path) -> String {
         g(d, &["log", "-1", "--format=%s"])
+    }
+
+    #[test]
+    fn a_branch_is_only_known_to_be_saved_when_git_says_so() {
+        let d = tempfile::tempdir().unwrap();
+        let d = d.path();
+        let g = |args: &[&str]| git::run(d, args).unwrap();
+        g(&["init", "-q", "-b", "main"]);
+        g(&["-c", "user.name=t", "-c", "user.email=t@e.x", "commit", "-qm", "init", "--allow-empty"]);
+        g(&["branch", "work"]);
+        // No upstream, but nothing on it that the base lacks.
+        assert_eq!(unpushed(d, "work", "main"), Some(true));
+        g(&["checkout", "-q", "work"]);
+        g(&["-c", "user.name=t", "-c", "user.email=t@e.x", "commit", "-qm", "more", "--allow-empty"]);
+        // No upstream and a commit of its own: unknown, so the branch is not deleted.
+        assert_eq!(unpushed(d, "work", "main"), None);
+        g(&["branch", "--set-upstream-to=main", "work"]);
+        assert_eq!(unpushed(d, "work", "main"), Some(false));
     }
 
     #[test]

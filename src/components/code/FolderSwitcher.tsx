@@ -1,15 +1,16 @@
-import { open } from "@tauri-apps/plugin-dialog";
+import { REMOTE_NOTE } from "../TargetBadge";
+import { Menu } from "../ui";
 import { ChevronDown, FolderOpen, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { isTauri } from "../../lib/env";
+import { codeApi } from "../../lib/ipc";
 import { useApp } from "../../stores/app";
 import { useCode } from "../../stores/code";
 import { StatusDot } from "../ui";
 
 export async function openCodeFolder() {
   try {
-    const path = isTauri() ? await open({ directory: true, title: "Open folder in Code" }) : "C:/code/relay";
-    if (typeof path === "string") {
+    const path = await codeApi.pickFolder();
+    if (path) {
       useApp.getState().setView("code");
       await useCode.getState().openRoot(path);
     }
@@ -40,25 +41,25 @@ export function FolderSwitcher() {
     void useCode.getState().openRoot(path, { workspaceId });
   };
   const row =
-    "flex w-full items-center gap-2 rounded-[3px] px-2 py-1.5 text-left text-[12px] hover:bg-hover focus-visible:bg-hover outline-none";
+    "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] hover:bg-hover focus-visible:bg-hover outline-none";
   return (
-    <div ref={container} className="relative min-w-0" onKeyDown={(e) => e.key === "Escape" && setExpanded(false)}>
+    <div ref={container} className="relative min-w-0 max-w-[40%]" onKeyDown={(e) => e.key === "Escape" && setExpanded(false)}>
       <button
+        title={ws ? `${ws.name} · ${ws.branch}` : root?.path}
         aria-expanded={expanded}
         aria-haspopup="menu"
         onClick={() => setExpanded(!expanded)}
-        className="flex max-w-full items-center gap-2 rounded-[4px] px-2 py-1.5 text-[12.5px] font-medium hover:bg-hover"
+        className="flex max-w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] font-medium hover:bg-hover"
       >
         <FolderOpen className="size-3.5 shrink-0 text-mute" />
         <span className="truncate">{ws?.name ?? root?.label ?? "Open folder"}</span>
-        {ws && <span className="truncate text-mute">{ws.branch}</span>}
-        {root?.mode === "watch" && <span className="text-[11px] text-run">Watch</span>}
+        {ws && <span className="hidden truncate text-mute @min-[980px]/code:inline">{ws.branch}</span>}
         <ChevronDown className="size-3 text-mute" />
       </button>
       {expanded && (
-        <div
+        <Menu onDismiss={() => setExpanded(false)}
           role="menu"
-          className="absolute left-0 top-full z-30 mt-1 max-h-[70vh] w-80 overflow-y-auto rounded-[4px] border-[1.5px] border-line-strong bg-raised p-1.5 shadow-hard"
+          className="absolute left-0 top-full z-30 mt-1 max-h-[70vh] w-80 overflow-y-auto rounded-lg border border-line bg-raised p-1.5 shadow-pop"
         >
           {roots.length > 0 && (
             <>
@@ -79,19 +80,19 @@ export function FolderSwitcher() {
               ))}
             </>
           )}
-          <p className="px-2 py-1 text-[11px] text-mute">Repositories</p>
+          <p className="px-2 py-1 text-[11px] text-mute">Projects</p>
           {repos.map((r) => (
             <button role="menuitem" className={row} key={r.id} onClick={() => choose(r.path)}>
               <span>{r.name}</span>
               <span className="ml-auto truncate text-mute">{r.path}</span>
             </button>
           ))}
-          <p className="px-2 py-1 text-[11px] text-mute">Workspaces</p>
+          <p className="px-2 py-1 text-[11px] text-mute">Chats</p>
           {workspaces.map((w) => (
-            <button role="menuitem" className={row} key={w.id} onClick={() => choose(w.path, w.id)}>
+            <button role="menuitem" className={row} key={w.id} disabled={!!w.targetId} title={w.targetId ? REMOTE_NOTE : w.path} onClick={() => choose(w.path, w.id)}>
               <StatusDot status={w.status} />
               <span className="truncate">{w.name}</span>
-              <span className="ml-auto truncate text-mute">{w.branch}</span>
+              <span className="ml-auto truncate text-mute">{w.targetId ? "Remote" : w.branch}</span>
             </button>
           ))}
           {recent.length > 0 && (
@@ -106,7 +107,7 @@ export function FolderSwitcher() {
           )}
           <button
             role="menuitem"
-            className={`${row} mt-1 border-t-[1.5px] border-line`}
+            className={`${row} mt-1 border-t border-line`}
             onClick={() => {
               setExpanded(false);
               void openCodeFolder();
@@ -115,7 +116,7 @@ export function FolderSwitcher() {
             <FolderOpen className="size-3.5" />
             Open folder…
           </button>
-        </div>
+        </Menu>
       )}
     </div>
   );

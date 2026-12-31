@@ -3,7 +3,7 @@
 // nothing is fetched from a CDN and Orbit works offline.
 import type { MicVAD } from "@ricky0123/vad-web";
 import { rms } from "../voice";
-import { openMic, ORT_PATHS, SPEECH_BASE, stopStream } from "./mic";
+import { openMic, ORT_PATHS, SPEECH_BASE, stopStream, watchStream } from "./mic";
 
 export interface VadOptions {
   deviceId: string;
@@ -19,6 +19,8 @@ export interface VadOptions {
   onSpeechEnd: (audio: Float32Array) => void;
   /** Microphone level 0..1, ~30 per second. */
   onLevel: (level: number) => void;
+  /** The microphone went away while listening. */
+  onLost?: () => void;
 }
 
 export interface VadHandle {
@@ -34,6 +36,7 @@ const CONFIRM_FRAMES = 4;
 /** Starts the microphone and the detector; resolves once both are running. */
 export async function startVad(o: VadOptions): Promise<VadHandle> {
   const stream = await openMic(o.deviceId);
+  watchStream(stream, o.onLost);
   let vad: MicVAD | null = null;
   try {
     let candidate = false;

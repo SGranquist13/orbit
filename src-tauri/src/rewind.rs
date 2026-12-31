@@ -5,30 +5,60 @@ use crate::{create_workspace_inner, db, emit_workspace, err, git, relock, trunk,
 use serde::Serialize;
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard};
-use tauri::{AppHandle, State};
+use std::sync::Mutex;
+use crate::AppHandle;
+use tauri::State;
 
-// Always acquire before GIT_LOCK/db. Checkpoint publication and sends cannot overlap a rewind.
-static OPERATIONS: Mutex<()> = Mutex::new(());
+// Reserve all participants of a merge at once, before Git or the database.
+// The mutex protects bookkeeping only. It is never held while saving or rewinding.
+type Owners = std::collections::HashMap<String, (std::thread::ThreadId, usize)>;
+static OPERATIONS: std::sync::LazyLock<Mutex<Owners>> = std::sync::LazyLock::new(Default::default);
+static RELEASED: std::sync::Condvar = std::sync::Condvar::new();
 static RETIRED: std::sync::LazyLock<Mutex<HashSet<u64>>> = std::sync::LazyLock::new(|| Mutex::new(HashSet::new()));
 
-thread_local! { static HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+/// Reentrant for synchronous send failures that emit TurnCompleted. A guard
+/// cannot migrate to another thread or be kept across an async suspension.
+pub(crate) struct OperationGuard {
+    keys: Vec<String>,
+    _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
 
-/// Reentrant per thread: a send that fails ends its turn through `on_agent_event`, which takes this
-/// lock again on the same thread. A plain Mutex would deadlock there.
-pub(crate) struct OperationGuard(Option<MutexGuard<'static, ()>>);
 impl Drop for OperationGuard {
     fn drop(&mut self) {
-        if self.0.take().is_some() { HELD.with(|h| h.set(false)); }
+        let mut owners = relock(&OPERATIONS);
+        for id in &self.keys {
+            let (_, depth) = owners.get_mut(id).expect("reserved workspace");
+            *depth -= 1;
+            if *depth == 0 {
+                owners.remove(id);
+            }
+        }
+        drop(owners);
+        RELEASED.notify_all();
     }
 }
 
-pub(crate) fn operation_lock() -> OperationGuard {
-    if HELD.with(|h| h.get()) { return OperationGuard(None); }
-    let guard = relock(&OPERATIONS);
-    HELD.with(|h| h.set(true));
-    OperationGuard(Some(guard))
+pub(crate) fn operation_lock(id: &str) -> OperationGuard {
+    operation_locks(&[id])
 }
+
+/// Callers needing more than one workspace must request the whole set here,
+/// never acquire a second unrelated workspace while holding the first.
+pub(crate) fn operation_locks(ids: &[&str]) -> OperationGuard {
+    let thread = std::thread::current().id();
+    let mut keys: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    let mut owners = relock(&OPERATIONS);
+    while keys.iter().any(|id| owners.get(id).is_some_and(|(owner, _)| *owner != thread)) {
+        owners = RELEASED.wait(owners).unwrap_or_else(|e| e.into_inner());
+    }
+    for id in &keys {
+        owners.entry(id.clone()).or_insert((thread, 0)).1 += 1;
+    }
+    OperationGuard { keys, _thread: std::marker::PhantomData }
+}
+
 pub(crate) fn retired(generation: u64) -> bool { relock(&RETIRED).contains(&generation) }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -53,7 +83,7 @@ pub fn turn_points(rows: &[StoredEvent]) -> Vec<TurnPoint> {
     let mut turn_index = 0;
     for row in rows {
         match &row.event {
-            AgentEvent::UserMessage { text, skill, images, files } => {
+            AgentEvent::UserMessage { text, skill, images, files, .. } => {
                 user = preview(&db::user_preview(text.clone(), skill.clone(), images, files));
             }
             AgentEvent::TurnCompleted { .. } => {
@@ -84,7 +114,7 @@ fn target(rows: &[StoredEvent], seq: i64) -> anyhow::Result<TurnPoint> {
 
 fn handover(rows: &[StoredEvent], kept: &TurnPoint) -> String {
     let discarded = rows.iter().filter(|r| r.seq > kept.seq).filter_map(|r| match &r.event {
-        AgentEvent::UserMessage { text, skill, images, files } => Some(preview(&db::user_preview(text.clone(), skill.clone(), images, files))),
+        AgentEvent::UserMessage { text, skill, images, files, .. } => Some(preview(&db::user_preview(text.clone(), skill.clone(), images, files))),
         _ => None,
     }).collect::<Vec<_>>().join("; ");
     let mut note = format!(
@@ -93,7 +123,7 @@ fn handover(rows: &[StoredEvent], kept: &TurnPoint) -> String {
     );
     for row in rows.iter().filter(|r| r.seq <= kept.seq) {
         match &row.event {
-            AgentEvent::UserMessage { text, skill, images, files } => {
+            AgentEvent::UserMessage { text, skill, images, files, .. } => {
                 note.push_str(&format!("User: {}\n", db::user_preview(text.clone(), skill.clone(), images, files)));
             }
             AgentEvent::Message { text } => note.push_str(&format!("Assistant: {text}\n")),
@@ -122,11 +152,25 @@ fn changed_files(path: &Path, sha: &str) -> anyhow::Result<Vec<String>> {
 }
 
 /// Caller holds GIT_LOCK. Save dirty work even when automatic save commits are off.
-fn reset_to(path: &Path, sha: &str) -> anyhow::Result<()> {
+pub(crate) fn reset_to(path: &Path, sha: &str) -> anyhow::Result<()> {
     verify_sha(path, sha)?;
     trunk::commit_save_point(path, "wip: before workspace rewind")?;
+    // Without a ref the replaced commits are only in the reflog, and git drops them in time.
+    let head = git::run(path, &["rev-parse", "HEAD"])?;
+    git::run(path, &["update-ref", &format!("refs/orbit/rewind/{head}"), &head])?;
     git::run(path, &["reset", "--hard", sha])?;
     git::run(path, &["clean", "-fd"])?;
+    Ok(())
+}
+
+/// A goal or a split sends its own turns, so it would carry on from code that was taken back.
+pub(crate) fn refuse_while_driven(state: &AppState, id: &str) -> CmdResult<()> {
+    if crate::goals::active(state, id) {
+        return Err("Pause or stop the goal before going back to an earlier turn".into());
+    }
+    if crate::orchestrator::active_workspace(state, id) {
+        return Err("Stop the split before going back to an earlier turn".into());
+    }
     Ok(())
 }
 
@@ -138,7 +182,7 @@ pub fn workspace_turn_points(state: State<AppState>, workspace_id: String) -> Cm
 
 #[tauri::command]
 pub fn rewind_preview(state: State<AppState>, workspace_id: String, seq: i64) -> CmdResult<RewindPreview> {
-    let _operation = operation_lock();
+    let _operation = operation_lock(&workspace_id);
     let _git = trunk::lock();
     let (ws, rows) = {
         let db = state.db();
@@ -152,18 +196,21 @@ pub fn rewind_preview(state: State<AppState>, workspace_id: String, seq: i64) ->
 
 #[tauri::command]
 pub fn rewind_workspace(app: AppHandle, state: State<AppState>, workspace_id: String, seq: i64) -> CmdResult<Workspace> {
-    let _operation = operation_lock();
+    let _operation = operation_lock(&workspace_id);
     let _git = trunk::lock();
     let (ws, rows) = {
         let db = state.db();
         (db.workspace(&workspace_id).map_err(err)?, db.events(&workspace_id).map_err(err)?)
     };
-    if ws.status == "running" || crate::simplify::active(&workspace_id) {
+    if ws.status == "running" || crate::simplify::active(&workspace_id) || crate::toolbox::busy(&workspace_id) {
         return Err("Stop the workspace before rewinding it".into());
     }
+    refuse_while_driven(&state, &workspace_id)?;
     let kept = target(&rows, seq).map_err(err)?;
     let note = handover(&rows, &kept);
     reset_to(Path::new(&ws.path), &kept.sha).map_err(err)?;
+    // A check still running was for the code that is now gone: it must not ask for a fix.
+    crate::turn_checks::cancel(&workspace_id);
     let ws = state.db().rewind_events(&workspace_id, seq, &note).map_err(err)?;
     let taken = state.sessions_lock().remove(&workspace_id);
     if let Some(h) = taken {
@@ -178,7 +225,7 @@ pub fn rewind_workspace(app: AppHandle, state: State<AppState>, workspace_id: St
 #[tauri::command]
 pub async fn branch_from_turn(app: AppHandle, state: State<'_, AppState>, workspace_id: String, seq: i64, name: Option<String>) -> CmdResult<Workspace> {
     let (ws, kept, note) = {
-        let _operation = operation_lock();
+        let _operation = operation_lock(&workspace_id);
         let db = state.db();
         let ws = db.workspace(&workspace_id).map_err(err)?;
         let rows = db.events(&workspace_id).map_err(err)?;
@@ -187,11 +234,11 @@ pub async fn branch_from_turn(app: AppHandle, state: State<'_, AppState>, worksp
         (ws, kept, note)
     };
     let new = create_workspace_inner(&app, &state, NewWorkspaceArgs {
-            branch: None, existing_branch: false,
+            branch: None, existing_branch: false, effort: Some(ws.effort.clone().unwrap_or_default()),
         repo_id: ws.repo_id,
         name: name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| format!("{} from turn {}", ws.name, kept.turn_index)),
         agent: ws.agent, model: ws.model, issue_number: ws.issue_number, profile: ws.profile,
-        routine_id: None, branch_prefix: None, teammate: ws.teammate, start_ref: Some(kept.sha), attempt_group: None, branch_suffix: None,
+        routine_id: None, branch_prefix: None, start_ref: Some(kept.sha), attempt_group: None, branch_suffix: None,
     }).await?;
     state.db().set_setting(&format!("rewind_note:{}", new.id), &note).map_err(err)?;
     Ok(new)
@@ -205,7 +252,7 @@ mod tests {
         StoredEvent { seq, ts: 0, event, commit_sha: sha.map(str::to_owned) }
     }
     fn user(seq: i64, text: &str) -> StoredEvent {
-        row(seq, AgentEvent::UserMessage { text: text.into(), skill: None, images: vec![], files: vec![] }, None)
+        row(seq, AgentEvent::UserMessage { text: text.into(), skill: None, images: vec![], files: vec![], origin: None }, None)
     }
     fn done(seq: i64, sha: Option<&str>) -> StoredEvent {
         row(seq, AgentEvent::TurnCompleted { duration_ms: None, cost_usd: None, is_error: false, error: None, interrupted: false }, sha)
@@ -237,13 +284,110 @@ mod tests {
 
 #[cfg(test)]
 mod lock_tests {
+    use super::{operation_lock, operation_locks, reset_to};
+    use crate::{git, trunk};
+    use std::{path::Path, sync::mpsc, thread, time::Duration};
+
+    fn repository(dir: &Path) -> String {
+        git::run(dir, &["init", "-q", "-b", "main"]).unwrap();
+        git::run(dir, &["config", "user.name", "Test"]).unwrap();
+        git::run(dir, &["config", "user.email", "test@example.com"]).unwrap();
+        std::fs::write(dir.join("work.txt"), "before").unwrap();
+        trunk::commit_save_point(dir, "initial").unwrap();
+        let sha = git::run(dir, &["rev-parse", "HEAD"]).unwrap();
+        std::fs::write(dir.join("work.txt"), "after").unwrap();
+        sha
+    }
+
     #[test]
-    fn operation_lock_is_reentrant_on_one_thread() {
-        let outer = super::operation_lock();
-        let inner = super::operation_lock();
-        drop(inner);
+    fn a_rewind_keeps_what_it_replaced_reachable() {
+        let dir = tempfile::tempdir().unwrap();
+        let before = repository(dir.path());
+        std::fs::write(dir.path().join("new.txt"), "untracked").unwrap();
+        reset_to(dir.path(), &before).unwrap();
+        let kept = git::run(dir.path(), &["for-each-ref", "--format=%(refname)", "refs/orbit/rewind"]).unwrap();
+        assert_eq!(git::run(dir.path(), &["show", &format!("{kept}:work.txt")]).unwrap(), "after");
+        assert_eq!(git::run(dir.path(), &["show", &format!("{kept}:new.txt")]).unwrap(), "untracked");
+        assert!(!dir.path().join("new.txt").exists());
+    }
+
+    #[test]
+    fn operation_lock_is_reentrant_and_does_not_leak_keys() {
+        let outer = operation_lock("nested");
+        let inner = operation_lock("nested");
         drop(outer);
-        // Released: another thread can take it.
-        std::thread::spawn(|| drop(super::operation_lock())).join().unwrap();
+        assert_eq!(crate::relock(&super::OPERATIONS)["nested"].1, 1);
+        drop(inner);
+        assert!(!crate::relock(&super::OPERATIONS).contains_key("nested"));
+        thread::spawn(|| drop(operation_lock("nested"))).join().unwrap();
+    }
+
+    #[test]
+    fn a_slow_save_allows_another_worktree_but_excludes_its_own_rewind() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let before_a = repository(a.path());
+        let before_b = repository(b.path());
+        let (ready, wait_ready) = mpsc::channel();
+        let (release, wait_release) = mpsc::channel();
+        let (completed, wait_completed) = mpsc::channel();
+        let (rewound, wait_rewound) = mpsc::channel();
+        let (trying, wait_trying) = mpsc::channel();
+        thread::scope(|scope| {
+            let path = a.path();
+            scope.spawn(move || {
+                let _operation = operation_lock("slow-save");
+                // A slow commit-message provider still owns this workspace.
+                ready.send(()).unwrap();
+                wait_release.recv_timeout(Duration::from_secs(20)).unwrap();
+                let _git = trunk::save_lock();
+                assert!(trunk::commit_save_point(path, "wip: slow").unwrap());
+            });
+            wait_ready.recv().unwrap();
+            let sha = &before_a;
+            scope.spawn(move || {
+                trying.send(()).unwrap();
+                let _operation = operation_lock("slow-save");
+                let _git = trunk::lock();
+                assert_ne!(git::run(path, &["rev-parse", "HEAD"]).unwrap(), *sha);
+                reset_to(path, sha).unwrap();
+                rewound.send(()).unwrap();
+            });
+            wait_trying.recv().unwrap();
+            let other = b.path();
+            scope.spawn(move || {
+                let _operation = operation_lock("fast-save");
+                let _git = trunk::save_lock();
+                assert!(trunk::commit_save_point(other, "wip: fast").unwrap());
+                completed.send(()).unwrap();
+            });
+            wait_completed.recv_timeout(Duration::from_secs(10)).expect("independent save blocked");
+            assert!(wait_rewound.try_recv().is_err());
+            release.send(()).unwrap();
+            wait_rewound.recv_timeout(Duration::from_secs(10)).unwrap();
+        });
+        assert_eq!(git::run(a.path(), &["rev-parse", "HEAD"]).unwrap(), before_a);
+        assert_eq!(std::fs::read_to_string(a.path().join("work.txt")).unwrap(), "before");
+        assert_ne!(git::run(b.path(), &["rev-parse", "HEAD"]).unwrap(), before_b);
+        assert_eq!(std::fs::read_to_string(b.path().join("work.txt")).unwrap(), "after");
+    }
+
+    #[test]
+    fn merge_reserves_both_participants_without_locking_unrelated_work() {
+        let both = operation_locks(&["merge-part", "merge-lead", "merge-lead"]);
+        let (tx, rx) = mpsc::channel();
+        thread::scope(|scope| {
+            for key in ["merge-lead", "merge-part", "unrelated"] {
+                let tx = tx.clone();
+                scope.spawn(move || {
+                    let _guard = operation_lock(key);
+                    tx.send(key).unwrap();
+                });
+            }
+            assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap(), "unrelated");
+            assert!(rx.try_recv().is_err());
+            drop(both);
+        });
+        assert_eq!(rx.try_iter().count(), 2);
     }
 }

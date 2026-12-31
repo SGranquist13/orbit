@@ -41,9 +41,9 @@ function formatAt(at: string): string {
   return `${d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })} at ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** "Weekdays at 09:00", "Mondays at 09:00", "Once on Mon, Oct 12 at 15:00". */
+/** A schedule as a sentence: "Every weekday at 9:00". */
 export function describeSchedule(s: Schedule): string {
-  const time = s.time ?? "09:00";
+  const time = (s.time ?? "09:00").replace(/^0/, "");
   switch (s.kind) {
     case "once":
       return s.at ? `Once on ${formatAt(s.at)}` : "Once";
@@ -52,15 +52,15 @@ export function describeSchedule(s: Schedule): string {
     case "daily":
       return `Every day at ${time}`;
     case "weekdays":
-      return `Weekdays at ${time}`;
+      return `Every weekday at ${time}`;
     case "weekly":
-      return `${WEEKDAYS[s.weekday ?? 1]}s at ${time}`;
+      return `Every ${WEEKDAYS[s.weekday ?? 1]} at ${time}`;
     case "cron":
       return `Cron ${s.cron ?? ""}`.trim();
   }
 }
 
-/** Short form for confirmations: "Mondays at 09:00". Same as `describeSchedule` minus "Every ". */
+/** Short form for confirmations. */
 export function describeShort(s: Schedule): string {
   return describeSchedule(s).replace(/^Every day/, "Daily").replace(/^Every hour/, "Hourly");
 }

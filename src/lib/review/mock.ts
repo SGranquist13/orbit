@@ -378,7 +378,7 @@ export async function mockReviewCommand(cmd: string, args: unknown, host: MockHo
       const pr = get(a.repo, a.number);
       if (pr.detail.mergeable === "CONFLICTING") throw "Pull request is not mergeable: the merge commit cannot be cleanly created.";
       pr.detail.state = "MERGED";
-      return null;
+      return { archived: false };
     }
     case "pr_review_ready":
       get(a.repo, a.number).detail.isDraft = false;

@@ -1,3 +1,5 @@
+import { Menu } from "../ui";
+import { useTimeTravel } from "../../stores/timeTravel";
 import { AgentDot } from "./AgentActivity";
 import { ChevronDown, ChevronRight, File, Folder } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -7,6 +9,7 @@ import { useApp } from "../../stores/app";
 import type { DirEntry } from "../../lib/ipc";
 import { cn } from "../ui";
 
+const NO_HISTORY_FILES: string[] = [];
 export type ExplorerAction = "new-file" | "new-folder" | "rename" | "delete" | "copy-path" | "reveal";
 export function explorerAction(action: ExplorerAction) {
   window.dispatchEvent(new CustomEvent("orbit-code-explorer", { detail: action }));
@@ -24,6 +27,7 @@ export function Explorer() {
   const root = useCode((s) => s.roots.find((r) => r.path === s.activeRoot)),
     dirs = useCode((s) => s.dirs),
     buffers = useCode((s) => s.buffers);
+  const historicalFiles = useTimeTravel(s => s.root === root?.path ? s.files : NO_HISTORY_FILES);
   const [focused, setFocused] = useState(""),
     [menu, setMenu] = useState<{ x: number; y: number; rel: string } | null>(null);
   const [editing, setEditing] = useState<{ from?: string; parent: string; dir: boolean; value: string } | null>(null);
@@ -99,7 +103,7 @@ export function Explorer() {
           e.stopPropagation();
           if (e.key === "Escape") setEditing(null);
         }}
-        className="h-7 w-full rounded-[3px] border-[1.5px] border-line-strong bg-bg px-2 text-[12px] outline-none"
+        className="h-7 w-full rounded-md border border-line bg-bg px-2 text-[12px] outline-none"
       />
       <div className="mt-1 flex gap-3 text-[11px] text-dim">
         <button type="submit">Apply</button>
@@ -111,7 +115,7 @@ export function Explorer() {
   );
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-panel">
-      <div className="flex h-9 shrink-0 items-center justify-between border-b-[1.5px] border-line px-3 text-[11px] font-medium text-mute">
+      <div className="flex h-9 shrink-0 items-center justify-between border-b border-line px-3 text-[11px] font-medium text-mute">
         <span>Explorer</span>
         <button title="New file" className="text-[16px] hover:text-fg" onClick={() => act("new-file")}>
           +
@@ -164,8 +168,7 @@ export function Explorer() {
             style={{ paddingLeft: 10 + entry.depth * 14 }}
             className={cn(
               "flex h-7 cursor-default items-center gap-1.5 pr-3 text-[12px] hover:bg-hover",
-              focused === entry.rel ? "bg-hover text-fg" : "text-dim",
-              entry.ignored && "opacity-45",
+              focused === entry.rel ? "bg-hover text-fg" : entry.ignored ? "text-mute" : "text-dim",
             )}
             onClick={() => {
               setFocused(entry.rel);
@@ -220,12 +223,13 @@ export function Explorer() {
                     e.stopPropagation();
                     if (e.key === "Escape") setEditing(null);
                   }}
-                  className="h-6 w-full rounded-[3px] border-[1.5px] border-line-strong bg-bg px-1 text-[12px] outline-none"
+                  className="h-6 w-full rounded-md border border-line bg-bg px-1 text-[12px] outline-none"
                 />
               </form>
             ) : (
               <span className="truncate">{entry.name}</span>
             )}
+            {historicalFiles.some(p => p === entry.rel || (entry.dir && p.startsWith(`${entry.rel}/`))) && <span title="Changed in selected turn" aria-label="Changed in selected turn" className="ml-auto text-[10px] text-info">M</span>}
             {root && <AgentDot path={root.path} rel={entry.rel} dir={entry.dir} />}
             {root && buffers[bufferKey(root.path, entry.rel)]?.dirty ? (
               <span aria-label="Unsaved" className="ml-auto size-1.5 shrink-0 rounded-full bg-fg" />
@@ -239,11 +243,11 @@ export function Explorer() {
         {root && !dirs[bufferKey(root.path, "")] && <p className="px-3 py-2 text-[12px] text-mute">Loading folder…</p>}
       </div>
       {menu && (
-        <div
+        <Menu onDismiss={() => setMenu(null)}
           role="menu"
           aria-label="File actions"
           style={{ left: menu.x, top: menu.y }}
-          className="fixed z-40 w-48 rounded-[4px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard"
+          className="fixed z-40 w-48 rounded-lg border border-line bg-raised p-1 shadow-pop"
           onKeyDown={(e) => {
             if (e.key === "Escape") {
               setMenu(null);
@@ -263,13 +267,13 @@ export function Explorer() {
               role="menuitem"
               key={id}
               disabled={!menu.rel && (id === "rename" || id === "delete")}
-              className="block w-full rounded-[3px] px-2 py-1.5 text-left text-[12px] text-dim outline-none hover:bg-hover focus:bg-hover disabled:opacity-40"
+              className="block w-full rounded-md px-2 py-1.5 text-left text-[12px] text-dim outline-none hover:bg-hover focus:bg-hover disabled:opacity-40"
               onClick={() => act(id, menu.rel)}
             >
               {label}
             </button>
           ))}
-        </div>
+        </Menu>
       )}
     </div>
   );

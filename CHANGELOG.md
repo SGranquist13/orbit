@@ -2,6 +2,126 @@
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-30
+
+Track active agents in Mission control, start tasks from New chat and decide what agents can do before the first run.
+
+- The Inbox works like mail: one line per chat, bold until read. Click one to open its thread beside the list and reply there.
+- The chips above the message box line up with the text in it, and the effort choices have room.
+- Back and Forward at the top left, on Alt+Left and Alt+Right and on a mouse's side buttons. Each page comes back where you left it, and a chat at the message you were reading.
+- Mission control has its counts bar, side-by-side lists and dot matrices.
+- Drop-down lists are drawn by Orbit in its own style instead of the system one.
+- Every page has the same header and one centred column, so titles and cards line up. Toolbox chats show as working, and a few cut-off or wordy spots are fixed.
+- Easier to read: Settings is laid out like other pages, menus line up with their buttons, fields and notices share one style, long chat titles end on a whole word, and the palette and shortcuts say chat.
+- Preview: Change record, in the chat menu, shows the approved plan, what Orbit tested and reviewed, approval requests and what is still open, to save or copy into a pull request.
+- Dialogs keep their intended width; Report a problem no longer fills the window.
+- Inbox cards open with More instead of when the pointer passes over them, so nothing moves under a click.
+- An approval always shows the whole command, however long or padded; the palette opens a pending approval instead of allowing it unseen.
+- Every "needs you" count and list follows one rule: the sidebar, Inbox, Mission control and Board agree. Finished chats sit under Review on the board, a failed chat waits until you dismiss it, and approvals ask the same question everywhere.
+- Settings shows one section at a time, in four groups, with rare choices under Advanced.
+- Agent Toolbox: a new run is the project, the task and Quick, Standard or Thorough, with the rest under Customize; live output starts closed.
+- Review: the header keeps one main button; merge, reviewers, check out, reload and the diff view options are in menus.
+- Ship panel: it says whether the pull request is ready, shows the next step as the main button and keeps Address comments, Push updates and Open on GitHub in a menu.
+- Code: the agent activity list and turn history stay closed until you press Activity or History.
+- A first launch now opens a welcome, a short tour and one setup page, with a sample project to try. New chat picks the agent in the model menu and the role in its options, and Search shows only recent chats and likely commands until you type.
+- Chats: Ctrl+O sets how much a chat shows, up to the agent's thinking summaries and command output; the sidebar groups chats under Needs you, Working and Recent; approvals are plain questions; and the chat menu says which PC, branch and remote a chat runs on.
+- New look across the app: simpler screens, plain wording, one calm style for questions, failures and results, no yellow, and the agents' own logos.
+- Costs of Claude chats count each turn once. They added up Claude's running session total, so longer chats looked far more expensive than they were. Costs recorded before this update stay as they were.
+- The limit warning under the prompt box names the plan and window it means ("Claude weekly limit 89%") and only covers the agent this chat uses.
+- Pick the model and effort from one menu in the prompt box, New chat and Toolbox stages. Claude's list is read from Claude Code, so it shows the real versions, including Fable, and you can type any other model ID. Settings sets a default effort per agent.
+- A failed command the agent worked past is now a quiet "1 failed" in the chat; one that stopped it shows the end of its output, where the reason is.
+- Approvals: a force push or a write outside the worktree now asks even when an "Always allow" rule matches, unless the rule names the flag or the path. "Always allow" now proposes a rule for the command inside a shell or chain that asks, and is hidden when no rule would help. Force pushes through `git.exe` or inside `$(...)` ask, and comments or blocks no longer slip past an allow rule.
+- Fixed: merging from Review now archives and syncs a local workspace, as merging from the Ship panel does.
+- Voice model downloads can be cancelled.
+- A scheduled message or routine whose chat was archived now says it runs in a new chat.
+- New prompt box in chats and New chat: model and role above it, history of earlier prompts, grey completion, Plan first (one read-only message; with Codex, your own MCP servers are not limited), and a wand that improves a draft.
+- New chat can attach any image, dictate and run a skill. With Best of N the image goes to every attempt, and Goal, Split and Start after now say they cannot send it.
+- Fixed: a message still being sent can no longer be sent a second time after switching chats.
+- Auto-address now stops after 5 automatic rounds on one PR and only suggests, so a review bot cannot keep an agent running.
+- Fixed: while Simplify applies changes, messages from you, automations and review comments are held off, so a failed step can no longer undo their work.
+- Fixed: when posting an AI review to the PR fails, the finished review is still shown.
+- Fixed: "Sync now" says why when it could not bring a branch up to date, instead of doing nothing.
+- Fixed: archiving a workspace now stops its dev server and closes the terminals inside its folder, which on Windows could keep the folder from being removed.
+- Fixed: splitting into a stack now refuses a branch name that already exists on the remote, and a failed split no longer deletes remote branches it did not push.
+- Fixed: the Ship panel no longer lets a second click merge or send review comments again while the first is still running.
+- Fixed: a workspace on an unreachable SSH machine can be archived with "Delete anyway", and a stopped Docker sandbox is started before Orbit checks it for unsaved work.
+- Fixed: a comment being typed in Review now survives switching file or tab, follows its text when a refresh moves it and says when that text changed, and Ctrl+Enter pressed twice no longer posts twice.
+- Fixed: a reply from Inbox or a message to several chats is kept when it can't be sent, a second click no longer makes a second branch or sends a goal reply twice, and Backlog no longer offers to open an archived chat.
+- Fixed: an "Always allow" rule no longer lets through whatever is chained, redirected or substituted after that command, or the other files in the same patch. Force pushes from folders with spaces in their name, and deletes after `cd ..`, are now asked about.
+- Fixed: rewind and Undo last turn wait for a goal or split to stop, a check that was still running can no longer ask for a fix to code you took back, and what a rewind replaces stays in git under `refs/orbit/rewind`.
+- Fixed: a goal's time limit no longer counts the time it was paused, waiting for your answer or with Orbit closed, and a goal that ran out of time can be given 30 more minutes.
+- Fixed: a task set to start after another one finishes now waits for that chat's goal or split to finish, not for its first turn.
+- Fixed: keeping or cancelling a Best of N now removes the discarded worktrees as it says, and a comparison interrupted by closing Orbit can be finished.
+- Fixed: a suggested memory note that contains a key or token is dropped instead of saved.
+- Fixed: when the GitHub CLI fails, Orbit shows a short reason, such as not signed in or no network, instead of the command it ran.
+- Fixed: an open review of local changes now says when the files changed under it, and Refresh reloads it without losing the comment you are typing. "Mark reviewed" no longer records a state you haven't seen.
+- Fixed: Agent Toolbox can implement a project's own toolbox when you change options for one run.
+- Fixed: a wrong signed-out status no longer blocks a Toolbox run, which now offers Run anyway, and MCP or proxy errors are no longer taken for one. A Tauri project's built-in toolbox allows 60 minutes, and the run names generated files its reviewers were not sent.
+- Fixed: a file marked viewed in Review is shown as unviewed again after any edit, including one that keeps the line counts.
+- Fixed: archiving no longer deletes a worktree when git can't say whether it has unsaved work, for example with a damaged index or an unreachable remote target. Orbit says why and asks first. Untracked files now count even when git is set to hide them.
+- Fixed: the Ship panel and command palette now name the merge method set in Settings, instead of always saying "Squash & merge".
+- Fixed: when an "Always allow" rule can't be saved, for example at the 100 rule limit, Orbit allows that one call and tells you the rule was not saved and where to remove old ones.
+- Fixed: a new chat whose first reply is still running no longer shows as idle, a one-off scheduled message waits for a busy chat instead of being dropped, Best of N no longer picks an attempt that changed nothing, and finished chats hidden behind New chat stay unread.
+- Fixed: failed saves, a disconnected microphone, undelivered messages and refused integration sign-ins now say what happened and what to do next. A full disk no longer truncates notes, attachments or exported runs.
+- Fixed: a phone notification that doesn't arrive now says why in Settings > Mobile, until the next one gets through.
+- Fixed: one setting that can't be read no longer resets all of them to defaults, which could turn full agent access back on. Pairing a phone fails visibly if it can't be saved, number settings can be cleared and retyped, Settings > Review has the Hide whitespace switch, the MCP server shows as listening once started, and cleaning up merged worktrees stops each workspace's work first.
+- Fixed: a stalled voice model download or SSH connection now ends with an error, an update no longer restarts over an unsaved toolbox, one address can't take every waiting phone connection, and review comments and attempt images are checked before use.
+- Preview: Report a problem, in Settings > About and the command palette, builds a report without your names, paths or prompts for you to read, then copy or save. Orbit sends nothing.
+- When update checks are on and a newer version is found, a dot on the sidebar's Settings button says so.
+- Preview: Agent Toolbox. Orbit plans a task and waits for your approval, then writes the change in its own workspace, runs the tests and has read-only reviewers check the diff, fixing what they find until your limits are reached. You choose a draft PR, a local commit or a follow-up. Open it from Agent Toolbox in the sidebar, or type `/toolbox plan <task>` in a chat.
+- Preview — Mission control (Alt+4) groups requests, failures, running tasks, work ready for review and the queue. Dot patterns show changes in activity and respect reduced motion. Switch to Board with Alt+8.
+- Preview — Choose a project and agent in New chat. Open Options for model, issue and split controls. The sidebar shows Recents or Projects at a time. Pin frequent workspaces, search commands and chats together, find previous work in Inbox → Library and manage tools from Plugins.
+- Preview — Paper and Void have separate surface and text colours. The composer shows the current access level and lets you change models between turns.
+- Preview — New installations require an access choice. Existing installations keep their settings. Slack and automatic review comment tasks start with limited permissions unless explicitly allowed to use the normal access setting.
+- Agent Toolbox now works out how a project is tested, including Rust beside a web app, folders such as frontend and backend, and your project's check command, and says where each command came from.
+- Agent Toolbox: choose the reviewers, passes, limits, agents and test commands for one run where you start it, with Quick, Standard and Thorough presets. New toolboxes default to 3 passes, 750,000 tokens and 30 minutes.
+- Releases carry a build attestation from GitHub, so anyone can check that an installer was built from this source. They can also be signed for Windows once a signing account is set up.
+- Stop now waits until the programs an agent started are really gone, so a cleanup right after it cannot meet a locked file.
+- Toolbox planning and reviews no longer load your other MCP servers and skills, which they never used.
+- A signed-out Claude Code or Codex is now caught before an Agent Toolbox run starts, with a Sign in button there, on a failed run or chat turn and in Settings. Remote targets still sign in on their own.
+- Agent Toolbox and Orbit's own Claude calls, such as naming chats, use fewer tokens. A run no longer loads your connected apps unless you choose "Use my connected apps", reviewers aren't sent the content of lock and minified files, and the run shows where its tokens went.
+- Agent Toolbox gives a rough token range before you plan and again before you implement, learning from your finished runs, and says when your limit looks too low.
+- Fixed: when Claude could not run, for example because its sign-in had expired, Agent Toolbox, Review and Simplify gave no reason. They now say why and what to do.
+- A guide to Agent Toolbox with an example configuration, in `docs/agent-toolbox.md`.
+- You can remove a project from Orbit: right-click it in the sidebar, or use Settings. The repository and its branches stay.
+- Fixed: adding a folder inside a project no longer leaves git restricted there after the project is trusted.
+- An internal error in one task no longer closes Orbit and every running agent with it, and a chat it happens in ends its turn with a reason. Diagnostics note where it happened, without any of your text.
+- A screen that fails to display no longer takes the whole window with it: the rest keeps working and the screen offers to try again.
+- Security: git in a project you have not trusted no longer runs programs named by that repository's own configuration.
+- Security: the Orbit window stays on its own pages and opens no new windows, the live preview can no longer open pop-ups, dialogs or downloads, and links open only if they are web addresses.
+- Security: projects and new attached folders are chosen in a system dialog. Buttons that used to open a file in another program now show it in Explorer.
+- Security: in an untrusted project, git also ignores config-based hooks and signing commands, and is blocked when the repository has settings Orbit can't switch off. Sync now, push and making its folders editable need trust, and an attached subfolder follows its project.
+- Security: testing an MCP server no longer follows redirects, which could send its headers to another host.
+- Fixed: opening Orbit while it is already running no longer disturbs the running turns; it says Orbit is already open.
+- Fixed: unsent messages are no longer removed when Orbit starts with an empty database, a task waiting for a merge starts once its project is trusted, an old session's late exit no longer fails a new turn, a Codex process that closed its output but kept logging is ended, and a chat started from a branch leaves no branch behind when its folder can't be created.
+- Project trust: a newly added repository runs no agents, checks, scripts or terminals until you trust it. Projects you already had stay trusted.
+- Preview: the Code view and terminals only open your projects, workspaces, attached folders and folders you pick with Open folder. A folder opened before this change may need to be picked again.
+- Preview — Windows protects selected credentials with DPAPI. Database upgrades retain snapshots. Settings can copy local diagnostics.
+- Preview: an unsent message is still there after Orbit restarts. It is removed when you send it or archive the workspace.
+- Preview — Long conversations load in pages. Failed sends preserve drafts, and interrupted split tasks can recover after a restart.
+- Preview: in-app updates, off by default, for builds made with an update signing key. Settings > About can check GitHub for a newer version and install it after you confirm.
+- Preview — A saved local model API key and saved MCP environment and header values are no longer sent back to the interface; replace or remove them instead. Changing an MCP server's command, arguments or URL asks for its values again. Generated Claude MCP files are removed after each session.
+- Preview: Codex chats are more dependable. A message sent as a turn finishes is no longer dropped, Stop works while a turn is starting, a session that can't start ends the turn with a reason, and sign-in and usage limit errors say what to do next.
+- Removed: AI teammates, Chief and hand-off chips. Use roles on a workspace, or split a task into parts. A routine that belonged to a teammate is switched off so you can review it before turning it back on.
+- Preview: memory. Your notes and each repository's notes reach every Claude and Codex agent; after a substantial turn Orbit suggests new notes for you to approve (Memory view, Alt+7).
+- Preview: hand-off brief. New session starts the next agent with the goal, decisions, what's done and what's left, and the inbox suggests a fresh session when context is almost full.
+- Preview: checks after every turn. Orbit runs your check command after a turn that changed files and can send failures back to the agent to fix (Settings > Git).
+- Preview: goal mode. Give a workspace an objective and acceptance checks; it keeps going until they pass, within a turn, token and time budget, and stops when stuck or when it needs you.
+- Preview: orchestrator. One prompt becomes parts that run on Claude and Codex in parallel, each reviewed by the other agent and merged into one lead workspace; parts move to the other agent when one hits its plan limit.
+- Preview: test-first goals, pair mode (a cheap reviewer watching the agent's edits) and a live preview of the worktree's app with a screenshot after each turn.
+- Preview: new PR review comments can be addressed automatically; split a large change into a stack of PRs; a release helper for your own repos.
+- Preview: a board view (Alt+8), bulk actions, task templates, a backlog Orbit starts when the fleet is idle, a conflict forecast, and "start after" another workspace.
+- Preview: Linear issues, Slack mentions that start workspaces, and paste a stack trace or screenshot to start a Debugger.
+- Preview: an approvals inbox for risky agent actions (off by default) and remote workspaces on an SSH host or in a Docker container.
+- Preview: search all transcripts, time travel through a workspace's turns, share a run as HTML, outcome analytics, postmortems, a weekly digest, and Orbit as a local MCP server.
+- Preview: menus and dialogs hand keyboard focus back to where you were, including ones opened from search or another menu, and the dev server log is no longer cut off inside the workspace menu. The `/` list follows the arrow keys, Reply and Fix checks use the message box while goal settings are open, commands such as New from template work while New chat is already open, and placeholder text is easier to read in Paper.
+- Fixed: a missing or unreadable project or worktree folder, a project with no commits, a missing base branch, a missing agent CLI, a port already in use and a locked database now say what is wrong and what to do next.
+- Fixed: an agent failure appears once, and a failed save commit after a turn is reported in the chat.
+- Fixed: a chat that can't be created no longer leaves a worktree or branch behind.
+- Fixed: messages that arrive while a chat is still loading are no longer lost.
+- Fixed: the live preview loads again once the run script's server is ready.
+- Fixed: the chat says when closing Orbit cut a turn off, an old error goes away once the same action succeeds, and a template value is no longer required after you type over its blank. Long project, editor, skill and branch names stay inside the window, and the Ship panel shows the whole GitHub CLI error.
+
 ## 0.4.0 - 2026-10-26
 
 Review your agents' work and your team's pull requests in one place, without leaving Orbit.

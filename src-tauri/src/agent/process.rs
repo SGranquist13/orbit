@@ -121,9 +121,10 @@ fn pick(bin: &str, cands: &[PathBuf], version_of: &dyn Fn(&Path) -> Option<Strin
         }
         rejected.get_or_insert(c);
     }
+    let fix = format!("Install {} or add it to PATH, then try again.", id.name);
     Err(match rejected {
-        Some(p) => anyhow!("Couldn't find the {} CLI (found {}, but it isn't {})", id.name, p.display(), id.owner),
-        None => anyhow!("Couldn't find the {} CLI (`{bin}` is not on PATH or in the usual install locations)", id.name),
+        Some(p) => anyhow!("Couldn't find the {} CLI (found {}, but it isn't {}). {fix}", id.name, p.display(), id.owner),
+        None => anyhow!("Couldn't find the {} CLI (`{bin}` is not on PATH or in the usual install locations). {fix}", id.name),
     })
 }
 
@@ -228,9 +229,13 @@ pub fn fallback_dirs(bin: &str, home: Option<&Path>) -> Vec<PathBuf> {
 
 /// Builds a piped, windowless child process with host-agent env vars scrubbed.
 pub fn command(bin: &str, args: &[String], cwd: &Path) -> anyhow::Result<Command> {
+    #[cfg(test)]
+    if let Some(fake) = fake_codex(bin, args, cwd)? {
+        return Ok(fake);
+    }
     let path = resolve(bin)?;
     if !cwd.is_dir() {
-        return Err(anyhow!("working directory does not exist: {}", cwd.display()));
+        return Err(anyhow!("{}", crate::git::missing_folder(cwd)));
     }
     let mut cmd = Command::new(path);
     cmd.args(args)
@@ -248,6 +253,38 @@ pub fn command(bin: &str, args: &[String], cwd: &Path) -> anyhow::Result<Command
     Ok(cmd)
 }
 
+/// Tests only: a working folder holding `fake-codex.json` gets `node scripts/fakes/codex-app-server.mjs`
+/// instead of the real CLI, so nothing on this machine is looked up or run as `codex`.
+#[cfg(test)]
+fn fake_codex(bin: &str, args: &[String], cwd: &Path) -> anyhow::Result<Option<Command>> {
+    if bin != "codex" || !cwd.join("fake-codex.json").is_file() {
+        return Ok(None);
+    }
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/fakes/codex-app-server.mjs");
+    let mut cmd = Command::new(which::which("node")?);
+    cmd.arg(script).args(args).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    Ok(Some(cmd))
+}
+
+/// Like `command`, but through `transport`: `Local` is exactly `command(bin, args, cwd)`; `Ssh` /
+/// `Docker` run `bin args` on the target in `cwd` (a path there) by wrapping it in `ssh.exe` /
+/// `docker exec -i`. The wrapper is scrubbed of host session vars like any agent; nothing is forwarded.
+/// The binary identity check for remote agents runs on the target (`transport::PROBE_SCRIPT`, Settings > Remote).
+pub fn command_via(transport: &super::transport::Transport, bin: &str, args: &[String], cwd: &Path) -> anyhow::Result<Command> {
+    let Some((program, wrapped)) = transport.exec_argv(Some(&cwd.to_string_lossy()), bin, args) else {
+        return command(bin, args, cwd);
+    };
+    let mut cmd = Command::new(resolve_plain(&program)?);
+    cmd.args(wrapped).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    scrub_env(&mut cmd);
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    Ok(cmd)
+}
+
 /// Spawns a child and ties its process tree to Orbit's lifetime on Windows.
 pub fn spawn(cmd: &mut Command) -> std::io::Result<tokio::process::Child> {
     if let Some(path) = child_path() {
@@ -256,6 +293,71 @@ pub fn spawn(cmd: &mut Command) -> std::io::Result<tokio::process::Child> {
     let child = cmd.spawn()?;
     super::job::track(&child);
     Ok(child)
+}
+
+/// As [`spawn`], in a process tree of its own: dropping the tree ends everything the child started.
+pub fn spawn_tree(cmd: &mut Command) -> std::io::Result<(tokio::process::Child, super::job::Tree)> {
+    if let Some(path) = child_path() {
+        cmd.env("PATH", path);
+    }
+    super::job::spawn_tree(cmd)
+}
+
+/// Runs a one-shot command in a process tree of its own, as sessions are: nothing it started outlives
+/// the call. Dropping the future ends the tree too. `hold` is dropped only once the process has gone,
+/// so a caller that dropped the call can still wait for that. `cmd` needs all three pipes.
+pub async fn output_in_tree(mut cmd: Command, input: Vec<u8>, limit: Duration, hold: impl Send + 'static) -> std::io::Result<std::process::Output> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    cmd.kill_on_drop(true);
+    let (mut child, tree) = spawn_tree(&mut cmd)?;
+    let stdin = child.stdin.take();
+    let read = |pipe: Option<Box<dyn tokio::io::AsyncRead + Send + Unpin>>| {
+        tokio::spawn(async move {
+            let mut all = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut all).await;
+            }
+            all
+        })
+    };
+    let stdout = read(child.stdout.take().map(|p| Box::new(p) as _));
+    let stderr = read(child.stderr.take().map(|p| Box::new(p) as _));
+    let (mut done, result) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        let run = async {
+            if let Some(mut stdin) = stdin {
+                stdin.write_all(&input).await?;
+            }
+            child.wait().await
+        };
+        let status = tokio::select! {
+            status = tokio::time::timeout(limit, run) => status.unwrap_or_else(|_| Err(std::io::ErrorKind::TimedOut.into())),
+            _ = done.closed() => Err(std::io::ErrorKind::Interrupted.into()),
+        };
+        if status.is_err() {
+            let _ = child.kill().await;
+        }
+        // Before the pipes are read to their end: something left behind could hold them open.
+        drop(tree);
+        // Bounded: a process that left the tree could keep a pipe open for ever.
+        let all = |pipe| async { tokio::time::timeout(Duration::from_secs(5), pipe).await.ok().and_then(Result::ok).unwrap_or_default() };
+        let status = match status {
+            Ok(status) => Ok(std::process::Output { status, stdout: all(stdout).await, stderr: all(stderr).await }),
+            Err(e) => Err(e),
+        };
+        drop(hold);
+        let _ = done.send(status);
+    });
+    result.await.unwrap_or_else(|_| Err(std::io::ErrorKind::BrokenPipe.into()))
+}
+
+/// A blocking command in a job of its own: closing the job ends everything the command started.
+#[cfg(windows)]
+pub fn spawn_std_held(cmd: &mut std::process::Command) -> std::io::Result<(std::process::Child, Option<super::job::Job>)> {
+    if let Some(path) = child_path() {
+        cmd.env("PATH", path);
+    }
+    super::job::spawn_std_held(cmd)
 }
 
 /// Synchronous counterpart used by git/gh, version probes and check commands.
@@ -446,6 +548,44 @@ mod tests {
         std::path::PathBuf::from(std::env::var_os("USERPROFILE").expect("USERPROFILE"))
     }
 
+    /// Program, arguments, working folder and environment changes of a command.
+    type Snapshot = (std::ffi::OsString, Vec<std::ffi::OsString>, Option<std::path::PathBuf>, Vec<(std::ffi::OsString, Option<std::ffi::OsString>)>);
+
+    fn snapshot(cmd: &tokio::process::Command) -> Snapshot {
+        let std = cmd.as_std();
+        let mut envs: Vec<_> = std.get_envs().map(|(k, v)| (k.to_os_string(), v.map(|v| v.to_os_string()))).collect();
+        envs.sort();
+        (std.get_program().to_os_string(), std.get_args().map(|a| a.to_os_string()).collect(), std.get_current_dir().map(|d| d.to_path_buf()), envs)
+    }
+
+    #[test]
+    fn local_transport_spawn_is_exactly_the_old_one() {
+        // `git` has no identity check, so this resolves the same way on any machine that has it.
+        let dir = std::env::temp_dir();
+        let args: Vec<String> = ["status".into(), "--short".into(), "a b".into()].to_vec();
+        let old = super::command("git", &args, &dir).unwrap();
+        let via = super::command_via(&super::super::transport::Transport::Local, "git", &args, &dir).unwrap();
+        assert_eq!(snapshot(&old), snapshot(&via), "program, args, cwd and env removals are identical");
+    }
+
+    #[test]
+    fn remote_transports_wrap_the_agent_and_never_forward_host_env() {
+        use super::super::transport::Transport;
+        let args: Vec<String> = vec!["-p".into(), "x y".into()];
+        let scrubbed = snapshot(&super::command("git", &args, &std::env::temp_dir()).unwrap()).3;
+        let ssh = Transport::Ssh { host: "devbox".into(), port: None };
+        let docker = Transport::Docker { container: "orbit-w".into() };
+        for (t, expect) in [(ssh, "ssh"), (docker, "docker")] {
+            // The wrapper binary may be missing on this machine; the argv builder is covered in transport.rs.
+            let Ok(cmd) = super::command_via(&t, "claude", &args, std::path::Path::new("/work/repo")) else { continue };
+            let (program, wrapped, cwd, envs) = snapshot(&cmd);
+            assert!(std::path::Path::new(&program).file_stem().is_some_and(|s| s.eq_ignore_ascii_case(expect)), "{program:?}");
+            assert!(wrapped.iter().any(|a| a.to_string_lossy().contains("claude")));
+            assert_eq!(cwd, None, "the working directory is on the target, not here");
+            assert_eq!(envs, scrubbed, "the same host variables are scrubbed, and none are added");
+        }
+    }
+
     #[test]
     fn scrubs_host_session_vars_only() {
         assert!(is_host_var("CLAUDECODE"));
@@ -479,5 +619,64 @@ mod tests {
         .await;
         eprintln!("{got:?}");
         assert!(matches!(&got, Ok(s) if s.contains("result")), "{got:?}");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tree_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    fn sh(script: String) -> Command {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", &script]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd
+    }
+
+    async fn gone(pid: u32) -> bool {
+        for _ in 0..100 {
+            // A dead process nobody has reaped yet is a zombie.
+            if std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |s| s.contains(") Z")) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    }
+
+    #[tokio::test]
+    async fn a_finished_call_takes_what_it_started_with_it() {
+        let out = output_in_tree(sh("cat; sleep 30 & echo $!".into()), b"in:".to_vec(), Duration::from_secs(20), ()).await.unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert!(out.status.success() && text.starts_with("in:"), "{text}");
+        assert!(gone(text.trim_start_matches("in:").trim().parse().unwrap()).await);
+    }
+
+    #[tokio::test]
+    async fn a_dropped_or_overdue_call_ends_its_tree_before_letting_go() {
+        let tmp = tempfile::tempdir().unwrap();
+        for overdue in [false, true] {
+            let mark = tmp.path().join(format!("pid-{overdue}"));
+            let held = Arc::new(());
+            let limit = if overdue { Duration::from_secs(1) } else { Duration::from_secs(60) };
+            let call = output_in_tree(sh(format!("sleep 30 & echo $! > {}; wait", mark.display())), vec![], limit, held.clone());
+            let call = tokio::spawn(call);
+            while !std::fs::read_to_string(&mark).is_ok_and(|s| s.ends_with('\n')) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            if overdue {
+                assert_eq!(call.await.unwrap().unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+            } else {
+                call.abort();
+            }
+            for _ in 0..100 {
+                if Arc::strong_count(&held) == 1 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            assert_eq!(Arc::strong_count(&held), 1);
+            assert!(gone(std::fs::read_to_string(&mark).unwrap().trim().parse().unwrap()).await);
+        }
     }
 }

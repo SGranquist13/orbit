@@ -5,7 +5,7 @@ import { Select } from "./settings/controls";
 import { cn } from "./ui";
 
 export const field =
-  "h-7 rounded-[4px] border-[1.5px] border-line-strong bg-raised px-2 text-[12px] font-medium text-fg transition-colors hover:border-mute focus:border-fg focus:outline-none";
+  "h-8 rounded-lg border border-transparent bg-raised px-2.5 text-[13px] text-fg transition-colors hover:bg-hover";
 
 // ---------------------------------------------------------------- the "When" control
 
@@ -50,7 +50,7 @@ export function WhenControl({ schedule, onChange }: { schedule: Schedule; onChan
             aria-label="Time"
             value={schedule.time ?? "09:00"}
             onChange={(e) => e.target.value && onChange({ ...schedule, time: e.target.value })}
-            className={cn(field, "w-[96px] tabular-nums")}
+            className={cn(field, "w-[120px] tabular-nums")}
           />
         </>
       )}

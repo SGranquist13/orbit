@@ -1,9 +1,12 @@
 // Voice input and read-aloud: dictation, push-to-talk, the hands-free loop, text-to-speech.
 // Capture and speech happen in this webview (echo-cancelled mic, Silero VAD, Kokoro); Rust only transcribes
 // (Whisper), downloads model packs and serves their files. The pure decisions live in lib/voice.ts (`hfReduce`).
+import { isOnScreen } from "../lib/attention";
 import { create } from "zustand";
 import { api, events, voiceApi, type VoiceDownload, type VoiceModel, type VoiceModelId, type VoiceResult } from "../lib/ipc";
 import * as tts from "../lib/tts";
+import { appendDraft, appendNewChatDraft } from "../lib/drafts";
+import { NOT_SENT } from "../lib/toolbox/takeover";
 import {
   classifyUtterance,
   needsSetup,
@@ -34,6 +37,8 @@ export interface VoiceTextDetail {
   workspaceId: string;
   text: string;
   handled?: boolean;
+  /** The recording was cut off: never send this without the user looking at it. */
+  partial?: boolean;
 }
 
 /** What the hands-free bar says about the last thing it heard. */
@@ -65,6 +70,7 @@ interface VoiceStore {
 
   refreshModels: () => Promise<void>;
   download: (id: VoiceModelId) => Promise<void>;
+  cancelDownload: (id: VoiceModelId) => Promise<void>;
   deleteModel: (id: VoiceModelId) => Promise<void>;
   clearError: () => void;
   toggleDictation: (workspaceId: string) => Promise<void>;
@@ -112,7 +118,7 @@ export const useVoice = create<VoiceStore>((set, get) => ({
     const then = get().setup?.then;
     setupDismissed = true;
     // Choosing a subset is also a decision to keep the system voice.
-    try { localStorage.setItem("orbit.voice.setupDismissed", "1"); } catch { /* storage unavailable */ }
+    try { localStorage.setItem("orbit.voice.setupDismissed", "1"); } catch { useApp.getState().setError("Couldn’t save the voice setup preference. Check local storage before closing Orbit."); }
     set({ setup: null });
     if (complete) then?.();
   },
@@ -153,6 +159,15 @@ export const useVoice = create<VoiceStore>((set, get) => ({
       set((s) => ({ downloads: { ...s.downloads, [id]: { id, received: 0, total, error: errorText(e) } } }));
     }
     await get().refreshModels();
+  },
+
+  cancelDownload: async (id) => {
+    try {
+      // `download` then resolves and clears the row.
+      await voiceApi.cancelDownload(id);
+    } catch (e) {
+      useApp.getState().setError(errorText(e));
+    }
   },
 
   deleteModel: async (id) => {
@@ -282,7 +297,7 @@ function pushLevel(rms: number) {
 function startDictation(workspaceId: string): Promise<void> {
   useVoice.setState({ error: null, workspaceId, mode: "dictate" });
   const deviceId = useApp.getState().settings?.voiceDevice ?? "";
-  starting = startRecorder(deviceId, pushLevel)
+  starting = startRecorder(deviceId, pushLevel, () => void stopDictation(true))
     .then((r) => {
       recorder = r;
       useVoice.setState({ status: "listening" });
@@ -295,7 +310,9 @@ function startDictation(workspaceId: string): Promise<void> {
   return starting;
 }
 
-async function stopDictation(): Promise<void> {
+const MIC_LOST = "The microphone disconnected. Check what was added to your message, then plug it in or pick another in Settings > Voice.";
+
+async function stopDictation(lost = false): Promise<void> {
   await starting;
   const rec = recorder;
   if (!rec || useVoice.getState().status !== "listening") return;
@@ -306,31 +323,29 @@ async function stopDictation(): Promise<void> {
     const audio = await rec.stop();
     log("dictation: stopped", { seconds: +(audio.length / 16000).toFixed(2) });
     if (audio.length < MIN_DICTATION_SAMPLES) return deliver({ workspaceId, text: "", raw: "", dropped: true });
-    deliver(await voiceApi.transcribe(workspaceId, f32ToBase64(audio), "dictate"));
+    deliver(await voiceApi.transcribe(workspaceId, f32ToBase64(audio), "dictate"), lost);
   } catch (e) {
     fail(e, workspaceId);
   } finally {
     if (useVoice.getState().status === "transcribing") useVoice.setState({ status: "idle", mode: null, workspaceId: null, level: 0 });
+    if (lost) useVoice.setState({ error: { kind: "other", message: MIC_LOST, workspaceId } });
   }
 }
 
 /** Hands the transcript to the composer; if none is mounted for that workspace, it lands in the draft. */
-function deliver(r: VoiceResult) {
+function deliver(r: VoiceResult, partial = false) {
   if (!r.workspaceId) return;
   if (r.dropped || !r.text.trim()) {
     useVoice.setState({ error: { kind: "other", message: "Didn't catch anything. Try again closer to the microphone.", workspaceId: r.workspaceId } });
     return;
   }
-  const detail: VoiceTextDetail = { workspaceId: r.workspaceId, text: r.text };
+  const detail: VoiceTextDetail = { workspaceId: r.workspaceId, text: r.text, partial };
   window.dispatchEvent(new CustomEvent<VoiceTextDetail>("orbit-voice-text", { detail }));
-  if (!detail.handled) {
-    const key = `draft:${r.workspaceId}`;
-    try {
-      const draft = sessionStorage.getItem(key) ?? "";
-      sessionStorage.setItem(key, draft && !/\s$/.test(draft) ? `${draft} ${r.text.trim()}` : draft + r.text.trim());
-    } catch {
-      /* storage unavailable */
-    }
+  const save = r.workspaceId.startsWith("new:")
+    ? (text: string) => appendNewChatDraft(r.workspaceId.slice(4), text)
+    : (text: string) => appendDraft(r.workspaceId, text);
+  if (!detail.handled && !save(r.text.trim())) {
+    useApp.getState().setError("Couldn’t save the dictated text. Open the conversation before closing Orbit.");
   }
 }
 
@@ -389,6 +404,9 @@ function runEffect(effect: HfEffect, workspaceId: string, token: number) {
       void api.sendMessage(workspaceId, effect.text).catch((e) => {
         useApp.getState().setError(errorText(e));
         setHeard("error", errorText(e), HEARD_MS);
+        // Held back on purpose: the words go to the composer instead of being lost.
+        // Partial, so the composer keeps them and does not send them itself.
+        if (String(e).includes(NOT_SENT)) deliver({ workspaceId, text: effect.text, dropped: false } as VoiceResult, true);
         hfDispatch({ type: "sendFailed" }, token);
       });
       break;
@@ -417,6 +435,11 @@ async function startHandsFree(workspaceId: string) {
       silenceMs: settings?.voiceSilenceMs ?? 1500,
       minSpeechMs: settings?.voiceMinSpeechMs ?? 400,
       onLevel: (rms) => hf?.token === token && pushLevel(rms),
+      onLost: () => {
+        if (hf?.token !== token) return;
+        void stopHandsFree();
+        useVoice.setState({ error: { kind: "other", message: "The microphone disconnected, so hands-free stopped. Plug it in or pick another in Settings > Voice.", workspaceId } });
+      },
       onSpeechStart: () => {
         const bargeIn = useApp.getState().settings?.voiceBargeIn ?? true;
         // Also covers a read-aloud started by hand while hands-free is on.
@@ -508,7 +531,7 @@ async function speakAloud(text: string, id: string): Promise<void> {
       speed: s?.voiceTtsRate,
     });
   } catch (e) {
-    log("speech failed", errorText(e));
+    useApp.getState().setError("Couldn’t read aloud. " + errorText(e) + " Check the selected voice in Settings and try again.");
   } finally {
     if (useVoice.getState().speakingId === id) useVoice.setState({ speakingId: null });
   }
@@ -556,7 +579,7 @@ function canStream(workspaceId: string) {
   const app = useApp.getState();
   if ((app.settings?.voiceReadAloud ?? "off") === "off" || mutedTurns.has(workspaceId)) return false;
   return hf ? hf.workspaceId === workspaceId
-    : app.settings?.voiceReadAloud === "always" && app.selectedId === workspaceId && app.view === "workspace";
+    : app.settings?.voiceReadAloud === "always" && isOnScreen(app, workspaceId);
 }
 
 function pushReply(workspaceId: string, text: string) {
@@ -581,7 +604,9 @@ function pushReply(workspaceId: string, text: string) {
     replyStream = run;
     syncStreamHold();
     log("stream opened", { workspaceId });
-    void run.stream.done.finally(() => {
+    void run.stream.done.catch(e => {
+      if (replyStream === run) useApp.getState().setError("Speech stopped. " + errorText(e) + " Check your voice in Settings and try again.");
+    }).finally(() => {
       if (replyStream !== run) return;
       replyStream = null;
       useVoice.setState({ speakingId: null });
@@ -611,7 +636,7 @@ export function initVoice() {
   started = true;
   void useVoice.getState().refreshModels();
   useApp.subscribe((app) => {
-    if (replyStream && !hf && (app.selectedId !== replyStream.workspaceId || app.view !== "workspace")) cancelReplyStream();
+    if (replyStream && !hf && !isOnScreen(app, replyStream.workspaceId)) cancelReplyStream();
     if (replyStream && app.settings?.voiceReadAloud === "off") cancelReplyStream();
   });
 

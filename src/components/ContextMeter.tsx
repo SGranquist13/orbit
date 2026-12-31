@@ -1,18 +1,22 @@
+import { cn } from "../lib/cn";
+import { Popover } from "./ui";
 import { Minimize2, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Workspace } from "../lib/ipc";
 import { formatCost, formatTokens } from "../lib/transcript";
 import { contextLevel, contextPercent, totalTokens } from "../lib/usage";
 import { useApp } from "../stores/app";
-import { cn } from "./ui";
+
 
 const levelText = { ok: "text-dim", warn: "text-warn", bad: "text-bad" } as const;
-const levelBar = { ok: "bg-mute", warn: "bg-warn", bad: "bg-bad" } as const;
 
-/** Composer-footer gauge of how full the agent's context window is. Click for tokens, cost and
- *  the two ways to free context. Hidden until the first usage arrives. */
-export function ContextMeter({ ws, running }: { ws: Workspace; running: boolean }) {
+
+/** How full the agent's context window is, with tokens, cost and the two ways to free it behind a
+ *  click. Hidden until the first usage arrives. Under the prompt box it shows only near the limit;
+ *  `inline` is the always-there row in the chat options. */
+export function ContextMeter({ ws, running, inline }: { ws: Workspace; running: boolean; inline?: boolean }) {
   const usage = useApp((s) => s.usage[ws.id]);
+  const writing = useApp((s) => s.handoffWriting[ws.id]);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
 
@@ -29,9 +33,11 @@ export function ContextMeter({ ws, running }: { ws: Workspace; running: boolean 
     };
   }, [open]);
 
+  if (writing) return <span role="status" className="text-[12px] text-mute">Writing hand-off brief...</span>;
   const pct = contextPercent(usage);
   if (!usage || pct === null || usage.contextTokens === null || !usage.contextWindow) return null;
   const level = contextLevel(pct);
+  if (!inline && level === "ok") return null;
   const used = `${formatTokens(usage.contextTokens)} / ${formatTokens(usage.contextWindow)}`;
   const act = (fn: (id: string) => Promise<void>) => {
     setOpen(false);
@@ -39,35 +45,29 @@ export function ContextMeter({ ws, running }: { ws: Workspace; running: boolean 
   };
 
   return (
-    <span ref={ref} className="relative flex items-center">
+    <span ref={ref} className={inline ? "block" : "relative flex items-center"}>
       <button
         data-context-meter
         onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
         title={`Context: ${usage.contextTokens.toLocaleString()} of ${usage.contextWindow.toLocaleString()} tokens${
           usage.model ? ` (${usage.model})` : ""
         }\nCompact or start a new session to free context`}
-        className="flex h-6 items-center gap-2 rounded-[3px] px-1.5 text-[11px] font-medium tabular-nums hover:bg-hover"
+        className={inline ? "flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[13px] tabular-nums hover:bg-hover" : "flex h-6 items-center gap-2 rounded-md px-1.5 text-[12px] tabular-nums hover:bg-hover"}
       >
-        <span className="relative h-1 w-14 overflow-hidden rounded-[1px] bg-line">
-          <span
-            className={cn("dither-50 absolute inset-y-0 left-0", levelBar[level])}
-            style={{ width: `${Math.max(pct, 2)}%` }}
-          />
-        </span>
-        <span className={levelText[level]}>
-          {pct}% · {used}
-        </span>
+        <span className={cn("whitespace-nowrap", levelText[level])}>{inline ? `Context ${pct}% used` : `Context nearly full (${pct}%)`}</span>
       </button>
       {open && (
-        <div
+        <Popover onDismiss={() => setOpen(false)}
           data-context-popover
-          className="absolute bottom-full right-0 z-20 mb-2 w-[272px] rounded-[6px] border-[1.5px] border-line-strong bg-raised p-3 shadow-hard"
+          className={inline ? "px-2.5 pb-2 pt-1" : "absolute bottom-full left-0 z-20 mb-2 w-[272px] rounded-[14px] bg-raised p-3 shadow-pop"}
         >
           <div className="mb-2 flex items-baseline justify-between text-[12px] font-medium text-fg">
             <span>This session</span>
             <span className="text-[11px] font-normal tabular-nums text-mute">{usage.model ?? ""}</span>
           </div>
           <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-[11.5px] tabular-nums">
+            <Row label="Context" value={used} />
             <Row label="Input" value={formatTokens(usage.session.inputTokens)} />
             <Row label="Output" value={formatTokens(usage.session.outputTokens)} />
             <Row label="Cache read" value={formatTokens(usage.session.cacheReadTokens)} />
@@ -81,14 +81,14 @@ export function ContextMeter({ ws, running }: { ws: Workspace; running: boolean 
               {usage.total.costUsd > 0 && ` · ${formatCost(usage.total.costUsd)}`}
             </p>
           )}
-          <div className="dither-rule my-2.5 bg-line-strong" />
+          <div className="my-2.5 border-t border-line" />
           <div className="flex gap-2">
             <button
               data-compact
               disabled={running}
               title={running ? "Wait for the current turn to finish" : "Summarise the conversation to free context"}
               onClick={() => act(useApp.getState().compactSession)}
-              className="flex h-7 flex-1 items-center justify-center gap-1.5 rounded-[3px] border-[1.5px] border-line-strong text-[11.5px] font-medium text-dim hover:bg-accent hover:text-accent-fg disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-dim"
+              className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-hover text-[12px] font-medium text-fg hover:bg-line disabled:opacity-40"
             >
               <Minimize2 className="size-3" /> Compact context
             </button>
@@ -97,12 +97,12 @@ export function ContextMeter({ ws, running }: { ws: Workspace; running: boolean 
               disabled={running}
               title={running ? "Wait for the current turn to finish" : "Start fresh in the same worktree; the agent forgets this conversation"}
               onClick={() => act(useApp.getState().newSession)}
-              className="flex h-7 flex-1 items-center justify-center gap-1.5 rounded-[3px] border-[1.5px] border-line-strong text-[11.5px] font-medium text-dim hover:bg-accent hover:text-accent-fg disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-dim"
+              className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-hover text-[12px] font-medium text-fg hover:bg-line disabled:opacity-40"
             >
               <RotateCcw className="size-3" /> New session
             </button>
           </div>
-        </div>
+        </Popover>
       )}
     </span>
   );

@@ -1,7 +1,7 @@
 {
   "name": "orbit",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Run a fleet of coding agents (Claude Code, Codex) in parallel git worktrees and ship.",
   "license": "MIT",
   "author": "SGranquist13",
@@ -20,6 +20,7 @@
     "app:build": "scripts/tauri.cmd build",
     "check:guards": "scripts/cargo.cmd clippy",
     "e2e": "node scripts/e2e.mjs",
+    "e2e:list": "bun run scripts/e2e.mjs --list",
     "e2e:github": "node scripts/e2e-github.mjs",
     "release": "node scripts/release.mjs"
   },
@@ -71,6 +72,6 @@
     "@vitejs/plugin-react": "^6.0.2",
     "tailwindcss": "^4.3.3",
     "typescript": "~6.0.3",
-    "vite": "^8.0.16"
+    "vite": "^8.3.7"
   }
 }

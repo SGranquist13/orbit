@@ -20,7 +20,8 @@ use serde_json::{json, Value};
 use server::{Backend, Device, Hub, RunningServer, ServerConfig};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex, OnceLock};
-use tauri::{AppHandle, State};
+use crate::AppHandle;
+use tauri::State;
 
 const KEYPAIR_KEY: &str = "remote_keypair";
 const DEVICES_KEY: &str = "remote_devices";
@@ -48,6 +49,10 @@ fn bridge() -> &'static Bridge {
 
 /// Mirrors an `agent-event` emitted to the desktop UI.
 pub fn publish_event(payload: &crate::AgentEventPayload) {
+    // Not in the phone protocol: thinking stays on the desktop.
+    if matches!(payload.event, crate::agent::AgentEvent::Thinking { .. }) {
+        return;
+    }
     let hub = &bridge().hub;
     if !hub.has_listeners() {
         return;
@@ -73,8 +78,32 @@ pub fn on_turn_completed(state: &AppState, ws: Option<&Workspace>, is_error: boo
     if !(s.remote_enabled && s.remote_push) {
         return;
     }
-    let devices = load_devices(state);
-    push::notify_turn_done(devices, ws, is_error, error);
+    #[allow(unused_mut)]
+    let mut devices = load_devices(state);
+    // E2E supplies an ephemeral token to its fake Expo endpoint, avoiding real phone pairing.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("ORBIT_TEST_EXPO_URL").is_some() {
+        devices.push(Device { id: "e2e".into(), name: "E2E".into(), public_key: String::new(),
+            push_token: Some("ExponentPushToken[e2e]".into()), paired_at: 0, last_seen_at: 0, push_error: None });
+    }
+    push::notify_turn_done(devices, ws, is_error, error, push_report(state));
+}
+
+/// An agent is waiting for an approval: the phone gets a notification (no protocol change).
+pub fn on_approval(state: &AppState, ws: &Workspace) {
+    let s = state.settings();
+    if !(s.remote_enabled && s.remote_push) {
+        return;
+    }
+    push::notify_approval(load_devices(state), ws, push_report(state));
+}
+
+/// Keeps each phone's last push failure for Settings > Mobile.
+fn push_report(state: &AppState) -> push::Report {
+    let store = DeviceStore(state.clone());
+    Arc::new(move |id: &str, token: &str, result| {
+        let _ = bridge().hub.mutate_devices(&store, |list| push::record(list, id, token, &result, server::now_ms()));
+    })
 }
 
 // ---- persistence ----
@@ -84,20 +113,19 @@ fn load_devices(state: &AppState) -> Vec<Device> {
     raw.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
-fn save_devices(state: &AppState, devices: &[Device]) {
-    if let Ok(s) = serde_json::to_string(devices) {
-        let _ = state.db().set_setting(DEVICES_KEY, &s);
-    }
+fn save_devices(state: &AppState, devices: &[Device]) -> Result<(), String> {
+    let s = serde_json::to_string(devices).map_err(|e| e.to_string())?;
+    state.db().set_setting(DEVICES_KEY, &s).map_err(|e| e.to_string())
 }
 
-fn orbit_keypair(state: &AppState) -> Keypair {
-    let existing = state.db().setting(KEYPAIR_KEY).ok().flatten();
-    if let Some(k) = existing.as_deref().and_then(Keypair::from_json) {
-        return k;
+fn orbit_keypair(state: &AppState) -> CmdResult<Keypair> {
+    let db = state.db();
+    if let Some(raw) = db.setting(KEYPAIR_KEY).map_err(crate::err)? {
+        return Keypair::from_json(&raw).ok_or_else(|| "Invalid saved mobile key".into());
     }
     let k = Keypair::generate();
-    let _ = state.db().set_setting(KEYPAIR_KEY, &k.to_json());
-    k
+    db.set_setting(KEYPAIR_KEY, &k.to_json()).map_err(crate::err)?;
+    Ok(k)
 }
 
 fn machine_name() -> String {
@@ -109,6 +137,12 @@ fn machine_name() -> String {
 }
 
 // ---- Orbit backend (the RPC allowlist) ----
+
+/// Tests only: one call through the phone's RPC allowlist, as a paired device makes it.
+#[cfg(test)]
+pub(crate) fn test_rpc(app: AppHandle, state: AppState, method: &str, params: Value) -> Result<Value, String> {
+    OrbitBackend { app, state }.rpc(method, params)
+}
 
 struct OrbitBackend {
     app: AppHandle,
@@ -139,6 +173,7 @@ impl Backend for OrbitBackend {
                 if let Some(since) = since {
                     events.retain(|ev| ev.seq > since);
                 }
+                events.retain(|ev| !matches!(ev.event, crate::agent::AgentEvent::Thinking { .. }));
                 serde_json::to_value(events).map_err(j)
             }
             "send" => {
@@ -167,8 +202,8 @@ impl Backend for OrbitBackend {
         load_devices(&self.state)
     }
 
-    fn save_devices(&self, devices: &[Device]) {
-        save_devices(&self.state, devices);
+    fn save_devices(&self, devices: &[Device]) -> Result<(), String> {
+        save_devices(&self.state, devices)
     }
 }
 
@@ -182,8 +217,8 @@ impl Backend for DeviceStore {
     fn devices(&self) -> Vec<Device> {
         load_devices(&self.0)
     }
-    fn save_devices(&self, devices: &[Device]) {
-        save_devices(&self.0, devices);
+    fn save_devices(&self, devices: &[Device]) -> Result<(), String> {
+        save_devices(&self.0, devices)
     }
 }
 
@@ -195,17 +230,20 @@ pub async fn apply(app: &AppHandle, state: &AppState) {
     let b = bridge();
     let _op = b.op.lock().await;
     let want = s.remote_enabled.then_some(s.remote_port);
-    let current = b.running.lock().unwrap().as_ref().map(|(p, _)| *p);
-    if current == want && (want.is_some() || b.error.lock().unwrap().is_none()) {
+    let current = crate::relock(&b.running).as_ref().map(|(p, _)| *p);
+    if current == want && (want.is_some() || crate::relock(&b.error).is_none()) {
         return;
     }
     // Dropping the old server stops it and closes its sockets.
-    let old = b.running.lock().unwrap().take();
+    let old = crate::relock(&b.running).take();
     drop(old);
-    *b.error.lock().unwrap() = None;
+    *crate::relock(&b.error) = None;
     let Some(port) = want else { return };
     let cfg = ServerConfig {
-        keypair: orbit_keypair(state),
+        keypair: match orbit_keypair(state) {
+            Ok(k) => k,
+            Err(e) => { *crate::relock(&b.error) = Some(e); return; }
+        },
         name: machine_name(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         bind: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
@@ -213,8 +251,8 @@ pub async fn apply(app: &AppHandle, state: &AppState) {
     };
     let backend = Arc::new(OrbitBackend { app: app.clone(), state: state.clone() });
     match server::start(cfg, backend, b.hub.clone()).await {
-        Ok(srv) => *b.running.lock().unwrap() = Some((port, srv)),
-        Err(e) => *b.error.lock().unwrap() = Some(format!("Could not listen on port {port}: {e}")),
+        Ok(srv) => *crate::relock(&b.running) = Some((port, srv)),
+        Err(e) => *crate::relock(&b.error) = Some(format!("Could not listen on port {port}: {e}{}", crate::port_hint(&e.to_string()))),
     }
 }
 
@@ -276,20 +314,20 @@ pub struct RemotePairing {
 #[tauri::command]
 pub fn remote_status(state: State<AppState>) -> RemoteStatus {
     let b = bridge();
-    let running = b.running.lock().unwrap().as_ref().map(|(p, _)| *p);
+    let running = crate::relock(&b.running).as_ref().map(|(p, _)| *p);
     let port = running.unwrap_or_else(|| state.settings().remote_port);
-    let error = b.error.lock().unwrap().clone();
+    let error = crate::relock(&b.error).clone();
     RemoteStatus { running: running.is_some(), port, addresses: local_addresses(), error }
 }
 
 #[tauri::command]
 pub fn remote_pairing(state: State<AppState>) -> CmdResult<RemotePairing> {
-    let port = bridge().running.lock().unwrap().as_ref().map(|(p, _)| *p).ok_or("Turn on \"Allow phone connections\" first")?;
+    let port = crate::relock(&bridge().running).as_ref().map(|(p, _)| *p).ok_or("Turn on \"Allow phone connections\" first")?;
     let hosts = local_addresses();
     if hosts.is_empty() {
         return Err("No network address found for this computer".into());
     }
-    let kp = orbit_keypair(&state);
+    let kp = orbit_keypair(&state)?;
     let (code, expires_at) = bridge().hub.new_pairing();
     let uri = pairing_uri(&kp.public(), &code, port, &hosts, &machine_name());
     let svg = qrcode::QrCode::new(uri.as_bytes())
@@ -315,8 +353,12 @@ pub fn remote_devices(state: State<AppState>) -> Vec<Device> {
 pub fn remote_revoke(state: State<AppState>, id: String) -> CmdResult<()> {
     let hub = &bridge().hub;
     // Same read-modify-write path the server uses, so a concurrent auth cannot resurrect the record.
-    hub.mutate_devices(&DeviceStore(state.inner().clone()), |list| list.retain(|d| d.id != id));
+    // Checked below by reading the list back.
+    let _ = hub.mutate_devices(&DeviceStore(state.inner().clone()), |list| list.retain(|d| d.id != id));
     hub.revoke(&id);
+    if load_devices(&state).iter().any(|d| d.id == id) {
+        return Err("Couldn't remove the phone: the change wasn't saved, so it can reconnect. Turn off Allow phone connections, free disk space, then revoke it again.".into());
+    }
     Ok(())
 }
 

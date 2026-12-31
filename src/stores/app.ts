@@ -1,8 +1,18 @@
+import { isOnScreen } from "../lib/attention";
+import { actionFailure, afterSuccess, errorDetail } from "../lib/actionErrors";
+import { optimisticSettings } from "../lib/secrets";
 import { startScriptEvents } from "./scripts";
 import { archiveWithWorktree } from "../lib/archive";
+import { pruneDrafts, removeDraft } from "../lib/drafts";
 import { create } from "zustand";
+import { transcriptLoader } from "../lib/transcriptLoad";
 import {
-  api,
+  api, approvalsApi, goalApi, orchestratorApi, templateApi,
+  type Approval,
+  type ApprovalDecision,
+  type Template,
+  type OrchestrationView,
+  type Goal,
   type AttemptGroup,
   type AgentKind,
   type RateLimits,
@@ -12,6 +22,7 @@ import {
   type AgentEventPayload,
   type Attachment,
   type Overlap,
+  type PairForecast,
   type FileChange,
   type Pack,
   type PrStatus,
@@ -24,21 +35,30 @@ import {
   type SimplifyState,
   type Skill,
   type StoredEvent,
-  type TeammateView,
   type Summary,
   type Workspace,
   type WorkspaceUsage,
 } from "../lib/ipc";
-import type { ReviewState } from "../lib/ipc";
+import type { ReviewState, UpdateStatus } from "../lib/ipc";
+import { confirmTakeover } from "./toolbox";
+import { NOT_SENT } from "../lib/toolbox/takeover";
 import { confirmAction } from "../lib/confirm";
-import { rememberTeammate, rememberedTeammate } from "../lib/lastTeammate";
+import { samePath } from "../lib/code/agentEdits";
 import { applyUsage } from "../lib/usage";
 
-export type View = "code" | "workspace" | "inbox" | "issues" | "settings" | "routines" | "teammate" | "attempts" | "review";
+export type RoutinesTab = "routines" | "backlog";
+export type PluginTab = "Skills" | "MCP servers" | "Installed packs";
+export type View = "plugins" | "memory" | "code" | "workspace" | "inbox" | "issues" | "settings" | "routines" | "attempts" | "review" | "control" | "board" | "toolbox";
 
 interface AppState {
+  orchestrations: Record<string, OrchestrationView>;
+  upsertOrchestration: (o: OrchestrationView) => void;
+  newOrchestration: boolean;
+  openNewOrchestration: () => void;
   repos: Repo[];
   workspaces: Workspace[];
+  goals: Record<string, Goal>;
+  refreshGoals: () => Promise<void>;
   selectedId: string | null;
   /** Persisted transcript per workspace, loaded lazily on first open. */
   transcripts: Record<string, StoredEvent[]>;
@@ -60,17 +80,17 @@ interface AppState {
   routinesTick: number;
   /** Routine open in the editor: its id, "new" for a blank draft, or null. */
   selectedRoutine: string | null;
-  teammates: TeammateView[];
-  /** Thread open in the Teammate view. */
-  selectedTeammate: string | null;
-  /** Bumped on every teammate change, so an open thread refetches. */
-  teammatesTick: number;
-  /** Bumped to focus the open thread's composer ("Ask a teammate"). */
-  teammateFocus: number;
-  /** Teammate in the editor dialog: its slug, "new" for a blank one, or null. */
-  teammateEditor: string | null;
-  /** Palette restricted to teammates ("Ask a teammate…"). */
-  paletteScope: "teammates" | null;
+  /** Which tab of the Routines view is showing. */
+  routinesTab: RoutinesTab;
+  /** Repo whose backlog the Backlog tab shows. */
+  backlogRepo: string | null;
+  /** Saved prompts with blanks (Settings > Templates, the new-workspace dialog, the composer's #). */
+  templates: Template[];
+  /** Agent actions held for your answer (approvals mode), oldest first. */
+  approvals: Approval[];
+  refreshApprovals: () => Promise<void>;
+  /** Answers a held action; false (with the error shown) when it fails. */
+  decideApproval: (id: string, decision: ApprovalDecision, note?: string, pattern?: string) => Promise<boolean>;
   /** "Schedule message" popover next to the composer. */
   scheduleOpen: boolean;
   /** The view to return to when settings closes. */
@@ -83,6 +103,7 @@ interface AppState {
   loadModels: (refresh?: boolean) => Promise<void>;
   /** undefined = not fetched yet, null = no PR for the branch. */
   prs: Record<string, PrStatus | null | undefined>;
+  prErrors: Record<string, string | undefined>;
   /** Folders attached to each workspace (loaded when it is selected, refetched after changes). */
   attachments: Record<string, Attachment[]>;
   /** Unattached related projects found per workspace; a cache, never blocks the UI. */
@@ -95,6 +116,8 @@ interface AppState {
   skills: Skill[];
   profiles: Profile[];
   pins: string[];
+  savingPins: boolean;
+  savePins: (pins: string[]) => Promise<void>;
   newWorkspaceOpen: boolean;
   /** Best of N: attempt groups by id, the one open in the compare view, and the dialog's starting attempt count. */
   attemptGroups: Record<string, AttemptGroup>;
@@ -103,10 +126,12 @@ interface AppState {
   openAttempts: (id: string) => void;
   upsertAttemptGroup: (g: AttemptGroup) => void;
   newWorkspaceWithAttempts: () => void;
-  newWorkspacePrefill: { prompt: string; repoId?: string } | null;
+  newWorkspacePrefill: { prompt: string; repoId?: string; pickTemplate?: boolean; afterWorkspaceId?: string; profile?: string; image?: { data: string; mediaType: string } } | null;
   /** "New ticket" dialog (Issues view). */
   ticketOpen: boolean;
-  packsOpen: boolean;
+  ticketRepoId?: string;
+  pluginTab: PluginTab;
+  pluginsFrom: View;
   paletteOpen: boolean;
   /** Ship panel (changes, PR, checks). Hidden until asked for; never opens on its own. */
   shipOpen: boolean;
@@ -128,9 +153,17 @@ interface AppState {
   shipping: Record<string, boolean>;
   /** Set when the settings could not be loaded; the Settings page shows it instead of defaults. */
   settingsError: string | null;
+  /** The last update status read; null until then. */
+  updateStatus: UpdateStatus | null;
+  loadUpdateStatus: () => Promise<void>;
 
   init: () => Promise<void>;
   select: (id: string | null) => void;
+  /** The chat open in the Inbox's reading pane. */
+  inboxThread: string | null;
+  openInboxThread: (id: string | null) => void;
+  /** Marks a chat read and loads what its view shows. */
+  loadChat: (id: string) => void;
   loadTranscript: (id: string) => Promise<void>;
   loadSettings: () => Promise<void>;
   /** Interrupt the running agent; failures go to the error toast. */
@@ -138,12 +171,21 @@ interface AppState {
   /** Confirm, then archive a workspace and delete its worktree (the branch is kept). */
   archiveWorkspace: (id: string) => Promise<void>;
   setView: (view: View) => void;
-  refreshTeammates: () => Promise<void>;
-  /** Opens a teammate's thread and focuses its composer. */
-  openTeammate: (slug: string) => void;
-  setTeammateEditor: (slug: string | null) => void;
-  openPalette: (scope?: "teammates") => void;
+  /** Workspaces picked for a bulk action (Ctrl/Shift-click on board cards, Ctrl-click in the sidebar). */
+  bulk: string[];
+  bulkAnchor: string | null;
+  toggleBulk: (id: string) => void;
+  setBulk: (ids: string[], anchor?: string | null) => void;
+  clearBulk: () => void;
+  /** The bulk bar's "Message all" composer is open. */
+  bulkComposer: boolean;
+  setBulkComposer: (open: boolean) => void;
+  openPalette: () => void;
   refreshRoutines: () => Promise<void>;
+  refreshTemplates: () => Promise<void>;
+  setRoutinesTab: (tab: RoutinesTab) => void;
+  /** Opens the Backlog tab, on the given repo's list when one is named. */
+  openBacklog: (repoId?: string) => void;
   setSelectedRoutine: (id: string | null) => void;
   setScheduleOpen: (open: boolean) => void;
   /** Opens the Routines view on a blank draft. */
@@ -157,13 +199,24 @@ interface AppState {
   /** Summarise the conversation to free context. */
   compactSession: (id: string) => Promise<void>;
   /** Start a fresh agent session (same worktree); the old context is dropped. */
-  newSession: (id: string) => Promise<void>;
-  addRepo: (path: string) => Promise<Repo>;
+  handoffWriting: Record<string, boolean>;
+  newSession: (id: string, withBrief?: boolean) => Promise<void>;
+  pickRepo: () => Promise<Repo | null>;
+  createSampleProject: () => Promise<Repo>;
+  /** The welcome and setup pages are showing: on first run, or replayed. */
+  welcomeOpen: boolean;
+  /** The project the trust dialog is asking about. */
+  trustRepoId: string | null;
+  /** False when the change failed; the error is already shown. */
+  setRepoTrusted: (repoId: string, trusted: boolean) => Promise<boolean>;
+  /** Asks, then takes the project out of Orbit. The repository itself stays. */
+  removeRepo: (repoId: string) => Promise<void>;
   refreshChanges: (id: string) => Promise<void>;
-  refreshPr: (id: string) => Promise<void>;
+  refreshPr: (id: string, manual?: boolean) => Promise<void>;
   refreshAttachments: (workspaceId: string) => Promise<void>;
   refreshRelated: (workspaceId: string) => Promise<void>;
   attachFolder: (workspaceId: string, path: string) => Promise<void>;
+  pickAttachFolder: (workspaceId: string) => Promise<void>;
   detachFolder: (workspaceId: string, id: string) => Promise<void>;
   setAttachmentEditable: (workspaceId: string, id: string, editable: boolean) => Promise<void>;
   setRelatedDefault: (repoId: string, path: string, enabled: boolean) => Promise<void>;
@@ -172,7 +225,7 @@ interface AppState {
   /** Switch a workspace's profile; resolves false (and sets the error) on failure. */
   setProfile: (workspaceId: string, profile: string | null) => Promise<boolean>;
   togglePin: (skillId: string) => Promise<void>;
-  runSkill: (workspaceId: string, skillId: string, args?: string) => Promise<void>;
+  runSkill: (workspaceId: string, skillId: string, args?: string) => Promise<boolean>;
   /** Orbit's ship gate (checks + squash save points), then `shipkit:ship` if allowed. `anyway` skips the checks. */
   ship: (workspaceId: string, anyway?: boolean) => Promise<void>;
   undoLastTurn: (workspaceId: string) => Promise<void>;
@@ -185,9 +238,13 @@ interface AppState {
   /** Workspace pairs that edit the same files. */
   overlaps: Overlap[];
   refreshOverlaps: () => Promise<void>;
-  setPacksOpen: (open: boolean) => void;
+  /** Conflict forecast per pair of live workspaces that share files. */
+  forecast: PairForecast[];
+  refreshForecast: () => Promise<void>;
+  openPlugins: (tab?: PluginTab) => void;
+  closePlugins: () => void;
   setNewWorkspaceOpen: (open: boolean) => void;
-  setTicketOpen: (open: boolean) => void;
+  setTicketOpen: (open: boolean, repoId?: string) => void;
   snooze: (id: string, until: number) => Promise<void>;
   setPaletteOpen: (open: boolean) => void;
   setShipOpen: (open: boolean) => void;
@@ -218,18 +275,35 @@ function writeFlag(key: string, on: boolean) {
   try {
     localStorage.setItem(key, on ? "1" : "0");
   } catch {
-    // Storage unavailable: the preference just won't survive a restart.
+    useApp.getState().setError("This view preference only applies to this session. Check local storage before restarting Orbit.");
   }
 }
 
 const changeTimers: Record<string, number> = {};
 // Live plan/boundary events invalidate any older latest_plan response.
 const planLoads = new Map<string, object>();
+const transcripts = transcriptLoader<StoredEvent>();
+
+const branching = new Set<string>();
 
 export const useApp = create<AppState>((set, get) => ({
   repos: [],
+  orchestrations: {},
+  newOrchestration: false,
+  openNewOrchestration: () => set({ newWorkspaceOpen: true, newOrchestration: true, paletteOpen: false }),
+  upsertOrchestration: (o) => set(s => ({ orchestrations: { ...s.orchestrations, [o.id]: o } })),
   workspaces: [],
+  goals: {},
+  refreshGoals: async () => {
+    try {
+      const goals = await goalApi.list();
+      const latest: Record<string, Goal> = {};
+      for (const goal of goals) if (!latest[goal.workspaceId] || goal.startedAt > latest[goal.workspaceId].startedAt) latest[goal.workspaceId] = goal;
+      set({ goals: latest });
+    } catch (e) { get().setError(String(e)); }
+  },
   selectedId: null,
+  inboxThread: null,
   transcripts: {},
   rewound: {},
   live: {},
@@ -240,31 +314,40 @@ export const useApp = create<AppState>((set, get) => ({
     planLoads.set(id, request);
     api.latestPlan(id).then((plan) => {
       if (planLoads.get(id) === request) set((s) => ({ plans: { ...s.plans, [id]: plan } }));
-    }).catch(() => {}).finally(() => {
+    }).catch(e => {
+      if (planLoads.get(id) === request && get().selectedId === id)
+        get().setError(actionFailure("Couldn’t load the agent’s plan.", e, "Reopen this conversation to retry."));
+    }).finally(() => {
       if (planLoads.get(id) === request) planLoads.delete(id);
     });
   },
   changes: {},
   summaries: {},
   usage: {},
+  handoffWriting: {},
   rateLimits: {},
   view: "workspace",
   routines: [],
   routinesTick: 0,
-  teammates: [],
-  selectedTeammate: rememberedTeammate(),
-  teammatesTick: 0,
-  teammateFocus: 0,
-  teammateEditor: null,
-  paletteScope: null,
+  routinesTab: "routines",
+  backlogRepo: null,
+  bulk: [],
+  bulkAnchor: null,
+  bulkComposer: false,
+  templates: [],
+  approvals: [],
   selectedRoutine: null,
   scheduleOpen: false,
   previousView: "workspace",
   settingsSection: null,
   settings: null,
+  updateStatus: null,
+  // Quiet: Settings > About reports a status that can't be read.
+  loadUpdateStatus: () => api.updateStatus().then((updateStatus) => set({ updateStatus }), () => {}),
   agentModels: {},
   modelsLoading: false,
   prs: {},
+  prErrors: {},
   attachments: {},
   related: {},
   relatedDefaults: {},
@@ -273,13 +356,15 @@ export const useApp = create<AppState>((set, get) => ({
   skills: [],
   profiles: [],
   pins: [],
+  savingPins: false,
   newWorkspaceOpen: false,
   attemptGroups: {},
   selectedAttemptGroup: null,
   newWorkspaceAttempts: 1,
   newWorkspacePrefill: null,
   ticketOpen: false,
-  packsOpen: false,
+  pluginTab: "Skills",
+  pluginsFrom: "workspace",
   paletteOpen: false,
   shipOpen: readFlag("shipOpen"),
   simplifyOpen: false,
@@ -303,7 +388,7 @@ export const useApp = create<AppState>((set, get) => ({
           set((s) => ({ agentModels: { ...s.agentModels, [agent]: models } }));
         } catch (e) {
           // Transport failure: keep the previous list (or the picker's built-in fallback).
-          console.warn(`Could not load ${agent} models`, e);
+          if (refresh) get().setError(actionFailure("Couldn’t refresh " + agent + " models.", e, "Check the installation in Settings and try again."));
         }
       }));
     } finally {
@@ -312,10 +397,11 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   loadSettings: async () => {
+    set({ settingsError: null });
     try {
       set({ settings: await api.getSettings(), settingsError: null });
     } catch (e) {
-      set({ settingsError: String(e) });
+      set({ settingsError: errorDetail(e) });
     }
   },
 
@@ -325,8 +411,7 @@ export const useApp = create<AppState>((set, get) => ({
       return { transcriptErrors: rest };
     });
     try {
-      const evs = await api.loadEvents(id);
-      set((s) => ({ transcripts: { ...s.transcripts, [id]: evs } }));
+      await transcripts.load(id, () => api.loadEvents(id), (evs) => set((s) => ({ transcripts: { ...s.transcripts, [id]: evs } })));
     } catch (e) {
       set((s) => ({ transcriptErrors: { ...s.transcriptErrors, [id]: String(e) } }));
     }
@@ -356,22 +441,31 @@ export const useApp = create<AppState>((set, get) => ({
     initializing ??= (async () => {
       const [repos, workspaces, sums] = await Promise.all([api.listRepos(), api.listWorkspaces(), api.workspaceSummaries()]);
       set({ repos, workspaces, summaries: Object.fromEntries(sums.map((x) => [x.workspaceId, x])) });
+      pruneDrafts(workspaces.map((w) => w.id));
       api
         .allWorkspaceUsage()
         .then((list) => set({ usage: Object.fromEntries(list.map((u) => [u.workspaceId, u])) }))
-        .catch(() => {});
+        .catch(e => get().setError(actionFailure("Couldn’t load workspace usage.", e, "Reload Orbit to refresh token totals.")));
       api
         .getRateLimits()
         .then((list) => set((s) => ({ rateLimits: { ...s.rateLimits, ...Object.fromEntries(list.map((l) => [l.agent, l])) } })))
-        .catch(() => {});
+        .catch(e => get().setError(actionFailure("Couldn’t load agent usage limits.", e, "Check the provider’s remaining quota before starting more work.")));
       await events.onRateLimits((l) => set((s) => ({ rateLimits: { ...s.rateLimits, [l.agent]: l } })));
+      await orchestratorApi.onChanged(o => { get().upsertOrchestration(o); void api.listWorkspaces().then(workspaces => set({ workspaces })).catch(e => get().setError(actionFailure("Couldn’t refresh split workspaces.", e, "Reopen Orbit to see their latest status."))); });
+      for (const o of await orchestratorApi.list()) get().upsertOrchestration(o);
+      await events.onGoalChanged(() => void get().refreshGoals());
+      await events.onSettingsChanged((settings) => set({ settings, settingsError: null }));
+      await get().refreshGoals();
       await events.onWorkspace((ws) => get().upsertWorkspace(ws));
+      await events.onForecast((forecast) => set({ forecast }));
       await events.onAgentEvent(onAgentEvent);
+      await events.onAppError((message) => get().setError(message));
       await events.onWorkspaceArchived((id) => get().removeWorkspace(id));
       await events.onRoutinesChanged(() => void get().refreshRoutines());
       void get().refreshRoutines();
-      await events.onTeammateChanged(() => void get().refreshTeammates());
-      void get().refreshTeammates();
+      void get().refreshTemplates();
+      await approvalsApi.onChanged(() => void get().refreshApprovals());
+      void get().refreshApprovals();
       await events.onSimplify(onSimplify);
       startScriptEvents();
       await events.onReview((e) =>
@@ -384,14 +478,18 @@ export const useApp = create<AppState>((set, get) => ({
       );
       await events.onAttempts((g) => get().upsertAttemptGroup(g));
       for (const id of new Set(workspaces.map((w) => w.attemptGroup).filter((g): g is string => !!g))) {
-        api.attemptGroup(id).then((g) => get().upsertAttemptGroup(g), () => {});
+        api.attemptGroup(id).then(g => get().upsertAttemptGroup(g), e => get().setError(actionFailure("Couldn’t load an attempt group.", e, "Reload Orbit to try again.")));
       }
       for (const ws of workspaces) void get().refreshChanges(ws.id);
-      void get().loadSkills();
+      void get().loadSkills().catch(e => get().setError(actionFailure("Couldn’t load plugins.", e, "Reload Orbit to refresh skills and profiles.")));
       void get().loadSettings();
+      await events.onUpdateFound(() => void get().loadUpdateStatus());
+      void get().loadUpdateStatus();
       void get().loadModels();
       const last = localStorage.getItem("selectedWorkspace");
-      if (last && workspaces.some((w) => w.id === last)) get().select(last);
+      // Don't override navigation made while the async subscriptions were starting.
+      if (last && get().view === "workspace" && !get().selectedId && !get().newWorkspaceOpen &&
+          workspaces.some(w => w.id === last)) get().select(last);
     })().catch((e) => {
       initializing = null;
       throw e;
@@ -400,8 +498,15 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   select: (id) => {
+    if (get().newWorkspaceOpen) get().setNewWorkspaceOpen(false);
     set({ selectedId: id, view: "workspace", previousView: "workspace" });
-    if (!id) return;
+    if (id) get().loadChat(id);
+  },
+  openInboxThread: (id) => {
+    set(id ? { inboxThread: id, selectedId: id } : { inboxThread: null });
+    if (id) get().loadChat(id);
+  },
+  loadChat: (id) => {
     void markSeen(id);
     localStorage.setItem("selectedWorkspace", id);
     if (!get().transcripts[id]) {
@@ -417,50 +522,87 @@ export const useApp = create<AppState>((set, get) => ({
       api
         .getRelatedDefaults(repoId)
         .then((paths) => set((s) => ({ relatedDefaults: { ...s.relatedDefaults, [repoId]: paths } })))
-        .catch(() => {});
+        .catch(e => {
+          if (get().selectedId === id) get().setError(actionFailure("Couldn’t load related folder defaults.", e, "Reopen this workspace to retry."));
+        });
     }
   },
 
-  setView: (view) => set((s) => ({ view, previousView: view === "settings" ? s.previousView : view })),
+  toggleBulk: (id) => set((s) => ({ bulk: s.bulk.includes(id) ? s.bulk.filter((x) => x !== id) : [...s.bulk, id], bulkAnchor: id })),
+  setBulk: (ids, anchor) => set((s) => ({ bulk: ids, bulkAnchor: anchor === undefined ? s.bulkAnchor : anchor })),
+  clearBulk: () => set({ bulk: [], bulkAnchor: null, bulkComposer: false }),
+  setBulkComposer: (open) => set({ bulkComposer: open }),
+  setView: (view) => {
+    if (get().newWorkspaceOpen) get().setNewWorkspaceOpen(false);
+    if (view === "inbox") set({ inboxThread: null });
+    set((s) => ({ view, previousView: view === "settings" ? s.previousView : view }));
+  },
 
-  refreshTeammates: async () => {
+  refreshApprovals: async () => {
     try {
-      const teammates = await api.listTeammates();
-      set((s) => ({ teammates, teammatesTick: s.teammatesTick + 1 }));
-    } catch {
-      // Keep the last known list; the next change event refetches.
+      set({ approvals: await approvalsApi.list() });
+    } catch (e) {
+      get().setError(actionFailure("Couldn’t load pending approvals.", e, "Check the inbox again before approving more actions."));
     }
   },
-  openTeammate: (slug) => (rememberTeammate(slug), set((s) => ({ selectedTeammate: slug, view: "teammate", previousView: "teammate", paletteOpen: false, teammateFocus: s.teammateFocus + 1 }))),
-  setTeammateEditor: (slug) => set({ teammateEditor: slug }),
-  openPalette: (scope) => set({ paletteOpen: true, paletteScope: scope ?? null }),
+  decideApproval: async (id, decision, note, pattern) => {
+    try {
+      await approvalsApi.decide(id, decision, note, pattern);
+      await get().refreshApprovals();
+      return true;
+    } catch (e) {
+      get().setError(String(e));
+      await get().refreshApprovals();
+      return false;
+    }
+  },
+
+  openPalette: () => set({ paletteOpen: true }),
   refreshRoutines: async () => {
     try {
       const routines = await api.listRoutines();
       set((s) => ({ routines, routinesTick: s.routinesTick + 1 }));
-    } catch {
-      // Keep the last known list; the next change event refetches.
+    } catch (e) {
+      get().setError(actionFailure("Couldn’t refresh routines.", e, "Reload Orbit to see the current schedule."));
     }
   },
+  refreshTemplates: async () => {
+    try {
+      set({ templates: await templateApi.list() });
+    } catch (e) {
+      get().setError(actionFailure("Couldn’t load templates.", e, "Reload Orbit to refresh the template list."));
+    }
+  },
+  setRoutinesTab: (tab) => set({ routinesTab: tab }),
+  openBacklog: (repoId) =>
+    set((s) => ({
+      view: "routines",
+      routinesTab: "backlog",
+      backlogRepo: repoId ?? s.backlogRepo ?? s.repos[0]?.id ?? null,
+      paletteOpen: false,
+      previousView: s.view === "settings" ? s.previousView : "routines",
+    })),
   setSelectedRoutine: (id) => set({ selectedRoutine: id }),
   setScheduleOpen: (open) => set({ scheduleOpen: open }),
   newRoutine: () => set((s) => ({ view: "routines", selectedRoutine: "new", previousView: s.view === "settings" ? s.previousView : "routines" })),
 
   openSettingsAt: (section) =>
-    set((s) => ({ settingsSection: section, ...(s.view === "settings" ? {} : { view: "settings" as const, previousView: s.view }) })),
-  openSettings: () => set((s) => (s.view === "settings" ? s : { view: "settings", previousView: s.view })),
+    set((s) => ({ newWorkspaceOpen:false, settingsSection: section, ...(s.view === "settings" ? {} : { view: "settings" as const, previousView: s.view }) })),
+  openSettings: () => set((s) => (s.view === "settings" ? s : { newWorkspaceOpen:false, view: "settings", previousView: s.view })),
   closeSettings: () => set((s) => (s.view === "settings" ? { view: s.previousView } : s)),
 
   updateSettings: async (patch) => {
     const before = get().settings;
-    // Optimistic so toggles feel instant; the validated copy from the backend replaces it.
-    if (before) set({ settings: { ...before, ...patch } });
+    // Keep first-run access gated until the native write succeeds.
+    if (before && !before.accessPending) set({ settings: optimisticSettings(before, patch) });
+    const shown = get().error;
     try {
       set({ settings: await api.updateSettings(patch) });
+      set(s => ({ error: afterSuccess(s.error, shown, "Couldn’t save settings.") }));
       return true;
     } catch (e) {
       if (before) set({ settings: before });
-      get().setError(String(e));
+      get().setError(actionFailure("Couldn’t save settings.", e, "Check your choice and try again."));
       return false;
     }
   },
@@ -482,16 +624,71 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 
-  newSession: async (id) => {
+  newSession: async (id, withBrief) => {
+    if (!await confirmTakeover(id, true)) return;
     try {
-      await api.newSession(id);
+      if (withBrief ?? get().settings?.handoffBrief ?? true) await api.newSessionWithBrief(id);
+      else await api.newSession(id);
     } catch (e) {
-      get().setError(String(e));
+      // Declining the takeover is not an error; there was no message to lose.
+      if (e !== NOT_SENT) get().setError(String(e));
     }
   },
 
-  addRepo: async (path) => {
-    const repo = await api.addRepo(path);
+  trustRepoId: null,
+  welcomeOpen: false,
+  setRepoTrusted: async (repoId, trusted) => {
+    const shown = get().error;
+    try {
+      const repo = await api.setRepoTrusted(repoId, trusted);
+      set(s => ({ error: afterSuccess(s.error, shown, "Couldn’t change project trust.") }));
+      set((s) => ({ repos: s.repos.map((r) => (r.id === repo.id ? repo : r)) }));
+      return true;
+    } catch (e) {
+      get().setError(actionFailure("Couldn’t change project trust.", e, "Try again."));
+      return false;
+    }
+  },
+
+  removeRepo: async (repoId) => {
+    const repo = get().repos.find((r) => r.id === repoId);
+    if (!repo) return;
+    const open = get().workspaces.filter((w) => w.repoId === repoId).length;
+    if (open) {
+      get().setError(`${repo.name} has ${open === 1 ? "1 open chat" : `${open} open chats`}. Archive ${open === 1 ? "it" : "them"} first, then remove the project.`);
+      return;
+    }
+    if (!await confirmAction(`Remove ${repo.name} from Orbit?\n\nIts archived chats, backlog, routines, project notes and settings in Orbit are deleted. The repository, its branches and any files on disk stay.`, "Remove project")) return;
+    try {
+      // Unsaved edits could not be saved once Orbit no longer knows the folder.
+      const { useCode } = await import("./code");
+      const roots = () => useCode.getState().roots.filter((r) => samePath(r.path, repo.path));
+      for (const root of roots()) await useCode.getState().closeRoot(root.path);
+      if (roots().length) return;
+      await api.removeRepo(repoId);
+      set((s) => ({ repos: s.repos.filter((r) => r.id !== repoId), backlogRepo: s.backlogRepo === repoId ? null : s.backlogRepo, selectedRoutine: null }));
+      const { useMemory } = await import("./memory");
+      if (useMemory.getState().scope === repoId) useMemory.getState().selectScope(null);
+      const { useToolbox } = await import("./toolbox");
+      useToolbox.setState((s) => ({ runs: Object.fromEntries(Object.entries(s.runs).filter(([, r]) => r.repoId !== repoId)) }));
+    } catch (e) {
+      get().setError(actionFailure("Couldn’t remove the project.", e, "Try again."));
+    }
+  },
+
+  pickRepo: async () => {
+    const repo = await api.pickRepo();
+    if (!repo) return null;
+    set((s) => ({
+      repos: s.repos.some((r) => r.id === repo.id)
+        ? s.repos
+        : [...s.repos, repo].sort((a, b) => a.name.localeCompare(b.name)),
+    }));
+    return repo;
+  },
+
+  createSampleProject: async () => {
+    const repo = await api.createSampleProject();
     set((s) => ({
       repos: s.repos.some((r) => r.id === repo.id)
         ? s.repos
@@ -504,8 +701,9 @@ export const useApp = create<AppState>((set, get) => ({
     try {
       const files = await api.workspaceChanges(id);
       set((s) => ({ changes: { ...s.changes, [id]: files } }));
-    } catch {
-      // Worktree may have been removed outside the app; keep the last known state.
+    } catch (e) {
+      // A background refresh for an unrelated workspace should not interrupt this one.
+      if (get().selectedId === id) get().setError(actionFailure("Couldn’t load file changes.", e, "Check that the worktree still exists and reopen this workspace."));
     }
   },
 
@@ -513,8 +711,8 @@ export const useApp = create<AppState>((set, get) => ({
     try {
       const review = await api.latestReview(id);
       set((s) => (s.reviews[id]?.status === "running" ? s : { reviews: { ...s.reviews, [id]: { status: "idle", review, error: null } } }));
-    } catch {
-      /* no review yet */
+    } catch (e) {
+      if (get().selectedId === id) get().setError(actionFailure("Couldn’t load the latest review.", e, "Reopen this workspace to retry."));
     }
   },
   runReview: async (id) => {
@@ -525,13 +723,15 @@ export const useApp = create<AppState>((set, get) => ({
       get().setError(String(e));
     }
   },
-  refreshPr: async (id) => {
+  refreshPr: async (id, manual = false) => {
     try {
       const pr = await api.prStatus(id);
-      set((s) => ({ prs: { ...s.prs, [id]: pr } }));
-    } catch {
-      // gh missing/unauthenticated or no remote: leave the PR section empty.
-      set((s) => ({ prs: { ...s.prs, [id]: null } }));
+      set(s => ({ prs: { ...s.prs, [id]: pr }, prErrors: { ...s.prErrors, [id]: undefined } }));
+    } catch (e) {
+      // Automatic probes can run without a remote. Keep errors next to the PR instead of raising a toast for every workspace.
+      const problem = actionFailure("Couldn’t refresh the pull request.", e, "Check GitHub CLI access and the repository remote, then try again.");
+      set(s => ({ prErrors: { ...s.prErrors, [id]: problem } }));
+      if (manual && !get().shipOpen) get().setError(problem);
     }
   },
 
@@ -539,8 +739,8 @@ export const useApp = create<AppState>((set, get) => ({
     try {
       const list = await api.listAttachments(workspaceId);
       set((s) => ({ attachments: { ...s.attachments, [workspaceId]: list } }));
-    } catch {
-      // Keep the last known chips; the next change refetches.
+    } catch (e) {
+      get().setError(actionFailure("Couldn’t refresh attached folders.", e, "Reopen this workspace to check the attached folders."));
     }
   },
 
@@ -560,6 +760,18 @@ export const useApp = create<AppState>((set, get) => ({
       void get().refreshRelated(workspaceId);
     } catch (e) {
       get().setError(String(e));
+    }
+  },
+
+  pickAttachFolder: async (workspaceId) => {
+    const shown = get().error;
+    try {
+      if (!(await api.pickAttachFolder(workspaceId))) return;
+      set(s => ({ error: afterSuccess(s.error, shown, "Couldn’t attach the folder.") }));
+      await get().refreshAttachments(workspaceId);
+      void get().refreshRelated(workspaceId);
+    } catch (e) {
+      get().setError(actionFailure("Couldn’t attach the folder.", e, "Check folder access and try again."));
     }
   },
 
@@ -616,20 +828,34 @@ export const useApp = create<AppState>((set, get) => ({
 
   togglePin: async (skillId) => {
     const pins = get().pins.includes(skillId) ? get().pins.filter((p) => p !== skillId) : [...get().pins, skillId];
-    set({ pins });
-    await api.setPins(pins);
+    await get().savePins(pins);
+  },
+  savePins: async (pins) => {
+    if (get().savingPins) return;
+    set({ savingPins: true });
+    try {
+      await api.setPins(pins);
+      set({ pins });
+    } catch (e) {
+      get().setError(actionFailure("Couldn’t save pinned skills.", e, "Your previous pins are unchanged. Try again."));
+    } finally {
+      set({ savingPins: false });
+    }
   },
 
   runSkill: async (workspaceId, skillId, args = "") => {
+    if (!await confirmTakeover(workspaceId)) return false;
     try {
       await api.runSkill(workspaceId, skillId, args);
+      return true;
     } catch (e) {
-      get().setError(String(e));
+      get().setError(actionFailure("Couldn’t start /" + skillId + ".", e, "Check that the pack is enabled in Plugins and try again."));
+      return false;
     }
   },
 
   ship: async (workspaceId, anyway = false) => {
-    if (get().shipping[workspaceId]) return;
+    if (get().shipping[workspaceId] || !await confirmTakeover(workspaceId, true)) return;
     set((s) => ({ shipping: { ...s.shipping, [workspaceId]: true } }));
     try {
       const res = await api.prepareShip(workspaceId, anyway);
@@ -663,7 +889,7 @@ export const useApp = create<AppState>((set, get) => ({
       const ok = await confirmAction(`Rewind to turn ${pv.target.turnIndex}?
 
 ${n} turn${n === 1 ? "" : "s"} dropped. ${files}
-Uncommitted work is saved as a commit first.`, "Rewind");
+The code as it is now, uncommitted work included, stays in git under refs/orbit/rewind.`, "Rewind");
       if (!ok) return;
       get().upsertWorkspace(await api.rewindWorkspace(workspaceId, seq));
       await get().loadTranscript(workspaceId);
@@ -675,12 +901,18 @@ Uncommitted work is saved as a commit first.`, "Rewind");
   },
 
   branchFromTurn: async (workspaceId, seq) => {
+    // Making the worktree takes a few seconds; a second click must not make a second branch.
+    if (branching.has(workspaceId)) return;
+    branching.add(workspaceId);
     try {
       const ws = await api.branchFromTurn(workspaceId, seq);
       get().upsertWorkspace(ws);
-      get().select(ws.id);
+      // Don't pull you out of something you opened in the meantime.
+      if (get().selectedId === workspaceId && get().view === "workspace") get().select(ws.id);
     } catch (e) {
       get().setError(String(e));
+    } finally {
+      branching.delete(workspaceId);
     }
   },
 
@@ -706,6 +938,14 @@ Uncommitted work is saved as a commit first.`, "Rewind");
     }
   },
 
+  forecast: [],
+  refreshForecast: async () => {
+    try {
+      set({ forecast: await api.conflictForecast() });
+    } catch {
+      // A forecast is a hint; keep the last known one.
+    }
+  },
   overlaps: [],
   refreshOverlaps: async () => {
     try {
@@ -715,12 +955,21 @@ Uncommitted work is saved as a commit first.`, "Rewind");
     }
   },
 
-  setPacksOpen: (open) => set({ packsOpen: open }),
-  setNewWorkspaceOpen: (open) => set({ newWorkspaceOpen: open, ...(!open ? { newWorkspacePrefill: null, newWorkspaceAttempts: 1 } : {}) }),
+  openPlugins: (pluginTab = "Skills") => set(s => ({
+    pluginsFrom: s.view === "plugins" ? s.pluginsFrom : s.view,
+    view: "plugins", pluginTab, newWorkspaceOpen: false,
+  })),
+  closePlugins: () => set(s => ({ view: s.pluginsFrom })),
+  setNewWorkspaceOpen: (open) => {
+    set({ newWorkspaceOpen: open, ...(!open ? { newWorkspacePrefill: null, newWorkspaceAttempts: 1, newOrchestration: false } : {}) });
+    // The chat behind New chat comes back into view: what finished there is now read.
+    const { selectedId } = get();
+    if (!open && selectedId && isOnScreen(get(), selectedId)) void markSeen(selectedId);
+  },
   newWorkspaceWithAttempts: () => set({ newWorkspaceOpen: true, newWorkspaceAttempts: 2, paletteOpen: false }),
   openAttempts: (id) => set((s) => ({ selectedAttemptGroup: id, view: "attempts", previousView: "attempts", paletteOpen: false, selectedId: s.selectedId })),
   upsertAttemptGroup: (g) => set((s) => ({ attemptGroups: { ...s.attemptGroups, [g.id]: g } })),
-  setTicketOpen: (open) => set({ ticketOpen: open }),
+  setTicketOpen: (open, repoId) => set({ ticketOpen: open, ticketRepoId: repoId }),
   snooze: async (id, until) => {
     try {
       get().upsertWorkspace(await api.snoozeWorkspace(id, until));
@@ -728,7 +977,7 @@ Uncommitted work is saved as a commit first.`, "Rewind");
       get().setError(String(e));
     }
   },
-  setPaletteOpen: (open) => set(open ? { paletteOpen: true } : { paletteOpen: false, paletteScope: null }),
+  setPaletteOpen: (open) => set({ paletteOpen: open }),
   setShipOpen: (open) => {
     writeFlag("shipOpen", open);
     set(open ? { shipOpen: true, simplifyOpen: false } : { shipOpen: false });
@@ -742,8 +991,8 @@ Uncommitted work is saved as a commit first.`, "Rewind");
     try {
       const st = await api.simplifyState(workspaceId);
       set((s) => ({ simplify: { ...s.simplify, [workspaceId]: st } }));
-    } catch {
-      // Only a convenience on open; the next event fills it in.
+    } catch (e) {
+      get().setError(actionFailure("Couldn’t load Simplify.", e, "Close and reopen Simplify to retry."));
     }
   },
   simplifyFind: async (workspaceId) => {
@@ -774,7 +1023,7 @@ Uncommitted work is saved as a commit first.`, "Rewind");
     set({ sidebarCollapsed: collapsed });
   },
   setFocusMode: (on) => set({ focusMode: on }),
-  setError: (error) => set({ error }),
+  setError: (error) => set({ error: error == null ? null : errorDetail(error) }),
 
   upsertWorkspace: (ws) =>
     set((s) => {
@@ -787,9 +1036,17 @@ Uncommitted work is saved as a commit first.`, "Rewind");
   removeWorkspace: (id) =>
     set((s) => ({
       workspaces: s.workspaces.filter((w) => w.id !== id),
+      bulk: s.bulk.filter((x) => x !== id),
       selectedId: s.selectedId === id ? null : s.selectedId,
     })),
 }));
+
+// A workspace that leaves the list (archived, or its project removed) takes its unsent draft with it.
+useApp.subscribe((s, prev) => {
+  if (s.workspaces === prev.workspaces) return;
+  const live = new Set(s.workspaces.map((w) => w.id));
+  for (const w of prev.workspaces) if (!live.has(w.id)) removeDraft(w.id);
+});
 
 function patchWorkspace(id: string, patch: Partial<Workspace>) {
   useApp.setState((s) => ({ workspaces: s.workspaces.map((w) => (w.id === id ? { ...w, ...patch } : w)) }));
@@ -822,6 +1079,10 @@ function foldSummary(prev: Summary | undefined, id: string, seq: number | null, 
     next.lastSeq = Math.max(next.lastSeq, seq);
     next.lastActivityTs = ts;
   }
+  if (event.type === "turnStarted") next.turnStartedAt = ts;
+  if (event.type === "turnCompleted" || event.type === "sessionReset" || event.type === "exited") next.turnStartedAt = null;
+  if (event.type === "toolCall") next.activeTool = event.name;
+  else if (event.type === "toolResult" || event.type === "turnStarted" || next.turnStartedAt === null) next.activeTool = null;
   if (event.type === "message") next.lastAssistantText = event.text;
   else if (event.type === "userMessage") next.lastUserText = event.skill ? `/${event.skill} ${event.text}`.trim() : event.text;
   else if (event.type === "turnCompleted") {
@@ -852,10 +1113,15 @@ function onAgentEvent({ workspaceId: id, seq, ts, event }: AgentEventPayload) {
   if (event.type === "plan" || event.type === "turnStarted" || event.type === "sessionReset") planLoads.delete(id);
   // Live tool-input previews are for the Code view's Watch mode (its own listener), not the chat or inbox.
   if (event.type === "toolDraft") return;
+  if (event.type === "handoffProgress") {
+    set((s) => ({ handoffWriting: { ...s.handoffWriting, [id]: event.active } }));
+    return;
+  }
   if (event.type === "textDelta") {
     set((s) => ({ live: { ...s.live, [id]: (s.live[id] ?? "") + event.text } }));
     return;
   }
+  if (seq !== null) transcripts.received(id, { seq, ts, event });
   const clearsLive = event.type === "message" || event.type === "turnCompleted" || event.type === "exited";
   set((s) => {
     const loaded = s.transcripts[id];
@@ -876,8 +1142,7 @@ function onAgentEvent({ workspaceId: id, seq, ts, event }: AgentEventPayload) {
   // The workspace the user is looking at never counts as unread.
   if (
     event.type === "turnCompleted" &&
-    get().selectedId === id &&
-    get().view === "workspace" &&
+    isOnScreen(get(), id) &&
     document.visibilityState === "visible"
   ) {
     void markSeen(id);

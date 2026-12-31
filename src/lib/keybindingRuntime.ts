@@ -1,3 +1,9 @@
+import { go } from "../stores/navigation";
+import { workspaceShortcutOrder } from "./recents";
+import { useDetail } from "../stores/detail";
+import { openTranscriptSearch } from "../stores/transcriptNavigation";
+import { shareRun } from "../components/ShareRun";
+import { usePreview } from "../stores/preview";
 import { openSelectedInEditor } from "./openEditor";
 import { useApp } from "../stores/app";
 import { useCode } from "../stores/code";
@@ -17,7 +23,7 @@ export async function showCode(explorer = false, quick = false) {
   const s = useApp.getState(),
     code = useCode.getState(),
     ws = s.workspaces.find((w) => w.id === s.selectedId);
-  if (!code.activeRoot && ws) await code.openRoot(ws.path, { workspaceId: ws.id });
+  if (!code.activeRoot && ws && !ws.targetId) await code.openRoot(ws.path, { workspaceId: ws.id });
   s.setView("code");
   if (quick) code.setQuickOpen(true);
   if (explorer) useCode.setState({ explorerHidden: false, explorerFocus: Date.now() });
@@ -28,26 +34,33 @@ export function voiceTarget(): string | null {
   const s = useApp.getState(),
     c = useCode.getState();
   if (s.view === "code") return c.roots.find((r) => r.path === c.activeRoot)?.workspaceId ?? s.selectedId;
-  return s.view === "workspace" ? s.selectedId : null;
+  return s.view === "workspace" ? s.selectedId : s.view === "inbox" ? s.inboxThread : null;
 }
 
 export function installKeybindings(hint: (message: string) => void) {
   const off: (() => void)[] = [];
   const add = (id: string, fn: () => unknown) => off.push(registerHandler(id, fn));
+  add("workbench.searchTranscripts", openTranscriptSearch);
+  add("workbench.shareRun", () => { const id = useApp.getState().selectedId; if (id) shareRun(id); });
   add("workbench.commandPalette", () => useApp.getState().setPaletteOpen(true));
   add("workbench.openInEditor", () => openSelectedInEditor());
   add("code.quickOpen", () => void showCode(false, true));
   add("code.focusExplorer", () => void showCode(true));
-  for (const v of ["inbox", "code", "routines", "teammates", "issues", "review"] as const) {
-    add(`views.${v}`, () => (v === "code" ? void showCode() : useApp.getState().setView(v === "teammates" ? "teammate" : v)));
+  for (const v of ["inbox", "code", "routines", "control", "issues", "review", "memory", "board"] as const) {
+    add(`views.${v}`, () => (v === "code" ? void showCode() : useApp.getState().setView(v)));
   }
+  add("views.toolbox", () => useApp.getState().setView("toolbox"));
   add("workbench.newWorkspace", () => useApp.getState().setNewWorkspaceOpen(true));
   for (let i = 1; i <= 9; i++) {
     add(`workbench.workspace${i}`, () => {
-      const s = useApp.getState(),
-        ws = s.repos.flatMap((r) => s.workspaces.filter((w) => w.repoId === r.id))[i - 1];
-      if (!ws) return false;
-      s.select(ws.id);
+      const s = useApp.getState();
+      const visible = [...document.querySelectorAll<HTMLElement>("aside [data-shortcut-id], aside [data-workspace]")]
+        .filter(el => el.getClientRects().length)
+        .map(el => el.dataset.shortcutId ?? el.dataset.workspace!);
+      const projectOrder = s.repos.flatMap(r => s.workspaces.filter(w => w.repoId === r.id).map(w => w.id));
+      const id = workspaceShortcutOrder(visible, projectOrder)[i - 1];
+      if (!id) return false;
+      s.select(id);
     });
   }
   add("review.send", () => {
@@ -66,14 +79,30 @@ export function installKeybindings(hint: (message: string) => void) {
     useApp.setState({ settingsSection: "shortcuts" });
   });
   add("workbench.theme", () => useTheme.getState().toggle());
+  add("chat.detail", () => {
+    if (useApp.getState().view !== "workspace") return false;
+    useDetail.getState().cycle();
+  });
   add("workbench.focusMode", () => {
     const s = useApp.getState();
     s.setFocusMode(!s.focusMode);
+  });
+  add("workbench.togglePreview", () => {
+    const s = useApp.getState();
+    const id = s.selectedId;
+    if (!id) return false;
+    const open = !s.shipOpen || !usePreview.getState().tabs[id];
+    usePreview.getState().setTab(id, open);
+    s.setShipOpen(open);
+    s.setView("workspace");
   });
   add("workbench.toggleShip", () => {
     const s = useApp.getState();
     s.setShipOpen(!s.shipOpen);
   });
+  // A terminal keeps these keys for moving by word.
+  add("workbench.back", () => document.activeElement?.closest(".xterm") ? false : go(-1));
+  add("workbench.forward", () => document.activeElement?.closest(".xterm") ? false : go(1));
   add("workbench.toggleSidebar", () => {
     if (useApp.getState().view === "code") useCode.setState((s) => ({ explorerHidden: !s.explorerHidden }));
     else {

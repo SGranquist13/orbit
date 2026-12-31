@@ -6,9 +6,10 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { searchKeymap, search, gotoLine, openSearchPanel } from "@codemirror/search";
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit } from "@codemirror/language";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
-import { openPath } from "@tauri-apps/plugin-opener";
+import { showInFolder } from "../../lib/openExternal";
 import { codeApi } from "../../lib/ipc";
 import { samePath } from "../../lib/code/agentEdits";
+import { pairMarks, setPairMarks } from "../../lib/code/pairMarks";
 import { agentMarks, setAgentMarks, clearAgentMarks, clearAgentFlash } from "../../lib/code/agentMarks";
 import { AskSelection, editorSelection, type SelectionQuestion } from "./AskSelection";
 import { gitGutter } from "../../lib/code/gitGutter";
@@ -51,6 +52,7 @@ export function EditorPane() {
   const workspace = useApp((s) => s.workspaces.find((w) => w.id === codeRoot?.workspaceId || (!!root && samePath(w.path, root))));
   const turn = useCode((s) => (workspace ? s.turns[workspace.id] : undefined));
   const readonly = !!preview || (codeRoot?.mode === "watch" && (turn?.running || workspace?.status === "running"));
+  const pairNotes = useCode(s => s.pairNotes[key]);
   const marks = useCode((s) => s.marks[key]);
   const epoch = useCode((s) => s.markEpoch);
   const agentDiff = useCode((s) => s.agentDiff);
@@ -163,6 +165,7 @@ export function EditorPane() {
           extensions: [
             codeTheme,
             agentMarks,
+            pairMarks,
             typingDecorations,
             git.of([]),
             readonly.of([]),
@@ -335,6 +338,9 @@ export function EditorPane() {
     }, 1250);
     return () => clearTimeout(timer);
   }, [key, visible, marks, epoch]);
+  useLayoutEffect(() => {
+    if (visible && view.current) view.current.dispatch({ effects: setPairMarks.of(pairNotes ?? []) });
+  }, [key, visible, pairNotes]);
   useEffect(() => {
     setAsk(null);
   }, [key]);
@@ -361,8 +367,8 @@ export function EditorPane() {
         />
       )}
       {buffer?.diskChanged && buffer.dirty && (
-        <div role="status" className="flex items-center gap-3 border-b-[1.5px] border-line bg-panel px-4 py-2 text-[12px]">
-          <span className="text-warn">
+        <div role="status" className="flex items-center gap-3 border-b border-line bg-panel px-4 py-2 text-[12px]">
+          <span className="text-fg">
             Changed on disk
             {buffer.changedBy
               ? ` by ${useApp.getState().workspaces.find((w) => w.id === buffer.changedBy)?.name ?? "the agent"}`
@@ -385,13 +391,13 @@ export function EditorPane() {
         </div>
       ) : buffer.binary || buffer.tooLarge ? (
         <div className="grid flex-1 place-items-center">
-          <div className="rounded-[4px] border-[1.5px] border-line bg-panel p-6 text-center">
+          <div className="rounded-lg border border-line bg-panel p-6 text-center">
             <p className="mb-3 text-[14px] font-medium">Can't show this file here</p>
             <p className="mb-4 text-[12px] text-mute">
               {buffer.binary ? "This is a binary file." : "This file is larger than 5 MB."}
             </p>
-            <Button onClick={() => void openPath(`${root}/${rel}`).catch((e) => useApp.getState().setError(String(e)))}>
-              Open externally
+            <Button onClick={() => void showInFolder(`${root}/${rel}`)}>
+              Reveal in Explorer
             </Button>
           </div>
         </div>

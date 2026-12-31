@@ -319,7 +319,7 @@ export function DiffView({
         <div
           role="region"
           aria-label="Review"
-          className="flex shrink-0 items-center gap-3 border-t-[1.5px] border-line-strong bg-panel px-3 py-1.5 text-[12px] text-mute"
+          className="flex shrink-0 items-center gap-3 border-t border-line-strong bg-panel px-3 py-1.5 text-[12px] text-mute"
         >
           <span className="font-medium text-fg">Review ({drafts.length})</span>
           <span className="min-w-0 flex-1 truncate">

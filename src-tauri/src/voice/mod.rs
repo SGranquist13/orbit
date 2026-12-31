@@ -7,7 +7,8 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::path::PathBuf;
-use tauri::{AppHandle, State};
+use crate::AppHandle;
+use tauri::State;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -30,6 +31,10 @@ pub fn voice_models(state: State<AppState>) -> Vec<models::VoiceModel> {
 #[tauri::command]
 pub async fn voice_download(state: State<'_, AppState>, app: AppHandle, id: String) -> CmdResult<()> {
     models::download(&state.home, &app, &id).await
+}
+#[tauri::command]
+pub fn voice_download_cancel(id: String) {
+    models::cancel(&id)
 }
 #[tauri::command]
 pub fn voice_delete_model(state: State<AppState>, id: String) -> CmdResult<()> {
@@ -55,9 +60,11 @@ fn decode_audio(audio: &str) -> CmdResult<Vec<f32>> {
         return Err("audio exceeds 120 seconds".into());
     }
     Ok(bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|b| {
-            let value = f32::from_le_bytes(b.try_into().expect("four-byte sample"));
+            let value = f32::from_le_bytes(*b);
             if value.is_finite() {
                 value
             } else {
@@ -73,30 +80,37 @@ pub async fn voice_transcribe(state: State<'_, AppState>, workspace_id: String, 
     let ctx = context(&state, &workspace_id)?;
     process(&state, ctx, audio).await
 }
-struct Context {
+pub(crate) struct Context {
     model: String,
     path: PathBuf,
     prompt: String,
     vocabulary: serde_json::Value,
     workspace: String,
 }
-fn context(state: &Inner, workspace: &str) -> CmdResult<Context> {
+pub(crate) fn context(state: &Inner, workspace: &str) -> CmdResult<Context> {
     let settings = state.settings();
     let model = models::lookup(&settings.voice_model)?;
     let path = models::path(&state.home, model);
     if !path.is_file() {
         return Err(format!("no model: download {} in Settings > Voice", model.id));
     }
-    let ws = state.db().workspace(workspace).map_err(crate::err)?;
-    let root = PathBuf::from(&ws.path);
-    let repo = state.db().repo(&ws.repo_id).map_err(crate::err)?;
+    // New chat has no workspace yet and dictates under "new:<project id>".
+    let ws = match workspace.strip_prefix("new:") {
+        Some(_) => None,
+        None => Some(state.db().workspace(workspace).map_err(crate::err)?),
+    };
+    let repo_id = ws.as_ref().map_or_else(|| workspace.trim_start_matches("new:"), |w| w.repo_id.as_str());
+    let repo = state.db().repo(repo_id).map_err(crate::err)?;
     let repo_root = PathBuf::from(&repo.path);
+    let root = ws.as_ref().map_or_else(|| repo_root.clone(), |w| PathBuf::from(&w.path));
+    let branch = ws.as_ref().map(|w| w.branch.clone()).unwrap_or_default();
+    let disabled = ws.map(|w| w.disabled_packs).unwrap_or_default();
     let repo_name = repo_root.file_name().unwrap_or_default().to_string_lossy();
-    let packs = skills::effective_packs(&state.packs().map_err(crate::err)?, &ws.disabled_packs);
+    let packs = skills::effective_packs(&state.packs().map_err(crate::err)?, &disabled);
     let ids = skills::list_skills(&packs).into_iter().map(|s| s.id).collect::<Vec<_>>();
     let files = stt::file_names(&root);
-    let prompt = stt::initial_prompt(&repo_name, &ws.branch, &files, &ids);
-    let vocabulary = json!({"repository": repo_name, "branch": ws.branch, "files": files, "skills": ids});
+    let prompt = stt::initial_prompt(&repo_name, &branch, &files, &ids);
+    let vocabulary = json!({"repository": repo_name, "branch": branch, "files": files, "skills": ids});
     Ok(Context {
         model: model.id.into(),
         path,

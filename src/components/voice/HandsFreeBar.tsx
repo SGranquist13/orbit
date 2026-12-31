@@ -40,13 +40,13 @@ export function HandsFreeBar({ wsId }: { wsId: string }) {
   const label = labels[phase as Exclude<HandsFreePhase, "off">];
   const live = phase === "listening" || phase === "hearing";
   return (
-    <div role="status" data-hands-free data-phase={phase} className="mx-auto mb-2 flex max-w-[880px] items-center gap-3 rounded-[6px] border-[1.5px] border-run bg-run/10 px-3 py-1.5 text-[12px] font-medium">
+    <div role="status" data-hands-free data-phase={phase} className="mx-auto mb-3 flex max-w-[760px] items-center gap-3 rounded-[14px] bg-panel px-4 py-2.5 text-[13px]">
       <Headphones className="size-3.5 shrink-0 text-run" />
       <span className="shrink-0 whitespace-nowrap text-fg">Hands-free</span>
       <span className={cn("shrink-0 whitespace-nowrap text-mute", live && "text-run")}>{label}</span>
       {/* The microphone is open the whole time, so the meter is always there. */}
       <LevelBar level={level} className="shrink-0" />
-      <span className={cn("selectable min-w-0 flex-1 truncate text-[11px]", heard?.kind === "error" ? "text-bad" : "text-mute")}>
+      <span className={cn("selectable min-w-0 flex-1 truncate text-[12px]", heard?.kind === "error" ? "text-bad" : "text-mute")}>
         {heard?.kind === "sent" ? (
           <>Sent: {heard.text}</>
         ) : heard?.kind === "stop" ? (
@@ -61,7 +61,7 @@ export function HandsFreeBar({ wsId }: { wsId: string }) {
       </span>
       <button
         onClick={() => void useVoice.getState().cancel()}
-        className="flex h-6 shrink-0 items-center gap-1.5 rounded-[4px] border-[1.5px] border-line-strong px-2 text-fg hover:bg-fg hover:text-bg"
+        className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-hover px-3 text-fg hover:bg-line"
       >
         <Square className="size-2.5 fill-current" /> Stop
       </button>

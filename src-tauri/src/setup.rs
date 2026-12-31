@@ -1,8 +1,9 @@
 //! Per-repository worktree preparation and development servers.
 use crate::{agent::process, checks, db::Workspace, err, git, relock, AppState, CmdResult};
 use serde::{Deserialize, Serialize};
-use std::{collections::{HashMap, VecDeque}, io::{BufRead, BufReader, Read}, path::{Path, PathBuf}, process::Child, sync::{Arc, Mutex, OnceLock}, time::{Duration, Instant}};
-use tauri::{AppHandle, Emitter, State};
+use std::{collections::{HashMap, VecDeque}, io::{BufRead, BufReader, Read}, path::{Path, PathBuf}, process::Child, sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex, OnceLock}, time::{Duration, Instant}};
+use crate::AppHandle;
+use tauri::{Emitter, State};
 use tokio::sync::{oneshot, watch};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -13,7 +14,7 @@ pub struct RepoScripts {
     pub copy_globs: Vec<String>,
 }
 
-fn matcher(root: &Path, globs: &[String]) -> anyhow::Result<ignore::overrides::Override> {
+pub(crate) fn matcher(root: &Path, globs: &[String]) -> anyhow::Result<ignore::overrides::Override> {
     let mut builder = ignore::overrides::OverrideBuilder::new(root);
     for glob in globs.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
         anyhow::ensure!(!glob.starts_with('!') && !glob.contains(['\n', '\r']), "copy globs must be positive single-line patterns");
@@ -145,12 +146,13 @@ fn spawn_script(path: &Path, script: &str, port: Option<u16>) -> std::io::Result
     Ok((process::spawn_std(&mut cmd)?, file))
 }
 
-fn wait_setup(child: &mut Child, timeout: Duration) -> std::io::Result<Status> {
+fn wait_setup(child: &mut Child, timeout: Duration, cancel: &AtomicBool) -> std::io::Result<Status> {
     let started = Instant::now();
     let result = loop {
         match child.try_wait() {
             Err(e) => break Err(e),
             Ok(Some(s)) => break Ok(if s.success() { Status::Done } else { Status::Failed }),
+            Ok(None) if cancel.load(Ordering::SeqCst) => break Ok(Status::Stopped),
             Ok(None) if started.elapsed() >= timeout => break Ok(Status::TimedOut),
             Ok(None) => std::thread::sleep(Duration::from_millis(40)),
         }
@@ -193,7 +195,7 @@ fn stream(child: &mut Child, app: &AppHandle, topic: &'static str, id: &str, out
     }).collect()
 }
 
-struct Preparation { done: watch::Receiver<bool>, output: Arc<Mutex<Output>>, status: Arc<Mutex<Status>>, notified: bool, tail: Option<oneshot::Receiver<()>>, sequence: u64 }
+struct Preparation { cancel: Arc<AtomicBool>, done: watch::Receiver<bool>, output: Arc<Mutex<Output>>, status: Arc<Mutex<Status>>, notified: bool, tail: Option<oneshot::Receiver<()>>, sequence: u64 }
 static SETUPS: OnceLock<Mutex<HashMap<String, Preparation>>> = OnceLock::new();
 fn setups() -> &'static Mutex<HashMap<String, Preparation>> { SETUPS.get_or_init(Default::default) }
 
@@ -203,7 +205,8 @@ pub fn begin(app: &AppHandle, state: &AppState, ws: &Workspace, root: PathBuf, s
     let (tx, done) = watch::channel(false);
     let output = Arc::new(Mutex::new(Output::default()));
     let status = Arc::new(Mutex::new(Status::Running));
-    relock(setups()).insert(ws.id.clone(), Preparation { done, output: output.clone(), status: status.clone(), notified: false, tail: None, sequence: 0 });
+    let cancel = Arc::new(AtomicBool::new(false));
+    relock(setups()).insert(ws.id.clone(), Preparation { cancel: cancel.clone(), done, output: output.clone(), status: status.clone(), notified: false, tail: None, sequence: 0 });
     let (app, id, path, timeout) = (app.clone(), ws.id.clone(), PathBuf::from(&ws.path), Duration::from_secs(u64::from(state.settings().setup_timeout_minutes) * 60));
     event(&app, "workspace-setup", &id, Status::Running, None);
     tokio::spawn(async move {
@@ -213,9 +216,10 @@ pub fn begin(app: &AppHandle, state: &AppState, ws: &Workspace, root: PathBuf, s
         let result = tokio::task::spawn_blocking(move || -> anyhow::Result<Status> {
             copy_files(&root, &path, &scripts.copy_globs)?;
             let Some(script) = scripts.setup_script.filter(|s| !s.trim().is_empty()) else { return Ok(Status::Done) };
+            if cancel.load(Ordering::SeqCst) { return Ok(Status::Stopped) }
             let (mut child, _script_file) = spawn_script(&path, &script, None)?;
             let readers = stream(&mut child, &worker_app, "workspace-setup", &worker_id, &worker_output);
-            let result = wait_setup(&mut child, timeout);
+            let result = wait_setup(&mut child, timeout, &cancel);
             finish_readers(readers);
             Ok(result?)
         }).await;
@@ -233,6 +237,19 @@ pub fn begin(app: &AppHandle, state: &AppState, ws: &Workspace, root: PathBuf, s
         event(&app, "workspace-setup", &id, final_status, None);
         let _ = tx.send(true);
     });
+}
+
+/// Tells a running setup script to stop; its process tree is killed.
+pub fn request_cancel(id: &str) {
+    if let Some(preparation) = relock(setups()).get(id) {
+        preparation.cancel.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Stops a workspace's setup script and waits until it has ended.
+pub async fn cancel(id: &str) {
+    request_cancel(id);
+    wait_complete(id).await;
 }
 
 async fn wait_complete(id: &str) {
@@ -300,11 +317,31 @@ pub fn run_status(workspace_id: String) -> RunStatus {
     map.get(&workspace_id).map(|r| relock(&r.status).clone()).unwrap_or(RunStatus { status: Status::Stopped, port: None })
 }
 
+/// Resolves once the run script's server accepts connections: true, or false when the run ends first
+/// or nothing listens within two minutes. The preview loads again then, since its first request can
+/// reach the port before the server does.
+#[tauri::command]
+pub async fn wait_for_run(workspace_id: String) -> bool {
+    for _ in 0..480 {
+        let run = run_status(workspace_id.clone());
+        let (Status::Running, Some(port)) = (run.status, run.port) else { return false };
+        if listening(port).await { return true; }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    false
+}
+
+async fn listening(port: u16) -> bool {
+    // `localhost` covers servers bound to either loopback address.
+    tokio::net::TcpStream::connect(("localhost", port)).await.is_ok()
+}
+
 #[tauri::command]
 pub async fn start_run(app: AppHandle, state: State<'_, AppState>, workspace_id: String) -> CmdResult<u16> {
     // A development server must see copied configuration and installed dependencies too.
     wait_complete(&workspace_id).await;
     let ws = state.db().workspace(&workspace_id).map_err(err)?;
+    state.db().require_trusted_repo(&ws.repo_id, "running the project's run script").map_err(err)?;
     let scripts = state.db().repo_scripts(&ws.repo_id).map_err(err)?;
     let script = scripts.run_script.filter(|s| !s.trim().is_empty()).ok_or("No run script configured")?;
     let mut map = relock(runs());
@@ -339,16 +376,24 @@ pub async fn start_run(app: AppHandle, state: State<'_, AppState>, workspace_id:
 
 #[tauri::command]
 pub fn stop_run(app: AppHandle, workspace_id: String) {
-    let map = relock(runs());
-    if let Some(run) = map.get(&workspace_id) {
-        let mut status = relock(&run.status);
-        if status.status == Status::Running {
-            status.status = Status::Stopped;
-            relock(&run.output).finished = true;
-            checks::kill_tree(run.pid);
-            event(&app, "workspace-run", &workspace_id, Status::Stopped, None);
-        }
+    if kill_run(&workspace_id) {
+        event(&app, "workspace-run", &workspace_id, Status::Stopped, None);
     }
+}
+
+/// Kills a workspace's run script, if it is running. A dev server left behind would keep its port
+/// and, on Windows, keep the worktree folder from being removed.
+pub(crate) fn kill_run(id: &str) -> bool {
+    let map = relock(runs());
+    let Some(run) = map.get(id) else { return false };
+    let mut status = relock(&run.status);
+    if status.status != Status::Running {
+        return false;
+    }
+    status.status = Status::Stopped;
+    relock(&run.output).finished = true;
+    checks::kill_tree(run.pid);
+    true
 }
 
 pub fn close_all() {
@@ -361,6 +406,22 @@ pub fn close_all() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_running_dev_server_is_stopped_with_its_workspace() {
+        let root = tempfile::tempdir().unwrap();
+        #[cfg(windows)]
+        let script = "ping -n 60 127.0.0.1";
+        #[cfg(not(windows))]
+        let script = "sleep 60";
+        let (mut child, _file) = spawn_script(root.path(), script, None).unwrap();
+        let id = format!("run-{}", uuid::Uuid::new_v4().simple());
+        let status = Arc::new(Mutex::new(RunStatus { status: Status::Running, port: None }));
+        relock(runs()).insert(id.clone(), Run { pid: child.id(), status, output: Default::default() });
+        assert!(kill_run(&id));
+        assert!(!child.wait().unwrap().success());
+        assert!(!kill_run(&id), "already stopped");
+        relock(runs()).remove(&id);
+    }
     #[test]
     fn scripts_support_multiple_lines_and_port_environment() {
         let root = tempfile::tempdir().unwrap();
@@ -384,7 +445,7 @@ mod tests {
         let script = "sleep 60";
         let (mut child, _file) = spawn_script(root.path(), script, None).unwrap();
         let started = Instant::now();
-        assert_eq!(wait_setup(&mut child, Duration::from_millis(200)).unwrap(), Status::TimedOut);
+        assert_eq!(wait_setup(&mut child, Duration::from_millis(200), &AtomicBool::new(false)).unwrap(), Status::TimedOut);
         assert!(started.elapsed() < Duration::from_secs(10));
         assert!(child.try_wait().unwrap().is_some());
     }
@@ -396,7 +457,7 @@ mod tests {
         let output = Arc::new(Mutex::new(Output::default()));
         for i in 0..250 { relock(&output).push(format!("line {i}")); }
         assert_eq!(relock(&output).lines.len(), 200);
-        relock(setups()).insert(id.clone(), Preparation { done, output, status: Arc::new(Mutex::new(Status::Failed)), notified: false, tail: None, sequence: 0 });
+        relock(setups()).insert(id.clone(), Preparation { cancel: Default::default(), done, output, status: Arc::new(Mutex::new(Status::Failed)), notified: false, tail: None, sequence: 0 });
         let task_id = id.clone();
         let task = tokio::spawn(async move { wait_complete(&task_id).await });
         tokio::task::yield_now().await;
@@ -418,7 +479,7 @@ mod tests {
     async fn queued_messages_keep_order_and_the_failure_note_goes_to_the_first() {
         let id = uuid::Uuid::new_v4().to_string();
         let (_tx, done) = watch::channel(true);
-        relock(setups()).insert(id.clone(), Preparation {
+        relock(setups()).insert(id.clone(), Preparation { cancel: Default::default(),
             done, output: Arc::new(Mutex::new(Output::default())), status: Arc::new(Mutex::new(Status::Failed)),
             notified: false, tail: None, sequence: 0,
         });
@@ -440,7 +501,7 @@ mod tests {
         let path = dir.path().join("state.db");
         let db = crate::db::Db::open(&path).unwrap();
         for id in ["one", "two"] {
-            db.insert_repo(&crate::db::Repo { id: id.into(), name: id.into(), path: dir.path().join(id).to_string_lossy().into(), base_branch: "main".into() }).unwrap();
+            db.insert_repo(&crate::db::Repo { id: id.into(), name: id.into(), path: dir.path().join(id).to_string_lossy().into(), base_branch: "main".into(), trusted: true }).unwrap();
         }
         assert!(db.repo_scripts("one").unwrap().setup_script.is_none());
         let scripts = RepoScripts { setup_script: Some("echo setup".into()), run_script: Some("echo run".into()), copy_globs: vec![".env*".into(), "config/**".into()] };
@@ -475,5 +536,15 @@ mod tests {
         assert!(!target.path().join(".env.tracked").exists());
         assert!(matching_files(root.path(), &[]).is_empty());
         assert!(matcher(root.path(), &["[".into()]).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_run_is_ready_only_once_its_port_listens() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert!(listening(port).await);
+        drop(listener);
+        assert!(!listening(port).await);
+        assert!(!wait_for_run("never-started".into()).await);
     }
 }

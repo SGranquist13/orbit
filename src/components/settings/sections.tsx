@@ -1,10 +1,13 @@
+import { useApp } from "../../stores/app";
 // The smaller Settings sections: GitHub, Inbox, Keyboard shortcuts, About.
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { showInFolder } from "../../lib/openExternal";
+import { reportProblem } from "../../lib/reportProblem";
 import { FolderOpen } from "lucide-react";
 import pkg from "../../../package.json";
 import { Button } from "../ui";
 import { Dot, Row, Toggle, save, useSettings } from "./controls";
 import { useEnvironment } from "./env";
+import { Updates } from "./Updates";
 
 export function GitHub() {
   const s = useSettings();
@@ -21,7 +24,7 @@ export function GitHub() {
         : "GitHub CLI (gh) not found on PATH";
   return (
     <>
-      <Row label="GitHub CLI" description="Orbit uses gh for pull requests, checks and issues, with your own sign-in.">
+      <Row label="GitHub CLI">
         <span className="flex items-center gap-2 text-[12px] font-medium text-dim">
           <Dot tone={tone} /> {status}
         </span>
@@ -40,10 +43,12 @@ export function InboxSettings() {
   if (!s) return null;
   return (
     <>
-      <Row label="AI suggestions" field="aiSuggestions" description="Ask a small model for next-prompt ideas on each inbox item. Costs a fraction of a cent per item.">
+      <Row label="AI suggestions" field="aiSuggestions" description="Ideas for what to ask next. Costs a fraction of a cent per item.">
         <Toggle label="AI suggestions" checked={s.aiSuggestions} onChange={(v) => void save({ aiSuggestions: v })} />
       </Row>
-      <Row label="Suggestion model" description="Which model writes them (Claude, or a local one) is set in Settings > Models." />
+      <Row label="Suggestion model" description="Choose Claude or a local model.">
+        <Button onClick={() => useApp.getState().openSettingsAt("models:modelSuggestions")}>Open Models</Button>
+      </Row>
     </>
   );
 }
@@ -52,18 +57,23 @@ export { Shortcuts } from "./Shortcuts";
 
 export function About() {
   const { info } = useEnvironment();
-  const open = (path: string) => void revealItemInDir(path).catch(() => {});
+  const open = (path: string) => void showInFolder(path);
   return (
     <>
-      <Row label="Orbit" description="A desktop IDE for running a fleet of coding agents in parallel git worktrees.">
+      <Row label="Orbit" description="Run coding agents side by side.">
         <span className="text-[12px] font-medium tabular-nums text-dim">v{pkg.version}</span>
+        <Button variant="outline" onClick={() => reportProblem()}>Report a problem</Button>
+      </Row>
+      <Updates />
+      <Row label="Welcome" description="The short tour and the setup page.">
+        <Button variant="outline" onClick={() => useApp.setState({ welcomeOpen: true })}>Show again</Button>
       </Row>
       <Row label="Data folder" description={<span className="selectable">{info?.orbitHome ?? "Locating…"}</span>}>
         <Button variant="outline" disabled={!info} onClick={() => info && open(info.orbitHome)}>
           <FolderOpen className="size-3.5" /> Open
         </Button>
       </Row>
-      <Row label="Worktrees folder" description="Every workspace lives in its own worktree here.">
+      <Row label="Worktrees folder" description="Every chat lives in its own copy here.">
         <Button variant="outline" disabled={!info} onClick={() => info && open(`${info.orbitHome}/worktrees`)}>
           <FolderOpen className="size-3.5" /> Open
         </Button>

@@ -14,9 +14,14 @@ const VERB: Record<PrReviewSummary["state"], [string, string]> = {
 
 type Entry = { at: string; author: string; avatarUrl: string; body: string; verb?: [string, string]; id: string };
 
+/** Comments typed but not sent, so switching to Files and back keeps them. */
+const unsent = new Map<string, string>();
+
 /** Description, reviews and timeline comments in time order, with a box to add a comment. */
 export function Conversation({ pr }: { pr: PrDetail }) {
-  const [text, setText] = useState("");
+  const key = `${pr.repo}#${pr.number}`;
+  const [text, setTyped] = useState(() => unsent.get(key) ?? "");
+  const setText = (t: string) => (unsent.set(key, t), setTyped(t));
   const [sending, setSending] = useState(false);
   const entries = useMemo<Entry[]>(() => {
     const list: Entry[] = [
@@ -26,7 +31,7 @@ export function Conversation({ pr }: { pr: PrDetail }) {
     return list.sort((a, b) => a.at.localeCompare(b.at));
   }, [pr]);
   const send = async () => {
-    if (!text.trim()) return;
+    if (!text.trim() || sending) return;
     setSending(true);
     if (await usePrReview.getState().converse(text.trim())) setText("");
     setSending(false);
@@ -42,7 +47,7 @@ export function Conversation({ pr }: { pr: PrDetail }) {
         </Card>
       ))}
       {pr.state === "OPEN" && (
-        <div className="mt-5 rounded-[5px] border-[1.5px] border-line-strong bg-panel p-2.5">
+        <div className="mt-5 rounded-2xl bg-panel p-3">
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -52,7 +57,7 @@ export function Conversation({ pr }: { pr: PrDetail }) {
             }}
             rows={4}
             placeholder="Add a comment (Markdown; Ctrl+Enter to send)"
-            className="selectable w-full resize-y rounded-[4px] border-[1.5px] border-line bg-bg px-2.5 py-1.5 text-[12.5px] focus:border-line-strong focus:outline-none"
+            className="selectable w-full resize-y rounded-lg border border-transparent bg-raised px-2.5 py-1.5 text-[13px] focus:border-line-strong"
           />
           <div className="mt-1.5 flex justify-end">
             <Button variant="primary" disabled={!text.trim() || sending} onClick={() => void send()}>
@@ -69,8 +74,8 @@ function Card({ author, avatarUrl, at, verb, children }: { author: string; avata
   return (
     <div className="relative flex gap-3 pb-5 before:absolute before:bottom-0 before:left-[13px] before:top-8 before:w-[1.5px] before:bg-line last:before:hidden">
       <Avatar login={author} url={avatarUrl} size={28} />
-      <div className="min-w-0 flex-1 rounded-[5px] border-[1.5px] border-line bg-panel">
-        <div className="flex items-baseline gap-1.5 border-b border-line px-3 py-1.5 text-[12px]">
+      <div className="min-w-0 flex-1 rounded-2xl bg-panel">
+        <div className="flex items-baseline gap-1.5 px-3 pt-2 text-[12px]">
           <span className="font-semibold">{author}</span>
           {verb && <span className={cn(verb[1])}>{verb[0]}</span>}
           <span className="ml-auto text-[11px] text-mute">{ago(at)}</span>

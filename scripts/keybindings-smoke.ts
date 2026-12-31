@@ -84,6 +84,7 @@ const expected: Record<string, string> = {
   "code.focusExplorer": "ctrl+shift+e",
   "workbench.toggleSidebar": "ctrl+b",
   "code.toggleActivity": "ctrl+alt+b",
+  "workbench.togglePreview": "ctrl+k p",
   "workbench.toggleShip": "ctrl+shift+g",
   "workbench.newWorkspace": "ctrl+n",
   "workbench.settings": "ctrl+,",
@@ -91,6 +92,8 @@ const expected: Record<string, string> = {
   "workbench.theme": "ctrl+k ctrl+t",
   "workbench.focusMode": "ctrl+k z",
   "workbench.openInEditor": "",
+  "voice.dictate": "ctrl+shift+space",
+  "voice.handsFree": "",
   "agent.openChat": "ctrl+alt+i",
   "agent.askSelection": "ctrl+i",
   "review.addComment": "",
@@ -141,9 +144,11 @@ const expected: Record<string, string> = {
   "editor.foldAll": "ctrl+k ctrl+0",
   "editor.unfoldAll": "ctrl+k ctrl+j",
   "editor.wordWrap": "alt+z",
+  "workbench.searchTranscripts": "ctrl+k ctrl+f",
+  "workbench.shareRun": "",
   "editor.startCompletion": "ctrl+space",
 };
-["inbox", "code", "routines", "teammates", "issues"].forEach((v, i) => (expected[`views.${v}`] = `alt+${i + 1}`));
+Object.entries({ inbox: 1, code: 2, routines: 3, control: 4, issues: 5, review: 6, memory: 7, board: 8 }).forEach(([v, n]) => (expected[`views.${v}`] = `alt+${n}`));
 for (let i = 1; i <= 9; i++) expected[`workbench.workspace${i}`] = `ctrl+${i}`;
 assert.equal(commands.length, Object.keys(expected).length);
 for (const c of commands) {

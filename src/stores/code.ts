@@ -1,9 +1,11 @@
 import { create } from "zustand";
-import { codeApi, codeEvents, events, CONFLICT_PREFIX, type DirEntry, type AgentEventPayload } from "../lib/ipc";
-import { createEditTracker, samePath } from "../lib/code/agentEdits";
+import { notesForTurn } from "../lib/code/pairNotes";
+import { api, codeApi, codeEvents, events, CONFLICT_PREFIX, type DirEntry, type AgentEventPayload } from "../lib/ipc";
+import { createEditTracker, normalizePath, samePath } from "../lib/code/agentEdits";
 import { agentChanges, type LineRange } from "../lib/code/agentMarks";
 import { draftProjection, draftLineCount, makeReplay, type TypingProjection } from "../lib/code/liveTyping";
 import { confirmAction } from "../lib/confirm";
+import { actionFailure, afterSuccess, errorDetail } from "../lib/actionErrors";
 import { useApp } from "./app";
 
 export interface Tab {
@@ -128,6 +130,7 @@ interface CodeState extends Persisted {
   previews: Record<string, LivePreview>;
   turns: Record<string, AgentTurn>;
   agentMessages: Record<string, string>;
+  pairNotes: Record<string, import("../lib/ipc").PairNote[]>;
   baselines: Record<string, string>;
   agentDiff: AgentActivity | null;
   marks: Record<string, { ranges: LineRange[]; nonce: number }>;
@@ -346,7 +349,10 @@ export const useCode = create<CodeState>((set, get) => {
     await capture(entry, false);
     try {
       // Trust the disk over the event: an atomic replace (how agents write) reports a remove too.
-      const onDisk = await codeApi.readFile(entry.root, entry.rel).catch(() => null);
+      const onDisk = await codeApi.readFile(entry.root, entry.rel).catch(e => {
+        if (errorDetail(e).startsWith("missing:")) return null;
+        throw e;
+      });
       entry = { ...entry, removed: !onDisk };
       const file = onDisk ?? { text: "", mtime: Date.now(), binary: false, tooLarge: false };
       if (file.text === null || landingTokens.get(key) !== landing) return;
@@ -453,8 +459,9 @@ export const useCode = create<CodeState>((set, get) => {
         set((s) => ({
           buffers: { ...s.buffers, [key]: { ...s.buffers[key], diskChanged: true, changedBy: entry.workspaceId } },
         }));
-    } catch {
-      /* Removed/unreadable files remain visible in the timeline. */
+    } catch (e) {
+      if (landingTokens.get(key) === landing && get().activeRoot === entry.root)
+        error("Couldn’t refresh " + entry.rel + ". Check the file permissions and reopen it. " + errorDetail(e));
     }
   };
   return {
@@ -463,6 +470,7 @@ export const useCode = create<CodeState>((set, get) => {
     previews: {},
     turns: {},
     agentMessages: {},
+    pairNotes: {},
     baselines: {},
     agentDiff: null,
     marks: {},
@@ -484,6 +492,18 @@ export const useCode = create<CodeState>((set, get) => {
     },
     onAgentEvent: ({ workspaceId, event, ts }) => {
       const ws = useApp.getState().workspaces.find((w) => w.id === workspaceId);
+      if (event.type === "sessionReset" && ws) set(s => ({ pairNotes: Object.fromEntries(Object.entries(s.pairNotes).filter(([key]) => !samePath(key.split("|")[0], ws.path))) }));
+      if (event.type === "pairNotes" && ws) {
+        set(s => {
+          const pairNotes = { ...s.pairNotes };
+          for (const note of event.notes) {
+            const key = bufferKey(normalizePath(ws.path), note.path);
+            pairNotes[key] = [...(pairNotes[key] ?? []), note];
+          }
+          return { pairNotes };
+        });
+        return;
+      }
       const roots = get().roots.filter((r) => r.workspaceId === workspaceId || (ws && samePath(r.path, ws.path)));
       if (
         (event.type === "toolCall" || event.type === "toolDraft") &&
@@ -505,6 +525,7 @@ export const useCode = create<CodeState>((set, get) => {
             },
           },
           agentMessages: { ...s.agentMessages, [workspaceId]: "" },
+          pairNotes: Object.fromEntries(Object.entries(s.pairNotes).filter(([key]) => !(ws && samePath(key.split("|")[0], ws.path)) && !roots.some(r => key.startsWith(`${r.path}|`)))),
           baselines: Object.fromEntries(
             Object.entries(s.baselines).filter(([key]) => s.activity.some((a) => baselineKey(a) === key)),
           ),
@@ -758,9 +779,18 @@ export const useCode = create<CodeState>((set, get) => {
             try {
               await codeApi.watch(r.path);
               await refresh(r.path);
+              if (r.workspaceId) await restorePairNotes(r.path, r.workspaceId);
               for (const t of r.tabs) await get().reloadFromDisk(t.rel, r.path);
             } catch (e) {
-              error(e);
+              // A folder saved earlier that Orbit no longer knows is closed rather than left broken.
+              // One that went with an archived or merged workspace is expected, so nothing is said.
+              const gone = !!r.workspaceId && !useApp.getState().workspaces.some((w) => w.id === r.workspaceId);
+              if (gone || errorDetail(e).includes("is not a folder Orbit knows"))
+                set((s) => {
+                  const roots = s.roots.filter((x) => x.path !== r.path);
+                  return { roots, activeRoot: s.activeRoot === r.path ? (roots[0]?.path ?? null) : s.activeRoot };
+                });
+              if (!gone) error(e);
             }
           }),
         );
@@ -772,7 +802,12 @@ export const useCode = create<CodeState>((set, get) => {
       path = path.replace(/\\/g, "/");
       if (path !== "/" && !/^[A-Za-z]:\/$/.test(path)) path = path.replace(/\/$/, "");
       options ??= {};
-      options.workspaceId ??= useApp.getState().workspaces.find((w) => samePath(w.path, path))?.id;
+      const workspaces = useApp.getState().workspaces;
+      if (options.workspaceId && workspaces.some((w) => w.id === options.workspaceId && w.targetId)) {
+        error("Code can only open local folders. Choose a local workspace or open the remote workspace in chat.");
+        return;
+      }
+      options.workspaceId ??= workspaces.find((w) => !w.targetId && samePath(w.path, path))?.id;
       await get().init();
       if (!get().roots.some((r) => r.path === path)) {
         try {
@@ -792,7 +827,7 @@ export const useCode = create<CodeState>((set, get) => {
             ],
           }));
         } catch (e) {
-          error(e);
+          error(actionFailure(`Couldn’t open ${path} in Code.`, e, "Check that the folder exists and you can read it, or choose another."));
           return;
         }
       }
@@ -804,11 +839,11 @@ export const useCode = create<CodeState>((set, get) => {
         }));
       set((s) => ({
         activeRoot: path,
-        activityOpen: options?.workspaceId ? true : s.activityOpen,
         recent: [path, ...s.recent.filter((p) => p !== path)].slice(0, 12),
       }));
       await refresh(path);
       const ws = useApp.getState().workspaces.find((w) => w.id === options?.workspaceId || samePath(w.path, path));
+      if (ws) await restorePairNotes(path, ws.id);
       if (ws && !get().turns[ws.id])
         set((s) => ({
           turns: {
@@ -974,8 +1009,10 @@ export const useCode = create<CodeState>((set, get) => {
         const key = bufferKey(path, rel),
           b = get().buffers[key];
         if (get().previews[key] || !b || !b.dirty || b.loading || b.binary || b.tooLarge) return;
+        const shown = useApp.getState().error;
         try {
           const mtime = await codeApi.writeFile(path, rel, b.text, b.overwrite ? null : b.mtime);
+          useApp.setState((s) => ({ error: afterSuccess(s.error, shown, `Couldn’t save ${rel}.`) }));
           set((s) => {
             const current = s.buffers[key];
             return current
@@ -997,7 +1034,7 @@ export const useCode = create<CodeState>((set, get) => {
         } catch (e) {
           if (String(e).startsWith(CONFLICT_PREFIX))
             set((s) => (s.buffers[key] ? { buffers: { ...s.buffers, [key]: { ...s.buffers[key], diskChanged: true } } } : {}));
-          else error(e);
+          else error(actionFailure(`Couldn’t save ${rel}.`, e, "Your changes are still in the editor. Fix the problem, then save again."));
         }
       })();
       saving.set(key, task);
@@ -1147,7 +1184,7 @@ useCode.subscribe((s, previous) => {
       }),
     );
   } catch {
-    /* Private mode / storage quota. */
+    error("Couldn’t save your editor layout. Check local storage before restarting Orbit.");
   }
 });
 
@@ -1173,3 +1210,20 @@ useApp.subscribe((app, previous) => {
       if (root.workspaceId === ws.id || samePath(root.path, ws.path)) useCode.getState().setMode(root.path, "watch", true);
   }
 });
+
+
+async function restorePairNotes(root: string, workspaceId: string) {
+  const before = useCode.getState().pairNotes;
+  if (Object.keys(before).some(key => samePath(key.split("|")[0], root))) return;
+  try {
+    const history = await api.loadEvents(workspaceId);
+    if (useCode.getState().pairNotes !== before) return;
+    const notes = notesForTurn(history);
+    const pairNotes = Object.fromEntries(Object.entries(before).filter(([key]) => !samePath(key.split("|")[0], root)));
+    for (const note of notes) {
+      const key = bufferKey(root, note.path);
+      pairNotes[key] = [...(pairNotes[key] ?? []), note];
+    }
+    useCode.setState({ pairNotes });
+  } catch (e) { error("Couldn’t restore pair notes. Reopen Code to retry. " + String(e)); }
+}

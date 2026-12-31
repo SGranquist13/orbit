@@ -2,7 +2,8 @@
 use crate::{agent::{AgentEvent, AgentKind, Command, ImageRef}, checks, db, err, git, trunk, AppState, CmdResult, NewWorkspaceArgs};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use tauri::{AppHandle, Emitter, State};
+use crate::AppHandle;
+use tauri::{Emitter, State};
 
 // Serializes creation and user lifecycle actions, including partial-start cleanup.
 static LIFECYCLE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -46,7 +47,7 @@ pub struct AttemptGroup {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct AttemptInput { pub agent: String, pub model: Option<String> }
+pub struct AttemptInput { pub agent: String, pub model: Option<String>, #[serde(default)] pub effort: Option<String> }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -59,12 +60,13 @@ pub struct StartArgs {
     pub images: Vec<ImageRef>,
 }
 
-/// Stable ordering: passing checks first, then smallest total line delta. Missing summaries last.
+/// Stable ordering: attempts that changed something, then passing checks, then smallest total line delta.
+/// An attempt that changed nothing can't be the best one; missing summaries last.
 pub fn rank(attempts: &[Attempt]) -> Vec<Attempt> {
     let mut ranked = attempts.to_vec();
     ranked.sort_by_key(|a| match &a.summary {
-        Some(s) => (if s.checks == CheckStatus::Pass { 0 } else { 1 }, s.additions.saturating_add(s.deletions)),
-        None => (2, u64::MAX),
+        Some(s) => (u8::from(s.files_changed == 0), u8::from(s.checks != CheckStatus::Pass), s.additions.saturating_add(s.deletions)),
+        None => (2, 0, u64::MAX),
     });
     ranked
 }
@@ -77,12 +79,14 @@ fn publish(app: &AppHandle, state: &AppState, id: &str) {
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn start_attempts(app: AppHandle, state: State<'_, AppState>, repo_id: String, prompt: String, attempts: Vec<AttemptInput>, profile: Option<String>, images: Option<Vec<ImageRef>>) -> CmdResult<AttemptGroup> {
-    let args = StartArgs { repo_id, prompt, attempts, profile, images: images.unwrap_or_default() };
+    let images = crate::images::from_window(&state.home, images)?;
+    let args = StartArgs { repo_id, prompt, attempts, profile, images };
     let _guard = LIFECYCLE.lock().await;
     if !(2..=4).contains(&args.attempts.len()) { return Err("Choose 2–4 attempts".into()); }
     if args.prompt.trim().is_empty() { return Err("Prompt is required".into()); }
     for a in &args.attempts { AgentKind::parse(&a.agent).ok_or("unknown agent")?; }
     let repo = state.db().repo(&args.repo_id).map_err(err)?;
+    state.db().require_trusted_repo(&args.repo_id, "starting attempts").map_err(err)?;
     let group = AttemptGroup { id: uuid::Uuid::new_v4().to_string(), prompt: args.prompt.clone(), repo_id: args.repo_id.clone(), created_at: db::now(), status: "running".into(), winner_workspace_id: None, workspace_ids: vec![], attempts: vec![] };
     state.db().insert_attempt_group(&group, args.attempts.len()).map_err(err)?;
     let slug = git::slugify(&args.prompt);
@@ -92,9 +96,9 @@ pub async fn start_attempts(app: AppHandle, state: State<'_, AppState>, repo_id:
     for (i, a) in args.attempts.into_iter().enumerate() {
         let letter = (b'a' + i as u8) as char;
         let result = crate::create_workspace_inner(&app, &state, NewWorkspaceArgs {
-            branch: None, existing_branch: false,
+            branch: None, existing_branch: false, effort: a.effort,
             repo_id: repo.id.clone(), name: format!("{slug} · {}", letter.to_ascii_uppercase()), agent: a.agent, model: a.model,
-            issue_number: None, profile: args.profile.clone(), routine_id: None, branch_prefix: None, teammate: None,
+            issue_number: None, profile: args.profile.clone(), routine_id: None, branch_prefix: None,
             start_ref: start_ref.clone(), attempt_group: Some(group.id.clone()), branch_suffix: Some(letter.to_string()),
         }).await;
         match result {
@@ -129,6 +133,22 @@ pub fn finish_turn(app: &AppHandle, state: &AppState, workspace: &str, event: &A
     let AgentEvent::TurnCompleted { duration_ms, cost_usd, .. } = event else { return };
     let group = state.db().finish_attempt(workspace, *duration_ms, *cost_usd);
     let Ok(Some(id)) = group else { return };
+    evaluate(app, state, id);
+}
+
+/// Checks that were still running when Orbit closed: run them again, or their group never gets a result.
+pub fn resume_checks(app: &AppHandle, state: &AppState) {
+    let ids = state.db().running_attempt_groups().unwrap_or_default();
+    for id in ids {
+        let group = state.db().attempt_group(&id);
+        let Ok(group) = group else { continue };
+        if group.attempts.iter().all(|a| a.finished) && group.attempts.iter().any(|a| a.summary.is_none()) {
+            evaluate(app, state, id);
+        }
+    }
+}
+
+fn evaluate(app: &AppHandle, state: &AppState, id: String) {
     let claimed = state.db().claim_attempt_checks(&id).unwrap_or(false);
     if !claimed { return; }
     let (app, state) = (app.clone(), state.clone());
@@ -137,7 +157,6 @@ pub fn finish_turn(app: &AppHandle, state: &AppState, workspace: &str, event: &A
         let group = state.db().attempt_group(&id);
         let Ok(group) = group else { return };
         if group.status != "running" { return; }
-        let options = trunk::run_options(&state);
         let mut jobs = vec![];
         for attempt in group.attempts {
             let ws = state.db().workspace(&attempt.workspace_id);
@@ -145,10 +164,11 @@ pub fn finish_turn(app: &AppHandle, state: &AppState, workspace: &str, event: &A
             let command = trunk::resolve_command(&state, &ws);
             let base = state.db().repo(&ws.repo_id).map(|r| r.base_branch);
             let Ok(base) = base else { continue };
+            let st = state.clone();
             jobs.push(tauri::async_runtime::spawn_blocking(move || {
                 let checks = match command {
                     None => CheckStatus::None,
-                    Some(cmd) => match checks::run(Path::new(&ws.path), &cmd, options).kind {
+                    Some(cmd) => match crate::turn_checks::run_check(&st, Path::new(&ws.path), &cmd).kind {
                         checks::CheckKind::Pass => CheckStatus::Pass,
                         checks::CheckKind::TimedOut => CheckStatus::TimedOut,
                         _ => CheckStatus::Fail,
@@ -217,7 +237,10 @@ async fn close_inner(app: &AppHandle, state: &AppState, id: &str, winner: Option
             let sessions = state.sessions_lock();
             if let Some(h) = sessions.get(workspace) { h.send(Command::Interrupt); }
         }
-        crate::archive_inner(state, workspace, false, false).await?;
+        // Its worktree goes too, unless it holds unsaved work: then it stays on disk.
+        if crate::archive_inner(state, workspace, true, false).await.is_err() {
+            crate::archive_inner(state, workspace, false, false).await?;
+        }
         let _ = app.emit("workspace-archived", workspace);
     }
     publish(app, state, id);
@@ -246,6 +269,27 @@ pub async fn cancel_attempts(app: AppHandle, state: State<'_, AppState>, group_i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn discarded_attempts_lose_their_worktree_unless_it_has_unsaved_work() {
+        let rig = crate::agent_tests::Rig::new(true);
+        let repo = rig.tmp.path().join("repo");
+        let g = |args: &[&str]| git::run(&repo, args).unwrap();
+        g(&["init", "-q", "-b", "main"]);
+        g(&["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "first"]);
+        let mut paths = vec![];
+        for id in ["clean", "dirty"] {
+            let path = rig.tmp.path().join(id);
+            g(&["worktree", "add", "-q", "-b", id, &path.to_string_lossy()]);
+            rig.state.db().insert_workspace(&crate::Workspace { id: id.into(), repo_id: "r".into(), name: id.into(), agent: "codex".into(), path: path.to_string_lossy().into_owned(), branch: id.into(), status: "idle".into(), ..Default::default() }).unwrap();
+            paths.push(path);
+        }
+        std::fs::write(paths[1].join("work.txt"), "unsaved").unwrap();
+        close_inner(&rig.handle(), &rig.state, "none", None, &["clean".into(), "dirty".into()]).await.unwrap();
+        assert!(!paths[0].exists());
+        assert_eq!(std::fs::read_to_string(paths[1].join("work.txt")).unwrap(), "unsaved");
+        assert!(rig.state.db().workspaces().unwrap().iter().all(|w| w.id != "clean" && w.id != "dirty"));
+    }
     fn attempt(id: &str, checks: CheckStatus, additions: u64, deletions: u64) -> Attempt {
         Attempt { workspace_id: id.into(), finished: true, duration_ms: Some(10), cost_usd: Some(0.1), summary: Some(AttemptSummary { checks, files_changed: 1, additions, deletions, duration_ms: Some(10), cost_usd: Some(0.1) }) }
     }
@@ -254,6 +298,10 @@ mod tests {
         let rows = vec![attempt("fail", CheckStatus::Fail, 0, 0), attempt("large", CheckStatus::Pass, 3, 5), attempt("small", CheckStatus::Pass, 1, 2), attempt("tie", CheckStatus::Pass, 2, 1), attempt("none", CheckStatus::None, 1, 0), attempt("timeout", CheckStatus::TimedOut, 2, 0)];
         assert_eq!(rank(&rows).iter().map(|a| a.workspace_id.as_str()).collect::<Vec<_>>(), vec!["small", "tie", "large", "fail", "none", "timeout"]);
         assert!(rank(&[]).is_empty());
+        let mut empty = attempt("empty", CheckStatus::Pass, 0, 0);
+        empty.summary.as_mut().unwrap().files_changed = 0;
+        let changed = attempt("changed", CheckStatus::Fail, 4, 0);
+        assert_eq!(rank(&[empty, changed])[0].workspace_id, "changed");
     }
     #[test]
     fn persists_initial_completion_and_claims_checks_once() {
@@ -310,7 +358,7 @@ mod tests {
     #[test]
     fn cancelled_group_ignores_late_completion_and_workspace_link_round_trips() {
         let db = db::Db::memory();
-        db.insert_repo(&db::Repo { id: "r".into(), name: "repo".into(), path: "repo".into(), base_branch: "main".into() }).unwrap();
+        db.insert_repo(&db::Repo { id: "r".into(), name: "repo".into(), path: "repo".into(), base_branch: "main".into(), trusted: true }).unwrap();
         db.insert_workspace(&db::Workspace { id: "a".into(), repo_id: "r".into(), attempt_group: Some("g".into()), ..Default::default() }).unwrap();
         assert_eq!(db.workspace("a").unwrap().attempt_group.as_deref(), Some("g"));
         let group = AttemptGroup { id: "g".into(), prompt: "fix".into(), repo_id: "r".into(), created_at: 1, status: "running".into(), winner_workspace_id: None, workspace_ids: vec![], attempts: vec![] };

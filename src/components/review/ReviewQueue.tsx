@@ -4,7 +4,7 @@ import type { ReviewQueueItem, ReviewQueueSource } from "../../lib/ipc";
 import { diffTotals, useApp } from "../../stores/app";
 import { localSig, openPr, refreshLocal, targetKey, usePrReview } from "../../stores/prReview";
 import { useReview } from "../../stores/review";
-import { AgentIcon, DiffStat, cn } from "../ui";
+import { AgentIcon, DiffStat, IconButton, ListRow, cn } from "../ui";
 import { ago } from "./ThreadCard";
 
 const SECTIONS: { source: ReviewQueueSource; title: string }[] = [
@@ -14,8 +14,8 @@ const SECTIONS: { source: ReviewQueueSource; title: string }[] = [
 ];
 
 function decision(d: string) {
-  if (d === "APPROVED") return <span className="text-[10.5px] font-medium text-ok">Approved</span>;
-  if (d === "CHANGES_REQUESTED") return <span className="text-[10.5px] font-medium text-warn">Changes requested</span>;
+  if (d === "APPROVED") return <span className="text-[12px] font-medium text-ok">Approved</span>;
+  if (d === "CHANGES_REQUESTED") return <span className="text-[12px] font-medium text-fg">Changes requested</span>;
   return null;
 }
 
@@ -23,7 +23,7 @@ export function ReviewQueue() {
   const workspaces = useApp((s) => s.workspaces);
   const changes = useApp((s) => s.changes);
   const repos = useApp((s) => s.repos);
-  const { queue, queueError, queueLoading, opened, reviewed, error } = usePrReview();
+  const { queue, queueError, opened, reviewed, error } = usePrReview();
   const drafts = useReview((s) => s.drafts);
   const [input, setInput] = useState("");
   const current = opened?.key;
@@ -52,8 +52,8 @@ export function ReviewQueue() {
   };
 
   return (
-    <aside className="flex w-[280px] shrink-0 flex-col border-r-[1.5px] border-line bg-panel">
-      <div className="space-y-2 px-3 pb-2 pt-3">
+    <aside className="flex min-h-0 w-[280px] flex-1 flex-col bg-panel @max-[1060px]/review:w-full">
+      <div className="space-y-2 p-2">
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
@@ -64,14 +64,14 @@ export function ReviewQueue() {
           }}
           placeholder="Open a PR: link, owner/repo#12, #12"
           aria-label="Open a pull request"
-          className="h-7 w-full rounded-[4px] border-[1.5px] border-line bg-bg px-2.5 text-[12px] placeholder:text-mute focus:border-line-strong focus:outline-none"
+          className="h-8 w-full rounded-lg border border-transparent bg-raised px-2.5 text-[13px] placeholder:text-mute focus:border-line-strong"
         />
-        {error && !opened && <p className="selectable text-[11.5px] text-bad">{error}</p>}
+        {error && !opened && <p className="selectable text-[12px] text-bad">{error}</p>}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto pb-3">
-        <Section title="Local changes" count={local.length} action={<Refresh loading={queueLoading} />}>
+        <Section title="Local changes" count={local.length}>
           {local.length === 0 ? (
-            <p className="px-3 py-1 text-[11.5px] text-mute">No workspace has pending changes.</p>
+            <p className="px-3 py-1 text-[12px] text-mute">No chat has changes.</p>
           ) : (
             local.map((w) => {
               const files = changes[w.id] ?? [];
@@ -88,15 +88,15 @@ export function ReviewQueue() {
                       <span className="truncate font-medium">{w.name}</span>
                       {fresh && <span title="Changed since you marked it reviewed" className="size-1.5 shrink-0 rounded-full bg-fg" />}
                     </div>
-                    <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-mute">
+                    <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[12px] text-mute">
                       <span className="min-w-0 truncate">{repo}</span>
                       <span className="shrink-0">·</span>
                       <span className="shrink-0 tabular-nums">{files.length} file{files.length === 1 ? "" : "s"}</span>
-                      {pending > 0 && <span className="shrink-0 text-warn">· {pending} pending</span>}
+                      {pending > 0 && <span className="shrink-0 text-fg">· {pending} pending</span>}
                       {w.status === "running" && <span className="shrink-0 text-run">· working</span>}
                     </div>
                   </div>
-                  <DiffStat additions={t.additions} deletions={t.deletions} className="text-[10.5px]" />
+                  <DiffStat additions={t.additions} deletions={t.deletions} className="text-[12px]" />
                 </Item>
               );
             })
@@ -105,15 +105,15 @@ export function ReviewQueue() {
 
         {queueError ? (
           <Section title="GitHub">
-            <p className="selectable px-3 py-1 text-[11.5px] text-bad">{queueError}</p>
+            <p className="selectable px-3 py-1 text-[12px] text-bad">{queueError}</p>
           </Section>
         ) : queue === null ? (
           <Section title="GitHub">
-            <p className="flex items-center gap-1.5 px-3 py-1 text-[11.5px] text-mute"><LoaderCircle className="size-3 animate-spin" /> Loading pull requests…</p>
+            <p className="flex items-center gap-1.5 px-3 py-1 text-[12px] text-mute"><LoaderCircle className="size-3 animate-spin" /> Loading pull requests…</p>
           </Section>
         ) : sections.length === 0 ? (
           <Section title="GitHub">
-            <p className="px-3 py-1 text-[11.5px] text-mute">Nothing waiting on you.</p>
+            <p className="px-3 py-1 text-[12px] text-mute">Nothing waiting on you.</p>
           </Section>
         ) : (
           sections.map((s) => (
@@ -129,11 +129,12 @@ export function ReviewQueue() {
   );
 }
 
-function Refresh({ loading }: { loading: boolean }) {
+export function ReviewRefresh() {
+  const loading = usePrReview((s) => s.queueLoading);
   return (
-    <button onClick={() => (refreshLocal(), void usePrReview.getState().loadQueue())} title="Refresh" className="grid size-5 place-items-center rounded-[3px] text-mute hover:bg-hover hover:text-fg">
+    <IconButton onClick={() => (refreshLocal(), void usePrReview.getState().loadQueue())} label="Refresh">
       <RefreshCw className={cn("size-3", loading && "animate-spin")} />
-    </button>
+    </IconButton>
   );
 }
 
@@ -143,14 +144,14 @@ function PrItem({ q, active, pending }: { q: ReviewQueueItem; active: boolean; p
       <GitPullRequest className={cn("mt-0.5 size-3.5 shrink-0", q.isDraft ? "text-mute" : "text-ok")} />
       <div className="min-w-0 flex-1">
         <div className="line-clamp-2 font-medium leading-[1.35]">{q.title}</div>
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-mute">
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12px] text-mute">
           <span className="truncate">{q.repo.split("/")[1]} #{q.number}</span>
           <span>·</span>
           <span>{q.author}</span>
           <span>·</span>
           <span>{ago(q.updatedAt)}</span>
           {q.isDraft && <span>· draft</span>}
-          {pending > 0 && <span className="text-warn">· {pending} pending</span>}
+          {pending > 0 && <span className="text-fg">· {pending} pending</span>}
           {decision(q.reviewDecision)}
         </div>
       </div>
@@ -160,10 +161,10 @@ function PrItem({ q, active, pending }: { q: ReviewQueueItem; active: boolean; p
 
 function Section({ title, count, action, children }: { title: string; count?: number; action?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="mt-2">
+    <section className="mt-4 first:mt-1">
       <div className="flex h-6 items-center gap-1.5 px-3">
-        <span className="label text-mute">{title}</span>
-        {count !== undefined && <span className="text-[11px] tabular-nums text-mute">{count}</span>}
+        <span className="text-[12px] font-medium text-dim">{title}</span>
+        {count !== undefined && <span className="text-[12px] tabular-nums text-mute">{count}</span>}
         <span className="flex-1" />
         {action}
       </div>
@@ -174,12 +175,12 @@ function Section({ title, count, action, children }: { title: string; count?: nu
 
 function Item({ active, onClick, children, testid }: { active: boolean; onClick: () => void; children: React.ReactNode; testid?: string }) {
   return (
-    <button
+    <ListRow aria-pressed={active}
       onClick={onClick}
       data-testid={testid}
-      className={cn("mx-1.5 flex w-[calc(100%-12px)] items-start gap-2 rounded-[4px] px-2 py-1.5 text-left text-[12px]", active ? "bg-raised text-fg" : "text-dim hover:bg-hover hover:text-fg")}
+      className={cn("mx-2 flex w-[calc(100%-16px)] items-start gap-2 rounded-lg px-2 py-2 text-[13px]", active ? "bg-hover text-fg" : "text-dim hover:bg-hover hover:text-fg")}
     >
       {children}
-    </button>
+    </ListRow>
   );
 }

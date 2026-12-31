@@ -6,6 +6,7 @@ pub mod codex;
 pub mod job;
 pub mod models;
 pub mod process;
+pub mod transport;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -92,16 +93,38 @@ pub enum AgentEvent {
     UserMessage {
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         skill: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         images: Vec<ImageRef>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         files: Vec<FileRef>,
     },
+    Orchestration { status: String, part: Option<u32>, title: Option<String>, detail: Option<String> },
+    Goal { status: String, reason: Option<String>, turn: u32, max_turns: u32 },
+    Checks {
+        status: String, command: String, tail: Option<String>, attempt: u32, max: u32, duration_ms: Option<u64>,
+        /// Hash of the change the command ran on, if it held still while it ran (change_record.rs).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        change: Option<String>,
+    },
+    Preview {
+        image: ImageRef, url: String, width: u32,
+        /// Anchors delayed screenshots to their completed turn, even if another turn has begun.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn_seq: Option<i64>,
+    },
+    PairNotes { notes: Vec<crate::pair::PairNote> },
+    /// Orbit had the agent address new PR review comments: how many it took on and how they ended.
+    CommentsAddressed { total: u32, resolved: u32, replied_only: u32, pr_number: u64 },
+    Info { message: String },
     TurnStarted,
     Plan { items: Vec<PlanItem>, explanation: Option<String> },
     TextDelta { text: String },
     Message { text: String },
+    /// The agent's own summary of its reasoning, for the "Everything" view of a chat.
+    Thinking { text: String },
     ToolCall { id: String, name: String, input: Value },
     /// Live tool input; the final ToolCall replaces it in history.
     ToolDraft { id: String, name: String, input: Value },
@@ -137,6 +160,8 @@ pub enum AgentEvent {
     },
     /// The user started a fresh agent session in this workspace; earlier context is gone.
     SessionReset,
+    HandoffBrief { text: String, fallback: bool },
+    HandoffProgress { active: bool },
     Error { message: String },
     Exited { code: Option<i32>, stderr: String },
 }
@@ -144,11 +169,41 @@ pub enum AgentEvent {
 impl AgentEvent {
     /// Drafts/deltas are live only; account rate limits are persisted globally in settings.
     pub fn is_persistent(&self) -> bool {
-        !matches!(self, AgentEvent::TextDelta { .. } | AgentEvent::ToolDraft { .. } | AgentEvent::RateLimits(_))
+        !matches!(self, AgentEvent::HandoffProgress { .. } | AgentEvent::TextDelta { .. } | AgentEvent::ToolDraft { .. } | AgentEvent::RateLimits(_))
     }
 }
 
+/// A tool call the agent wants to make, held for a decision. `tool` / `input` use the names the
+/// event stream already uses (`Bash`, `PowerShell`, `Write`, `Edit` with `files`, ...).
+pub struct ApprovalRequest {
+    pub tool: String,
+    pub input: Value,
+}
+
+/// The answer to an `ApprovalRequest`. `Deny` carries the note the agent is told, if any.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ApprovalDecision {
+    Allow,
+    Deny(Option<String>),
+}
+
+pub const DEFAULT_DENY_MESSAGE: &str = "The user denied this action";
+
+impl ApprovalDecision {
+    /// What a denied agent is told: the user's note, else a plain statement.
+    pub fn deny_message(note: &Option<String>) -> String {
+        note.clone().unwrap_or_else(|| DEFAULT_DENY_MESSAGE.to_string())
+    }
+}
+
+/// Asks the app whether a call may run. Resolves at once for non-risky calls and waits for the
+/// user for risky ones (approvals.rs). Present only for approvals-mode, non-read-only sessions.
+pub type ApprovalGate =
+    Arc<dyn Fn(ApprovalRequest) -> std::pin::Pin<Box<dyn std::future::Future<Output = ApprovalDecision> + Send>> + Send + Sync>;
+
 pub struct SessionConfig {
+    /// Approvals mode: risky calls pause for the user's answer. None = unattended, as before.
+    pub approvals: Option<ApprovalGate>,
     /// Effective MCP server snapshot, including for read-only profiles.
     pub mcp_servers: Vec<crate::mcp::McpServer>,
     /// Generated Claude config file (Codex uses the snapshot as CLI overrides).
@@ -156,6 +211,8 @@ pub struct SessionConfig {
     pub kind: AgentKind,
     pub cwd: PathBuf,
     pub model: Option<String>,
+    /// Reasoning effort, already checked against the model. None sends nothing.
+    pub effort: Option<String>,
     /// Agent-native session/thread id to resume.
     pub resume: Option<String>,
     /// Skill packs passed to Claude as `--plugin-dir`.
@@ -164,14 +221,22 @@ pub struct SessionConfig {
     pub add_dirs: Vec<PathBuf>,
     /// Workspace context appended to the agent's system prompt.
     pub instructions: Option<String>,
+    /// Claude loads only the MCP servers in `mcp_config`, not the user's own connectors. Set for the turns
+    /// of a toolbox run, which would otherwise pay for every connector's tools.
+    pub own_mcp_only: bool,
     /// Read-only role: Claude may edit only scratch files; Codex uses a read-only sandbox.
     pub readonly: bool,
+    /// One plan-only message (with `readonly`): no tool that edits files or runs commands, and no
+    /// MCP servers, so allow rules in the user's own settings cannot let a change through.
+    pub plan_only: bool,
     /// Claude permission mode for non-readonly sessions (`bypassPermissions` | `acceptEdits`).
     pub permission_mode: String,
     /// Codex sandbox for non-readonly sessions (`danger-full-access` | `workspace-write`).
     pub sandbox: String,
     /// Ollama base URL, used only when `model` is a `local:<name>` model (experimental local agents).
     pub local_url: Option<String>,
+    /// Where the agent runs. `Local` is the unchanged spawn; `cwd` is a path on the target otherwise.
+    pub transport: transport::Transport,
 }
 
 /// Workspace models of the form `local:<name>` run the agent against a local Ollama server.
@@ -195,6 +260,11 @@ pub type EventSink = Arc<dyn Fn(AgentEvent) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct SessionHandle {
+    pub capped: bool,
+    /// Started without the user's own connectors (`SessionConfig::own_mcp_only`).
+    pub own_mcp_only: bool,
+    /// Started for one plan-only message (`SessionConfig::plan_only`).
+    pub plan_only: bool,
     tx: mpsc::UnboundedSender<Command>,
     /// Distinguishes successive sessions of one workspace, so a late exit from an old process
     /// can't evict the session that replaced it.
@@ -209,9 +279,24 @@ pub fn next_generation() -> u64 {
 }
 
 impl SessionHandle {
+    /// Whether the next message can go to this session. A toolbox run's session has no connected apps,
+    /// so the chat gets a new one (resuming the conversation) once the run lets go. A turn still going
+    /// keeps the session it has.
+    pub fn fits(&self, capped: bool, own_mcp_only: bool, running: bool, plan_only: bool) -> bool {
+        // A message into a running plan-only turn stays read-only, so it may go there. The other
+        // way round would let a plan-only message reach an agent that can edit.
+        self.capped == capped && (self.own_mcp_only == own_mcp_only || running) && (self.plan_only == plan_only || (running && self.plan_only))
+    }
+
     /// Returns false if the session task has already exited.
     pub fn send(&self, cmd: Command) -> bool {
         self.tx.send(cmd).is_ok()
+    }
+
+    /// Ends the session and waits until its process tree has gone (bounded).
+    pub async fn shutdown(&self) {
+        self.send(Command::Shutdown);
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(10), self.tx.closed()).await;
     }
 }
 
@@ -221,7 +306,17 @@ pub fn spawn(cfg: SessionConfig, generation: u64, sink: EventSink) -> anyhow::Re
         AgentKind::Claude => claude::spawn(cfg, sink, rx)?,
         AgentKind::Codex => codex::spawn(cfg, sink, rx)?,
     }
-    Ok(SessionHandle { tx, generation })
+    Ok(SessionHandle { tx, generation, capped: false, own_mcp_only: false, plan_only: false })
+}
+
+/// Runs a session's task. If it fails with an internal error the session counts as exited, so its turn
+/// ends with a reason instead of running for ever; what the task owned, the process included, goes with it.
+pub(crate) fn run_session(sink: EventSink, task: impl std::future::Future<Output = ()> + Send + 'static) {
+    tokio::spawn(async move {
+        if tokio::spawn(task).await.is_err_and(|e| e.is_panic()) {
+            sink(AgentEvent::Exited { code: Some(-1), stderr: "[orbit] An internal error in Orbit ended this session. Copy diagnostics in Settings > Storage shows where.".into() });
+        }
+    });
 }
 
 /// Keeps the last few stderr lines for error reporting on exit.
@@ -229,5 +324,42 @@ pub(crate) fn push_tail(tail: &mut Vec<String>, line: String) {
     tail.push(line);
     if tail.len() > 20 {
         tail.remove(0);
+    }
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn an_internal_error_in_a_session_ends_it_with_a_reason() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let sink: EventSink = Arc::new(move |ev| { let _ = tx.send(ev); });
+        run_session(sink.clone(), async { panic!("on purpose") });
+        let ev = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv()).await.unwrap().unwrap();
+        assert!(matches!(&ev, AgentEvent::Exited { code: Some(-1), stderr } if stderr.contains("internal error")), "{ev:?}");
+        run_session(sink, async {});
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert!(rx.try_recv().is_err(), "a normal end says nothing of its own");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_session_without_connected_apps_is_not_reused_once_the_run_lets_go() {
+        let handle = |own_mcp_only| SessionHandle { tx: mpsc::unbounded_channel().0, generation: 0, capped: false, own_mcp_only, plan_only: false };
+        let (run, chat) = (handle(true), handle(false));
+        assert!(run.fits(false, true, false, false) && chat.fits(false, false, false, false));
+        assert!(!run.fits(false, false, false, false), "the user's own chat gets its connected apps back");
+        assert!(!chat.fits(false, true, false, false));
+        assert!(run.fits(false, false, true, false), "a message into a running turn goes to it");
+        assert!(!chat.fits(true, false, true, false), "an access change never reuses");
+        assert!(!chat.fits(false, false, true, true), "a plan-only message never joins a turn that can edit");
+        let plan = SessionHandle { plan_only: true, ..handle(false) };
+        assert!(plan.fits(false, false, true, false), "steering a plan-only turn keeps it read-only");
+        assert!(!plan.fits(false, false, false, false), "the next message gets its usual access back");
     }
 }

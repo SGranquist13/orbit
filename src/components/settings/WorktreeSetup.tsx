@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type RepoScripts } from "../../lib/ipc";
 import { useApp } from "../../stores/app";
-import { cn } from "../ui";
+import { Button, cn } from "../ui";
+import { askToTrust } from "../ProjectTrust";
 import { Row, Select, SubHeading, save, useSettings } from "./controls";
 
 const area =
-  "w-full resize-y rounded-[4px] border-[1.5px] border-line-strong bg-raised px-2 py-1.5 font-mono text-[12px] leading-relaxed text-fg placeholder:text-mute transition-colors hover:border-mute focus:border-fg focus:outline-none";
+  "w-full resize-y rounded-lg border border-transparent bg-raised px-2 py-1.5 font-mono text-[12px] leading-relaxed text-fg placeholder:text-mute transition-colors hover:border-mute focus:border-fg focus:outline-none";
 
 const EMPTY: RepoScripts = { setupScript: null, runScript: null, copyGlobs: [] };
 
@@ -81,12 +82,27 @@ export function WorktreeSetup() {
 
   return (
     <>
-      <SubHeading>Worktree setup</SubHeading>
+      {repos.length > 0 && (
+        <>
+          {repos.map((r) => (
+            <Row key={r.id} label={r.name} description={r.trusted ? "Trusted: its agents, checks and scripts can run." : "Not trusted: files can be read and edited, but nothing from it runs."}>
+              <Button variant="outline" data-testid={`trust-${r.id}`} title={r.trusted ? "Also stops its agents, run scripts and terminals" : r.path}
+                onClick={() => (r.trusted ? void useApp.getState().setRepoTrusted(r.id, false) : askToTrust(r.id))}>
+                {r.trusted ? "Stop trusting" : "Trust project"}
+              </Button>
+              <Button variant="outline" className="ml-2" aria-label={`Remove ${r.name} from Orbit`} title="The repository itself stays" onClick={() => void useApp.getState().removeRepo(r.id)}>
+                Remove
+              </Button>
+            </Row>
+          ))}
+        </>
+      )}
+      <SubHeading>Scripts</SubHeading>
       {repos.length === 0 ? (
         <p className="py-3 text-[12px] text-mute">Add a repository to set up its worktrees.</p>
       ) : (
         <>
-          <Row label="Repository" description="Setup and run scripts belong to one repository.">
+          <Row label="Project" description="Each project has its own scripts.">
             <Select label="Repository" value={id ?? ""} options={repos.map((r) => ({ value: r.id, label: r.name }))} onChange={setRepoId} />
           </Row>
           <Row
@@ -120,7 +136,7 @@ export function WorktreeSetup() {
               onCommit={(v) => commit({ copyGlobs: v.split("\n").map((l) => l.trim()).filter(Boolean) })}
             />
           </Row>
-          {problem && <p className={cn("selectable whitespace-pre-wrap border-b border-line py-2 text-[12px] font-medium text-bad")}>{problem}</p>}
+          {problem && <p className={cn("selectable whitespace-pre-wrap py-2 text-[12px] font-medium text-bad")}>{problem}</p>}
         </>
       )}
       <Row label="Setup timeout" field="setupTimeoutMinutes" description="A setup script that runs longer than this is killed and reported to the agent as timed out.">

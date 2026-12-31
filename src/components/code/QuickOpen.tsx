@@ -1,3 +1,4 @@
+import { Dialog } from "../ui";
 import { Command } from "cmdk";
 import { useEffect, useState } from "react";
 import { fuzzyScore } from "../../lib/code/helpers";
@@ -17,7 +18,7 @@ export function QuickOpen() {
     .sort((a, b) => b.score - a.score || a.rel.localeCompare(b.rel))
     .slice(0, 150);
   return (
-    <div className="fixed inset-0 z-50 grid place-items-start justify-center bg-overlay pt-[14vh]" onMouseDown={close}>
+    <Dialog aria-label="Quick open" className="fixed inset-0 z-50 grid place-items-center bg-overlay " onDismiss={close}>
       <Command
         loop
         shouldFilter={false}
@@ -29,14 +30,14 @@ export function QuickOpen() {
             close();
           }
         }}
-        className="w-[min(560px,90vw)] rounded-[6px] border-[1.5px] border-line-strong bg-raised shadow-pop"
+        className="w-[min(560px,90vw)] rounded-[10px] border border-line bg-raised shadow-pop"
       >
         <Command.Input
           autoFocus
           placeholder="Find a file…"
           value={query}
           onValueChange={setQuery}
-          className="h-12 w-full border-b-[1.5px] border-line bg-transparent px-4 text-[14px] outline-none placeholder:text-mute"
+          className="h-12 w-full border-b border-line bg-transparent px-4 text-[14px] outline-none placeholder:text-mute"
         />
         <Command.List className="max-h-[380px] overflow-y-auto p-1.5">
           <Command.Empty className="p-6 text-center text-[12px] text-mute">
@@ -46,7 +47,7 @@ export function QuickOpen() {
             <Command.Item
               key={rel}
               value={rel}
-              className="cursor-default rounded-[3px] px-3 py-2 text-[12px] text-dim data-[selected=true]:bg-hover data-[selected=true]:text-fg"
+              className="cursor-default rounded-md px-3 py-2 text-[12px] text-dim data-[selected=true]:bg-hover data-[selected=true]:text-fg"
               onSelect={() => {
                 close();
                 void useCode.getState().openFile(rel, { preview: false });
@@ -57,6 +58,6 @@ export function QuickOpen() {
           ))}
         </Command.List>
       </Command>
-    </div>
+    </Dialog>
   );
 }
