@@ -302,7 +302,7 @@ mod tree_tests {
         // Writes about once a second. A single late write would prove nothing: the job ends its processes
         // one by one, so a cmd whose ping ended first may still get to its next command.
         std::fs::write(tmp.path().join("beat.cmd"), "@echo off\r\n:again\r\necho x>> beat.txt\r\nping -n 2 127.0.0.1 >nul\r\ngoto again\r\n").unwrap();
-        cmd.raw_arg("/D /C start /b cmd /D /C beat.cmd & ping -n 60 127.0.0.1 >nul").current_dir(tmp.path());
+        cmd.raw_arg(r"/D /C start /b cmd /D /C .\beat.cmd & ping -n 60 127.0.0.1 >nul").current_dir(tmp.path());
         let (mut child, tree) = super::spawn_tree(&mut cmd).unwrap();
         for _ in 0..50 {
             if written() > 4 {
