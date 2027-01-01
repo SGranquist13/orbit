@@ -58,7 +58,7 @@ const ws = (id: string, repoId: string, name: string, agent: "claude" | "codex",
   id,
   repoId,
   name,
-  branch: `you/${name.toLowerCase().replace(/\W+/g, "-")}`,
+  branch: `you/${name.toLowerCase().replace(/\W+/g, "-").replace(/-$/, "")}`,
   path: `C:/Users/you/.orbit/worktrees/${id}`,
   agent,
   model: agent === "claude" ? "opus" : null,
@@ -953,7 +953,9 @@ function mockApprovalDecide(id: string, decision: ApprovalDecision, note?: strin
   void emit("approval-resolved", { ...row });
   // The paused agent carries on (or is told no) after the answer.
   const ws = workspaces.find((w) => w.id === row.workspaceId);
-  if (ws) setTimeout(() => emitAgentEvent(ws.id, { type: "message", text: decision === "deny" ? `Understood, I will not do that. ${row.note ?? ""}`.trim() : "Done: ran it as approved. This is a mock reply." }), 600);
+  if (!ws) return;
+  setTimeout(() => emitAgentEvent(ws.id, { type: "message", text: decision === "deny" ? `Understood, I will not do that. ${row.note ?? ""}`.trim() : `Done. \`${row.summary}\` finished without errors. This is a mock reply.` }), 1500);
+  setTimeout(() => { setLaunchStatus(ws.id, "done"); emitAgentEvent(ws.id, { type: "turnCompleted", durationMs: 9000, costUsd: 0.04, isError: false, error: null }); }, 1900);
 }
 
 // ---- Templates and backlog (mirrors src-tauri/src/backlog.rs) ----

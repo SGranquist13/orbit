@@ -281,6 +281,7 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
   const loadError = useApp((s) => s.transcriptErrors[wsId]);
   // A held "start after" task says what it is waiting for above; "nothing runs until you send" would contradict it.
   const waiting = useApp((s) => !!s.workspaces.find((w) => w.id === wsId)?.queuedPrompt);
+  const asking = useApp((s) => hasApproval(s.approvals, wsId));
   const rewound = useApp((s) => s.rewound[wsId]);
   const toolboxRun = useWorkspaceRun(wsId);
   const level = useDetail((s) => s.level);
@@ -384,7 +385,7 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
         )}
         {atLatest && <OrchestrationCard wsId={wsId} />}
         {atLatest && <PlanCard wsId={wsId} running={running} />}
-        {atLatest && running && <LiveCard wsId={wsId} />}
+        {atLatest && running && !asking && <LiveCard wsId={wsId} />}
         {atLatest && !running && <ChatResult wsId={wsId} />}
       </div>
     </div>

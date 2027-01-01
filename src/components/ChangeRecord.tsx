@@ -100,7 +100,7 @@ function RecordDialog({ id }: { id: string }) {
           <Button onClick={close}>Close</Button>
           {record && !record.empty && <>
             <Button variant="outline" onClick={() => void saveFile()}>Save</Button>
-            <Button variant="primary" onClick={() => void copy()}>{copied ? "Copied" : "Copy for pull request"}</Button>
+            <Button variant="primary" className="min-w-[10rem] justify-center" onClick={() => void copy()}>{copied ? "Copied" : "Copy for pull request"}</Button>
           </>}
         </div>
       </section>

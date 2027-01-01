@@ -8,6 +8,8 @@ The Ship panel shows who is reviewing a pull request and who approved it.
 - Ship says "Waiting for review" and keeps merge off while GitHub still needs an approval. It used to say "Ready to merge".
 - The Change record says who approved the pull request on GitHub, and when the change has moved since.
 - Review comments you send to the agent show their code as code in the chat.
+- A chat waiting for your answer no longer also shows "Thinking" or a working mark.
+- Agent Toolbox names the reviewers still reading instead of repeating the last test line.
 
 ## 0.5.0 - 2026-12-30
 

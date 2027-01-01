@@ -120,7 +120,7 @@ function LocalActions({ opened, loading, onReload }: { opened: Opened; loading: 
   const pick = (act: () => void) => () => { setMenu(false); act(); };
   return (
     <>
-      <Button variant={drafts.length ? "outline" : "primary"} disabled={reviewed || stale} onClick={() => void usePrReview.getState().markReviewed()} title={stale ? "Refresh to see the latest changes first" : "Remember this state; later agent changes show as new"} data-testid="review-mark-reviewed">
+      <Button className="min-w-[7.25rem] justify-center" variant={drafts.length ? "outline" : "primary"} disabled={reviewed || stale} onClick={() => void usePrReview.getState().markReviewed()} title={stale ? "Refresh to see the latest changes first" : "Remember this state; later agent changes show as new"} data-testid="review-mark-reviewed">
         {reviewed ? "Reviewed" : "Mark reviewed"}
       </Button>
       {drafts.length > 0 && (
