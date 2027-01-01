@@ -16,7 +16,7 @@ export function ChangeRecord() {
   return id ? <RecordDialog key={id} id={id} /> : null;
 }
 
-const labels = { plan: "Plan", tested: "Tested", reviewed: "Reviewed", decisions: "Decisions" };
+const labels = { plan: "Plan", tested: "Tested", reviewed: "Reviewed", decisions: "Decisions", approved: "Approved" };
 const marks = {
   check: { Icon: Check, color: "text-ok", name: "Yes" },
   none: { Icon: Minus, color: "text-mute", name: "Not shown" },

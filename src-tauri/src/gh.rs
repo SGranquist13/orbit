@@ -90,6 +90,9 @@ pub struct Reviewer {
     pub login: String,
     /// waiting | approved | changes | commented
     pub state: &'static str,
+    /// The commit their standing review was given on.
+    #[serde(skip)]
+    pub commit: Option<String>,
 }
 
 const PR_FIELDS: &str = "number,title,url,state,mergedAt,isDraft,mergeable,reviewDecision,statusCheckRollup,baseRefName,author,reviews";
@@ -209,28 +212,30 @@ fn parse_pr(v: &Value) -> PrStatus {
 /// a dismissal does, and asking someone again makes them waiting.
 fn reviewers(pr: &Value) -> Vec<Reviewer> {
     let mut out: Vec<Reviewer> = vec![];
-    let mut set = |login: &str, state: &'static str| {
+    let mut set = |login: &str, state: &'static str, commit: Option<String>| {
         if login.is_empty() || pr["author"]["login"] == login { return; }
         match out.iter_mut().find(|r| r.login == login) {
-            Some(r) => r.state = state,
-            None => out.push(Reviewer { login: login.into(), state }),
+            Some(r) => (r.state, r.commit) = (state, commit),
+            None => out.push(Reviewer { login: login.into(), state, commit }),
         }
     };
-    let mut opinion = std::collections::HashMap::new();
+    let mut opinion = std::collections::HashSet::new();
     for r in pr["reviews"].as_array().into_iter().flatten() {
         let login = r["author"]["login"].as_str().unwrap_or_default();
         let state = match r["state"].as_str().unwrap_or_default() {
             "APPROVED" => "approved",
             "CHANGES_REQUESTED" => "changes",
             "DISMISSED" => "commented",
-            "COMMENTED" => opinion.get(login).copied().unwrap_or("commented"),
+            // A comment leaves an earlier approval where it was, on the commit it was given on.
+            "COMMENTED" if opinion.contains(login) => continue,
+            "COMMENTED" => "commented",
             _ => continue, // your own unsent review
         };
-        opinion.insert(login, state);
-        set(login, state);
+        opinion.insert(login);
+        set(login, state, r["commit"]["oid"].as_str().map(str::to_string));
     }
     for r in pr["reviewRequests"].as_array().into_iter().flatten() {
-        set(r["login"].as_str().or(r["slug"].as_str()).or(r["name"].as_str()).unwrap_or_default(), "waiting");
+        set(r["login"].as_str().or(r["slug"].as_str()).or(r["name"].as_str()).unwrap_or_default(), "waiting", None);
     }
     out
 }
@@ -430,6 +435,11 @@ mod tests {
         let found: Vec<_> = pr.reviewers.iter().map(|r| (r.login.as_str(), r.state)).collect();
         assert_eq!(found, [("maya", "approved"), ("sam", "approved"), ("ana", "commented"), ("lee", "waiting"), ("acme/core", "waiting")]);
         assert!(parse_pr(&json!({})).reviewers.is_empty());
+        let commented_later = parse_pr(&json!({ "reviews": [
+            { "author": { "login": "maya" }, "state": "APPROVED", "commit": { "oid": "aaa" } },
+            { "author": { "login": "maya" }, "state": "COMMENTED", "commit": { "oid": "bbb" } }
+        ] }));
+        assert_eq!(commented_later.reviewers[0].commit.as_deref(), Some("aaa"));
     }
 
     #[test]

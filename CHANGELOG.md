@@ -6,6 +6,8 @@ The Ship panel shows who is reviewing a pull request and who approved it.
 
 - Preview: Reviewers in the Ship panel. Request someone there or from the command palette, and see who is waiting, approved or asked for changes.
 - Ship says "Waiting for review" and keeps merge off while GitHub still needs an approval. It used to say "Ready to merge".
+- The Change record says who approved the pull request on GitHub, and when the change has moved since.
+- Review comments you send to the agent show their code as code in the chat.
 
 ## 0.5.0 - 2026-12-30
 

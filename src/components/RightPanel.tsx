@@ -406,9 +406,9 @@ function ReviewSection({ ws }: { ws: Workspace }) {
 
   return (
     <>
-      <section className="max-h-[42%] shrink-0 space-y-2.5 overflow-y-auto border-t border-line px-4 py-4" aria-label="Review">
+      <section className="max-h-[42%] shrink-0 space-y-2.5 overflow-y-auto border-t border-line px-4 py-4" aria-label="AI review">
         <div className="flex items-center gap-2">
-          <h3 className="text-[13px] font-semibold text-fg">Review</h3>
+          <h3 className="text-[13px] font-semibold text-fg">AI review</h3>
           {review && <span className="text-[12px] text-mute">{review.findings.length}</span>}
           {bugs > 0 && <span className="text-[12px] font-medium text-bad">{bugs} bug{bugs === 1 ? "" : "s"}</span>}
           <span className="flex-1" />

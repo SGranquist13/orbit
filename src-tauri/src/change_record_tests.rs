@@ -74,7 +74,7 @@ fn tests_and_reviews_stop_counting_when_the_change_moves() {
     rig.state.db().append_event(&rig.ws, &AgentEvent::Checks { status: "passed".into(), command: "cargo clippy".into(), tail: None, attempt: 0, max: 2, duration_ms: Some(1), change }).unwrap();
 
     let now = read(&rig);
-    assert_eq!(now.rows.iter().map(|r| r.state.as_str()).collect::<Vec<_>>(), ["check", "check", "check", "check"], "{:?}", now.rows);
+    assert_eq!(now.rows.iter().map(|r| r.state.as_str()).collect::<Vec<_>>(), ["check", "check", "check", "check", "none"], "{:?}", now.rows);
     assert_eq!(now.asked_by.as_deref(), Some("Sam Example"));
     assert_eq!((now.change.file_count, now.change.additions, now.change.deletions, now.change.uncommitted), (1, 1, 1, Some(false)));
     assert!(now.change.head_is_save_point);
@@ -97,6 +97,33 @@ fn tests_and_reviews_stop_counting_when_the_change_moves() {
     for gap in ["No test Orbit ran covers", "No review Orbit ran covers", "uncommitted changes"] {
         assert!(says(&later.open, gap), "{gap}: {:?}", later.open);
     }
+}
+
+#[test]
+fn an_approval_counts_until_the_change_moves_or_it_is_withdrawn() {
+    let (rig, work, _) = fixture();
+    let head = git::run(&work, &["rev-parse", "HEAD"]).unwrap();
+    let maya = |state, commit: &str| [crate::gh::Reviewer { login: "maya".into(), state, commit: Some(commit.into()) }];
+    let approved = |r: &ChangeRecord| (r.rows[4].state.clone(), r.rows[4].text.clone());
+
+    note_approvals(&rig.state, &rig.ws, &maya("waiting", &head));
+    assert!(says(&read(&rig).open, "no record of another person"));
+
+    note_approvals(&rig.state, &rig.ws, &maya("approved", &head));
+    let now = read(&rig);
+    assert_eq!(approved(&now), ("check".into(), "Approved on GitHub by maya.".into()));
+    assert!(!says(&now.open, "another person"), "{:?}", now.open);
+    assert!(now.pr_text.contains("- Approved: Approved on GitHub by maya.") && markdown(&now, 0).contains("## Approved\n\nApproved on GitHub by maya."));
+
+    std::fs::write(work.join("billing.rs"), "fn total() -> u32 { 43 }\n").unwrap();
+    let edited = read(&rig);
+    assert_eq!(approved(&edited), ("none".into(), "Approved on GitHub by maya, but the change has moved since.".into()));
+    assert!(says(&edited.open, "No approval by another person covers"));
+    commit(&work, "later");
+    assert_eq!(approved(&read(&rig)).0, "none");
+
+    note_approvals(&rig.state, &rig.ws, &maya("changes", &head));
+    assert!(says(&read(&rig).open, "no record of another person"));
 }
 
 #[test]
@@ -217,8 +244,9 @@ fn outside_text_cannot_add_a_section_or_a_checkmark() {
     let mut data = loaded(&rig);
     data.runs = vec![run];
     data.approvals = vec![Approval { id: "a".into(), workspace_id: rig.ws.clone(), agent: "codex".into(), kind: "command".into(), summary: attack.into(), detail: json!({}), rule: String::new(), status: "allowed".into(), note: Some(attack.into()), created_at: 1, decided_at: Some(2) }];
+    data.approvers = vec![Approver { login: attack.into(), commit: data.git.head.clone() }];
     let r = build(&data, &str::to_string);
-    for (text, headings) in [(markdown(&r, 0), 8), (r.pr_text.clone(), 2)] {
+    for (text, headings) in [(markdown(&r, 0), 9), (r.pr_text.clone(), 2)] {
         let mut fence: Option<usize> = None;
         let mut outside = vec![];
         for line in text.lines() {

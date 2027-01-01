@@ -1730,6 +1730,7 @@ async fn pr_status(app: AppHandle, state: State<'_, AppState>, id: String) -> Cm
     let pr = tauri::async_runtime::spawn_blocking(move || gh::pr_status(Path::new(&ws.path), &ws.branch))
         .await.map_err(err)?.map_err(err)?;
     insights::observe_pr(&state, &id, pr.as_ref());
+    if let Some(p) = &pr { change_record::note_approvals(&state, &id, &p.reviewers); }
     if pr.as_ref().is_some_and(|p| p.state == "OPEN") { review::after_ship(&app, &state, &id); }
     if pr.as_ref().is_some_and(|p| p.state == "MERGED") { deps::on_merged(&app, &state, &id); }
     if let Some(p) = &pr { pr_comments::observe(&app, &state, &id, p); linear::observe(&app, &state, &id, &p.state, &p.url); }

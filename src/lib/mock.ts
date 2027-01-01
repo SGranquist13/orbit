@@ -805,12 +805,14 @@ function mockChangeRecord(id: string): ChangeRecord {
     row("tested", "check", "2 commands run by Orbit passed on the current change."),
     row("reviewed", "check", "Reviewed on the current change by a different agent."),
     row("decisions", "check", "2 requests: 1 allowed, 1 refused."),
+    row("approved", "none", "No approval by another person is recorded."),
   ], ["Orbit has no record of another person approving it."]);
   return record([
     row("plan", "none", "No approved plan is recorded."),
     row("tested", "bad", "1 command failed the last time Orbit ran it."),
     row("reviewed", "none", "The change moved after it was reviewed."),
     row("decisions", "none", "No approval requests are recorded."),
+    row("approved", "none", "No approval by another person is recorded."),
   ], [
     "“bun run test auth” failed the last time Orbit ran it.",
     "No test Orbit ran covers the current change.",
