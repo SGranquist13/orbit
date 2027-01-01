@@ -108,10 +108,10 @@ let mockTargets: Target[] = [
 ];
 Object.assign(workspaces.find((w) => w.id === "w7")!, { targetId: "t-ssh", path: "~/orbit/.orbit-worktrees/relay/profile-the-sync-worker-3f2a" });
 // w2's PR has two unresolved reviewer threads that Orbit has not handed to the agent yet.
-const mockCommentsPr: PrStatus = { number: 829, title: "feat(billing): idempotent Stripe webhooks", url: "https://github.com/acme/relay/pull/829", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "", checks: { passed: 4, failed: 0, pending: 0, failing: [] } };
+const mockCommentsPr: PrStatus = { number: 829, title: "feat(billing): idempotent Stripe webhooks", url: "https://github.com/acme/relay/pull/829", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "", reviewers: [], checks: { passed: 4, failed: 0, pending: 0, failing: [] } };
 Object.assign(workspaces.find((w) => w.id === "w2")!, { commentsNew: 0, commentsNote: "Addressed 3 of 3 comments" });
 // w6 has a green PR you have already looked at, so the board shows it under Review.
-const mockReadyPr: PrStatus = { number: 832, title: "perf(sync): batch conversation cursor reads", url: "https://github.com/acme/relay/pull/832", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "REVIEW_REQUIRED", checks: { passed: 6, failed: 0, pending: 0, failing: [] } };
+const mockReadyPr: PrStatus = { number: 832, title: "perf(sync): batch conversation cursor reads", url: "https://github.com/acme/relay/pull/832", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "REVIEW_REQUIRED", reviewers: [], checks: { passed: 6, failed: 0, pending: 0, failing: [] } };
 workspaces.find((w) => w.id === "w6")!.seenSeq = 21;
 workspaces.find((w) => w.id === "w3")!.behind = 2;
 // w5 waits for w2's PR to merge before it starts.
@@ -348,9 +348,21 @@ const profiles: Profile[] = [
 ];
 const pr: PrStatus = {
   number: 827, title: "fix(onboarding): handle empty org name", url: "https://github.com/acme/relay/pull/827", state: "OPEN",
-  isDraft: false, mergeable: "MERGEABLE", reviewDecision: "CHANGES_REQUESTED",
+  isDraft: false, mergeable: "MERGEABLE", reviewDecision: "CHANGES_REQUESTED", reviewers: [{ login: "maya", state: "changes" }],
   checks: { passed: 5, failed: 1, pending: 1, failing: ["test (ubuntu)"] },
 };
+
+// What the Ship panel's own actions did to the mock pull requests.
+const mockReadied = new Set<number>();
+const mockAsked: Record<number, string[]> = {};
+function mockPr(id: string): PrStatus | null {
+  if (id.startsWith("control-")) return null;
+  if (id === "w7") return mockReadyPr;
+  if (id === "w2") return mockCommentsPr;
+  if (id === "w3") return { number: 833, title: "refactor(auth): split session and token modules", url: "https://github.com/acme/relay/pull/833", state: "OPEN", isDraft: true, mergeable: "MERGEABLE", reviewDecision: "REVIEW_REQUIRED", reviewers: [], checks: { passed: 7, failed: 0, pending: 0, failing: [] } } satisfies PrStatus;
+  if (LAUNCH) return launchPr(id);
+  return id === "w1" ? pr : null;
+}
 
 const ago = (h: number) => new Date(now - h * 3_600_000).toISOString();
 const issue = (number: number, title: string, labels: string[], author: string, hoursAgo: number, comments: number): Issue => ({
@@ -1339,7 +1351,7 @@ export function installMockBackend() {
   mockIPC(
     async (cmd, args) => {
       if (failOnce.delete(cmd)) throw new Error("Mock failure in " + cmd);
-      const a = (args ?? {}) as { id?: string; slug?: string; workspaceId?: string; repoId?: string; path?: string; editable?: boolean; enabled?: boolean };
+      const a = (args ?? {}) as { id?: string; slug?: string; workspaceId?: string; repoId?: string; path?: string; editable?: boolean; enabled?: boolean; number?: number };
       const id = a.id ?? "";
       const refusal = trustRefusal(cmd, a, {
         repos, workspaces,
@@ -1433,6 +1445,11 @@ export function installMockBackend() {
       if (cmd.startsWith("code_") || cmd.startsWith("pty_")) return mockCodeCommand(cmd, args);
       // Outcomes, postmortems, the weekly digest and the Orbit MCP server live in their own mock.
       { const insight = mockInsightsCommand(cmd, args); if (insight !== undefined) return insight; }
+      if (cmd === "pr_review_request_reviewers") {
+        const q = args as { number: number; add: string[] };
+        mockAsked[q.number] = [...new Set([...(mockAsked[q.number] ?? []), ...q.add])];
+        if (workspaces.some((w) => mockPr(w.id)?.number === q.number)) return null;
+      }
       if (cmd.startsWith("pr_review_") || cmd.startsWith("local_review")) return mockReviewCommand(cmd, args, {
         workspacePath: (id) => workspaces.find((w) => w.id === id)?.path ?? null,
         createWorkspace: (repoId, name, branch) => {
@@ -2214,13 +2231,15 @@ Thanks to everyone who contributed.`;
         case "merge_pr":
           if (LAUNCH) { launchMerge(id); return { archived: false }; }
           return { archived: settings.archiveOnMerge };
-        case "pr_status":
-          if (id.startsWith("control-")) return null;
-          if (id === "w7") return mockReadyPr;
-          if (id === "w2") return mockCommentsPr;
-          if (id === "w3") return { number: 833, title: "refactor(auth): split session and token modules", url: "https://github.com/acme/relay/pull/833", state: "OPEN", isDraft: true, mergeable: "MERGEABLE", reviewDecision: "REVIEW_REQUIRED", checks: { passed: 7, failed: 0, pending: 0, failing: [] } } satisfies PrStatus;
-          if (LAUNCH) return launchPr(id);
-          return id === "w1" ? pr : null;
+        case "mark_pr_ready":
+          mockReadied.add(a.number!);
+          return null;
+        case "pr_status": {
+          const found = mockPr(id);
+          if (!found) return null;
+          const asked = (mockAsked[found.number] ?? []).filter((login) => !found.reviewers.some((r) => r.login === login));
+          return { ...found, isDraft: found.isDraft && !mockReadied.has(found.number), reviewers: [...found.reviewers, ...asked.map((login) => ({ login, state: "waiting" as const }))] };
+        }
         case "workspace_summaries":
           return summaries;
         case "workspace_summary":

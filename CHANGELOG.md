@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+The Ship panel shows who is reviewing a pull request and who approved it.
+
+- Preview: Reviewers in the Ship panel. Request someone there or from the command palette, and see who is waiting, approved or asked for changes.
+- Ship says "Waiting for review" and keeps merge off while GitHub still needs an approval. It used to say "Ready to merge".
+
 ## 0.5.0 - 2026-12-30
 
 Track active agents in Mission control, start tasks from New chat and decide what agents can do before the first run.

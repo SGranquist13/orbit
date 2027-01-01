@@ -79,17 +79,41 @@ pub struct PrStatus {
     pub checks: Checks,
     /// The branch the PR targets.
     pub base_ref: String,
+    /// Everyone asked for a review, and everyone who gave one.
+    pub reviewers: Vec<Reviewer>,
 }
 
-const PR_FIELDS: &str = "number,title,url,state,mergedAt,isDraft,mergeable,reviewDecision,statusCheckRollup,baseRefName";
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Reviewer {
+    /// A username, or a team's slug.
+    pub login: String,
+    /// waiting | approved | changes | commented
+    pub state: &'static str,
+}
+
+const PR_FIELDS: &str = "number,title,url,state,mergedAt,isDraft,mergeable,reviewDecision,statusCheckRollup,baseRefName,author,reviews";
+/// Separate from PR_FIELDS: GitHub refuses it to sign-ins that may not read an organisation's teams.
+const REQUESTS_FIELD: &str = "reviewRequests";
 
 /// The PR for `branch`, or None if there isn't one.
 pub fn pr_status(worktree: &Path, branch: &str) -> anyhow::Result<Option<PrStatus>> {
-    match gh(worktree, &["pr", "view", branch, "--json", PR_FIELDS]) {
+    let missing = |e: &anyhow::Error| e.to_string().contains("no pull requests found");
+    let full = gh(worktree, &["pr", "view", branch, "--json", &format!("{PR_FIELDS},{REQUESTS_FIELD}")]);
+    let out = match full {
+        Err(e) if !missing(&e) && requests_refused(&e.to_string()) => gh(worktree, &["pr", "view", branch, "--json", PR_FIELDS]),
+        other => other,
+    };
+    match out {
         Ok(out) => Ok(Some(parse_pr(&serde_json::from_str(&out)?))),
-        Err(e) if e.to_string().contains("no pull requests found") => Ok(None),
+        Err(e) if missing(&e) => Ok(None),
         Err(e) => Err(e),
     }
+}
+
+/// Whether GitHub refused only for want of access, so the PR may still load without its review requests.
+fn requests_refused(problem: &str) -> bool {
+    ["scope", "don't have access", "not accessible"].iter().any(|s| problem.contains(s))
 }
 
 /// Exact GitHub head, used to ensure local review anchors match the published commit.
@@ -177,7 +201,38 @@ fn parse_pr(v: &Value) -> PrStatus {
         review_decision: s("reviewDecision"),
         checks: summarize_checks(&v["statusCheckRollup"]),
         base_ref: s("baseRefName"),
+        reviewers: reviewers(v),
     }
+}
+
+/// Each person's standing review. A later plain comment does not undo an approval or a request for changes,
+/// a dismissal does, and asking someone again makes them waiting.
+fn reviewers(pr: &Value) -> Vec<Reviewer> {
+    let mut out: Vec<Reviewer> = vec![];
+    let mut set = |login: &str, state: &'static str| {
+        if login.is_empty() || pr["author"]["login"] == login { return; }
+        match out.iter_mut().find(|r| r.login == login) {
+            Some(r) => r.state = state,
+            None => out.push(Reviewer { login: login.into(), state }),
+        }
+    };
+    let mut opinion = std::collections::HashMap::new();
+    for r in pr["reviews"].as_array().into_iter().flatten() {
+        let login = r["author"]["login"].as_str().unwrap_or_default();
+        let state = match r["state"].as_str().unwrap_or_default() {
+            "APPROVED" => "approved",
+            "CHANGES_REQUESTED" => "changes",
+            "DISMISSED" => "commented",
+            "COMMENTED" => opinion.get(login).copied().unwrap_or("commented"),
+            _ => continue, // your own unsent review
+        };
+        opinion.insert(login, state);
+        set(login, state);
+    }
+    for r in pr["reviewRequests"].as_array().into_iter().flatten() {
+        set(r["login"].as_str().or(r["slug"].as_str()).or(r["name"].as_str()).unwrap_or_default(), "waiting");
+    }
+    out
 }
 
 /// Opens a PR for `head` against `base`; returns its number and URL.
@@ -356,6 +411,33 @@ mod tests {
         assert_eq!(merged.merged_at, Some(1_735_689_600_000));
         assert!(pr.is_draft);
         assert_eq!(pr.checks, Checks::default());
+    }
+
+    #[test]
+    fn reviewers_show_where_each_person_stands() {
+        let review = |login: &str, state: &str| json!({ "author": { "login": login }, "state": state });
+        let pr = parse_pr(&json!({
+            "author": { "login": "me" },
+            "reviews": [
+                review("maya", "APPROVED"), review("maya", "COMMENTED"),
+                review("sam", "CHANGES_REQUESTED"), review("sam", "APPROVED"),
+                review("ana", "APPROVED"), review("ana", "DISMISSED"), review("ana", "COMMENTED"),
+                review("lee", "CHANGES_REQUESTED"),
+                review("me", "COMMENTED"), review("new", "PENDING"), { "author": null, "state": "APPROVED" }
+            ],
+            "reviewRequests": [{ "__typename": "User", "login": "lee" }, { "__typename": "Team", "name": "Core", "slug": "acme/core" }]
+        }));
+        let found: Vec<_> = pr.reviewers.iter().map(|r| (r.login.as_str(), r.state)).collect();
+        assert_eq!(found, [("maya", "approved"), ("sam", "approved"), ("ana", "commented"), ("lee", "waiting"), ("acme/core", "waiting")]);
+        assert!(parse_pr(&json!({})).reviewers.is_empty());
+    }
+
+    #[test]
+    fn review_requests_are_dropped_only_when_access_is_refused() {
+        assert!(requests_refused(&problem("GraphQL: Your token has not been granted the required scopes to execute this query.")));
+        assert!(requests_refused(&problem("GraphQL: Resource not accessible by personal access token")));
+        assert!(!requests_refused(&problem("error connecting to api.github.com")));
+        assert!(!requests_refused(&problem("gh auth login")));
     }
 
     #[test]

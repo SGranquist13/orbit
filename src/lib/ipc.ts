@@ -512,8 +512,16 @@ export interface PrStatus {
   mergedAt?: number | null;
   isDraft: boolean;
   mergeable: string;
+  /** "" (no review needed or given) | "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" */
   reviewDecision: string;
+  /** Everyone asked for a review, and everyone who gave one. */
+  reviewers: PrReviewer[];
   checks: { passed: number; failed: number; pending: number; failing: string[] };
+}
+
+export interface PrReviewer {
+  login: string;
+  state: "waiting" | "approved" | "changes" | "commented";
 }
 
 /** An open GitHub issue (from `gh issue list`). `updatedAt` is an ISO timestamp. */

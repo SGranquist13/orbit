@@ -28,7 +28,9 @@ import { confirmAction } from "../lib/confirm";
 import type { AutoAddressMode, PrStatus, ReviewFinding, Workspace } from "../lib/ipc";
 import { api } from "../lib/ipc";
 import { conflictLine } from "../lib/forecast";
+import { canMerge as mergeable, shipStep } from "../lib/shipState";
 import { diffTotals, useApp } from "../stores/app";
+import { ReviewersSection } from "./Reviewers";
 import { Button, DiffStat, Menu, WorkingMark, cn } from "./ui";
 
 export function RightPanel({ ws }: { ws: Workspace }) {
@@ -220,8 +222,7 @@ function PrCard({ ws, pr, running, shipping, run }: { ws: Workspace; pr: PrStatu
   const [busy, setBusy] = useState<string | null>(null);
   const open = pr.state === "OPEN";
   const { passed, failed, pending, failing } = pr.checks;
-  const conflicting = pr.mergeable === "CONFLICTING";
-  const canMerge = open && !pr.isDraft && !conflicting && failed === 0 && pending === 0;
+  const canMerge = mergeable(pr);
   const mergeMethod = useApp((s) => s.settings?.mergeMethod);
   const [menu, setMenu] = useState(false);
 
@@ -242,17 +243,8 @@ function PrCard({ ws, pr, running, shipping, run }: { ws: Workspace; pr: PrStatu
   const stateColor =
     pr.state === "MERGED" ? "text-merged" : pr.state === "CLOSED" ? "text-bad" : pr.isDraft ? "text-mute" : "text-ok";
 
-  // The one thing to do next, most blocking first. Nothing to press while checks run.
-  const next = conflicting ? "rebase" : failed > 0 ? "fix" : pr.isDraft ? "ready" : pr.reviewDecision === "CHANGES_REQUESTED" ? "comments" : canMerge ? "merge" : null;
-  const headline = !open
-    ? pr.state === "MERGED" ? "Merged" : "Closed without merging"
-    : shipping ? "Running checks…"
-    : conflicting ? "Conflicts with the base branch"
-    : failed > 0 ? (failed === 1 ? "One check fails" : `${failed} checks fail`)
-    : pending > 0 ? "Checks are running"
-    : pr.isDraft ? "Still a draft"
-    : pr.reviewDecision === "CHANGES_REQUESTED" ? "Changes requested"
-    : "Ready to merge";
+  const { headline: standing, next } = shipStep(pr);
+  const headline = open && shipping ? "Running checks…" : standing;
   const address = () => void act("comments", () => api.addressComments(ws.id));
   const fix = () => run("shipkit:fix-ci");
   const rebase = () => run("shipkit:rebase");
@@ -306,7 +298,6 @@ function PrCard({ ws, pr, running, shipping, run }: { ws: Workspace; pr: PrStatu
                 {pending > 0 && <span><span className="text-warn">{pending}</span> running</span>}
               </>
             )}
-            {pr.reviewDecision === "APPROVED" && <span>Approved</span>}
           </p>
         )}
         {open && failing.length > 0 && <p className="truncate text-[12px] text-bad" title={failing.join(", ")}>Failing: {failing.join(", ")}</p>}
@@ -331,7 +322,7 @@ function PrCard({ ws, pr, running, shipping, run }: { ws: Workspace; pr: PrStatu
             label={mergeLabel(mergeMethod)}
             disabled={!canMerge}
             busy={busy === "merge"}
-            title={canMerge ? undefined : "Needs: ready for review, green checks, no conflicts"}
+            title={canMerge ? undefined : "Needs: ready for review, green checks, no conflicts and any review GitHub requires"}
             onClick={async () => {
               if (await confirmAction(mergeQuestion(mergeMethod, pr.number), "Merge")) {
                 void act("merge", async () => {
@@ -346,6 +337,7 @@ function PrCard({ ws, pr, running, shipping, run }: { ws: Workspace; pr: PrStatu
       )}
 
       {open && <AutoAddressLine ws={ws} />}
+      <ReviewersSection wsId={ws.id} pr={pr} primary={next === "review"} />
     </div>
   );
 }

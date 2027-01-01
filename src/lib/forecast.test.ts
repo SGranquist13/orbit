@@ -3,7 +3,7 @@ import { conflictLine, conflictPeers, conflictsSoon, mergeOrder, readiness, wait
 import type { PairForecast, PrStatus } from "./ipc";
 
 const pr = (over: Partial<PrStatus> = {}, checks: Partial<PrStatus["checks"]> = {}): PrStatus => ({
-  number: 1, title: "t", url: "u", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "",
+  number: 1, title: "t", url: "u", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "", reviewers: [],
   checks: { passed: 3, failed: 0, pending: 0, failing: [], ...checks }, ...over,
 });
 const pair = (a: string, b: string, conflict = true, exact = true): PairForecast => ({ a, b, files: ["f.ts"], conflict, conflictFiles: conflict ? ["f.ts"] : [], exact });
