@@ -10,7 +10,9 @@ import { useApp } from "../../stores/app";
 import { usePrReview } from "../../stores/prReview";
 import { Button, Dialog, agentLabel, cn } from "../ui";
 
-const MarkdownText = lazy(() => import("../MarkdownText"));
+// Fetched with the page, so a plan or finding never shows its raw markdown first.
+const markdown = import("../MarkdownText");
+const MarkdownText = lazy(() => markdown);
 
 export const input =
   "w-full min-w-0 rounded-lg border border-transparent bg-raised px-2.5 py-1.5 text-[13px] text-fg placeholder:text-mute focus:border-line-strong disabled:opacity-50";

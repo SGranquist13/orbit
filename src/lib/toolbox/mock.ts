@@ -50,8 +50,8 @@ export const mockTemplates = () => [
   template("generic", "Generic", [], [], ["**/node_modules/**"]),
 ];
 
-export const mockPlan = (task: string): ToolboxPlan => {
-  const summary = `Rotate the refresh token on every use and revoke the whole family when an old one is presented. Task: ${task.split("\n")[0]}`;
+export const mockPlan = (): ToolboxPlan => {
+  const summary = `Rotate the refresh token on every use and revoke the whole family when an old one is presented.`;
   const filesToModify = ["src/auth/tokenService.ts", "src/auth/routes.ts", "src/auth/tokenService.test.ts"];
   const steps = [
     "Add `rotateRefreshToken` to the token service, storing the token family.",
@@ -243,7 +243,7 @@ export function createToolboxMock(host: ToolboxMockHost) {
   function planScript(run: ToolboxRun) {
     script(run.id, [
       [200, () => output(run.id, "Planning (read-only)...")],
-      [1400, () => step(run, { state: "awaitingApproval", plan: mockPlan(run.task), ...spend(run, "planning", 8_420), reason: "Read the plan, edit it if you like, then implement it. Nothing has been changed yet." })],
+      [1400, () => step(run, { state: "awaitingApproval", plan: mockPlan(), ...spend(run, "planning", 8_420), reason: "Read the plan, edit it if you like, then implement it. Nothing has been changed yet." })],
     ]);
   }
 
@@ -265,9 +265,9 @@ export function createToolboxMock(host: ToolboxMockHost) {
       [1800, () => {
         say(run, "Added `rotateRefreshToken` and the `/auth/refresh` route, with tests.");
         busyWorkspace(run, false);
-        step(run, { state: "testing", tests: null, additions: 148, deletions: 22, files: 3, ...spend(run, "writing", 41_200) }, `$ ${TEST_PASS.command}`, ...TEST_PASS.tail.split("\n"));
+        step(run, { state: "testing", tests: null, additions: 148, deletions: 22, files: 3, ...spend(run, "writing", 41_200) }, `$ ${TEST_PASS.command}`);
       }],
-      [1500, () => step(run, { state: "reviewing", tests: TEST_PASS, lanes: running })],
+      [1500, () => step(run, { state: "reviewing", tests: TEST_PASS, lanes: running }, ...TEST_PASS.tail.split("\n"))],
       [2200, () => {
         const findings = polish ? [] : [first, ...minor];
         step(run, { findings: polish ? run.findings.map((f) => ({ ...f, status: "fixed" as const })) : findings, lanes: doneLanes(findings), ...spend(run, "reviewing", 52_800) },
@@ -278,8 +278,8 @@ export function createToolboxMock(host: ToolboxMockHost) {
       }],
       ...(polish ? [] : [
         [900, () => { busyWorkspace(run, true); step(run, { state: "implementing" as const, iteration: run.iteration + 1 }, "Fix pass for 1 blocking finding."); }],
-        [1600, () => { busyWorkspace(run, false); step(run, { state: "testing" as const, additions: 171, deletions: 29, ...spend(run, "writing", 24_600) }, `$ ${TEST_PASS.command}`, ...TEST_PASS.tail.split("\n")); }],
-        [1400, () => step(run, { state: "reviewing" as const, lanes: doneLanes([first, ...minor]).map((l) => (l.id === "security" || l.id === "correctness" ? { ...l, status: "running" as const } : { ...l, summary: "Not run again after the last fix: it had found nothing blocking." })) })],
+        [1600, () => { busyWorkspace(run, false); step(run, { state: "testing" as const, additions: 171, deletions: 29, ...spend(run, "writing", 24_600) }, `$ ${TEST_PASS.command}`); }],
+        [1400, () => step(run, { state: "reviewing" as const, lanes: doneLanes([first, ...minor]).map((l) => (l.id === "security" || l.id === "correctness" ? { ...l, status: "running" as const } : { ...l, summary: "Not run again after the last fix: it had found nothing blocking." })) }, ...TEST_PASS.tail.split("\n"))],
       ] as [number, () => void][]),
       [1600, () => {
         const findings = polish ? run.findings : [{ ...first, status: "fixed" as const }, ...minor];
@@ -337,7 +337,7 @@ export function createToolboxMock(host: ToolboxMockHost) {
     const toolbox = find(team.id);
     const open = [blocking(), ...leftovers()];
     const fixed = [{ ...open[0], status: "fixed" as const }, ...open.slice(1)];
-    const plan = mockPlan("Add refresh token rotation");
+    const plan = mockPlan();
     const base = { plan, iteration: 1, tokensUsed: 61_300, activeSeconds: 214, additions: 148, deletions: 22, files: 3 };
     const rows: [RunState, string, Partial<ToolboxRun>][] = [
       ["complete", "Return 404 for unknown invoices", { ...base, tests: TEST_PASS, lanes: doneLanes([]), prUrl: "https://github.com/acme/relay/pull/841", reason: "Draft PR opened: https://github.com/acme/relay/pull/841" }],

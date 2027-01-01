@@ -51,6 +51,15 @@ const workingTitle: Partial<Record<ToolboxRun["state"], string>> = {
   reviewing: "Reviewers are checking the change",
 };
 
+/** The line under it: who is still reading during a review, else the last thing printed. */
+const nowLine = (run: ToolboxRun, lines?: string[]) => {
+  if (run.state === "reviewing" && !run.shipping) {
+    const reading = run.lanes.filter((l) => l.status === "running").map((l) => laneName(l.id));
+    if (reading.length) return reading.join(", ");
+  }
+  return lines?.at(-1) ?? "A message in this run's chat takes the run over.";
+};
+
 /** Where a run stands when nothing else on the page already says it. */
 const stands = (run: ToolboxRun) =>
   run.shipping ? "Opening a draft pull request"
@@ -250,7 +259,7 @@ export function RunMonitor({ run }: { run: ToolboxRun }) {
             <WorkingMark size={34} />
             <div className="min-w-0 flex-1">
               <h2 className="text-[15px] font-semibold">{stands(run)}</h2>
-              <p className="truncate text-[12px] text-mute" title="Sending a message in this run's chat takes the run over and stops it.">{lines?.at(-1) ?? "A message in this run's chat takes the run over."}</p>
+              <p className="truncate text-[12px] text-mute" title="Sending a message in this run's chat takes the run over and stops it.">{nowLine(run, lines)}</p>
             </div>
             <ActionButton variant="outline" busy={busy === "stop"} busyLabel="Stopping…"
               onClick={() => void useToolbox.getState().act(run.id, "stop", () => toolboxApi.stop(run.id))}>
