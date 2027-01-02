@@ -101,7 +101,7 @@ const workspaces: Workspace[] = [
   ws("w6", "r1", "Test token rotation", "codex", "running"),
   ws("w7", "r1", "Profile the sync worker", "claude", "idle"),
 ];
-// Remote targets (Preview): one ssh host and one Docker sandbox; w7 runs on the ssh host.
+// Remote targets: one ssh host and one Docker sandbox; w7 runs on the ssh host.
 let mockTargets: Target[] = [
   { id: "t-ssh", kind: "ssh", name: "relay-dev", sshHost: "relay-dev.internal", sshPort: 22, dockerImage: null, remoteRoot: "~/relay", createdAt: now },
   { id: "t-docker", kind: "docker", name: "relay-sandbox", sshHost: null, sshPort: null, dockerImage: "oven/bun:1.3", remoteRoot: "/work", createdAt: now },

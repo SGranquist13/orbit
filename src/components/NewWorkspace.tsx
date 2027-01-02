@@ -137,7 +137,7 @@ export function NewWorkspace() {
   const candidates = allWorkspaces.filter((w) => w.repoId === repoId);
   const after = candidates.some((w) => w.id === afterId) ? afterId : "";
   const [busy, setBusy] = useState(false);
-  // Where the agent runs: this PC, or an ssh host / Docker sandbox from Settings > Remote (Preview).
+  // Where the agent runs: this PC, or an ssh host / Docker sandbox from Settings > Remote.
   const targets = useTargets((s) => s.targets);
   const [targetId, setTargetId] = useState("");
   useEffect(() => {

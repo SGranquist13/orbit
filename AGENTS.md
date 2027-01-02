@@ -35,7 +35,7 @@ Orbit is a Windows desktop app for running a fleet of coding agents (Claude Code
 | How the interface should look and behave | [docs/design.md](docs/design.md) |
 | Why something behaves oddly | [docs/traps.md](docs/traps.md) |
 | How to test, and what e2e costs | [docs/testing.md](docs/testing.md) |
-| What is Available or Preview | [FEATURES.md](FEATURES.md) (public) |
+| What Orbit does today and the roadmap | [FEATURES.md](FEATURES.md) (public) |
 | Design decisions and ideas | [PLANNING.md](PLANNING.md) (public) |
 | How each feature is proven | `VERIFICATION.md` and `TEST-TREE.md` (local, not committed) |
 | Personal and machine notes | `CLAUDE.local.md` (local, not committed) |
@@ -105,11 +105,11 @@ Run the checks that match your change before saying it is done: UI changes need 
 
 **Rule: code reaches `main` only through a release.** Many branches land on `next`; a release consolidates `next` into `main` with a tag, a GitHub release and a README showcase. Never merge a feature or fix branch straight to `main`, and never leave a version bump without its tag and release. The `/release` skill (`.claude/skills/release/SKILL.md`) is the checklist; use it whenever the user asks to release, cut or ship a version.
 - **Branches:** `main` = the latest release (what the README's Download link installs). `next` = the integration branch for the coming release. Feature and fix branches start from `next` and merge back into `next` after their own e2e step passes. Docs-only changes (README, FEATURES, PLANNING) may go straight to `main`; merge `main` back into `next` after them.
-- **Changelog as you go:** every user-facing merge into `next` adds a line under `## Unreleased` in `CHANGELOG.md`, in the public tone of FEATURES.md (🧪 features say "Preview:"). Unreleased starts with a one-sentence summary paragraph; `bun run release` copies it into the README's "New in" line.
+- **Changelog as you go:** every user-facing merge into `next` adds a line under `## Unreleased` in `CHANGELOG.md`, in the public tone of FEATURES.md. Unreleased starts with a one-sentence summary paragraph; `bun run release` copies it into the README's "New in" line.
 - **Versions:** semver on 0.x: a minor (`0.3.0`) ships features, a patch (`0.2.1`) only fixes. The version lives in `package.json`, `tauri.conf.json`, `Cargo.toml` and `Cargo.lock`; only `bun run release` changes it. (The `shipkit` pack versions separately in its `plugin.json`.)
 - **Cadence:** cut a release when a set of features on `next` is done, or about every two weeks when Unreleased has something worth shipping. An urgent fix for the released version: branch from `main`, merge it to `main` as a patch release, then merge `main` into `next`.
 - **A release:** full `bun run e2e`, `bun run e2e:github` and `cargo test` on `next` (ask the user first: see Known traps), `bun run release X.Y.Z`, merge `next` into `main`, annotated tag `vX.Y.Z`, push `main`, `next` and the tag. Pushing the tag runs `.github/workflows/release.yml`: it checks the tag against `package.json`, builds the NSIS installer and creates a **draft** GitHub release with that version's changelog section. Smoke-test the installer, then publish the draft so it becomes "Latest".
 
 ## Keeping docs true
 
-When you build or verify a feature, update its row in `VERIFICATION.md` and its status in FEATURES.md: 🧪 Preview until it works in the real app, then ✅ Available. User-facing merges into `next` add a line under `## Unreleased` in CHANGELOG.md. When a module's behaviour changes, update its entry in docs/architecture.md.
+When you build or verify a feature, update its row in `VERIFICATION.md` and its row in FEATURES.md. Features carry no Preview or Available status: the README says once that the whole app is experimental, and how far each feature is proven stays in `VERIFICATION.md`. User-facing merges into `next` add a line under `## Unreleased` in CHANGELOG.md. When a module's behaviour changes, update its entry in docs/architecture.md.

@@ -24,7 +24,7 @@ Links open only as `http` or `https`, through [one helper](../src/lib/openExtern
 
 New installations require an access choice. Existing installations retain their settings. For company use, prefer read-only profiles for inspection and workspace write with approval rules for editing. Review rules, editable folders and tools before starting. Keep normal access for automation disabled. Rules cover requests the CLI forwards. Treat issue text, traces and reviewer messages as untrusted even with prompt labels. See [settings](../src-tauri/src/settings.rs), [approvals](../src-tauri/src/approvals.rs), [agent adapters](../src-tauri/src/agent/) and [session gates](../src-tauri/src/lib.rs).
 
-## Agent Toolbox (Preview)
+## Agent Toolbox
 
 A [Toolbox run](../src-tauri/src/toolbox/) starts only in a trusted project with an access choice made. It works in its own worktree, not in your checkout.
 

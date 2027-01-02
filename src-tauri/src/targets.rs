@@ -1,4 +1,4 @@
-//! Remote and sandboxed workspaces (Preview): run a workspace's agent on an SSH host or inside a
+//! Remote and sandboxed workspaces: run a workspace's agent on an SSH host or inside a
 //! local Docker container, with the same chat UI.
 //!
 //! A target is a saved place (`targets` table). A workspace placed on one keeps `target_id`, and its

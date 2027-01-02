@@ -31,6 +31,10 @@ Every task gets its own git worktree, branch and agent. You get one inbox for al
 
 </div>
 
+## Experimental
+
+Orbit is an experimental app under active development. Expect rough edges and changes between releases, and read an agent's diff before you ship it.
+
 ## Why Orbit
 
 Coding agents are good enough to work in parallel, but a terminal per agent doesn't scale. You lose track of which one is waiting on you, they trample each other's files, and every finished task still needs the same commit, push, PR, CI and merge routine.
@@ -61,7 +65,7 @@ To explore with sample data first, run the [UI mock](#build-from-source). It nee
 
 ## Features
 
-### New chat and navigation (preview)
+### New chat and navigation
 
 - **New chat** (`Ctrl+N`) starts with a project, agent and prompt. Open **Options** to choose a model, split a task, start from an issue, use a role or template, or set a goal or delayed start. Leave the prompt empty to create an idle workspace.
 - Switch between **Recents** and **Projects** to browse your chats. Right-click a workspace to **pin** it above Recents. Open **Search** for commands and workspaces, or type `?` there to search conversations.
@@ -91,18 +95,18 @@ The message box puts attachments, goals, scheduling and skills under **+**. Use 
 - **Watch mode** follows the agent as it edits: change flashes, gutter marks and a per-turn activity timeline. Edits stream in as the agent writes them.
 - Select some lines and **ask the agent about them** (Ctrl+I).
 
-### Agent Toolbox (preview)
+### Agent Toolbox
 - **Plan, approve, then build.** Describe a task, read and edit the plan, and nothing changes until you press **Implement plan**. The run works in its own worktree, runs your tests and has read-only reviewers check the diff, within the limits you set.
 - **Your way of working, saved.** Toolboxes hold guidance, commands, review lanes and limits. Start from a template, save a copy, or import and export YAML.
 - **You decide the last step:** draft PR, local commit, fix what is left, or a follow-up. `/toolbox plan`, `implement` and `stop` work from any project chat. See [the guide](docs/agent-toolbox.md).
 
-### Review (preview)
+### Review
 - **One queue** (`Alt+6`) for what your agents changed and the pull requests waiting on you. Open any PR by link or number.
 - **Review an agent's work before it ships:** comment on any line, a range or a removed line, and send every note to the agent as one message.
 - **Review GitHub PRs without the browser:** comment on either side, suggest changes, reply, resolve, mark files viewed, then Comment, Approve or Request changes. Your pending review is saved on GitHub as you write it.
 - Unified or split diffs, hidden whitespace, only what changed since your last review, image and Markdown previews, and *Open in Code* at the line you're reading.
 
-### Voice (preview)
+### Voice
 - **Dictate** into any chat with the mic button, or hold `Ctrl+Shift+Space` to talk.
 - **Hands-free:** talk, pause, and it sends. Replies are read aloud as the agent writes them, and talking over it stops it.
 - A **natural voice** (Kokoro) reads replies aloud. Speech recognition (Whisper) and speech both run on your computer; a one-time setup downloads them.
@@ -183,8 +187,6 @@ With the UI mock running, open [the busy dashboard](http://localhost:1420/?dashb
 **What does it cost?** Orbit is free and MIT-licensed. Agent usage is billed by Anthropic or OpenAI through your own accounts. The context meter and usage report show what each session spent.
 
 **Can I use local models?** Utility tasks (suggestions, commit messages, PR drafts, summaries) can run on Ollama or any OpenAI-compatible server (Settings → Models). Running whole agent sessions on local models is experimental.
-
-**How do I tell which features have been verified?** [FEATURES.md](FEATURES.md) distinguishes released features from previews that are still being tested. Browser screenshots use simulated projects and agents.
 
 ## Roadmap
 
