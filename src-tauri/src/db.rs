@@ -1130,7 +1130,9 @@ impl Db {
     }
 
     pub fn change_model(&self,id: &str,model: Option<&str>,effort: Option<&str>) -> anyhow::Result<Workspace> {
-        anyhow::ensure!(model.is_none_or(crate::agent::models::valid_id), "Choose a valid model");
+        let agent = self.workspace(id).ok().and_then(|w| crate::agent::AgentKind::parse(&w.agent));
+        let valid = |m: &str| agent.map_or_else(|| crate::agent::models::valid_id(m), |a| crate::agent::models::valid_for(a, m));
+        anyhow::ensure!(model.is_none_or(valid), "Choose a valid model");
         anyhow::ensure!(effort.is_none_or(crate::agent::models::valid_effort), "Choose a valid effort");
         // "" is "back to the default", which Codex has to be told; NULL is "never set".
         let updated = self.conn.execute("UPDATE workspaces SET model=?2, effort=CASE WHEN ?3 IS NULL AND effort IS NOT NULL THEN '' ELSE ?3 END WHERE id=?1 AND status!='running'",params![id,model,effort])?;

@@ -57,6 +57,7 @@ pub fn note_access(state: &AppState, workspace_id: &str, cfg: &SessionConfig) {
     let full = match cfg.kind {
         AgentKind::Claude => cfg.permission_mode == "bypassPermissions",
         AgentKind::Codex => cfg.sandbox == "danger-full-access",
+        _ => cfg.permission_mode == "bypassPermissions",
     };
     let readonly = cfg.readonly || (cfg.kind == AgentKind::Codex && cfg.sandbox == "read-only");
     let level = access_level(readonly, full, cfg.approvals.is_some());

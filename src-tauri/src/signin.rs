@@ -36,6 +36,10 @@ pub fn signed_out_message(kind: AgentKind) -> String {
     format!("{} is signed out. Sign in, then try again.", name(kind))
 }
 
+pub fn is_signed_out_message(text: &str) -> bool {
+    text.contains(" is signed out. Sign in, then try again.")
+}
+
 /// Does an agent's failure mean it needs signing in? The one classifier for chat turns, Toolbox calls
 /// and background calls. `lib/signin.ts` has the same words.
 pub fn is_auth_failure(text: &str) -> bool {
@@ -44,6 +48,9 @@ pub fn is_auth_failure(text: &str) -> bool {
         "failed to authenticate", "oauth session expired", "oauth token", "not logged in", "run /login", "invalid api key", "codex login",
         "authentication_error", "401 unauthorized",
     ];
+    if is_signed_out_message(text) {
+        return true;
+    }
     let text = text.to_lowercase();
     WORDS.iter().any(|w| text.contains(w))
 }
@@ -110,6 +117,7 @@ fn other_provider(kind: AgentKind) -> bool {
             let config = home.and_then(|h| std::fs::read_to_string(h.join("config.toml")).ok()).unwrap_or_default();
             ["OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL"].into_iter().any(set) || custom_codex_provider(&config)
         }
+        _ => kind.provider().key_vars.iter().any(|k| set(k)),
     }
 }
 
@@ -167,6 +175,19 @@ pub fn parse_codex_status(success: bool, output: &str) -> SignIn {
     }
 }
 
+/// `agy login --status` exits 0 when signed in and 1 when not. Versions before it had `login` complain
+/// about the argument, which says nothing about the account.
+pub fn parse_antigravity_status(success: bool, output: &str) -> SignIn {
+    let text = output.to_lowercase();
+    if success {
+        SignIn::SignedIn
+    } else if ["unknown", "unrecognized", "not defined", "usage:", "unexpected"].iter().any(|w| text.contains(w)) {
+        SignIn::Unknown
+    } else {
+        SignIn::SignedOut
+    }
+}
+
 /// Runs `bin args` with a short limit; (success, stdout and stderr).
 #[cfg(not(test))]
 async fn run(home: &Path, bin: &'static str, args: &[&str]) -> Option<(bool, String)> {
@@ -198,6 +219,7 @@ async fn probe(home: &Path, kind: AgentKind) -> SignIn {
             run(home, "claude", &["auth", "status"]).await.map_or(SignIn::Unknown, |(_, text)| parse_claude_status(&text))
         }
         AgentKind::Codex => run(home, "codex", &["login", "status"]).await.map_or(SignIn::Unknown, |(ok, text)| parse_codex_status(ok, &text)),
+        AgentKind::Antigravity => run(home, "agy", &["login", "--status"]).await.map_or(SignIn::Unknown, |(ok, text)| parse_antigravity_status(ok, &text)),
     }
 }
 
@@ -347,6 +369,14 @@ mod tests {
         for garbage in ["", "error: unknown command 'auth'", "{", "} {", "{\"loggedIn\": \"yes\"}", "[]"] {
             assert_eq!(parse_claude_status(garbage), SignIn::Unknown, "{garbage}");
         }
+    }
+
+    #[test]
+    fn antigravity_status_only_trusts_an_answer_about_the_account() {
+        assert_eq!(parse_antigravity_status(true, ""), SignIn::SignedIn);
+        assert_eq!(parse_antigravity_status(false, "Not signed in\n"), SignIn::SignedOut);
+        assert_eq!(parse_antigravity_status(false, "flag provided but not defined: -status\nUsage: agy"), SignIn::Unknown);
+        assert!(is_auth_failure(&signed_out_message(AgentKind::Antigravity)));
     }
 
     #[test]

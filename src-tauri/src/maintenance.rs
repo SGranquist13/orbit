@@ -133,6 +133,58 @@ pub async fn environment_info(home: &Path, versions_only: bool) -> EnvironmentIn
     }
 }
 
+/// One agent as the window shows it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentEntry {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub name: &'static str,
+    pub enabled: bool,
+    pub on_by_default: bool,
+    /// Where the verified program is, or why there is none.
+    pub path: Option<String>,
+    pub error: Option<String>,
+    pub login_command: &'static str,
+    pub install_url: &'static str,
+    /// A set environment variable that may bill an API key instead of the plan.
+    pub api_key: Option<&'static str>,
+    pub caution: Option<&'static str>,
+    pub can: crate::agent::provider::Capabilities,
+}
+
+/// Every agent Orbit knows, and whether it is here. Runs each program's `--version` the first time.
+#[tauri::command]
+pub async fn agent_catalog(state: tauri::State<'_, crate::AppState>) -> crate::CmdResult<Vec<AgentEntry>> {
+    let settings = state.settings();
+    let look = crate::agent::AgentKind::ALL.map(|kind| {
+        let enabled = settings.agent_enabled(kind);
+        tauri::async_runtime::spawn_blocking(move || {
+            let p = kind.provider();
+            let (path, error) = path_of(p.bin);
+            AgentEntry {
+                id: p.id,
+                label: p.label,
+                name: p.name,
+                enabled,
+                on_by_default: p.on_by_default,
+                path,
+                error,
+                login_command: p.login_command,
+                install_url: p.install_url,
+                api_key: p.key_vars.iter().copied().find(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty())),
+                caution: p.caution,
+                can: p.can,
+            }
+        })
+    });
+    let mut all = vec![];
+    for entry in look {
+        all.push(entry.await.map_err(crate::err)?);
+    }
+    Ok(all)
+}
+
 /// `worktrees/<repo>/<slug>` directories.
 fn count_worktrees(root: &Path) -> u32 {
     let dirs = |p: &Path| -> Vec<PathBuf> {

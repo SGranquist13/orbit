@@ -14,7 +14,6 @@ pub const PERMISSION_MODES: &[&str] = &["bypassPermissions", "acceptEdits"];
 pub const SANDBOXES: &[&str] = &["danger-full-access", "workspace-write"];
 pub const MERGE_METHODS: &[&str] = &["squash", "merge", "rebase"];
 pub const SUGGESTION_MODELS: &[&str] = &["haiku", "sonnet"];
-pub const AGENTS: &[&str] = &["claude", "codex"];
 pub const CHECKS_MODES: &[&str] = &["off", "warn", "block"];
 pub const SYNC_MODES: &[&str] = &["off", "suggest", "auto"];
 pub const MEMORY_SUGGEST_MODES: &[&str] = &["off", "suggest", "auto"];
@@ -24,9 +23,25 @@ pub const DEFAULT_OLLAMA_URL: &str = "http://localhost:11434";
 pub const DEFAULT_OPENAI_URL: &str = "http://localhost:1234";
 pub const SIMPLIFY_MODELS: &[&str] = &["haiku", "sonnet", "opus"];
 
+/// What the user chose for one agent, by its id. Claude and Codex keep their older fields of their own
+/// for everything but `enabled`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AgentPrefs {
+    /// None = the agent's own default (provider.rs).
+    pub enabled: Option<bool>,
+    pub model: String,
+    /// "" = the model's own default.
+    pub effort: String,
+    pub extra_models: Vec<String>,
+    /// "" = as Claude and Codex have it; `full` | `limited` for this agent alone.
+    pub access: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
+    pub agent_prefs: std::collections::BTreeMap<String, AgentPrefs>,
     pub allow_automation_full_access: bool,
     pub access_pending: bool,
     pub weekly_digest: bool,
@@ -249,6 +264,7 @@ impl Default for Settings {
             editor_command: None,
             branch_prefix: default_branch_prefix(),
             default_agent: "claude".into(),
+            agent_prefs: Default::default(),
             default_model_claude: String::new(),
             default_model_codex: String::new(),
             default_effort_claude: String::new(),
@@ -500,7 +516,13 @@ impl Settings {
         check("mergeMethod", &self.merge_method, MERGE_METHODS)?;
         check("autoAddressComments", &self.auto_address_comments, &["off", "suggest", "auto"])?;
         check("suggestionModel", &self.suggestion_model, SUGGESTION_MODELS)?;
-        check("defaultAgent", &self.default_agent, AGENTS)?;
+        check("defaultAgent", &self.default_agent, &AgentKind::ALL.map(AgentKind::id))?;
+        for prefs in self.agent_prefs.values_mut() {
+            check("agentPrefs.access", &prefs.access, &["", "full", "limited"])?;
+            prefs.model = prefs.model.trim().to_string();
+            prefs.extra_models = normalize_models(&prefs.extra_models);
+            if !crate::agent::models::valid_effort(&prefs.effort) { prefs.effort.clear(); }
+        }
         check("turnChecks", &self.turn_checks, &["off", "report", "fix"])?;
         if self.turn_check_retries > 5 { return Err("invalid turnCheckRetries (expected 0-5)".into()); }
         check("checksMode", &self.checks_mode, CHECKS_MODES)?;
@@ -647,7 +669,7 @@ impl Settings {
             base[key.as_str()] = v.clone();
             match serde_json::from_value::<Settings>(base).ok().and_then(|n| n.validated().ok()) {
                 Some(next) => s = next,
-                None => lost_access |= matches!(key.as_str(), "claudePermissionMode" | "codexSandbox" | "approvalsMode" | "approvalRules"),
+                None => lost_access |= matches!(key.as_str(), "claudePermissionMode" | "codexSandbox" | "approvalsMode" | "approvalRules" | "agentPrefs"),
             }
         }
         if lost_access {
@@ -661,6 +683,7 @@ impl Settings {
         let model = match AgentKind::parse(agent)? {
             AgentKind::Claude => &self.default_model_claude,
             AgentKind::Codex => &self.default_model_codex,
+            _ => &self.agent_prefs.get(agent)?.model,
         };
         Some(model.clone()).filter(|m| !m.is_empty())
     }
@@ -670,12 +693,36 @@ impl Settings {
         match agent {
             AgentKind::Claude => &self.default_effort_claude,
             AgentKind::Codex => &self.default_effort_codex,
+            _ => self.agent_prefs.get(agent.id()).map_or("", |p| &p.effort),
+        }
+    }
+
+    /// Turned off, an agent starts nothing; its chats stay.
+    pub fn agent_enabled(&self, agent: AgentKind) -> bool {
+        self.agent_prefs.get(agent.id()).and_then(|p| p.enabled).unwrap_or(agent.provider().on_by_default)
+    }
+
+    /// Whether an agent without access settings of its own may do anything. By default only if both
+    /// Claude and Codex may, so a limit set for either is never widened by adding another agent.
+    pub fn full_access(&self, agent: AgentKind) -> bool {
+        match self.agent_prefs.get(agent.id()).map_or("", |p| &p.access) {
+            "full" => true,
+            "limited" => false,
+            _ => self.claude_permission_mode == "bypassPermissions" && self.codex_sandbox == "danger-full-access",
+        }
+    }
+
+    /// Limited access for every agent, whatever was chosen for one of them.
+    pub fn limit_access(&mut self) {
+        self.claude_permission_mode = "acceptEdits".into();
+        self.codex_sandbox = "workspace-write".into();
+        for prefs in self.agent_prefs.values_mut() {
+            prefs.access = "limited".into();
         }
     }
 
     fn careful_access(&mut self) {
-        self.claude_permission_mode = "acceptEdits".into();
-        self.codex_sandbox = "workspace-write".into();
+        self.limit_access();
         self.approvals_mode = "rules".into();
         self.allow_automation_full_access = false;
     }

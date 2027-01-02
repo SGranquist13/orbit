@@ -66,7 +66,7 @@ pub fn npm_bin_is_official(path: &Path, package: &[&str]) -> bool {
     }
     let mut pkg = dir.parent().map(Path::to_path_buf).unwrap_or_default();
     pkg.extend(package);
-    pkg.join("package.json").is_file()
+    !package.is_empty() && pkg.join("package.json").is_file()
 }
 
 /// Every plausible location for `bin`, best first: PATH hits (npm shims mapped to the native Codex
@@ -101,7 +101,7 @@ fn pick(bin: &str, cands: &[PathBuf], version_of: &dyn Fn(&Path) -> Option<Strin
     let id = by_bin(bin).ok_or_else(|| anyhow!("no identity check for `{bin}`"))?;
     let mut rejected: Option<&PathBuf> = None;
     for c in cands {
-        if npm_bin_is_official(c, id.package) && version_of(c).is_some_and(|out| (id.version_ok)(&out)) {
+        if npm_bin_is_official(c, id.package) && (id.path_ok)(c) && version_of(c).is_some_and(|out| (id.version_ok)(&out)) {
             return Ok(c.clone());
         }
         rejected.get_or_insert(c);
@@ -202,6 +202,7 @@ pub fn fallback_dirs(bin: &str, home: Option<&Path>) -> Vec<PathBuf> {
         found.reverse();
         dirs.extend(found);
     }
+    dirs.extend(by_bin(bin).into_iter().flat_map(|p| p.folders).map(|f| home.join(f)));
     dirs.extend([
         home.join("AppData").join("Roaming").join("npm"),
         home.join("AppData").join("Local").join("pnpm"),
@@ -239,13 +240,16 @@ pub fn command(bin: &str, args: &[String], cwd: &Path) -> anyhow::Result<Command
 }
 
 /// Tests only: a working folder holding `fake-codex.json` gets `node scripts/fakes/codex-app-server.mjs`
-/// instead of the real CLI, so nothing on this machine is looked up or run as `codex`.
+/// instead of the real CLI, and `fake-acp.json` gets `acp-agent.mjs` for `agy`, so nothing on this
+/// machine is looked up or run as either.
 #[cfg(test)]
 fn fake_codex(bin: &str, args: &[String], cwd: &Path) -> anyhow::Result<Option<Command>> {
-    if bin != "codex" || !cwd.join("fake-codex.json").is_file() {
-        return Ok(None);
-    }
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/fakes/codex-app-server.mjs");
+    let script = match bin {
+        "codex" if cwd.join("fake-codex.json").is_file() => "codex-app-server.mjs",
+        "agy" if cwd.join("fake-acp.json").is_file() => "acp-agent.mjs",
+        _ => return Ok(None),
+    };
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/fakes").join(script);
     let mut cmd = Command::new(which::which("node")?);
     cmd.arg(script).args(args).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     Ok(Some(cmd))

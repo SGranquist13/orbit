@@ -1,6 +1,7 @@
 //! Agent layer: every supported CLI agent is driven over stdio and its output is
 //! normalized into `AgentEvent`s, so the rest of the app never sees agent-specific shapes.
 
+pub mod acp;
 pub mod claude;
 pub mod codex;
 pub mod job;
@@ -20,11 +21,12 @@ use tokio::sync::mpsc;
 pub enum AgentKind {
     Claude,
     Codex,
+    Antigravity,
 }
 
 impl AgentKind {
     /// In declaration order, which is also the order of the entries in provider.rs.
-    pub const ALL: [Self; 2] = [Self::Claude, Self::Codex];
+    pub const ALL: [Self; 3] = [Self::Claude, Self::Codex, Self::Antigravity];
 }
 
 /// An image attached to a message or produced by a tool. `path` is an absolute file path.
@@ -174,6 +176,9 @@ impl AgentEvent {
 pub struct ApprovalRequest {
     pub tool: String,
     pub input: Value,
+    /// Set when the agent did not say exactly what it is about to do (no full command, no file): what it
+    /// did say. No allow rule can cover such a call, so the user is always asked.
+    pub unclear: Option<String>,
 }
 
 /// The answer to an `ApprovalRequest`. `Deny` carries the note the agent is told, if any.
@@ -225,7 +230,8 @@ pub struct SessionConfig {
     /// One plan-only message (with `readonly`): no tool that edits files or runs commands, and no
     /// MCP servers, so allow rules in the user's own settings cannot let a change through.
     pub plan_only: bool,
-    /// Claude permission mode for non-readonly sessions (`bypassPermissions` | `acceptEdits`).
+    /// Claude permission mode for non-readonly sessions (`bypassPermissions` | `acceptEdits`). ACP agents
+    /// take the same two: everything is allowed, or only edits in the worktree.
     pub permission_mode: String,
     /// Codex sandbox for non-readonly sessions (`danger-full-access` | `workspace-write`).
     pub sandbox: String,
@@ -301,6 +307,7 @@ pub fn spawn(cfg: SessionConfig, generation: u64, sink: EventSink) -> anyhow::Re
     match cfg.kind.provider().connection {
         provider::Connection::ClaudeStream => claude::spawn(cfg, sink, rx)?,
         provider::Connection::CodexAppServer => codex::spawn(cfg, sink, rx)?,
+        provider::Connection::Acp { .. } => acp::spawn(cfg, sink, rx)?,
     }
     Ok(SessionHandle { tx, generation, capped: false, own_mcp_only: false, plan_only: false })
 }

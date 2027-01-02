@@ -23,6 +23,15 @@ pub enum Connection {
     ClaudeStream,
     /// `codex app-server` (codex.rs).
     CodexAppServer,
+    /// The Agent Client Protocol (acp.rs).
+    Acp {
+        /// What starts the program as an ACP agent.
+        args: &'static [&'static str],
+        /// Sign-in methods that need no person, best first: a saved sign-in, or a key when its variable is set.
+        quiet_auth: &'static [(&'static str, Option<&'static str>)],
+        /// The session mode in which it asks before it acts.
+        ask_mode: Option<&'static str>,
+    },
 }
 
 /// What Orbit can do with an agent. A feature the agent can't take part in is refused in the backend
@@ -66,6 +75,18 @@ pub struct Provider {
     pub package: &'static [&'static str],
     /// Recognises the program's `--version` output.
     pub version_ok: fn(&str) -> bool,
+    /// Extra check on where it was found, for a program whose name others use too.
+    pub path_ok: fn(&std::path::Path) -> bool,
+    /// Where its installer puts it, below the user's folder.
+    pub folders: &'static [&'static str],
+    /// Where to read how to install it.
+    pub install_url: &'static str,
+    /// Environment variables that make it bill a key instead of the plan it is signed in to.
+    pub key_vars: &'static [&'static str],
+    /// Offered until the user turns it off. False for one the user has to turn on.
+    pub on_by_default: bool,
+    /// Something the user should know before using it, shown in Settings.
+    pub caution: Option<&'static str>,
     /// How to install it, after "`x` is not installed or not on PATH".
     pub install: &'static str,
     /// Arguments of the program's own sign-in, and the same as one line to run by hand.
@@ -85,6 +106,12 @@ static PROVIDERS: [Provider; AgentKind::ALL.len()] = [
         bin: "claude",
         package: &["@anthropic-ai", "claude-code"],
         version_ok: super::process::claude_version_ok,
+        path_ok: |_| true,
+        folders: &[],
+        install_url: "https://claude.com/claude-code",
+        key_vars: &["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"],
+        on_by_default: true,
+        caution: None,
         install: "install Claude Code from claude.com/claude-code",
         login_args: "auth login",
         login_command: "claude auth login",
@@ -110,6 +137,12 @@ static PROVIDERS: [Provider; AgentKind::ALL.len()] = [
         bin: "codex",
         package: &["@openai", "codex"],
         version_ok: super::process::codex_version_ok,
+        path_ok: |_| true,
+        folders: &[],
+        install_url: "https://developers.openai.com/codex/cli",
+        key_vars: &["OPENAI_API_KEY", "CODEX_API_KEY"],
+        on_by_default: true,
+        caution: None,
         install: "install the Codex CLI (npm i -g @openai/codex)",
         login_args: "login",
         login_command: "codex login",
@@ -126,7 +159,47 @@ static PROVIDERS: [Provider; AgentKind::ALL.len()] = [
             remote: true,
         },
     },
+    Provider {
+        kind: AgentKind::Antigravity,
+        id: "antigravity",
+        label: "Antigravity",
+        name: "Antigravity",
+        owner: "Google's Antigravity",
+        bin: "agy",
+        package: &[],
+        version_ok: plain_version,
+        path_ok: |_| true,
+        folders: &["AppData/Local/agy/bin"],
+        install_url: "https://antigravity.google/docs/cli/install",
+        key_vars: &["GEMINI_API_KEY"],
+        on_by_default: true,
+        caution: None,
+        install: "install the Antigravity CLI from antigravity.google/docs/cli/install",
+        login_args: "login",
+        login_command: "agy login",
+        connection: Connection::Acp { args: &["acp"], quiet_auth: &[], ask_mode: Some("default") },
+        can: ACP,
+    },
 ];
+
+/// What any agent can do over ACP alone. It decides itself what to ask about, and nothing holds it to
+/// reading, so Orbit offers it no read-only role. Toolbox, splitting and remote need more than chat.
+const ACP: Capabilities = Capabilities {
+    read_only: Control::Unavailable,
+    approvals: Control::Promise,
+    plan_limits: Control::Unavailable,
+    plugins: false,
+    extra_folders: false,
+    toolbox: false,
+    split_tasks: false,
+    local_models: false,
+    remote: false,
+};
+
+/// A program that prints its version and little else, such as `1.5.18`.
+fn plain_version(out: &str) -> bool {
+    out.lines().map(str::trim).find(|l| !l.is_empty()).is_some_and(|l| crate::maintenance::parse_version(l).is_some())
+}
 
 impl AgentKind {
     pub fn provider(self) -> &'static Provider {
@@ -138,9 +211,19 @@ impl AgentKind {
         self.provider().id
     }
 
+    /// Whether it can take a role that must not change anything.
+    pub fn can_be_read_only(self) -> bool {
+        self.provider().can.read_only == Control::Enforced
+    }
+
     pub fn parse(s: &str) -> Option<Self> {
         PROVIDERS.iter().find(|p| p.id == s).map(|p| p.kind)
     }
+}
+
+/// Why a read-only role or a plan-only message can't go to this agent.
+pub fn not_read_only(kind: AgentKind) -> String {
+    format!("Orbit can't hold {} to read-only, so it doesn't run read-only roles or Plan first with it. Choose another agent.", kind.provider().name)
 }
 
 /// The agent whose program is called `bin`.
@@ -163,5 +246,24 @@ mod tests {
             assert_eq!(p.login_command, format!("{} {}", p.bin, p.login_args));
         }
         assert_eq!(AgentKind::parse("nope"), None);
+    }
+
+    #[test]
+    fn an_agent_orbit_cannot_hold_back_is_never_offered_for_reading_only() {
+        for kind in AgentKind::ALL {
+            if matches!(kind.provider().connection, Connection::Acp { .. }) {
+                assert!(!kind.can_be_read_only() && kind.provider().can.approvals != Control::Enforced, "{kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_bare_version_is_recognised_and_other_output_is_not() {
+        for ok in ["1.5.18", "1.5.18\n", "\nagy 1.5.18 (abc)"] {
+            assert!(plain_version(ok), "{ok}");
+        }
+        for no in ["", "command not found", "usage: agy [options]"] {
+            assert!(!plain_version(no), "{no}");
+        }
     }
 }

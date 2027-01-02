@@ -7,6 +7,7 @@
 #[link(name = "resource", kind = "static", modifiers = "-bundle")]
 extern "C" {}
 
+mod acp;
 mod codex;
 mod failures;
 mod toolbox;
@@ -48,6 +49,8 @@ pub(crate) struct Rig {
     /// The workspace id; unique because several modules keep per-workspace statics.
     pub ws: String,
     events: Arc<Mutex<Vec<AgentEvent>>>,
+    /// Which fake agent it runs: the start of its files in the working folder.
+    fake: &'static str,
 }
 
 /// False when node is missing. Said on the real stderr, which the test harness does not capture.
@@ -62,16 +65,25 @@ pub(crate) fn node_present() -> bool {
 
 impl Rig {
     pub fn new(trusted: bool) -> Self {
+        Self::with(trusted, "codex", "codex", "{}")
+    }
+
+    /// A workspace whose agent is the fake ACP one, started with these options.
+    pub fn acp(options: &str) -> Self {
+        Self::with(true, "antigravity", "acp", options)
+    }
+
+    fn with(trusted: bool, agent: &str, fake: &'static str, options: &str) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         for dir in ["repo", "work"] {
             std::fs::create_dir(tmp.path().join(dir)).unwrap();
         }
-        std::fs::write(tmp.path().join("work/fake-codex.json"), "{}").unwrap();
+        std::fs::write(tmp.path().join(format!("work/fake-{fake}.json")), options).unwrap();
         let text = |p: &str| tmp.path().join(p).to_string_lossy().into_owned();
         let ws = uuid::Uuid::new_v4().to_string();
         let db = Db::memory();
         db.insert_repo(&Repo { id: "r".into(), name: "demo".into(), path: text("repo"), base_branch: "main".into(), trusted }).unwrap();
-        db.insert_workspace(&Workspace { id: ws.clone(), repo_id: "r".into(), name: "demo".into(), agent: "codex".into(), path: text("work"), branch: "orbit/demo".into(), status: "idle".into(), ..Default::default() }).unwrap();
+        db.insert_workspace(&Workspace { id: ws.clone(), repo_id: "r".into(), name: "demo".into(), agent: agent.into(), path: text("work"), branch: "orbit/demo".into(), status: "idle".into(), ..Default::default() }).unwrap();
         let state: AppState = Arc::new(Inner { db: Mutex::new(db), rate_limits: Mutex::default(), sessions: Mutex::default(), role_notices: Mutex::default(), home: tmp.path().join("home") });
         let app = tauri::test::mock_builder().build(tauri::test::mock_context(tauri::test::noop_assets())).unwrap();
         app.manage::<AppState>(state.clone());
@@ -81,7 +93,7 @@ impl Rig {
             let payload: Value = serde_json::from_str(e.payload()).unwrap();
             seen.lock().unwrap().push(serde_json::from_value(payload["event"].clone()).unwrap());
         });
-        let rig = Self { tmp, app, state, ws, events };
+        let rig = Self { tmp, app, state, ws, events, fake };
         rig.settings(|_| {});
         rig
     }
@@ -153,7 +165,7 @@ impl Rig {
 
     /// Everything the fake was sent, across all its processes.
     pub fn received(&self) -> Vec<Value> {
-        let log = std::fs::read_to_string(self.work("codex-received.jsonl")).unwrap_or_default();
+        let log = std::fs::read_to_string(self.work(&format!("{}-received.jsonl", self.fake))).unwrap_or_default();
         log.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
     }
 
@@ -162,7 +174,7 @@ impl Rig {
     }
 
     pub fn pids(&self) -> Vec<u32> {
-        std::fs::read_to_string(self.work("codex-pid")).unwrap_or_default().lines().filter_map(|l| l.parse().ok()).collect()
+        std::fs::read_to_string(self.work(&format!("{}-pid", self.fake))).unwrap_or_default().lines().filter_map(|l| l.parse().ok()).collect()
     }
 
     /// Shuts the sessions down and checks that no fake process is left.
@@ -172,7 +184,7 @@ impl Rig {
             s.send(crate::Command::Shutdown);
         }
         self.until("the session to be forgotten", || self.state.sessions_lock().is_empty()).await;
-        let noted = std::fs::metadata(self.work("codex-pid")).and_then(|m| m.modified()).ok();
+        let noted = std::fs::metadata(self.work(&format!("{}-pid", self.fake))).and_then(|m| m.modified()).ok();
         for pid in self.pids() {
             self.until("the agent process to end", || !alive(pid) || noted.is_some_and(|at| reused(pid, at))).await;
         }
