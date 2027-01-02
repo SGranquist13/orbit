@@ -133,6 +133,10 @@ export interface Workspace {
   linearUrl: string | null;
   /** The remote target (ssh host or Docker sandbox) this workspace runs on; null = this PC. */
   targetId: string | null;
+  /** The task this chat belongs to: its own id unless it shares one. */
+  taskId?: string;
+  /** When you last had this chat open (ms epoch). */
+  seenAt?: number;
 }
 
 /** A place a workspace's agent can run besides this PC (Preview). */
@@ -537,6 +541,7 @@ export interface PrStatus {
   url: string;
   state: "OPEN" | "CLOSED" | "MERGED";
   mergedAt?: number | null;
+  createdAt?: number | null;
   isDraft: boolean;
   mergeable: string;
   /** "" (no review needed or given) | "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" */
@@ -650,12 +655,15 @@ export interface Summary {
   lastSeq: number;
   lastActivityTs: number;
   turnStartedAt?: number | null;
-  activeTool?: string | null;
+  /** What the unfinished tool call is doing, in plain words. Known only while Orbit is watching. */
+  doing?: string | null;
   lastTurnSeq: number;
   lastTurnError: string | null;
   lastTurnInterrupted: boolean;
   lastAssistantText: string | null;
   lastUserText: string | null;
+  /** The first thing asked here, clipped: what the chat is for. */
+  firstUserText?: string | null;
   /** Name of the routine that started this workspace, if any. */
   routineName: string | null;
 }
@@ -858,6 +866,8 @@ export interface Settings {
   slackUsers: string[];
   /** Max routine runs going at once (1-8). */
   routineConcurrency: number;
+  /** Tasks waiting for you at which Orbit stops starting work by itself (0-50, 0 = no limit). */
+  attentionLimit: number;
   /** Start the top backlog item by itself when the fleet is idle. */
   backlogAutoStart: boolean;
   /** Minutes without a message from you before the backlog may start something (5-240). */
@@ -1730,6 +1740,23 @@ export interface BacklogInput {
   repoId: string; text?: string | null; templateId?: string | null; values?: Record<string, string>;
   agent?: AgentKind | null; model?: string | null; runAsGoal?: boolean | null;
 }
+/** Something saved about a task. One without a row has nothing saved; `Workspace.taskId` says which chats are in it. */
+export interface TaskRow { id: string; goal: string | null; waitsOn: string | null }
+/** Turns that ended in a chat since you last had it open. */
+export interface ChatNews { workspaceId: string; finished: number; failed: number; lastError: string | null }
+export const taskApi = {
+  news: () => invoke<ChatNews[]>("chat_news"),
+  list: () => invoke<TaskRow[]>("tasks_list"),
+  /** An empty goal goes back to the first thing that was asked. */
+  setGoal: (id: string, goal: string) => invoke<void>("task_set_goal", { id, goal }),
+  setWaitsOn: (id: string, other: string | null) => invoke<void>("task_set_waits_on", { id, other }),
+  /** `goal`: what the task shows now, kept so it outlives the chat it came from. */
+  addChats: (id: string, workspaceIds: string[], goal?: string) => invoke<void>("task_add_chats", { id, workspaceIds, goal: goal ?? null }),
+  /** How many tasks wait for you, so Orbit can hold work it would start by itself. */
+  waiting: (count: number) => invoke<void>("tasks_waiting", { count }),
+  separate: (workspaceId: string) => invoke<void>("task_separate_chat", { workspaceId }),
+  onChanged: (cb: () => void): Promise<UnlistenFn> => listen("tasks-changed", () => cb()),
+};
 export const templateApi = {
   list: () => invoke<Template[]>("template_list"),
   save: (input: TemplateInput) => invoke<Template>("template_save", { input }),

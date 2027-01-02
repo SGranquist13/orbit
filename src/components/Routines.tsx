@@ -6,6 +6,7 @@ import { SIMPLIFY_NAME, TEMPLATES, actionText, defaultSchedule, describeSchedule
 import { defaultAgentModel, modelLabelFor, modelsFor } from "../lib/settings";
 import { timeAgo } from "../lib/attention";
 import { useApp } from "../stores/app";
+import { useHeld } from "../stores/tasks";
 import { Segmented, Select, Toggle } from "./settings/controls";
 import { WhenControl, SchedulePreview, field } from "./ScheduleControls";
 import { Backlog } from "./Backlog";
@@ -86,7 +87,8 @@ export function Routines() {
 function RoutineRow({ routine: r, repo, selected, now }: { routine: Routine; repo: string | undefined; selected: boolean; now: number }) {
   const [busy, setBusy] = useState(false);
   const finishedOnce = r.schedule.kind === "once" && !r.enabled && r.lastStatus;
-  const next = r.enabled && r.nextRunAt ? `Next ${formatNext(r.nextRunAt, now)}` : finishedOnce ? "Done" : "Off";
+  const held = useHeld();
+  const next = held && r.enabled && r.nextRunAt && r.nextRunAt <= now && r.schedule.kind !== "once" ? `On hold: ${held}` : r.enabled && r.nextRunAt ? `Next ${formatNext(r.nextRunAt, now)}` : finishedOnce ? "Done" : "Off";
   const chatGone = useApp((s) => r.enabled && r.mode === "standing" && !!r.standingWorkspaceId && !s.workspaces.some((w) => w.id === r.standingWorkspaceId));
   const runNow = async () => {
     setBusy(true);

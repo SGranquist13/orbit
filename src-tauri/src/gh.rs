@@ -71,6 +71,7 @@ pub struct PrStatus {
     /// OPEN | CLOSED | MERGED
     pub state: String,
     pub merged_at: Option<i64>,
+    pub created_at: Option<i64>,
     pub is_draft: bool,
     /// MERGEABLE | CONFLICTING | UNKNOWN
     pub mergeable: String,
@@ -95,7 +96,7 @@ pub struct Reviewer {
     pub commit: Option<String>,
 }
 
-const PR_FIELDS: &str = "number,title,url,state,mergedAt,isDraft,mergeable,reviewDecision,statusCheckRollup,baseRefName,author,reviews";
+const PR_FIELDS: &str = "number,title,url,state,mergedAt,createdAt,isDraft,mergeable,reviewDecision,statusCheckRollup,baseRefName,author,reviews";
 /// Separate from PR_FIELDS: GitHub refuses it to sign-ins that may not read an organisation's teams.
 const REQUESTS_FIELD: &str = "reviewRequests";
 
@@ -191,14 +192,14 @@ pub fn mark_ready(worktree: &Path, number: u64) -> anyhow::Result<()> {
 
 fn parse_pr(v: &Value) -> PrStatus {
     let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+    let time = |k: &str| v[k].as_str().and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok()).map(|at| at.timestamp_millis());
     PrStatus {
         number: v["number"].as_u64().unwrap_or_default(),
         title: s("title"),
         url: s("url"),
         state: s("state"),
-        merged_at: v["mergedAt"].as_str()
-            .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
-            .map(|at| at.timestamp_millis()),
+        merged_at: time("mergedAt"),
+        created_at: time("createdAt"),
         is_draft: v["isDraft"].as_bool().unwrap_or(false),
         mergeable: s("mergeable"),
         review_decision: s("reviewDecision"),

@@ -1,0 +1,8 @@
+/* The dot pattern beside a task repeats its state; the words next to it say the same. */
+.signal-matrix { display: block; flex: none; color: var(--signal, var(--mute)); }
+.signal-compact { width: 32px; height: 32px; }
+[data-signal="waiting"] { --signal: var(--warn); }
+[data-signal="failed"] { --signal: var(--bad); }
+[data-signal="running"] { --signal: var(--run); }
+[data-signal="ready"] { --signal: var(--ok); }
+[data-signal="queued"] { --signal: var(--mute); }

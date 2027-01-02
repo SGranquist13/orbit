@@ -1,52 +1,6 @@
-// Pure rules for the fleet board: which column a workspace sits in, which drags are allowed,
-// and which workspaces a bulk action applies to.
-import { waitsOnYou, type Reason } from "./attention";
-import type { Goal, PrStatus, Summary, Workspace } from "./ipc";
-
-export type Column = "backlog" | "running" | "needs" | "review" | "done";
-export const COLUMNS: { id: Column; label: string }[] = [
-  { id: "backlog", label: "Backlog" },
-  { id: "running", label: "Running" },
-  { id: "needs", label: "Needs you" },
-  { id: "review", label: "Review" },
-  { id: "done", label: "Done" },
-];
-
-export const DONE_DAYS = 7;
-const DAY_MS = 86_400_000;
-
-/**
- * The column of a live workspace, or null when it has nothing going on (idle, no PR, nothing to do).
- * `reason` is `attentionReason(...)` for the workspace; one that waits on the user puts it under "Needs you", any other under "Review".
- */
-export function columnFor(
-  ws: Pick<Workspace, "status">,
-  summary: Pick<Summary, "workspaceId"> | undefined,
-  pr: Pick<PrStatus, "state"> | null | undefined,
-  goal: Pick<Goal, "status"> | undefined,
-  reason: Reason | null = null,
-  /** A toolbox run is at work here: it plans and reviews outside the chat, so the status may read idle. */
-  toolboxWorking = false,
-): Column | null {
-  if (pr?.state === "MERGED") return "done";
-  if (ws.status === "running" || goal?.status === "running" || toolboxWorking) return "running";
-  // Before the summary: a planned run waits for the user before its chat has anything in it.
-  if (waitsOnYou(reason)) return "needs";
-  if (reason) return "review";
-  if (!summary) return pr?.state === "OPEN" ? "review" : null;
-  if (pr?.state === "OPEN") return "review";
-  return null;
-}
-
-/** An archived workspace stays on the board for a week. */
-export function recentlyArchived(ws: Pick<Workspace, "updatedAt">, now = Date.now()) {
-  return now - ws.updatedAt <= DONE_DAYS * DAY_MS;
-}
-
-/** The only drags the board accepts: start a backlog item, or dismiss a chat the inbox lists (`reason`). */
-export function moveAllowed(from: Column, to: Column, reason?: Reason | null): boolean {
-  return (from === "backlog" && to === "running") || (to === "done" && (from === "needs" || (from === "review" && !!reason)));
-}
+// Pure rules for bulk actions: which chats an action applies to, and what a Shift-click picks.
+import type { Reason } from "./attention";
+import type { PrStatus, Workspace } from "./ipc";
 
 export type BulkAction = "message" | "sync" | "ship" | "archive" | "dismiss";
 export const BULK_LABEL: Record<BulkAction, string> = {

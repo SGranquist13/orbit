@@ -5,7 +5,7 @@ import { menuRow } from "../lib/menuRow";
 import { Menu, ListRow } from "./ui";
 import { useKeybindingLabels } from "../lib/useKeybinding";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { Radar, Blocks, ChevronDown, ChevronRight,  Clock, FolderPlus,  Inbox,  PanelLeft, Plus, Search, Settings, Wrench } from "lucide-react";
+import { ListTodo, Blocks, ChevronDown, ChevronRight,  Clock, FolderPlus,  Inbox,  PanelLeft, Plus, Search, Settings, Wrench } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { attemptsReady } from "../lib/attempts";
 import { attentionReason, hasApproval, isUnread, waitsOnYou } from "../lib/attention";
@@ -78,8 +78,8 @@ export function Sidebar() {
     { label: "New chat", icon: Plus, shortcut: "workbench.newWorkspace", run: () => useApp.getState().setNewWorkspaceOpen(true) },
     { label: "Search", icon: Search, shortcut: "workbench.commandPalette", run: () => useApp.getState().setPaletteOpen(true) },
     { label: "Inbox", icon: Inbox, shortcut: "views.inbox", count: groups.needs.length + toCompare, active: view === "inbox", run: () => useApp.getState().setView(view === "inbox" ? "workspace" : "inbox") },
-    { label: "Mission control", icon: Radar, shortcut: "views.control", count: workspaces.filter(working).length,
-      active: view === "control" || view === "board", run: () => useApp.getState().setView("control") },
+    { label: "Tasks", icon: ListTodo, shortcut: "views.control", count: groups.working.length,
+      active: view === "tasks", run: () => useApp.getState().setView("tasks") },
     { label: "Agent Toolbox", icon: Wrench, shortcut: "views.toolbox", count: toolboxWaiting, active: view === "toolbox", run: () => useApp.getState().setView("toolbox") },
   ];
   return (

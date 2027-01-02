@@ -214,6 +214,8 @@ pub struct Settings {
     pub slack_users: Vec<String>,
     // routines
     pub routine_concurrency: u32,
+    /// Tasks waiting for you at which Orbit stops starting work by itself (tasks.rs); 0 = no limit.
+    pub attention_limit: u32,
     // backlog (backlog.rs)
     /// Start the top backlog item by itself when the fleet is idle.
     pub backlog_auto_start: bool,
@@ -363,6 +365,7 @@ impl Default for Settings {
             slack_channels: vec![],
             slack_users: vec![],
             routine_concurrency: 2,
+            attention_limit: 5,
             backlog_auto_start: false,
             backlog_idle_minutes: 20,
             backlog_concurrency: 1,
@@ -600,6 +603,9 @@ impl Settings {
         }
         if !(1..=8).contains(&self.routine_concurrency) {
             return Err(format!("invalid routineConcurrency {} (expected 1-8)", self.routine_concurrency));
+        }
+        if self.attention_limit > 50 {
+            return Err(format!("invalid attentionLimit {} (expected 0-50)", self.attention_limit));
         }
         if !(5..=240).contains(&self.backlog_idle_minutes) {
             return Err(format!("invalid backlogIdleMinutes {} (expected 5-240)", self.backlog_idle_minutes));
@@ -1057,6 +1063,14 @@ mod tests {
         assert!(d.patched(&json!({"editorAutosave": "always"})).is_err());
         let s = d.patched(&json!({"editorFontSize": 0, "editorTabSize": 100})).unwrap();
         assert_eq!((s.editor_font_size, s.editor_tab_size), (9, 8));
+    }
+
+    #[test]
+    fn attention_limit_defaults_to_five_and_can_be_off() {
+        let d = Settings::default();
+        assert_eq!(d.attention_limit, 5);
+        assert_eq!(d.patched(&json!({"attentionLimit": 0})).unwrap().attention_limit, 0);
+        assert!(d.patched(&json!({"attentionLimit": 51})).is_err());
     }
 
     #[test]

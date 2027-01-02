@@ -1,4 +1,4 @@
-version 6
+version 7
 approvals.agent
 approvals.created_at
 approvals.decided_at
@@ -172,6 +172,11 @@ targets.name
 targets.remote_root
 targets.ssh_host
 targets.ssh_port
+tasks.created_at
+tasks.goal
+tasks.id
+tasks.updated_at
+tasks.waits_on
 templates.agent
 templates.body
 templates.created_at
@@ -234,10 +239,12 @@ workspaces.profile
 workspaces.queued_prompt
 workspaces.repo_id
 workspaces.routine_id
+workspaces.seen_at
 workspaces.seen_seq
 workspaces.snoozed_until
 workspaces.stack_stuck
 workspaces.status
 workspaces.sync_conflicts
 workspaces.target_id
+workspaces.task_id
 workspaces.updated_at
