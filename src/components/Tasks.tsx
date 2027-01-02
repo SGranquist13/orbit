@@ -5,7 +5,7 @@ import { ChevronDown, ChevronRight, Ellipsis, GitPullRequest, Plus } from "lucid
 import { timeAgo } from "../lib/attention";
 import { rangeBetween } from "../lib/bulk";
 import { confirmAction } from "../lib/confirm";
-import { api, backlogApi, orchestratorApi, taskApi, type BacklogItem, type PrStatus, type Workspace } from "../lib/ipc";
+import { api, backlogApi, orchestratorApi, taskApi, type BacklogItem, type OrchestrationPartStatus, type PrStatus, type Workspace } from "../lib/ipc";
 import { elapsed, type Signal } from "../lib/matrix";
 import { menuRow } from "../lib/menuRow";
 import { openLink } from "../lib/openExternal";
@@ -14,7 +14,7 @@ import { STATES, headline, shortGoal, type TaskState } from "../lib/tasks";
 import { diffTotals, useApp } from "../stores/app";
 import { usePreview } from "../stores/preview";
 import { usePrReview } from "../stores/prReview";
-import { collectTasks, inOrder, startTasks, useTasks, type ChatView, type TaskView } from "../stores/tasks";
+import { collectTasks, inOrder, startTasks, useTaskInputs, useTasks, type ChatView, type TaskDialogKind, type TaskView } from "../stores/tasks";
 import { useToolbox } from "../stores/toolbox";
 import { SignalMatrix } from "./SignalMatrix";
 import { AgentIcon, Button, Dialog, DiffStat, IconButton, Menu, PageColumn, PageHeader, PageTitle, Skeleton, StatusDot, agentLabel, cn } from "./ui";
@@ -92,12 +92,7 @@ function moveFocus(e: KeyboardEvent<HTMLDivElement>) {
 }
 
 export function Tasks() {
-  // The same inputs as the queue, without rerendering for every streamed token.
-  useApp(useShallow((s) => [s.workspaces, s.summaries, s.approvals, s.prs, s.changes, s.goals, s.reviews,
-    s.usage, s.forecast, s.orchestrations, s.attemptGroups, s.settings, s.plans]));
-  useApp((s) => s.workspaces.map((w) => (s.live[w.id] ? "1" : "0")).join(""));
-  useToolbox((s) => s.runs);
-  useTasks();
+  useTaskInputs();
   useLiveFacts();
   const { backlog, archived, refreshBacklog } = useTaskSources();
   const repos = useApp((s) => s.repos);
@@ -117,6 +112,8 @@ export function Tasks() {
   const order = STATES.flatMap((s) => inOrder(tasks, s.id));
   const names = useMemo(() => Object.fromEntries(repos.map((r) => [r.id, r.name])), [repos]);
   const ready = count("review");
+  const dialog = useTasks((s) => s.dialog);
+  const asked = dialog && all.find((t) => t.id === dialog.id);
 
   const newChat = () => {
     if (repoId) useApp.setState({ newWorkspacePrefill: { repoId, prompt: "" } });
@@ -172,6 +169,7 @@ export function Tasks() {
           })}
         </>}
       </PageColumn>
+      {dialog && asked && <TaskDialog key={dialog.id + dialog.kind} kind={dialog.kind} task={asked} all={all} onClose={() => useTasks.setState({ dialog: null })} />}
     </div>
   );
 }
@@ -219,7 +217,6 @@ function TaskCard({ task, all, repoName, main, pick, refreshBacklog }: {
   const { state, lead, chats, queued, compare, split } = task;
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(false);
-  const [dialog, setDialog] = useState<"goal" | "combine" | "waits" | null>(null);
   const bulk = useApp((s) => s.bulk);
   const changes = useApp(useShallow((s) => chats.map((c) => s.changes[c.ws.id])));
   const totals = changes.map(diffTotals).reduce((a, b) => ({ additions: a.additions + b.additions, deletions: a.deletions + b.deletions }), { additions: 0, deletions: 0 });
@@ -312,15 +309,18 @@ function TaskCard({ task, all, repoName, main, pick, refreshBacklog }: {
           {next && <Button variant={main ? "primary" : "outline"} disabled={busy} onClick={next.run}>{next.label}</Button>}
           {!queued && chats.length > 0 && <div className="relative">
             <IconButton label="Task actions" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}><Ellipsis className="size-4" /></IconButton>
-            {menu && <TaskMenu task={task} all={all} onClose={() => setMenu(false)} onDialog={setDialog} onShip={state === "review" ? ship : undefined} act={act} />}
+            {menu && <TaskMenu task={task} all={all} onClose={() => setMenu(false)} onShip={state === "review" ? ship : undefined} act={act} />}
           </div>}
         </div>
         <span className="text-[12px] tabular-nums text-mute">{working?.started ? <Elapsed from={working.started} /> : timeAgo(task.since)}</span>
       </div>
-      {dialog && <TaskDialog kind={dialog} task={task} all={all} onClose={() => setDialog(null)} />}
     </li>
   );
 }
+
+const PART: Record<OrchestrationPartStatus, string> = {
+  waiting: "Waiting for its turn", running: "Working", reviewing: "Being reviewed", review: "Finished, ready to merge", merging: "Merging", merged: "Merged into the lead", failed: "Failed", cancelled: "Cancelled",
+};
 
 function ChatLine({ chat, task }: { chat: ChatView; task: TaskView }) {
   const { ws, state, pr } = chat;
@@ -328,7 +328,7 @@ function ChatLine({ chat, task }: { chat: ChatView; task: TaskView }) {
   const reviewer = task.split?.parts.find((p) => p.reviewerWorkspaceId === ws.id);
   // Chats Orbit made together (parts, attempts) belong together; only the others can leave.
   const fixed = !!part || !!reviewer || !!ws.attemptGroup || task.split?.leadWorkspaceId === ws.id;
-  const said = state ? chat.detail : part ? `Part ${part.status === "merged" ? "merged" : part.status === "waiting" ? "waiting for its turn" : part.status}` : "Done";
+  const said = state ? chat.detail : part ? PART[part.status] : "Done";
   return (
     <li data-task-chat={ws.id} className="group/chat flex min-h-7 items-center gap-2 rounded-lg px-1.5 text-[13px] hover:bg-hover">
       <StatusDot status={state === "needs" && broke(ws, chat.reason) ? "error" : state === "working" ? "running" : "idle"} needsYou={state === "needs" && !broke(ws, chat.reason)} />
@@ -344,11 +344,12 @@ function ChatLine({ chat, task }: { chat: ChatView; task: TaskView }) {
   );
 }
 
-function TaskMenu({ task, all, onClose, onDialog, onShip, act }: {
-  task: TaskView; all: TaskView[]; onClose: () => void; onDialog: (kind: "goal" | "combine" | "waits") => void; onShip?: () => void; act: (work: () => Promise<unknown>) => Promise<void>;
+function TaskMenu({ task, all, onClose, onShip, act }: {
+  task: TaskView; all: TaskView[]; onClose: () => void; onShip?: () => void; act: (work: () => Promise<unknown>) => Promise<void>;
 }) {
   const others = all.some((t) => t.id !== task.id && t.chats.length > 0);
   const dismissable = task.chats.filter((c) => c.reason && c.reason !== "approval" && c.reason !== "toolbox" || c.state === "review" || c.state === "stopped");
+  const ask = (kind: TaskDialogKind) => useTasks.setState({ dialog: { id: task.id, kind } });
   const item = (label: string, run: () => void, disabled = false) => <button role="menuitem" className={menuRow} disabled={disabled} onClick={() => { onClose(); run(); }}>{label}</button>;
   return <>
     <div className="fixed inset-0 z-10" onMouseDown={onClose} />
@@ -358,15 +359,15 @@ function TaskMenu({ task, all, onClose, onDialog, onShip, act }: {
         useApp.setState({ newWorkspacePrefill: { repoId: task.repoId, prompt: "", task: { id: task.id, goal: task.goal } } });
         useApp.getState().setNewWorkspaceOpen(true);
       })}
-      {item("Edit goal…", () => onDialog("goal"))}
-      {item("Combine with another task…", () => onDialog("combine"), !others)}
-      {task.waitsOn ? item("No longer waiting", () => void useTasks.getState().change(() => taskApi.setWaitsOn(task.id, null))) : item("Waiting for another task…", () => onDialog("waits"), !others)}
+      {item("Edit goal…", () => ask("goal"))}
+      {item("Combine with another task…", () => ask("combine"), !others)}
+      {task.blockers.some((b) => b.kind === "mark") ? item("No longer waiting", () => void useTasks.getState().change(() => taskApi.setWaitsOn(task.id, null))) : item("Waiting for another task…", () => ask("waits"), !others)}
       {item("Put away until something new", () => void act(async () => { for (const c of dismissable) await useApp.getState().dismiss(c.ws.id); }), !dismissable.length)}
     </Menu>
   </>;
 }
 
-function TaskDialog({ kind, task, all, onClose }: { kind: "goal" | "combine" | "waits"; task: TaskView; all: TaskView[]; onClose: () => void }) {
+function TaskDialog({ kind, task, all, onClose }: { kind: TaskDialogKind; task: TaskView; all: TaskView[]; onClose: () => void }) {
   const [goal, setGoal] = useState(task.goal);
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => field.current?.select(), []);

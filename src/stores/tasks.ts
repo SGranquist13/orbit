@@ -1,21 +1,25 @@
 // Tasks as the UI shows them: chats grouped by the task they belong to, with one derived state each.
 // Only the goal and a "waits on" mark are saved (Rust: tasks.rs); everything else is worked out here.
 import { create } from "zustand";
-import { isSnoozed, type Reason } from "../lib/attention";
+import { useShallow } from "zustand/react/shallow";
+import { formatSnooze, isSnoozed, urgency, type Reason } from "../lib/attention";
 import { attemptsReady } from "../lib/attempts";
-import { conflictPeers } from "../lib/forecast";
+import { conflictPeers, mergeOrder } from "../lib/forecast";
 import { taskApi, type Approval, type AttemptGroup, type BacklogItem, type ChatNews, type OrchestrationView, type PrStatus, type TaskRow, type Workspace } from "../lib/ipc";
 import { progressFor, type Progress } from "../lib/matrix";
 import { reasonText } from "../lib/reasonText";
-import { formatSnooze } from "../lib/attention";
-import { catchUp, chatState, prLine, purpose, recentlyArchived, shortGoal, taskState, type TaskState } from "../lib/tasks";
+import { catchUp, chatState, prLine, purpose, recentlyArchived, shortGoal, taskState, waitsFor, type TaskState } from "../lib/tasks";
 import { atWork, stateLabel } from "../lib/toolbox/view";
 import { actionFailure } from "../lib/actionErrors";
-import { useApp } from "./app";
+import { diffTotals, useApp } from "./app";
 import { reasonOf } from "./bulk";
 import { sortedRuns, useToolbox } from "./toolbox";
 
+export type TaskDialogKind = "goal" | "combine" | "waits";
+
 interface TasksStore {
+  /** A question about one task, open over the Tasks page. */
+  dialog: { id: string; kind: TaskDialogKind } | null;
   rows: Record<string, TaskRow>;
   news: Record<string, ChatNews>;
   refresh: () => Promise<void>;
@@ -25,6 +29,7 @@ interface TasksStore {
 }
 
 export const useTasks = create<TasksStore>((set, get) => ({
+  dialog: null,
   rows: {},
   news: {},
   refresh: async () => {
@@ -44,7 +49,7 @@ export const useTasks = create<TasksStore>((set, get) => ({
       await get().refresh();
       return true;
     } catch (e) {
-      useApp.getState().setError(actionFailure("Couldn’t change the task.", e, "Try again."));
+      useApp.getState().setError(actionFailure("Couldn’t change the task.", e, "Nothing was changed."));
       return false;
     }
   },
@@ -61,11 +66,21 @@ export function startTasks() {
     });
 }
 
+/** Everything `collectTasks` reads, without rerendering for every streamed token. */
+export function useTaskInputs() {
+  useApp(useShallow((s) => [s.workspaces, s.summaries, s.approvals, s.prs, s.changes, s.goals, s.reviews,
+    s.usage, s.forecast, s.orchestrations, s.attemptGroups, s.settings, s.plans]));
+  useApp((s) => s.workspaces.map((w) => (s.live[w.id] ? "1" : "0")).join(""));
+  useToolbox((s) => s.runs);
+  useTasks();
+}
+
 export const taskIdOf = (ws: Pick<Workspace, "id" | "taskId">) => ws.taskId ?? ws.id;
 
 export interface ChatView {
   ws: Workspace;
   state: TaskState | null;
+  waits: "answer" | "review" | null;
   reason: Reason | null;
   approval?: Approval;
   /** What it is doing, asking or left behind, in one line. */
@@ -101,6 +116,8 @@ export interface TaskView {
   blockers: Blocker[];
   /** Tasks that can't go on until this one is through. */
   holdsUp: string[];
+  /** What it wants from you now, if anything. */
+  waits: "answer" | "review" | null;
   catchUp: string | null;
   since: number;
   waitsOn: string | null;
@@ -122,7 +139,10 @@ function viewOf(s: App, ws: Workspace, parts: Set<string>): ChatView {
   const reason: Reason | null = approval ? "approval" : reasonOf(s, ws);
   const toolboxWorking = !!run && atWork(run);
   const changed = !!s.changes[id]?.length;
-  const state = chatState({ ws, reason, summary, pr, goal: goal?.status, split: split?.status, part: parts.has(id), changed, toolboxWorking });
+  const facts = { ws, reason, summary, pr, goal: goal?.status, split: split?.status, part: parts.has(id), changed, toolboxWorking };
+  const state = chatState(facts);
+  // Attempts are compared together, once all have finished.
+  const attemptRunning = !!ws.attemptGroup && s.attemptGroups[ws.attemptGroup]?.status === "running";
   const plan = s.plans[id]?.items;
   const step = plan?.findIndex((i) => i.status === "inProgress") ?? -1;
 
@@ -143,7 +163,7 @@ function viewOf(s: App, ws: Workspace, parts: Set<string>): ChatView {
   if (isSnoozed(ws) && state !== "working") detail = `Snoozed until ${formatSnooze(ws.snoozedUntil)}. ${detail}`;
 
   return {
-    ws, state, reason, approval, detail, pr, toolboxRun: run?.id,
+    ws, state, waits: attemptRunning && state !== "needs" ? null : waitsFor(facts, state), reason, approval, detail, pr, toolboxRun: run?.id,
     started: state === "working" ? (goal?.status === "running" ? goal.startedAt : summary?.turnStartedAt ?? undefined) : undefined,
     progress: state === "working" ? progressFor(split?.parts, goal?.lastCheck ?? undefined, plan) : undefined,
   };
@@ -184,6 +204,7 @@ export function collectTasks(extra: { backlog?: BacklogItem[]; archived?: Worksp
     tasks.push({
       id, goal, edited: !!rows[id]?.goal, repoId: first.repoId, state, lead, chats, archived: group.archived, split, compare,
       detail: compare && state === "needs" && lead?.state !== "needs" ? `${compare.attempts.length} attempts are ready to compare` : lead?.detail ?? "Archived",
+      waits: compare || chats.some((c) => c.waits === "answer") ? "answer" : chats.some((c) => c.waits) ? "review" : null,
       blockers: [], holdsUp: [], waitsOn: rows[id]?.waitsOn ?? null,
       catchUp: catchUp(chats.map((c) => ({ news: news[c.ws.id], pr: c.pr, seenAt: c.ws.seenAt ?? 0 }))),
       since: lead?.approval?.createdAt ?? (chats.length ? moved : first.updatedAt),
@@ -207,7 +228,12 @@ export function collectTasks(extra: { backlog?: BacklogItem[]; archived?: Worksp
       for (const peer of conflictPeers(c.ws.id, s.forecast)) {
         const other = taskOfChat(peer.peer);
         if (!other || other === t || other.state === "done" || t.state === "done" || t.blockers.some((b) => b.kind === "conflict" && b.taskId === other.id)) continue;
-        t.blockers.push({ kind: "conflict", taskId: other.id, files: peer.files, text: `Will conflict with ${nameOf(other)} in ${peer.files.length} file${peer.files.length === 1 ? "" : "s"}` });
+        const order = mergeOrder([c.ws.id, peer.peer].map((id) => {
+          const size = diffTotals(s.changes[id]);
+          return { id, name: id, pr: s.prs[id], size: size.additions + size.deletions };
+        }), []);
+        t.blockers.push({ kind: "conflict", taskId: other.id, files: peer.files,
+          text: `Will conflict with ${nameOf(other)} in ${peer.files.length} file${peer.files.length === 1 ? "" : "s"}. Merge ${order[0].workspaceId === c.ws.id ? "this one" : "that one"} first` });
       }
     }
     // A mark ends with the task it points at: once that is done, or gone, nothing is waiting.
@@ -226,7 +252,7 @@ export function collectTasks(extra: { backlog?: BacklogItem[]; archived?: Worksp
   for (const item of (extra.backlog ?? []).filter((i) => i.status === "queued").sort((a, b) => a.priority - b.priority || a.createdAt - b.createdAt)) {
     tasks.push({
       id: `queue-${item.id}`, goal: item.text.replace(/\s+/g, " ").trim(), edited: false, repoId: item.repoId, state: "todo", detail: "In the backlog",
-      chats: [], archived: [], blockers: [], holdsUp: [], catchUp: null, since: item.createdAt, waitsOn: null, queued: item,
+      chats: [], archived: [], blockers: [], holdsUp: [], waits: null, catchUp: null, since: item.createdAt, waitsOn: null, queued: item,
     });
   }
   return tasks;
@@ -235,7 +261,7 @@ export function collectTasks(extra: { backlog?: BacklogItem[]; archived?: Worksp
 /** Waiting longest first where it waits on you; the most recent first everywhere else. */
 export function inOrder(tasks: TaskView[], state: TaskState) {
   const rows = tasks.filter((t) => t.state === state);
-  if (state === "needs") return rows.sort((a, b) => Number(!!b.lead?.approval) - Number(!!a.lead?.approval) || b.holdsUp.length - a.holdsUp.length || a.since - b.since);
+  if (state === "needs") return rows.sort((a, b) => urgency(a.lead?.reason) - urgency(b.lead?.reason) || b.holdsUp.length - a.holdsUp.length || a.since - b.since);
   // Backlog items keep the order they were put in.
   if (state === "todo") return rows.sort((a, b) => Number(!!a.queued) - Number(!!b.queued));
   // A list that reorders while agents work is hard to follow, so working tasks keep their place.

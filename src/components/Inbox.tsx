@@ -3,30 +3,32 @@ import { reasonText } from "../lib/reasonText";
 import { Library } from "./Library";
 import { DigestInboxItem } from "./WeeklyDigest";
 import { ArrowLeft, Check, Clock } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { attemptsReady, attemptLetter } from "../lib/attempts";
 import { activeProfile } from "../lib/ipc";
 import { broke } from "../lib/sidebar";
 import { useRemote } from "../lib/useRemote";
-import { finished as finishedReasons, isUnread, waitsOnYou, attentionReason, hasApproval, isSnoozed, reviewBugCount, ruleSuggestions, snoozeOptions, timeAgo, type Reason, type Suggestion } from "../lib/attention";
+import { isUnread, urgency, hasApproval, isSnoozed, reviewBugCount, ruleSuggestions, snoozeOptions, timeAgo, type Reason, type Suggestion } from "../lib/attention";
 import { api, goalApi, orchestratorApi, type Summary, type Workspace } from "../lib/ipc";
 import { diffTotals, useApp } from "../stores/app";
 import { Chat } from "./Chat";
+import { usePrReview } from "../stores/prReview";
 import { useToolbox, waitingRun } from "../stores/toolbox";
-import { Conflicts } from "./Conflicts";
-import { conflictsSoon } from "../lib/forecast";
+import { shortGoal } from "../lib/tasks";
+import { collectTasks, useTaskInputs, type ChatView, type TaskView } from "../stores/tasks";
 import { AgentIcon, Button, IconButton, PageHeader, PageTitle, Popover, StatusDot, Tabs, WorkingMark, cn } from "./ui";
 
 type Tab = "needs" | "all" | "library";
-/** Plain "it finished" needs no decision, so it is a quiet row under the cards. */
-const isFinished = (reason: Reason | null) => !!reason && finishedReasons.has(reason);
-const rank = (reason: Reason | null) => waitsOnYou(reason) ? 0 : isFinished(reason) ? 1 : 2;
+/** 0: an agent or a branch waits for your answer. 1: finished work to look at. 2: neither. */
+const rank = ({ chat, reason }: Row) => chat.waits === "answer" ? 0 : chat.waits || (reason && !chat.reason) ? 1 : 2;
 interface Row {
   ws: Workspace;
   /** Still waits on the user, not just kept after reading. */
   live: boolean;
   summary: Summary | undefined;
   reason: Reason | null;
+  chat: ChatView;
+  task: TaskView;
 }
 interface Chips {
   items: Suggestion[];
@@ -43,27 +45,27 @@ function stays(ws: Workspace, summary: Summary | undefined): Reason | null {
   const read = readReasons.get(ws.id);
   return read && summary && read.seq === summary.lastSeq && ws.dismissedSeq < summary.lastSeq && ws.status !== "running" && !isSnoozed(ws) ? read.reason : null;
 }
+/** Answers first, the stopped agents before feedback and the longest wait at the top, then finished work, newest
+ *  first. The chats of one task stay together. */
+function queue(rows: Row[]): Row[] {
+  const sorted = [...rows].sort((a, b) => rank(a) - rank(b) || (rank(a) === 0
+    ? urgency(a.reason) - urgency(b.reason) || (b.task.holdsUp.length ?? 0) - (a.task.holdsUp.length ?? 0) || (a.summary?.lastActivityTs ?? 0) - (b.summary?.lastActivityTs ?? 0)
+    : (b.summary?.lastActivityTs ?? 0) - (a.summary?.lastActivityTs ?? 0)));
+  const first = new Map<string, number>();
+  sorted.forEach((r, i) => { const key = `${rank(r)}:${r.task.id}`; if (!first.has(key)) first.set(key, i); });
+  return sorted.map((r, i) => ({ r, i, at: first.get(`${rank(r)}:${r.task.id}`)! })).sort((a, b) => a.at - b.at || a.i - b.i).map(({ r }) => r);
+}
 /** AI suggestions by `${id}:${lastSeq}`; an empty array means the call failed. */
 const aiCache = new Map<string, string[]>();
 const aiInflight = new Set<string>();
 
 export function Inbox() {
-  const workspaces = useApp((s) => s.workspaces);
-  const goals = useApp((s) => s.goals);
   const repos = useApp((s) => s.repos);
   const summaries = useApp((s) => s.summaries);
   const prs = useApp((s) => s.prs);
-  const reviews = useApp((s) => s.reviews);
-  const usage = useApp((s) => s.usage);
   const changes = useApp((s) => s.changes);
-  const settings = useApp((s) => s.settings);
-  const staleLimits = useMemo(
-    () => (settings ? { days: settings.staleDays, behind: settings.staleBehind } : undefined),
-    [settings?.staleDays, settings?.staleBehind], // eslint-disable-line react-hooks/exhaustive-deps
-  );
-  const orchestrations = useApp(s => s.orchestrations);
+  useTaskInputs();
   const attemptGroups = useApp((s) => s.attemptGroups);
-  const forecast = useApp((s) => s.forecast);
   const approvals = useApp((s) => s.approvals);
   const [tab, setTab] = useState<Tab>(() => {
     let wanted: string | null = null;
@@ -102,29 +104,20 @@ export function Inbox() {
     };
   }, []);
 
-  const toolboxRuns = useToolbox((s) => s.runs);
-  const all: Row[] = useMemo(
-    () =>
-      workspaces
-        .filter((ws) => !(ws.attemptGroup && attemptGroups[ws.attemptGroup]?.status === "running") || hasApproval(approvals, ws.id))
-        .map((ws) => {
-          const summary = summaries[ws.id];
-          const reason = attentionReason(ws, summaries[ws.id], prs[ws.id], staleLimits, reviews[ws.id]?.review, { contextTokens: usage[ws.id]?.contextTokens ?? null, contextWindow: usage[ws.id]?.contextWindow ?? null, suggestAt: settings?.handoffSuggestAt ?? 80 }, goals[ws.id], Object.values(orchestrations).find(o => o.leadWorkspaceId === ws.id), conflictsSoon(ws, forecast, prs), hasApproval(approvals, ws.id), waitingRun(toolboxRuns, ws.id)?.updatedAt);
-          return { ws, summary, reason: reason ?? stays(ws, summary), live: !!reason };
-        })
-        .sort((a, b) => (b.summary?.lastActivityTs ?? 0) - (a.summary?.lastActivityTs ?? 0)),
-    [workspaces, summaries, prs, staleLimits, reviews, attemptGroups, usage, goals, orchestrations, settings?.handoffSuggestAt, forecast, approvals, toolboxRuns],
-  );
+  // The same tasks, states and words as the Tasks page, so the two never disagree.
+  const tasks = collectTasks();
+  const all: Row[] = tasks.flatMap((task) => task.chats.map((chat) => ({ ws: chat.ws, chat, task, summary: summaries[chat.ws.id], reason: chat.reason ?? stays(chat.ws, summaries[chat.ws.id]), live: !!chat.reason })))
+    .filter(({ ws }) => !(ws.attemptGroup && attemptGroups[ws.attemptGroup]?.status === "running") || hasApproval(approvals, ws.id))
+    .sort((a, b) => (b.summary?.lastActivityTs ?? 0) - (a.summary?.lastActivityTs ?? 0));
   // Best of N groups whose attempts all finished and have their check results: ready to compare.
   const readyGroups = useMemo(
     () => Object.values(attemptGroups).filter((g) => g.status === "running" && attemptsReady(g.attempts)).sort((a, b) => b.createdAt - a.createdAt),
     [attemptGroups],
   );
-  const needs = useMemo(() => all.filter((r) => r.reason || r.ws.id === threadId), [all, threadId]);
-  // In the order shown: what needs a decision, then what finished, then the rest.
-  const rows = useMemo(() => (tab === "needs" ? [...needs] : tab === "all" ? [...all] : []).sort((a, b) => rank(a.reason) - rank(b.reason)), [tab, needs, all]);
-  const waitingOnYou = needs.filter((r) => r.live && waitsOnYou(r.reason)).length + readyGroups.length;
-  const working = workspaces.filter((w) => w.status === "running").length;
+  const rows = tab === "needs" ? queue(all.filter((r) => rank(r) < 2 || r.ws.id === threadId)) : tab === "all" ? [...all].sort((a, b) => rank(a) - rank(b)) : [];
+  const toAnswer = all.filter((r) => rank(r) === 0).length + readyGroups.length;
+  const toReview = all.filter((r) => rank(r) === 1).length;
+  const working = all.filter((r) => r.chat.state === "working").length;
   // When the focused row leaves the list (dismissed, snoozed, sent), focus the row that now sits
   // at the same index (the next one, or the previous if it was last) instead of jumping to the top.
   const lastIndex = useRef(0);
@@ -257,6 +250,7 @@ export function Inbox() {
       marked={r.ws.id === focusedId}
       slim={!!thread}
       open={r.ws.id === threadId}
+      main={r === rows[0] && rank(r) === 0}
       onOpen={() => openThread(r)}
       onFocus={() => setFocusedId(r.ws.id)}
       onSend={(c) => void send(r, c)}
@@ -264,10 +258,7 @@ export function Inbox() {
       onSnooze={(until) => snooze(r, until)}
     />
   );
-  const waiting = rows.filter((r) => rank(r.reason) === 0);
-  const finished = rows.filter((r) => rank(r.reason) === 1);
-  const rest = rows.filter((r) => rank(r.reason) === 2);
-  const groups: [string, Row[]][] = [["Needs you", waiting], ["Finished", finished], [tab === "all" ? "Everything else" : "Open now", rest]];
+  const groups: [string, Row[]][] = [["Answer", rows.filter((r) => rank(r) === 0)], ["Review", rows.filter((r) => rank(r) === 1)], [tab === "all" ? "Everything else" : "Open now", rows.filter((r) => rank(r) === 2)]];
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-bg">
       <PageHeader title="Inbox" tabs={<Tabs value={tab === "needs" ? "Needs you" : tab === "all" ? "All chats" : "Library"}
@@ -277,9 +268,8 @@ export function Inbox() {
         <div data-inbox-list className={cn("min-h-0 overflow-y-auto", thread ? "w-[340px] shrink-0 border-r border-line px-2 pb-6 @max-[820px]:hidden" : "min-w-0 flex-1 [scrollbar-gutter:stable_both-edges]")}>
           <div className={cn(!thread && "mx-auto w-full max-w-[1080px] px-4 pb-10 pt-6")}>
             {!thread && <div className="px-3"><PageTitle sub={working ? `${working === 1 ? "1 agent is" : `${working} agents are`} still working.` : "Agents that finish, fail or ask something show up here."}>
-              {waitingOnYou === 0 ? "Nothing needs you" : waitingOnYou === 1 ? "1 thing needs you" : `${waitingOnYou} things need you`}
+              {[toAnswer && `${toAnswer} to answer`, toReview && `${toReview} to review`].filter(Boolean).join(", ") || "Nothing needs you"}
             </PageTitle></div>}
-            {!thread && tab === "all" && <Conflicts />}
             {rows.length === 0 && readyGroups.length === 0 && (
               <Button variant="outline" className="ml-3 mt-6" onClick={() => useApp.getState().setNewWorkspaceOpen(true)}>New chat</Button>
             )}
@@ -298,7 +288,12 @@ export function Inbox() {
             )}
             {groups.map(([name, list]) => list.length > 0 && <section key={name} className={thread ? "mt-3" : "mt-7"}>
               <h2 className="mb-1 px-3 text-[13px] text-mute">{name}</h2>
-              <ul>{list.map(item)}</ul>
+              <ul>{list.map((r, i) => <Fragment key={r.ws.id}>
+                {/* A task with several chats is named once, above the ones that wait. */}
+                {tab === "needs" && r.task.chats.length > 1 && r.task !== list[i - 1]?.task && <li data-inbox-task={r.task.id} title={r.task.goal}
+                  className={cn("truncate px-3 pb-0.5 text-[12px] text-mute", i > 0 && "mt-2")}>{shortGoal(r.task.goal, 90)}</li>}
+                {item(r)}
+              </Fragment>)}</ul>
             </section>)}
             {!thread && <DigestInboxItem />}
           </div>
@@ -306,7 +301,7 @@ export function Inbox() {
         {thread && <Chat key={thread.ws.id} ws={thread.ws} mail={{
           back: <IconButton label="Back to the list (Esc)" className="-ml-2" onClick={() => useApp.getState().openInboxThread(null)}><ArrowLeft className="size-4" /></IconButton>,
           actions: <>
-            {thread.reason && thread.reason !== "toolbox" && thread.reason !== "approval" && <>
+            {(thread.reason || thread.chat.waits) && thread.reason !== "toolbox" && thread.reason !== "approval" && <>
               <IconButton label="Dismiss (E)" onClick={() => dismiss(thread)}><Check className="size-4" /></IconButton>
               <Snooze name={thread.ws.name} onSnooze={(until) => snooze(thread, until)} />
             </>}
@@ -374,6 +369,7 @@ function InboxRow({
   marked,
   slim,
   open,
+  main,
   onOpen,
   onFocus,
   onSend,
@@ -390,6 +386,8 @@ function InboxRow({
   /** Beside an open thread: two short lines and no buttons. */
   slim: boolean;
   open: boolean;
+  /** First in the queue: the page's one primary button. */
+  main: boolean;
   onOpen: () => void;
   onFocus: () => void;
   onSend: (chip: Suggestion) => void;
@@ -402,15 +400,16 @@ function InboxRow({
   const approval = useApp((st) => (reason === "approval" ? st.approvals.find((a) => a.workspaceId === ws.id) : undefined));
   const changes = useApp((st) => st.changes[ws.id]);
   const profiles = useApp((st) => st.profiles);
-  const waits = rank(reason) === 0;
+  const waits = rank(row) === 0;
   const remote = useRemote(ws.id, approval?.rule === "gitForce");
-  const text = reasonText(ws, summary, reason, approval, bugs, !!remote?.startsWith("github.com/"));
+  const text = !reason && row.chat.state === "review" ? row.chat.detail : reasonText(ws, summary, reason, approval, bugs, !!remote?.startsWith("github.com/"));
   const planner = activeProfile(profiles, ws);
   const totals = diffTotals(changes);
   // The likely action, from the rules alone. Allowing a command is only offered where the command is shown.
   const primary = waits && reason && !approval && reason !== "toolbox"
     ? ruleSuggestions(reason, { hasPr, changedFiles: changes?.length ?? 0, changedLines: totals.additions + totals.deletions, planner: !!planner?.readonly && planner.id.endsWith(":planner"), ws, baseBranch })[0]
     : undefined;
+  const look = main ? "primary" : "outline";
   const when = summary ? timeAgo(summary.lastActivityTs) : "";
   const tags = [repo, (ws.routineId || summary?.routineName) && (routineName ?? "Routine")].filter(Boolean).join(" · ");
   const bold = (row.live && waits) || isUnread(ws, summary);
@@ -440,19 +439,23 @@ function InboxRow({
       {dot}
       <span className="w-[210px] shrink-0 @max-[760px]:w-[160px]">{name}</span>
       <p title={text} className={cn("min-w-0 flex-1 truncate text-[14px]", bold ? "text-dim" : "text-mute")}>{text}</p>
-      {approval ? <Button variant="primary" className="relative shrink-0" onClick={onOpen}>Answer</Button>
-        : reason === "toolbox" ? <Button variant="primary" className="relative shrink-0" onClick={() => {
+      {approval ? <Button variant={look} className="relative shrink-0" onClick={onOpen}>Answer</Button>
+        : reason === "toolbox" ? <Button variant={look} className="relative shrink-0" onClick={() => {
           const run = waitingRun(useToolbox.getState().runs, ws.id);
           if (run) useToolbox.getState().openRun(run.id);
         }}>Open run</Button>
-        : primary && <Button variant="primary" className="relative shrink-0" onClick={() => onSend(primary)}>{primary.label}</Button>}
+        : primary ? <Button variant={look} className="relative shrink-0" onClick={() => onSend(primary)}>{primary.label}</Button>
+        : row.chat.state === "review" && totals.additions + totals.deletions > 0 && <Button variant="outline" className="relative shrink-0" onClick={() => {
+          useApp.getState().setView("review");
+          void usePrReview.getState().open({ kind: "local", workspaceId: ws.id });
+        }}>Review</Button>}
       <div className="relative flex w-[150px] shrink-0 @max-[760px]:w-[112px] items-center justify-end">
         <span className="pointer-events-none flex min-w-0 items-center gap-2 text-[12px] text-mute group-focus-within:opacity-0 group-hover:opacity-0">
           <AgentIcon agent={ws.agent} className="size-3 shrink-0" />
           {tags && <span title={tags} className="truncate">{tags}</span>}
           <span className="w-8 shrink-0 text-right tabular-nums">{when}</span>
         </span>
-        {reason && reason !== "toolbox" && !approval
+        {(reason || row.chat.waits) && reason !== "toolbox" && !approval
           ? <span className="absolute right-0 flex items-center gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
             <IconButton label="Dismiss (E)" onClick={onDismiss}><Check className="size-4" /></IconButton>
             <Snooze name={ws.name} onSnooze={onSnooze} />

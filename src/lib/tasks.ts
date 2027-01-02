@@ -24,7 +24,7 @@ export interface ChatFacts {
   ws: Pick<Workspace, "status" | "afterWorkspaceId" | "ahead" | "dismissedSeq">;
   reason: Reason | null;
   summary?: Pick<Summary, "lastSeq" | "lastTurnInterrupted">;
-  pr?: Pick<PrStatus, "state"> | null;
+  pr?: Pick<PrStatus, "state" | "checks" | "reviewDecision"> | null;
   goal?: Goal["status"];
   /** The split this chat leads. */
   split?: OrchestrationStatus;
@@ -35,13 +35,10 @@ export interface ChatFacts {
   toolboxWorking?: boolean;
 }
 
-/** These are about a branch that still has to merge; after the merge they ask for nothing. */
-const BRANCH_REASONS = new Set<Reason>(["needsSync", "stackRebase", "checksFailed", "checks", "changes", "comments", "review"]);
-
 /** The state of one chat; null for a part of a split that has nothing of its own to say. */
 export function chatState(c: ChatFacts): TaskState | null {
   const merged = c.pr?.state === "MERGED";
-  if (waitsOnYou(c.reason) && !(merged && BRANCH_REASONS.has(c.reason!))) return "needs";
+  if (waitsOnYou(c.reason)) return "needs";
   if (c.ws.status === "running" || c.goal === "running" || c.toolboxWorking ||
     c.split === "planning" || c.split === "running" || c.split === "merging") return "working";
   // Its work lands through the lead, so a finished part is not separate work to review.
@@ -55,6 +52,17 @@ export function chatState(c: ChatFacts): TaskState | null {
   if (c.pr?.state === "OPEN") return "review";
   if (!dismissed && (c.changed || c.ws.ahead > 0 || (c.reason && finished.has(c.reason)))) return "review";
   return "done";
+}
+
+/** What a chat wants from you now: an answer, a look at finished work, or nothing. */
+export function waitsFor(c: ChatFacts & { ws: Pick<Workspace, "snoozedUntil"> }, state: TaskState | null, now = Date.now()): "answer" | "review" | null {
+  if (state === "needs") return "answer";
+  // A part of a split without a state of its own is the lead's to report.
+  if (!state || state === "working" || state === "blocked" || (c.ws.snoozedUntil ?? 0) > now) return null;
+  if (c.reason) return "review";
+  if (state !== "review" || (c.summary && c.ws.dismissedSeq >= c.summary.lastSeq)) return null;
+  // A pull request whose checks or reviewers are still busy waits for them, not for you.
+  return c.pr?.state === "OPEN" && (c.pr.checks.pending > 0 || c.pr.reviewDecision === "REVIEW_REQUIRED") ? null : "review";
 }
 
 const ORDER: TaskState[] = ["needs", "working", "review", "stopped", "blocked", "todo", "done"];

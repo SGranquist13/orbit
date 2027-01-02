@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PrStatus } from "./ipc";
-import { catchUp, chatState, headline, prLine, purpose, recentlyArchived, shortGoal, taskState, type ChatFacts } from "./tasks";
+import { catchUp, chatState, headline, prLine, purpose, recentlyArchived, shortGoal, taskState, waitsFor, type ChatFacts } from "./tasks";
 
 const chat = (over: Partial<Omit<ChatFacts, "ws">> & { ws?: Partial<ChatFacts["ws"]> } = {}): ChatFacts => ({
   reason: null, summary: { lastSeq: 9, lastTurnInterrupted: false }, ...over,
@@ -22,15 +22,14 @@ describe("chatState", () => {
     expect(chatState(chat({ goal: "running" }))).toBe("working");
     expect(chatState(chat({ split: "merging" }))).toBe("working");
   });
-  test("a merged pull request clears what was wrong with its branch", () => {
-    expect(chatState(chat({ reason: "checks", pr: { state: "MERGED" } }))).toBe("done");
-    expect(chatState(chat({ reason: "error", pr: { state: "MERGED" } }))).toBe("needs");
+  test("an error still needs you after the merge", () => {
+    expect(chatState(chat({ reason: "error", pr: pr({ state: "MERGED" }) }))).toBe("needs");
   });
   test("unshipped work is ready to review until it is put away", () => {
     expect(chatState(chat({ changed: true }))).toBe("review");
     expect(chatState(chat({ ws: { ahead: 2 } }))).toBe("review");
     expect(chatState(chat({ changed: true, ws: { dismissedSeq: 9 } }))).toBe("done");
-    expect(chatState(chat({ pr: { state: "OPEN" }, ws: { dismissedSeq: 9 } }))).toBe("review");
+    expect(chatState(chat({ pr: pr(), ws: { dismissedSeq: 9 } }))).toBe("review");
   });
   test("waiting, stopped, empty and finished", () => {
     expect(chatState(chat({ ws: { afterWorkspaceId: "other" } }))).toBe("blocked");
@@ -43,6 +42,20 @@ describe("chatState", () => {
     expect(chatState(chat({ part: true, changed: true }))).toBeNull();
     expect(chatState(chat({ part: true, reason: "approval" }))).toBe("needs");
   });
+});
+
+test("finished work waits for you until it is put away, snoozed or someone else's turn", () => {
+  const wants = (over: Parameters<typeof chat>[0], snoozedUntil = 0) => { const c = chat(over); return waitsFor({ ...c, ws: { ...c.ws, snoozedUntil } }, chatState(c), 1000); };
+  expect(wants({ reason: "question" })).toBe("answer");
+  expect(wants({ changed: true })).toBe("review");
+  expect(wants({ changed: true }, 2000)).toBeNull();
+  expect(wants({ pr: pr() })).toBe("review");
+  expect(wants({ pr: pr(), ws: { dismissedSeq: 9 } })).toBeNull();
+  expect(wants({ pr: pr({ reviewDecision: "REVIEW_REQUIRED" }) })).toBeNull();
+  expect(wants({ pr: pr({ reviewDecision: "REVIEW_REQUIRED" }), reason: "done" })).toBe("review");
+  expect(wants({ ws: { status: "running" } })).toBeNull();
+  expect(wants({})).toBeNull();
+  expect(wants({ part: true, reason: "done" })).toBeNull();
 });
 
 test("a task takes the state that matters most among its chats", () => {

@@ -91,7 +91,7 @@ export function ChatNotices({ ws, blocks, running }: { ws: Workspace; blocks: Bl
   const pending = proposals.filter((p) => p.workspaceId === ws.id);
   const waiting = waitingLabel(ws, () => target?.name);
   const failure = running ? null : latestFailure(blocks);
-  const question = !running && !failure && asksQuestion(summary?.lastAssistantText ?? null);
+  const question = !running && !failure && !(summary && ws.dismissedSeq >= summary.lastSeq) && asksQuestion(summary?.lastAssistantText ?? null);
   const finished = blocks.some((b) => b.kind === "turnEnd");
   return (
     <div data-chat-notices className="mx-auto flex max-h-[45vh] w-full max-w-[760px] shrink-0 flex-col gap-2 overflow-y-auto pb-3 empty:hidden [&>*]:shrink-0">
