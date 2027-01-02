@@ -5,7 +5,7 @@ import { recents } from "./recents";
 
 /** Red for something that broke; white for anything else that waits. */
 export const broke = (ws: Workspace, reason: Reason | null) =>
-  ws.status === "error" || ws.checksFailed === true || reason === "error" || reason === "checks" || reason === "checksFailed" || reason === "orchPartFailed" || reason === "goalStuck" || reason === "review";
+  ws.status === "error" || ws.checksFailed === true || reason === "error" || reason === "checks" || reason === "checksFailed" || reason === "orchPartFailed" || reason === "orchFailed" || reason === "goalStuck" || reason === "review";
 
 /** Each chat in exactly one group; pins lead their group, and only the Recent ones are capped. */
 export function sidebarGroups<T extends { id: string; pinned?: boolean; updatedAt: number }>(items: T[], needs: (w: T) => boolean, working: (w: T) => boolean) {

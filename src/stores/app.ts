@@ -1,4 +1,5 @@
 import { isOnScreen } from "../lib/attention";
+import { doing } from "../lib/chatText";
 import { actionFailure, afterSuccess, errorDetail } from "../lib/actionErrors";
 import { optimisticSettings } from "../lib/secrets";
 import { startScriptEvents } from "./scripts";
@@ -48,7 +49,7 @@ import { applyUsage } from "../lib/usage";
 
 export type RoutinesTab = "routines" | "backlog";
 export type PluginTab = "Skills" | "MCP servers" | "Installed packs";
-export type View = "plugins" | "memory" | "code" | "workspace" | "inbox" | "issues" | "settings" | "routines" | "attempts" | "review" | "control" | "board" | "toolbox";
+export type View = "plugins" | "memory" | "code" | "workspace" | "inbox" | "issues" | "settings" | "routines" | "attempts" | "review" | "tasks" | "toolbox";
 
 interface AppState {
   orchestrations: Record<string, OrchestrationView>;
@@ -126,7 +127,7 @@ interface AppState {
   openAttempts: (id: string) => void;
   upsertAttemptGroup: (g: AttemptGroup) => void;
   newWorkspaceWithAttempts: () => void;
-  newWorkspacePrefill: { prompt: string; repoId?: string; pickTemplate?: boolean; afterWorkspaceId?: string; profile?: string; image?: { data: string; mediaType: string } } | null;
+  newWorkspacePrefill: { prompt: string; repoId?: string; pickTemplate?: boolean; afterWorkspaceId?: string; profile?: string; image?: { data: string; mediaType: string }; /** Start the chat inside this task. */ task?: { id: string; goal: string } } | null;
   /** "New ticket" dialog (Issues view). */
   ticketOpen: boolean;
   ticketRepoId?: string;
@@ -171,7 +172,7 @@ interface AppState {
   /** Confirm, then archive a workspace and delete its worktree (the branch is kept). */
   archiveWorkspace: (id: string) => Promise<void>;
   setView: (view: View) => void;
-  /** Workspaces picked for a bulk action (Ctrl/Shift-click on board cards, Ctrl-click in the sidebar). */
+  /** Workspaces picked for a bulk action (Ctrl/Shift-click on Tasks, Ctrl-click in the sidebar). */
   bulk: string[];
   bulkAnchor: string | null;
   toggleBulk: (id: string) => void;
@@ -1081,10 +1082,13 @@ function foldSummary(prev: Summary | undefined, id: string, seq: number | null, 
   }
   if (event.type === "turnStarted") next.turnStartedAt = ts;
   if (event.type === "turnCompleted" || event.type === "sessionReset" || event.type === "exited") next.turnStartedAt = null;
-  if (event.type === "toolCall") next.activeTool = event.name;
-  else if (event.type === "toolResult" || event.type === "turnStarted" || next.turnStartedAt === null) next.activeTool = null;
+  if (event.type === "toolCall") next.doing = doing(event);
+  else if (event.type === "toolResult" || event.type === "turnStarted" || next.turnStartedAt === null) next.doing = null;
   if (event.type === "message") next.lastAssistantText = event.text;
-  else if (event.type === "userMessage") next.lastUserText = event.skill ? `/${event.skill} ${event.text}`.trim() : event.text;
+  else if (event.type === "userMessage") {
+    next.lastUserText = event.skill ? `/${event.skill} ${event.text}`.trim() : event.text;
+    next.firstUserText ??= next.lastUserText.slice(0, 600);
+  }
   else if (event.type === "turnCompleted") {
     if (seq !== null) next.lastTurnSeq = seq;
     next.lastTurnError = event.isError ? (event.error ?? "Turn failed") : null;

@@ -24,12 +24,11 @@ function schedule(paint: Paint, enabled: boolean) {
 type Props = {
   id: string;
   signal: Signal;
-  wide?: boolean;
   lastActivity?: number;
 };
 
 /** Decorative only. The row always spells out the same state in plain text. */
-export const SignalMatrix = memo(function SignalMatrix({ id, signal, wide, lastActivity }: Props) {
+export const SignalMatrix = memo(function SignalMatrix({ id, signal, lastActivity }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const activity = useRef(lastActivity);
   activity.current = lastActivity;
@@ -45,7 +44,7 @@ export const SignalMatrix = memo(function SignalMatrix({ id, signal, wide, lastA
     const paint = (timestamp: number) => {
       if (!width || !height) return;
       ctx.clearRect(0, 0, width, height);
-      const step = wide ? 5.2 : 4.5;
+      const step = 4.5;
       const cols = Math.max(2, Math.floor(width / step));
       const rows = Math.max(2, Math.floor(height / step));
       const dx = (width - step * (cols - 1)) / 2;
@@ -59,7 +58,7 @@ export const SignalMatrix = memo(function SignalMatrix({ id, signal, wide, lastA
           const power = dotStrength(signal, i / (cols - 1), j / (rows - 1), time, phase, intensity);
           ctx.globalAlpha = power;
           ctx.beginPath();
-          ctx.arc(dx + step * i, dy + step * j, (wide ? 0.96 : 1.07) + 0.58 * power, 0, 2 * Math.PI);
+          ctx.arc(dx + step * i, dy + step * j, 1.07 + 0.58 * power, 0, 2 * Math.PI);
           ctx.fill();
         }
       }
@@ -99,7 +98,7 @@ export const SignalMatrix = memo(function SignalMatrix({ id, signal, wide, lastA
       document.removeEventListener("visibilitychange", sync);
       schedule(paint, false);
     };
-  }, [id, signal, wide]);
+  }, [id, signal]);
   return <canvas aria-hidden="true" data-matrix={signal} ref={canvas}
-    className={"signal-matrix " + (wide ? "signal-wide" : "signal-compact")} />;
+    className={"signal-matrix signal-compact"} />;
 });

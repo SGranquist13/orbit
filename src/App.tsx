@@ -37,7 +37,7 @@ const Settings = lazy(() => import("./components/Settings").then((m) => ({ defau
 const Memory = lazy(() => import("./components/Memory").then((m) => ({ default: m.Memory })));
 const Routines = lazy(() => import("./components/Routines").then((m) => ({ default: m.Routines })));
 const ReviewView = lazy(() => import("./components/review/ReviewView").then((m) => ({ default: m.ReviewView })));
-const Board = lazy(() => import("./components/Board").then((m) => ({ default: m.Board })));
+const Tasks = lazy(() => import("./components/Tasks").then((m) => ({ default: m.Tasks })));
 const ToolboxView = lazy(() => import("./components/toolbox/ToolboxView").then((m) => ({ default: m.ToolboxView })));
 const Attempts = lazy(() => import("./components/Attempts").then((m) => ({ default: m.Attempts })));
 const SimplifyPanel = lazy(() => import("./components/SimplifyPanel").then((m) => ({ default: m.SimplifyPanel })));
@@ -137,8 +137,8 @@ export default function App() {
         <Lazy name="Routines"><Routines /></Lazy>
       ) : view === "review" ? (
         <Lazy name="Review"><ReviewView /></Lazy>
-      ) : view === "board" || view === "control" ? (
-        <Lazy name="Mission control"><Board /></Lazy>
+      ) : view === "tasks" ? (
+        <Lazy name="Tasks"><Tasks /></Lazy>
       ) : view === "toolbox" ? (
         <Lazy name="Agent Toolbox"><ToolboxView /></Lazy>
       ) : view === "attempts" ? (

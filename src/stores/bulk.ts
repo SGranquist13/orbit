@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { attentionReason, hasApproval, type Reason } from "../lib/attention";
-import { bulkEligible, bulkPartition, type BulkAction } from "../lib/board";
+import { bulkEligible, bulkPartition, type BulkAction } from "../lib/bulk";
 import { confirmAction } from "../lib/confirm";
 import { conflictsSoon } from "../lib/forecast";
 import { api, type Workspace } from "../lib/ipc";

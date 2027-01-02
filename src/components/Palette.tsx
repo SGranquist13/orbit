@@ -20,7 +20,7 @@ import { confirmAction } from "../lib/confirm";
 import { openSelectedInEditor } from "../lib/openEditor";
 import { goalApi, orchestratorApi, api, activeProfile, workspacePackItems } from "../lib/ipc";
 import { useApp } from "../stores/app";
-import { BULK_LABEL, type BulkAction } from "../lib/board";
+import { BULK_LABEL, type BulkAction } from "../lib/bulk";
 import { runBulk } from "../stores/bulk";
 import { useStacks } from "../stores/stacks";
 import { useRelease } from "../stores/release";

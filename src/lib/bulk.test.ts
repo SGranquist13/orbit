@@ -1,58 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { bulkEligible, bulkPartition, columnFor, moveAllowed, rangeBetween, recentlyArchived, type BulkContext } from "./board";
+import { bulkEligible, bulkPartition, rangeBetween, type BulkContext } from "./bulk";
 import type { Workspace } from "./ipc";
 
 const ws = (over: Partial<Workspace> = {}) => over as Workspace;
-const sum = { workspaceId: "w" };
 const ctx = (over: Partial<BulkContext> = {}): BulkContext => ({ changedFiles: 0, pr: null, reason: null, ...over });
-
-describe("columnFor", () => {
-  test("running and goal running", () => {
-    expect(columnFor(ws({ status: "running" }), sum, null, undefined)).toBe("running");
-    expect(columnFor(ws({ status: "idle" }), sum, null, { status: "running" })).toBe("running");
-    // A running workspace is never "Needs you", whatever the reason says.
-    expect(columnFor(ws({ status: "running" }), sum, null, undefined, "question")).toBe("running");
-  });
-  test("needs you wins over review", () => {
-    expect(columnFor(ws({ status: "idle" }), sum, { state: "OPEN" }, undefined, "checks")).toBe("needs");
-    // Finished work waits for a look, not for an answer.
-    expect(columnFor(ws({ status: "done" }), sum, null, undefined, "done")).toBe("review");
-    expect(columnFor(ws({ status: "done" }), sum, null, undefined, "contextFull")).toBe("review");
-  });
-  test("open PR without a reason is in review", () => {
-    expect(columnFor(ws({ status: "done" }), sum, { state: "OPEN" }, undefined)).toBe("review");
-    expect(columnFor(ws({ status: "done" }), undefined, { state: "OPEN" }, undefined)).toBe("review");
-  });
-  test("merged is done even when a reason remains", () => {
-    expect(columnFor(ws({ status: "idle" }), sum, { state: "MERGED" }, undefined, "done")).toBe("done");
-  });
-  test("nothing going on stays off the board", () => {
-    expect(columnFor(ws({ status: "idle" }), sum, null, undefined)).toBeNull();
-    expect(columnFor(ws({ status: "idle" }), sum, { state: "CLOSED" }, undefined)).toBeNull();
-    expect(columnFor(ws({ status: "idle" }), undefined, null, undefined)).toBeNull();
-  });
-});
-
-describe("recentlyArchived", () => {
-  test("seven day window", () => {
-    const now = 10 * 86_400_000;
-    expect(recentlyArchived({ updatedAt: now - 3 * 86_400_000 }, now)).toBe(true);
-    expect(recentlyArchived({ updatedAt: now - 9 * 86_400_000 }, now)).toBe(false);
-  });
-});
-
-describe("moveAllowed", () => {
-  test("only the two explicit drags", () => {
-    expect(moveAllowed("backlog", "running")).toBe(true);
-    expect(moveAllowed("needs", "done")).toBe(true);
-    expect(moveAllowed("running", "needs")).toBe(false);
-    expect(moveAllowed("running", "done")).toBe(false);
-    expect(moveAllowed("done", "needs")).toBe(false);
-    expect(moveAllowed("backlog", "backlog")).toBe(false);
-    expect(moveAllowed("review", "done")).toBe(false);
-    expect(moveAllowed("review", "done", "done")).toBe(true);
-  });
-});
 
 describe("bulkEligible", () => {
   const idle = ws({ status: "idle", behind: 0, ahead: 0, syncConflicts: [] });
@@ -97,9 +48,4 @@ describe("bulkPartition and rangeBetween", () => {
     expect(rangeBetween(order, "x", "c")).toEqual(["c"]);
     expect(rangeBetween(order, "a", "zz")).toEqual([]);
   });
-});
-
-test("a working toolbox run is running, and its reason counts before any message exists", () => {
-  expect(columnFor(ws({ status: "idle" }), undefined, null, undefined, null, true)).toBe("running");
-  expect(columnFor(ws({ status: "idle" }), undefined, null, undefined, "toolbox")).toBe("needs");
 });

@@ -1,10 +1,12 @@
 // Pure rules for the attention inbox: which workspaces need the user, and why.
 import type { Approval, OrchestrationView, Goal, PrStatus, Review, Summary, Workspace } from "./ipc";
 
-export type Reason = "approval" | "orchPaused" | "orchDone" | "orchPartFailed" | "orchConflict" | "goalDone" | "goalStuck" | "goalBudget" | "goalBlocked" | "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "stackRebase" | "conflictSoon" | "checks" | "changes" | "comments" | "commentsDone" | "review" | "done" | "stale" | "toolbox";
+export type Reason = "approval" | "orchPaused" | "orchFailed" | "orchDone" | "orchPartFailed" | "orchConflict" | "goalDone" | "goalStuck" | "goalBudget" | "goalBlocked" | "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "stackRebase" | "conflictSoon" | "checks" | "changes" | "comments" | "commentsDone" | "review" | "done" | "stale" | "toolbox";
 
 /** Reasons that wait on the user: the one rule behind every "needs you" count and list. A finished chat, an old branch, a full context or a forecast does not wait. */
-const WAITS = new Set<Reason>(["approval", "orchPaused", "orchPartFailed", "orchConflict", "goalStuck", "goalBudget", "goalBlocked", "error", "question", "checksFailed", "needsSync", "stackRebase", "checks", "changes", "comments", "review", "toolbox"]);
+const WAITS = new Set<Reason>(["approval", "orchPaused", "orchFailed", "orchPartFailed", "orchConflict", "goalStuck", "goalBudget", "goalBlocked", "error", "question", "checksFailed", "needsSync", "stackRebase", "checks", "changes", "comments", "review", "toolbox"]);
+/** Plain "it finished": something to look at, not a decision. */
+export const finished = new Set<Reason>(["done", "goalDone", "orchDone", "commentsDone"]);
 export const waitsOnYou = (reason: Reason | null | undefined) => !!reason && WAITS.has(reason);
 
 export type Suggestion =
@@ -129,6 +131,7 @@ export function attentionReason(
   if (!summary) return ws.status === "error" && !isSnoozed(ws) ? "error" : null;
   if (orchestration?.leadWorkspaceId === ws.id && !isSnoozed(ws) && ws.dismissedSeq < summary.lastSeq) {
     if (orchestration.status === "paused") return "orchPaused";
+    if (orchestration.status === "failed") return "orchFailed";
     if (orchestration.parts.some(p => p.status === "merging")) return "orchConflict";
     if (orchestration.parts.some(p => p.status === "failed")) return "orchPartFailed";
     if (orchestration.status === "done" && summary.lastSeq > ws.seenSeq) return "orchDone";
@@ -175,6 +178,7 @@ export function hasApproval(approvals: Pick<Approval, "workspaceId" | "status">[
 const meta: Record<Reason, { label: string; tone: string }> = {
   approval: { label: "Needs approval", tone: "text-warn" },
   orchPaused: { label: "Split paused", tone: "text-warn" },
+  orchFailed: { label: "Split failed", tone: "text-bad" },
   orchDone: { label: "Orchestration done", tone: "text-ok" },
   orchPartFailed: { label: "Part failed", tone: "text-bad" },
   orchConflict: { label: "Merge conflict", tone: "text-warn" },
@@ -235,6 +239,7 @@ export function ruleSuggestions(
   const ship = (label: string, anyway = false): Suggestion => ({ label, kind: "ship", anyway });
   switch (reason) {
     case "orchPaused":
+    case "orchFailed":
     case "orchDone":
     case "orchConflict":
     // The inbox shows the approval card instead of reply chips.

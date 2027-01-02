@@ -1,16 +1,15 @@
 import { sendReply } from "../lib/reply";
-import { approvalText } from "../lib/chatText";
+import { reasonText } from "../lib/reasonText";
 import { Library } from "./Library";
 import { DigestInboxItem } from "./WeeklyDigest";
 import { ArrowLeft, Check, Clock } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { attemptsReady, attemptLetter } from "../lib/attempts";
 import { activeProfile } from "../lib/ipc";
-import { finished as finishedReasons } from "../lib/missionControl";
 import { broke } from "../lib/sidebar";
 import { useRemote } from "../lib/useRemote";
-import { isUnread, waitsOnYou, attentionReason, formatSnooze, hasApproval, isSnoozed, reasonMeta, reviewBugCount, ruleSuggestions, snoozeOptions, timeAgo, type Reason, type Suggestion } from "../lib/attention";
-import { api, goalApi, orchestratorApi, type Approval, type Summary, type Workspace } from "../lib/ipc";
+import { finished as finishedReasons, isUnread, waitsOnYou, attentionReason, hasApproval, isSnoozed, reviewBugCount, ruleSuggestions, snoozeOptions, timeAgo, type Reason, type Suggestion } from "../lib/attention";
+import { api, goalApi, orchestratorApi, type Summary, type Workspace } from "../lib/ipc";
 import { diffTotals, useApp } from "../stores/app";
 import { Chat } from "./Chat";
 import { useToolbox, waitingRun } from "../stores/toolbox";
@@ -320,33 +319,6 @@ export function Inbox() {
   );
 }
 
-/** One plain sentence for what happened or what is asked. */
-function sentence(row: Row, approval: Approval | undefined, bugs: number | undefined, github: boolean): string {
-  const { ws, summary, reason } = row;
-  if (approval) return approvalText(approval, github).title;
-  const said = (summary?.lastAssistantText ?? "").replace(/\s+/g, " ").trim();
-  const then = (start: string, more: string) => more ? `${start} ${more}` : start;
-  switch (reason) {
-    case "checksFailed": return `${ws.checksCommand ?? "Checks"} failed: ${(ws.checksOutput ?? "").trim().split("\n").pop() ?? ""}`;
-    case "needsSync": return `Conflicts with base in ${ws.syncConflicts.join(", ")}.`;
-    case "stackRebase": return "A lower pull request merged and the rest of the stack conflicts with the new base.";
-    case "comments": return `${ws.commentsNew} unresolved thread${ws.commentsNew === 1 ? "" : "s"} from reviewers.`;
-    case "commentsDone": return then("Finished.", ws.commentsNote || "The review comments are answered.");
-    case "stale": {
-      const days = Math.floor((Date.now() - ws.createdAt) / 86_400_000);
-      return `${ws.behind} commit${ws.behind === 1 ? "" : "s"} behind base, open ${days} day${days === 1 ? "" : "s"}.`;
-    }
-    case "error": return then("Stopped with an error.", (summary?.lastTurnError ?? said).replace(/\s+/g, " "));
-    case "question":
-    case "goalBlocked": return said || "Asked you a question.";
-    case "toolbox": return "A Toolbox run is waiting for you.";
-    case "checks": return "Checks failing on the pull request.";
-    case "done": return then("Finished.", said);
-    case null: return ws.status === "running" ? "Working." : isSnoozed(ws) ? `Snoozed until ${formatSnooze(ws.snoozedUntil)}.` : said || "Idle.";
-    default: return then(`${reasonMeta(reason, bugs).label}.`, said);
-  }
-}
-
 /** Rule suggestions first, then (lazily fetched, cached) AI ones, de-duplicated and capped. */
 function useChips(row: Row | null, changedFiles: number, changedLines: number, hasPr: boolean, baseBranch: string | undefined, refresh: () => void): Chips {
   const id = row?.ws.id;
@@ -432,7 +404,7 @@ function InboxRow({
   const profiles = useApp((st) => st.profiles);
   const waits = rank(reason) === 0;
   const remote = useRemote(ws.id, approval?.rule === "gitForce");
-  const text = sentence(row, approval, bugs, !!remote?.startsWith("github.com/"));
+  const text = reasonText(ws, summary, reason, approval, bugs, !!remote?.startsWith("github.com/"));
   const planner = activeProfile(profiles, ws);
   const totals = diffTotals(changes);
   // The likely action, from the rules alone. Allowing a command is only offered where the command is shown.

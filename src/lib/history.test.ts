@@ -6,19 +6,19 @@ const go = (...keys: string[]) => keys.reduce((t, k) => visit(t, p(k)), { places
 const all = () => true;
 
 test("back and forward walk the pages in order, and a new page drops what was ahead", () => {
-  const trail = go("inbox", "chat:a", "chat:a", "control");
-  expect(trail.places.map(x => x.key)).toEqual(["inbox", "chat:a", "control"]);
+  const trail = go("inbox", "chat:a", "chat:a", "tasks");
+  expect(trail.places.map(x => x.key)).toEqual(["inbox", "chat:a", "tasks"]);
   expect(nextPlace(trail, -1, all)).toBe(1);
   expect(nextPlace(trail, 1, all)).toBe(-1);
   const back = { ...trail, at: 1 };
   expect(nextPlace(back, 1, all)).toBe(2);
-  expect(visit(back, p("board")).places.map(x => x.key)).toEqual(["inbox", "chat:a", "board"]);
+  expect(visit(back, p("review")).places.map(x => x.key)).toEqual(["inbox", "chat:a", "review"]);
 });
 
 test("a chat that is gone is stepped over, and never lands on the page already open", () => {
   const trail = go("inbox", "chat:gone", "inbox");
   expect(nextPlace(trail, -1, x => x.key !== "chat:gone")).toBe(-1);
-  expect(nextPlace(go("control", "chat:gone", "inbox"), -1, x => x.key !== "chat:gone")).toBe(0);
+  expect(nextPlace(go("tasks", "chat:gone", "inbox"), -1, x => x.key !== "chat:gone")).toBe(0);
 });
 
 test("the empty first page is replaced, and the list stays bounded", () => {

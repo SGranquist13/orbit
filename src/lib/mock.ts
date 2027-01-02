@@ -14,8 +14,10 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { previewTimes } from "./routines";
 import { LAUNCH, applyLaunchSeed, launchIssueName, launchMerge, launchSetHero, launchChanges, launchEvents, launchPr, launchSend, launchSuggestions } from "./mock-launch";
 import { fill as fillTemplate } from "./templates";
-import type { Target, TargetInput, Approval, ApprovalDecision, ApprovalRule, BacklogInput, BacklogItem, Template, TemplateInput, Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs, LinearIssue, LinearTeam, LinearFilter, SecretKind, IntegrationsStatus, UpdateStatus, ModelInfo, ChangeRecord } from "./ipc";
+import type { ChatNews, TaskRow, Target, TargetInput, Approval, ApprovalDecision, ApprovalRule, BacklogInput, BacklogItem, Template, TemplateInput, Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs, LinearIssue, LinearTeam, LinearFilter, SecretKind, IntegrationsStatus, UpdateStatus, ModelInfo, ChangeRecord } from "./ipc";
 
+const mockTasks = new Map<string, TaskRow>();
+const mockNews = new Map<string, ChatNews>();
 const mockReviews = new Map<string, Review>();
 function fakeReview(workspaceId: string): Review {
   return {
@@ -90,6 +92,8 @@ const ws = (id: string, repoId: string, name: string, agent: "claude" | "codex",
   linearIssue: null,
   linearUrl: null,
   targetId: null,
+  taskId: id,
+  seenAt: now - 3 * 3_600_000,
 });
 
 const workspaces: Workspace[] = [
@@ -110,7 +114,7 @@ Object.assign(workspaces.find((w) => w.id === "w7")!, { targetId: "t-ssh", path:
 // w2's PR has two unresolved reviewer threads that Orbit has not handed to the agent yet.
 const mockCommentsPr: PrStatus = { number: 829, title: "feat(billing): idempotent Stripe webhooks", url: "https://github.com/acme/relay/pull/829", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "", reviewers: [], checks: { passed: 4, failed: 0, pending: 0, failing: [] } };
 Object.assign(workspaces.find((w) => w.id === "w2")!, { commentsNew: 0, commentsNote: "Addressed 3 of 3 comments" });
-// w6 has a green PR you have already looked at, so the board shows it under Review.
+// w6 has a green PR you have already looked at, so Tasks shows it as ready to review.
 const mockReadyPr: PrStatus = { number: 832, title: "perf(sync): batch conversation cursor reads", url: "https://github.com/acme/relay/pull/832", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "REVIEW_REQUIRED", reviewers: [], checks: { passed: 6, failed: 0, pending: 0, failing: [] } };
 workspaces.find((w) => w.id === "w6")!.seenSeq = 21;
 workspaces.find((w) => w.id === "w3")!.behind = 2;
@@ -125,7 +129,7 @@ const attemptGroups: AttemptGroup[] = [{
   workspaceIds: ["attempt-a", "attempt-b", "attempt-c"],
   attempts: ["attempt-a", "attempt-b", "attempt-c"].map((id, i) => {
     const w = ws(id, "r1", `add-retry-handling · ${"ABC"[i]}`, i === 1 ? "codex" : "claude", "done");
-    w.attemptGroup = "attempt-demo";
+    w.attemptGroup = w.taskId = "attempt-demo";
     w.branch = `you/add-retry-handling-${"abc"[i]}`;
     // Attempts stay available through attempt_group without crowding the demo fleet.
     return { workspaceId: id, finished: true, durationMs: 60_000 + i * 10_000, costUsd: 0.1 + i * 0.05,
@@ -160,6 +164,7 @@ const sum = (id: string, ageMin: number, p: Partial<Summary>): Summary => ({
   lastAssistantText: null,
   lastUserText: null,
   routineName: null,
+  firstUserText: p.lastUserText ?? null,
   ...p,
 });
 const summaries: Summary[] = [
@@ -1279,6 +1284,13 @@ function seedDashboard(state: string | null) {
     });
   }
   if (state === "single") return;
+  // One task with two chats, one that waits for another, one that will conflict, and news.
+  const chat = (i: number) => workspaces.find((w) => w.id === "dash-" + i)!;
+  chat(8).taskId = "dash-4";
+  mockTasks.set("dash-4", { id: "dash-4", goal: null, waitsOn: null });
+  Object.assign(chat(11), { afterWorkspaceId: "dash-4", afterMode: "merged", queuedPrompt: "Group alerts by project" });
+  mockTasks.set("dash-9", { id: "dash-9", goal: null, waitsOn: "dash-5" });
+  mockNews.set("dash-10", { workspaceId: "dash-10", finished: 3, failed: 1, lastError: null });
   mockBacklog = [
     "Add pagination to the member picker", "Refresh sandbox credentials", "Cover duplicate webhook deliveries",
     "Audit keyboard shortcuts", "Preserve filters in shared links", "Document the new sync flow",
@@ -1286,7 +1298,7 @@ function seedDashboard(state: string | null) {
     i, "queued", { repoId: ["api", "r1", "web"][i % 3], agent: i % 2 ? "claude" : "codex", createdAt: now - (26 + i * 8) * min }));
 }
 
-function seedMissionControl() {
+function seedManyTasks() {
   const tasks = ["Check invitation expiry", "Rotate refresh tokens", "Add webhook retries", "Index team members", "Export usage"];
   const steps = ["Invite test failed", "Testing concurrent refreshes", "Ready for review", "Waiting for a start", "Export shipped"];
   const statuses = ["error", "running", "done", "idle", "done"] as const;
@@ -1351,7 +1363,7 @@ export function installMockBackend() {
     if (missing.has("codex")) environment.codex = { path: null, version: null, loggedIn: false };
   } else if (params.has("dashboard")) seedDashboard(params.get("dashboard"));
   else if (params.has("performance")) seedPerformance();
-  else if (params.has("control")) seedMissionControl();
+  else if (params.has("control")) seedManyTasks();
   mockIPC(
     async (cmd, args) => {
       if (failOnce.delete(cmd)) throw new Error("Mock failure in " + cmd);
@@ -1410,6 +1422,26 @@ export function installMockBackend() {
       // As the backend: a working run refuses anyone else's message.
       if (["send_message", "run_skill", "compact_session", "new_session", "new_session_with_brief"].includes(cmd) && mockToolbox.working(id)) throw "An Agent Toolbox run is working in this chat. Stop it first, or take it over.";
       if (ORCHESTRATOR_COMMANDS.has(cmd)) return mockOrchestrator.command(cmd, args);
+      if (cmd === "tasks_list") return structuredClone([...mockTasks.values()]);
+      if (cmd === "chat_news") return workspaces.flatMap((w) => {
+        const all = summaries.find((x) => x.workspaceId === w.id);
+        const seeded = mockNews.get(w.id);
+        if (!all || all.lastTurnSeq <= w.seenSeq) return [];
+        return [seeded ?? { workspaceId: w.id, finished: all.lastTurnError ? 0 : 1, failed: all.lastTurnError ? 1 : 0, lastError: all.lastTurnError }];
+      });
+      if (cmd.startsWith("task_")) {
+        const input = args as { id: string; goal?: string | null; other?: string | null; workspaceIds?: string[]; workspaceId?: string };
+        const row = () => { const had = mockTasks.get(input.id) ?? { id: input.id, goal: null, waitsOn: null }; mockTasks.set(input.id, had); return had; };
+        const move = (chat: string, task: string) => { for (const w of [...workspaces, ...archived]) if (w.id === chat) { w.taskId = task; if (workspaces.includes(w)) void emit("workspace", { ...w }); } };
+        if (cmd === "task_set_goal") row().goal = input.goal?.trim() || null;
+        else if (cmd === "task_set_waits_on") {
+          for (let at = input.other; at; at = mockTasks.get(at)?.waitsOn ?? null) if (at === input.id) throw "That would make the tasks wait for each other";
+          row().waitsOn = input.other ?? null;
+        } else if (cmd === "task_add_chats") { row().goal ??= input.goal ?? null; for (const chat of input.workspaceIds ?? []) move(chat, input.id); }
+        else if (cmd === "task_separate_chat") move(input.workspaceId!, `task-${Date.now()}`);
+        void emit("tasks-changed", null);
+        return null;
+      }
       if (cmd === "goals_list") return structuredClone(mockGoals);
       if (cmd === "goal_get") return structuredClone(mockGoals.find(g => g.workspaceId === a.workspaceId) ?? null);
       if (cmd === "goal_start") {
@@ -1480,7 +1512,7 @@ export function installMockBackend() {
             w.model = a.model ?? null;
             w.effort = a.effort || null;
             w.profile = input.profile ?? null;
-            w.attemptGroup = group.id;
+            w.attemptGroup = w.taskId = group.id;
             w.branch += `-${"abcd"[i]}`;
             workspaces.push(w);
             group.workspaceIds.push(w.id);

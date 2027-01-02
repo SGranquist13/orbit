@@ -4,7 +4,7 @@ import { isAuthFailure } from "./signin";
 import { toolSummary, type Block, type ToolCallView } from "./transcript";
 
 /** What one unfinished tool call is doing. */
-function doing(call: ToolCallView): string {
+export function doing(call: Pick<ToolCallView, "name" | "input">): string {
   const what = toolSummary(call.name, call.input);
   const on = (verb: string, fallback: string) => (what ? `${verb} ${what}` : fallback);
   switch (call.name) {
