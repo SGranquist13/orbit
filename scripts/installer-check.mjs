@@ -92,6 +92,8 @@ const KEPT = { accessPending: false, claudePermissionMode: "acceptEdits", codexS
 const CHATS = [["Fix the sample greeting", "claude"], ["Add a test for the total", "codex"]];
 
 fs.rmSync(scratch, { recursive: true, force: true });
+// CI runs as administrator, where WebView2 takes extra arguments from the machine's policy and not from the environment.
+powershell(`$k = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'; New-Item -Path $k -Force | Out-Null; Set-ItemProperty -Path $k -Name 'orbit.exe' -Value '--remote-debugging-port=9333'`);
 const oldHash = install(previous, "the previous release");
 await inApp("1-previous-first-start", scratch, async ({ invoke }) => {
   await invoke("update_settings", { patch: KEPT });
