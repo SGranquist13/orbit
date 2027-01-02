@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.0 - 2027-01-02
+
 The Ship panel shows who is reviewing a pull request and who approved it.
 
 - Reviewers in the Ship panel. Request someone there or from the command palette, and see who is waiting, approved or asked for changes.
