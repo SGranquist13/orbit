@@ -130,7 +130,7 @@ export function Remote() {
     <>
       <Row
         label="Remote and sandboxed chats"
-        description="Preview. Run an agent over SSH or in Docker. Sign in there yourself: Orbit never copies credentials."
+        description="Run an agent over SSH or in Docker. Sign in there yourself: Orbit never copies credentials."
       >
         <Button variant="outline" data-testid="target-add" onClick={() => setEditing("new")}>
           Add target
