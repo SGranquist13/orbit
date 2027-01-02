@@ -67,15 +67,16 @@ Each file opens with a `//!` header; read it before editing. Settings live in `s
 - `pr_comments.rs`: suggest or automatically address new PR review threads.
 - `stacks.rs`: split a workspace into stacked PRs and restack them as lower ones merge.
 - `release.rs`: release helper for the *user's* repos, in a throwaway worktree (Orbit's own release is `scripts/release.mjs`).
-- `backlog.rs`: task templates and the per-repo backlog, started on the routines tick when the fleet is idle.
+- `backlog.rs`: task templates and the per-repo backlog, started on the routines tick when the fleet is idle and the limit on waiting work allows it.
 - `deps.rs`: start B after A merges or finishes. `forecast.rs`: which live workspaces will conflict, via `git merge-tree`.
 - `linear.rs`, `slack.rs`, `integrations.rs`: issue and chat intake. Tokens are stored outside the settings blob; the UI only sees "set" and the last four characters. Slack only accepts allowlisted channels.
 - `debug_paste.rs`: score a pasted stack trace against each repo's files.
 - `insights.rs`: outcomes, postmortems, weekly digest. `transcript_search.rs`: search all events. `run_export.rs`: inert HTML export of a run.
 - `mcp_server.rs`: Orbit as a loopback-only, token-protected MCP server. (`mcp.rs` is the other direction: servers given to agents. Env and header values go out as `STORED_VALUE` and come back through `restore` for save and test. Each Claude session with servers gets its own `mcp/<workspace>.<uuid>.json`, owned by the session's event sink and also removed on archive, startup and exit.)
 - **Removed: teammates, Chief, hand-offs.** Older databases still hold their tables and columns, unused; `migrate` in `db.rs` switches off routines a teammate owned. Don't reuse the `teammate_*` table names.
-- Mission control shares the project filter and actions with Board. `src/lib/missionControl.ts` assigns each task a station. `MissionControl.tsx` combines summaries, plans, approvals, changes, splits, goals, pull requests, archives and backlog. Turn start times come from the current session's visible events in `db.rs`. `src/lib/matrix.ts` derives counts from explicit steps, checks or parts. `SignalMatrix.tsx` shares one animation loop across visible, moving signals and stops it for reduced motion.
-- Board and bulk actions are UI only: `Board.tsx`, `BulkBar.tsx`, `lib/board.ts`.
+- `tasks.rs`: a task is one or more chats (`workspaces.task_id`, a chat by itself is its own task). The `tasks` table holds only what the user said: a reworded goal and a "waits on" mark. `chat_news` counts the turns that ended since a chat was last open. It also holds the limit on waiting work: the UI reports how many tasks wait (`tasks_waiting`), and `holding` is asked before the backlog, a repeating routine or a following split part starts. Nothing a user starts asks it.
+- Tasks (UI): `lib/tasks.ts` has the pure rules (state, purpose, catch-up, who waits), `stores/tasks.ts` joins chats, splits, attempts, pull requests, the forecast and the backlog into `TaskView`s, and `Tasks.tsx` shows them. The Inbox reads the same views, so the two agree. `reasonText.ts` words why a chat waits. `src/lib/matrix.ts` derives progress from explicit steps, checks or parts. `SignalMatrix.tsx` shares one animation loop across visible, moving signals and stops it for reduced motion.
+- Bulk actions are UI only: `BulkBar.tsx`, `lib/bulk.ts`, `stores/bulk.ts`.
 
 Mocks for newer features live beside them (`src/lib/insights/mock.ts`, `src/lib/orchestrator/mock.ts`, `src/lib/review/mock.ts`) and are wired into `src/lib/mock.ts`.
 

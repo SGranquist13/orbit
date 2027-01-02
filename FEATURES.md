@@ -28,7 +28,11 @@ What Orbit does today and where it's heading. For how features were designed, an
 
 | Feature | Status | Notes |
 |---|---|---|
-| Mission control | 🧪 | Alt+4 opens the live dashboard. Jump to approvals, watch active agents, review finished work or start queued tasks. Filter by project or switch to Board with Alt+8. |
+| **Tasks** (Alt+4): every task with its goal, state, what each agent is doing and its pull requests | 🧪 | Filter by project, start queued tasks, review or ship finished ones. Replaces Mission control and Board. |
+| Tasks with several chats | 🧪 | Add a chat to a task, combine two tasks or separate them again. Parts of a split and attempts share one task. |
+| What blocks what: a task says what it waits for or will conflict with, and how many tasks it holds up | 🧪 | Mark a task as waiting for another from its menu. Conflicts use `git merge-tree` and say which to merge first. |
+| "Since you were last here" on each task | 🧪 | Finished and failed turns, and pull requests opened or merged |
+| Limit on waiting tasks: Orbit stops starting backlog tasks, routines and split parts while too many tasks wait for you | 🧪 | Five by default, or no limit; Settings > Inbox. Never holds a chat you start. |
 | One git worktree + branch per task | ✅ | Agents never touch your main checkout |
 | **New chat** | 🧪 | Ctrl+N, then choose a project and agent. Open Options for the model, Split into parts and Start from issue. Ctrl+Enter submits. |
 | First project setup | 🧪 | A welcome and short tour, then one page to check Git and the agent CLIs, choose an access level and open a folder or a sample project. Replay it from Settings > About or Search. Existing users retain their settings. |
@@ -48,17 +52,15 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Ctrl+1–9 to jump to a workspace | ✅ | |
 | Archive a workspace (removes the worktree, keeps the branch) and restore it later | ✅ | Restore recreates the worktree if needed |
 | Add a repository with the folder picker | ✅ | |
-| **Attention inbox** (Alt+1): what finished, failed, asked you something, or has failing checks / requested changes | ✅ | |
+| **Inbox** (Alt+1): one queue, with agents that stopped for an answer first and finished work to review second | ✅ | A question stays until you answer or dismiss it |
 | Inbox suggestions: instant rule-based ones plus AI suggestions, sent with one click or a number key | ✅ | |
 | Inbox that works like mail: open a chat beside the list and reply in its thread, dismiss (returns on new activity), snooze, j/k navigation | 🧪 | |
 | Inbox "All" tab: every workspace and what it's doing | 🧪 | |
 | Signed in-app updates | 🧪 | Off by default; Settings > About. Needs a build made with an update signing key. Nothing installs without your confirmation. |
 | Clean up worktrees of merged branches (Settings > Data, with a dry run) | ✅ | |
-| **Board** (Alt+8): workspaces as cards in Backlog, Running, Needs you, Review and Done; drag a queued task to start it | 🧪 | Repo filter; drag Needs you to Done to dismiss |
-| Bulk actions: Ctrl-click several workspaces (board or sidebar) to message, sync, ship, archive or dismiss them at once | 🧪 | Progress and per-workspace failures shown |
+| Bulk actions: Ctrl-click several workspaces (Tasks or sidebar) to message, sync, ship, archive or dismiss them at once | 🧪 | Progress and per-workspace failures shown |
 | Task templates with blanks (`{{what}}`), from New chat → Options or `#` in the chat box | 🧪 | Settings > Templates; four starters included |
 | Backlog per repo, started by Orbit when the fleet is idle and both plans have headroom | 🧪 | Off by default; Routines view > Backlog |
-| Conflict forecast: which live workspaces will really conflict, on which files, and a suggested merge order | 🧪 | Inbox All tab; uses `git merge-tree` |
 | Start a workspace after another one merges or finishes | 🧪 | New chat → Options → Start after |
 | Live preview of the worktree's app beside the chat, with a screenshot after each turn | 🧪 | Ctrl+K P; needs a run script (Settings > Repos) |
 | Search all chats, including archived ones | 🧪 | `?` in the palette or Ctrl+K Ctrl+F |
@@ -96,7 +98,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | Safe launch from inside another Claude Code session (host environment scrubbed) | ✅ | |
 | Test-first goals: the agent writes a failing test, Orbit checks it failed, then the agent implements until it passes | 🧪 | "Test first" on a goal; test file patterns in Settings > Git |
 | **Pair mode**: a cheap model reads the agent's edits and leaves short warnings in the Code view margin and the chat | 🧪 | Open **+** in the composer |
-| **Approvals inbox** | ✅ | Configure rules under Settings → Agents. When the CLI forwards a matching action, review it from Inbox or Mission control. |
+| **Approvals inbox** | ✅ | Configure rules under Settings → Agents. When the CLI forwards a matching action, review it from Inbox or Tasks. |
 | Limited access for Slack and automatic review comment tasks | 🧪 | Settings → Agents → Use normal access for automation can lift this limit. |
 | Remote workspaces on an SSH host or in a Docker container: chat, changes and Ship | 🧪 | Settings > Remote; Code view, terminal and preview stay local |
 
