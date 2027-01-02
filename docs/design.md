@@ -30,7 +30,7 @@ Use the tokens in `src/index.css`. Never put raw hex in a component.
 | Spacing | 4, 8, 12, 16, 24, 32. Rows are 32 to 48px tall; leave 24 to 32px between groups |
 | Radii | 8px controls and rows, 10px chips, 14px menus, 16px cards and dialogs, 20px prompt box, full circle for send and pills |
 | Icons | Lucide, 16px. In a menu either every item has one or none has. Icon-only buttons need a tooltip and an `aria-label` |
-| Agents | Claude and Codex appear with their own published logos (`AgentIcon`), never redrawn |
+| Agents | Claude and Codex appear with their own published logos (`AgentIcon`), never redrawn. An agent without a logo file in the app shows its initial on a neutral tile |
 | Buttons | One primary per view (filled `accent`). Secondary is a quiet `hover` fill. Tertiary is text. No outlined buttons |
 | Shortcuts | In tooltips, menus and the palette, never as permanent badges |
 | Dither | Only for brand art and Mission control's live card |

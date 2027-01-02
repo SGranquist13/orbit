@@ -12,7 +12,7 @@
 
 ## Command and agent tests without the app
 
-`src-tauri/src/agent_tests/` calls the real commands and `on_agent_event` on Tauri's mock runtime, so no window, account or model is needed. `codex.rs` runs whole turns against `scripts/fakes/codex-app-server.mjs` (needs `node`; without it those tests print `SKIPPED`), and `trust_gates.rs` checks that each way of running something refuses an untrusted project. A working folder holding `fake-codex.json` is what makes a test build start the fake instead of `codex`. Import `AppHandle` from `crate`, not `tauri`, or the test build will not compile.
+`src-tauri/src/agent_tests/` calls the real commands and `on_agent_event` on Tauri's mock runtime, so no window, account or model is needed. `codex.rs` runs whole turns against `scripts/fakes/codex-app-server.mjs` (needs `node`; without it those tests print `SKIPPED`), and `trust_gates.rs` checks that each way of running something refuses an untrusted project. A working folder holding `fake-codex.json` is what makes a test build start the fake instead of `codex`. `acp.rs` does the same for the agents that speak the Agent Client Protocol, with `scripts/fakes/acp-agent.mjs` and `fake-acp.json` in place of `agy` and `grok`. Import `AppHandle` from `crate`, not `tauri`, or the test build will not compile.
 
 ## Running part of the e2e suite
 

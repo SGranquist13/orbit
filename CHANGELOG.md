@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+Run Antigravity and Grok Build beside Claude and Codex, each through its own command line tool and sign-in.
+
+- Antigravity in New chat, attempts, goals, routines, templates and the backlog, once its CLI is installed and signed in. Pick it from the model menu.
+- Grok Build works the same way. It is off until you turn it on in Settings > Agents, which also shows what SpaceXSI's terms say about competing products.
+- Settings > Agents has a place for each of them: on or off, sign in, and how much it may do. By default they get no more access than Claude and Codex both have.
+- Plan first, read-only roles, Agent Toolbox, splitting into parts, local models and remote targets stay with Claude and Codex, and Orbit says so when you pick another agent.
+
 ## 0.6.0 - 2027-01-02
 
 The Ship panel shows who is reviewing a pull request and who approved it.
