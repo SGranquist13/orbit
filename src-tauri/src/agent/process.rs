@@ -1,3 +1,4 @@
+use super::provider::by_bin;
 use anyhow::{anyhow, Context};
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -10,11 +11,11 @@ use tokio::process::Command;
 
 /// Resolves an agent binary by identity, not by name. `bun run` puts every ancestor
 /// `node_modules/.bin` on PATH, so the first `codex` / `claude` hit can be an unrelated npm package.
-/// For those two CLIs each candidate (PATH hits in order, then the vendors' own install locations,
+/// For an agent in provider.rs each candidate (PATH hits in order, then the vendors' own install locations,
 /// see `fallback_dirs`) is accepted only when `--version` identifies it; the verified path is cached
 /// for the app's lifetime. Other tools (`gh`, `git`) resolve to the first PATH hit.
 pub fn resolve(bin: &str) -> anyhow::Result<PathBuf> {
-    if identity_of(bin).is_none() {
+    if by_bin(bin).is_none() {
         return resolve_plain(bin);
     }
     let cached = verified_cache().lock().unwrap_or_else(|e| e.into_inner()).get(bin).cloned();
@@ -43,22 +44,6 @@ fn resolve_plain(bin: &str) -> anyhow::Result<PathBuf> {
     let dirs = fallback_dirs(bin, home_dir().as_deref());
     which::which_in(bin, std::env::join_paths(&dirs).ok(), std::env::current_dir().unwrap_or_default())
         .with_context(|| format!("`{bin}` not found on PATH (also looked in {} common install locations)", dirs.len()))
-}
-
-/// What a CLI must look like to be accepted: display name, vendor, official npm package, `--version` matcher.
-struct Identity {
-    name: &'static str,
-    owner: &'static str,
-    package: &'static [&'static str],
-    matches: fn(&str) -> bool,
-}
-
-fn identity_of(bin: &str) -> Option<Identity> {
-    match bin {
-        "codex" => Some(Identity { name: "Codex", owner: "OpenAI's Codex", package: &["@openai", "codex"], matches: codex_version_ok }),
-        "claude" => Some(Identity { name: "Claude Code", owner: "Anthropic's Claude Code", package: &["@anthropic-ai", "claude-code"], matches: claude_version_ok }),
-        _ => None,
-    }
 }
 
 /// `codex --version` prints `codex-cli 0.160.0` (the Codex app's build: `codex-cli 0.162.0-alpha.17.2`).
@@ -113,10 +98,10 @@ pub fn candidates(bin: &str, path_var: Option<OsString>, home: Option<&Path>) ->
 
 /// First candidate that is not a foreign npm package and whose `--version` output identifies the right CLI.
 fn pick(bin: &str, cands: &[PathBuf], version_of: &dyn Fn(&Path) -> Option<String>) -> anyhow::Result<PathBuf> {
-    let id = identity_of(bin).ok_or_else(|| anyhow!("no identity check for `{bin}`"))?;
+    let id = by_bin(bin).ok_or_else(|| anyhow!("no identity check for `{bin}`"))?;
     let mut rejected: Option<&PathBuf> = None;
     for c in cands {
-        if npm_bin_is_official(c, id.package) && version_of(c).is_some_and(|out| (id.matches)(&out)) {
+        if npm_bin_is_official(c, id.package) && version_of(c).is_some_and(|out| (id.version_ok)(&out)) {
             return Ok(c.clone());
         }
         rejected.get_or_insert(c);

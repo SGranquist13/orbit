@@ -3,6 +3,7 @@
 //! packs and pins are still read from their own keys, and a legacy `branch_prefix` seeds the blob
 //! the first time the blob has no prefix of its own.
 
+use crate::agent::AgentKind;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -653,6 +654,23 @@ impl Settings {
             s.careful_access();
         }
         s
+    }
+
+    /// The model a new chat with `agent` gets when none was chosen. None leaves it to the agent.
+    pub fn default_model(&self, agent: &str) -> Option<String> {
+        let model = match AgentKind::parse(agent)? {
+            AgentKind::Claude => &self.default_model_claude,
+            AgentKind::Codex => &self.default_model_codex,
+        };
+        Some(model.clone()).filter(|m| !m.is_empty())
+    }
+
+    /// "" = the model's own default.
+    pub fn default_effort(&self, agent: AgentKind) -> &str {
+        match agent {
+            AgentKind::Claude => &self.default_effort_claude,
+            AgentKind::Codex => &self.default_effort_codex,
+        }
     }
 
     fn careful_access(&mut self) {

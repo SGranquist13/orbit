@@ -416,12 +416,7 @@ impl Backend for OrbitBackend {
                         .as_str()
                         .unwrap_or(&settings.default_agent)
                         .to_string();
-                    let model = Some(if agent == "claude" {
-                        settings.default_model_claude
-                    } else {
-                        settings.default_model_codex
-                    })
-                    .filter(|m| !m.is_empty());
+                    let model = settings.default_model(&agent);
                     let prompt = text("prompt");
                     let ws = crate::create_workspace_inner(
                         &self.app,

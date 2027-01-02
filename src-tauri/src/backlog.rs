@@ -363,8 +363,7 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str) -> Result<Workspace
     let settings = state.settings();
     let agent = item.agent.clone().or_else(|| template.as_ref().and_then(|t| t.agent.clone())).unwrap_or_else(|| settings.default_agent.clone());
     let model = item.model.clone().or_else(|| template.as_ref().and_then(|t| t.model.clone())).or_else(|| {
-        let m = if agent == "codex" { &settings.default_model_codex } else { &settings.default_model_claude };
-        (!m.is_empty()).then(|| m.clone())
+        settings.default_model(&agent)
     });
     let ws = create_workspace_inner(
         app,

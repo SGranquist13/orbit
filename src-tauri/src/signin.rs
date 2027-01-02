@@ -28,10 +28,7 @@ pub enum SignIn {
 const CHECK_LIMIT: std::time::Duration = std::time::Duration::from_secs(8);
 
 pub fn name(kind: AgentKind) -> &'static str {
-    match kind {
-        AgentKind::Claude => "Claude Code",
-        AgentKind::Codex => "Codex",
-    }
+    kind.provider().name
 }
 
 /// What the window looks for to offer a sign-in (`lib/signin.ts`).
@@ -243,13 +240,6 @@ pub struct SignInStart {
     pub command: &'static str,
 }
 
-fn login(kind: AgentKind) -> (&'static str, &'static str, &'static str) {
-    match kind {
-        AgentKind::Claude => ("claude", "auth login", "claude auth login"),
-        AgentKind::Codex => ("codex", "login", "codex login"),
-    }
-}
-
 /// The raw arguments for a `cmd` that opens a new console, waits for the login in it and passes on
 /// whether it worked. The pause after a good login names Windows' own `timeout` (Git's may be first on
 /// PATH) and its exit code is not used. `file` is the CLI's file name only and runs from its own folder, so no path,
@@ -259,7 +249,7 @@ pub fn windows_login_args(file: &str, kind: AgentKind) -> Option<String> {
     if file.is_empty() || !file.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) {
         return None;
     }
-    let args = login(kind).1;
+    let args = kind.provider().login_args;
     Some(format!(
         "/D /C start \"Orbit sign in\" /WAIT \"%ComSpec%\" /D /S /C \".\\{file} {args} && (echo Signed in. & %SystemRoot%\\System32\\timeout.exe /t 5 & exit 0) || (pause & exit 1)\""
     ))
@@ -268,7 +258,7 @@ pub fn windows_login_args(file: &str, kind: AgentKind) -> Option<String> {
 #[cfg(windows)]
 fn open_login(app_state: &AppState, kind: AgentKind) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
-    let cli = agent::process::resolve(login(kind).0).map_err(crate::err)?;
+    let cli = agent::process::resolve(kind.provider().bin).map_err(crate::err)?;
     let (Some(dir), Some(file)) = (cli.parent(), cli.file_name().and_then(|f| f.to_str())) else {
         return Err("Orbit could not tell where the CLI is installed.".into());
     };
@@ -301,7 +291,7 @@ pub async fn agent_sign_in_state(state: State<'_, AppState>, agent: AgentKind) -
 
 #[tauri::command]
 pub async fn agent_sign_in(state: State<'_, AppState>, agent: AgentKind) -> CmdResult<SignInStart> {
-    let command = login(agent).2;
+    let command = agent.provider().login_command;
     #[cfg(windows)]
     {
         let state = state.inner().clone();

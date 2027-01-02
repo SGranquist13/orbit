@@ -118,9 +118,8 @@ pub fn parse_claude_models(response: &Value) -> Vec<ModelInfo> {
 }
 
 fn cache(agent: AgentKind) -> &'static Mutex<Option<Vec<ModelInfo>>> {
-    static CACHE: OnceLock<[Mutex<Option<Vec<ModelInfo>>>; 2]> = OnceLock::new();
-    let caches = CACHE.get_or_init(|| [Mutex::new(None), Mutex::new(None)]);
-    &caches[match agent { AgentKind::Claude => 0, AgentKind::Codex => 1 }]
+    static CACHE: OnceLock<[Mutex<Option<Vec<ModelInfo>>>; AgentKind::ALL.len()]> = OnceLock::new();
+    &CACHE.get_or_init(|| AgentKind::ALL.map(|_| Mutex::new(None)))[agent as usize]
 }
 
 pub async fn list(agent: AgentKind, refresh: bool) -> Vec<ModelInfo> {

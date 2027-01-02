@@ -6,6 +6,7 @@ pub mod codex;
 pub mod job;
 pub mod models;
 pub mod process;
+pub mod provider;
 pub mod transport;
 
 use serde::{Deserialize, Serialize};
@@ -22,13 +23,8 @@ pub enum AgentKind {
 }
 
 impl AgentKind {
-    pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "claude" => Some(Self::Claude),
-            "codex" => Some(Self::Codex),
-            _ => None,
-        }
-    }
+    /// In declaration order, which is also the order of the entries in provider.rs.
+    pub const ALL: [Self; 2] = [Self::Claude, Self::Codex];
 }
 
 /// An image attached to a message or produced by a tool. `path` is an absolute file path.
@@ -302,9 +298,9 @@ impl SessionHandle {
 
 pub fn spawn(cfg: SessionConfig, generation: u64, sink: EventSink) -> anyhow::Result<SessionHandle> {
     let (tx, rx) = mpsc::unbounded_channel();
-    match cfg.kind {
-        AgentKind::Claude => claude::spawn(cfg, sink, rx)?,
-        AgentKind::Codex => codex::spawn(cfg, sink, rx)?,
+    match cfg.kind.provider().connection {
+        provider::Connection::ClaudeStream => claude::spawn(cfg, sink, rx)?,
+        provider::Connection::CodexAppServer => codex::spawn(cfg, sink, rx)?,
     }
     Ok(SessionHandle { tx, generation, capped: false, own_mcp_only: false, plan_only: false })
 }

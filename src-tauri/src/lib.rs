@@ -536,29 +536,27 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: 
         }
         None => agent::transport::Transport::Local,
     };
-    // Only Claude loads plugins; Codex gets skills expanded inline by `run_skill`.
-    let plugin_dirs = match kind {
-        AgentKind::Claude => skills::effective_packs(&state.packs()?, &ws.disabled_packs).into_iter().map(|p| PathBuf::from(p.path)).collect(),
-        AgentKind::Codex => vec![],
-    };
+    let can = &kind.provider().can;
+    // The others get skills expanded inline by `run_skill`.
+    let plugin_dirs = if can.plugins {
+        skills::effective_packs(&state.packs()?, &ws.disabled_packs).into_iter().map(|p| PathBuf::from(p.path)).collect()
+    } else { vec![] };
     // Attached folders are paths on this PC, so a remote workspace has none.
     let attachments = if target.is_some() { vec![] } else { state.live_attachments(&ws.id) };
     // Editable attachments point at their own worktree so edits stay isolated from the original.
-    let add_dirs = match kind {
-        AgentKind::Claude => attachments
+    let mut add_dirs: Vec<PathBuf> = if can.extra_folders {
+        attachments
             .iter()
             .map(|a| match (&a.worktree_path, a.editable) {
                 (Some(wt), true) => PathBuf::from(wt),
                 _ => PathBuf::from(&a.path),
             })
-            .collect(),
-        AgentKind::Codex => vec![],
-    };
+            .collect()
+    } else { vec![] };
     let profile = resolve_profile(state, ws);
     let readonly = plan_only || profile.as_ref().is_some_and(|p| p.readonly);
-    let mut add_dirs = add_dirs;
     // Attached files live here; always granted so the agent can Read them (also for read-only roles).
-    if kind == AgentKind::Claude {
+    if can.extra_folders {
         let files = images::files_dir(&state.home).join(&ws.id);
         if std::fs::create_dir_all(&files).is_ok() {
             add_dirs.push(files);
@@ -612,9 +610,9 @@ fn ensure_session(app: &AppHandle, state: &AppState, ws: &Workspace, automated: 
     if plan_only {
         cfg.mcp_servers.clear();
     }
-    let config_file = match kind {
-        AgentKind::Claude => mcp::write_claude_config(&state.home, &ws.id, &cfg.mcp_servers)?,
-        AgentKind::Codex => None,
+    let config_file = match kind.provider().connection {
+        agent::provider::Connection::ClaudeStream => mcp::write_claude_config(&state.home, &ws.id, &cfg.mcp_servers)?,
+        agent::provider::Connection::CodexAppServer => None,
     };
     cfg.mcp_config = config_file.as_ref().map(|f| f.path().to_path_buf());
     let config_file = Mutex::new(config_file);
@@ -838,10 +836,7 @@ pub(crate) async fn create_workspace_on(app: &AppHandle, state: &AppState, args:
     if model.as_deref().is_some_and(|m| !agent::models::valid_id(m)) {
         return Err("Choose a valid model".into());
     }
-    let effort = effort.unwrap_or_else(|| {
-        let s = state.settings();
-        if kind == AgentKind::Claude { s.default_effort_claude } else { s.default_effort_codex }
-    });
+    let effort = effort.unwrap_or_else(|| state.settings().default_effort(kind).to_string());
     let effort = Some(effort).filter(|e| !e.is_empty());
     if effort.as_deref().is_some_and(|e| !agent::models::valid_effort(e)) {
         return Err("Choose a valid effort".into());
@@ -1597,7 +1592,7 @@ pub(crate) fn run_skill_marked(app: &AppHandle, state: &AppState, id: &str, skil
         .ok_or_else(|| format!("Skill {skill_id} is unavailable: it was not found or its pack is disabled globally or in this workspace"))?;
     let (display, args) = (display_args.trim().to_string(), payload_args.trim().to_string());
     let payload = match AgentKind::parse(&ws.agent) {
-        Some(AgentKind::Codex) => skills::expand(&skill, &args).map_err(err)?,
+        Some(kind) if !kind.provider().can.plugins => skills::expand(&skill, &args).map_err(err)?,
         _ => format!("/{} {args}", skill.id).trim_end().to_string(),
     };
     send(app, state, id, display, Some(marker.map(String::from).unwrap_or(skill.id)), payload).map_err(err)

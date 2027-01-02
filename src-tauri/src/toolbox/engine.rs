@@ -185,10 +185,7 @@ pub async fn create_workspace(app: &AppHandle, state: &AppState, repo: &crate::d
         name: format!("Toolbox: {title}"),
         branch,
         path: path.to_string_lossy().into_owned(),
-        agent: match toolbox.implementer.agent {
-            crate::agent::AgentKind::Claude => "claude".into(),
-            crate::agent::AgentKind::Codex => "codex".into(),
-        },
+        agent: toolbox.implementer.agent.id().into(),
         model: toolbox.implementer.model.clone(),
         effort: toolbox.implementer.effort.clone(),
         status: "idle".into(),

@@ -736,7 +736,7 @@ pub async fn request(app: AppHandle, state: AppState, ws_id: String, agent: Agen
     let mut row = Approval {
         id: uuid::Uuid::new_v4().to_string(),
         workspace_id: ws_id.clone(),
-        agent: match agent { AgentKind::Claude => "claude", AgentKind::Codex => "codex" }.into(),
+        agent: agent.id().into(),
         kind,
         summary,
         detail: json!({ "tool": req.tool, "why": hit.why, "suggestedPattern": suggested }),

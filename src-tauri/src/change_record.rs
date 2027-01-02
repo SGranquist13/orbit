@@ -278,18 +278,11 @@ pub struct Loaded {
 }
 
 fn agent_name(kind: &str) -> String {
-    match kind {
-        "claude" => "Claude".into(),
-        "codex" => "Codex".into(),
-        other => other.into(),
-    }
+    AgentKind::parse(kind).map_or(kind, |k| k.provider().label).into()
 }
 
 fn kind_name(kind: AgentKind) -> String {
-    agent_name(match kind {
-        AgentKind::Claude => "claude",
-        AgentKind::Codex => "codex",
-    })
+    kind.provider().label.into()
 }
 
 /// Masks first, then cuts, so a secret is never left half shown.

@@ -243,11 +243,7 @@ pub fn is_limit_error(text: &str) -> bool {
         .any(|w| w == ["hit", "your", "limit"] || w == ["hit", "the", "limit"])
 }
 fn agent_name(agent: &str) -> &str {
-    if agent == "claude" {
-        "Claude"
-    } else {
-        "Codex"
-    }
+    AgentKind::parse(agent).map_or(agent, |k| k.provider().label)
 }
 fn other_agent(agent: &str) -> &str {
     if agent == "claude" {
