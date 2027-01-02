@@ -2,7 +2,7 @@
 
 Agent Toolbox turns a task into a plan you approve, then has agents implement it, run your tests and review the result until nothing serious is left open. You decide what happens to the finished work.
 
-It is a preview. Read the diff before you ship it: a run with no findings is not proof that the change is correct or secure.
+Read the diff before you ship it: a run with no findings is not proof that the change is correct or secure.
 
 ## Your first run
 
@@ -113,4 +113,4 @@ These are deliberate. A file written for the specification still imports, and Or
 | `wip_branch_prefix` | Always `toolbox/wip-<run>` | |
 | Repeats found by finding id | Compared by lane, file, title and severity | Reviewers start fresh each pass, so their ids change. |
 
-For what is and isn't protected, see the [security guide](security.md#agent-toolbox-preview).
+For what is and isn't protected, see the [security guide](security.md#agent-toolbox).

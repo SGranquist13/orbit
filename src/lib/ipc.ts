@@ -108,7 +108,7 @@ export interface Workspace {
   targetId: string | null;
 }
 
-/** A place a workspace's agent can run besides this PC (Preview). */
+/** A place a workspace's agent can run besides this PC. */
 export interface Target {
   id: string;
   kind: "ssh" | "docker";

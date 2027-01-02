@@ -35,8 +35,8 @@ Ideas being considered, unsorted.
 
 Ideas being worked through: the problem, a sketch, open questions.
 
-### Velocity: the next set of features (built, in preview)
-Less watching, more shipping. Built in waves, each on top of the last; every item below is now a Preview in [FEATURES.md](FEATURES.md).
+### Velocity: the next set of features (built)
+Less watching, more shipping. Built in waves, each on top of the last; every item below is now listed in [FEATURES.md](FEATURES.md).
 
 ```
 Velocity
@@ -78,7 +78,7 @@ Velocity
 
 ### 16. Steering and running agents (0.2.1)
 
-A batch of smaller previews that make a running fleet easier to set up, steer and recover.
+A batch of smaller features that make a running fleet easier to set up, steer and recover.
 
 - **Worktree setup, run and env files.** A new worktree starts bare, so each repo can have a setup script (run when a worktree is created, output in the chat, with a timeout), a run script on a free port (`$PORT` / `$ORBIT_PORT`), and globs for ignored files such as `.env*` that are copied from the main checkout.
 - **Open in editor.** One button opens the worktree in VS Code, Cursor, Zed, Windsurf or JetBrains, detected on PATH and overridable in Settings.

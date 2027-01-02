@@ -14,8 +14,8 @@ The release train is described in CLAUDE.md under "Releases". Code reaches `main
 
 ## 2. Consolidate on `next`
 - Merge the chosen branches into `next` (resolve conflicts as CLAUDE.md's merge notes say), then merge `main` into `next` for any docs-only commits.
-- Make sure every user-facing change has a line under Unreleased, in FEATURES.md's public tone (🧪 items say "Preview:"), and that Unreleased **starts with a one-sentence summary paragraph**: it becomes the README's "New in" line.
-- Check FEATURES.md statuses (✅ only for real-app e2e) and the README's Features, shortcuts and Roadmap sections against what is shipping.
+- Make sure every user-facing change has a line under Unreleased, in FEATURES.md's public tone, and that Unreleased **starts with a one-sentence summary paragraph**: it becomes the README's "New in" line.
+- Check FEATURES.md rows and the README's Features, shortcuts and Roadmap sections against what is shipping.
 
 ## 3. Prove it
 - **Ask** before running e2e (it opens its own Orbit window and needs Vite on :1420). Then run in the background: `bun run e2e`, `bun run e2e:github`, `cmd //c "scripts\\cargo.cmd test"`, `bun run check:guards`, `bunx tsc --noEmit`.
