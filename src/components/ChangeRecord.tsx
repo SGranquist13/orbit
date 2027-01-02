@@ -16,7 +16,7 @@ export function ChangeRecord() {
   return id ? <RecordDialog key={id} id={id} /> : null;
 }
 
-const labels = { plan: "Plan", tested: "Tested", reviewed: "Reviewed", decisions: "Decisions" };
+const labels = { plan: "Plan", tested: "Tested", reviewed: "Reviewed", decisions: "Decisions", approved: "Approved" };
 const marks = {
   check: { Icon: Check, color: "text-ok", name: "Yes" },
   none: { Icon: Minus, color: "text-mute", name: "Not shown" },
@@ -100,7 +100,7 @@ function RecordDialog({ id }: { id: string }) {
           <Button onClick={close}>Close</Button>
           {record && !record.empty && <>
             <Button variant="outline" onClick={() => void saveFile()}>Save</Button>
-            <Button variant="primary" onClick={() => void copy()}>{copied ? "Copied" : "Copy for pull request"}</Button>
+            <Button variant="primary" className="min-w-[10rem] justify-center" onClick={() => void copy()}>{copied ? "Copied" : "Copy for pull request"}</Button>
           </>}
         </div>
       </section>

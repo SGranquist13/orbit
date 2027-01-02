@@ -143,7 +143,7 @@ const statusColor: Record<Exclude<WorkspaceStatus, "running">, string> = { idle:
 export function StatusDot({ status, unread, needsYou }: { status: WorkspaceStatus; unread?: boolean; needsYou?: boolean }) {
   return (
     <span data-status={status} data-unread={unread || undefined} className="inline-flex size-3.5 shrink-0 items-center justify-center">
-      {status === "running" ? <WorkingMark /> : <span className={cn("size-2 rounded-full", needsYou ? "bg-fg" : statusColor[status])} />}
+      {status === "running" && !needsYou ? <WorkingMark /> : <span className={cn("size-2 rounded-full", needsYou ? "bg-fg" : status !== "running" && statusColor[status])} />}
     </span>
   );
 }

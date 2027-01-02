@@ -14,7 +14,7 @@ import { explorerAction, type ExplorerAction } from "./code/Explorer";
 import { showInFolder } from "../lib/openExternal";
 import { Command } from "cmdk";
 import { useEffect, useState } from "react";
-import { Headphones, Layers, Mic, Volume2, SquareArrowOutUpRight, AlarmClock, Archive, CalendarClock, Check, Cpu, FolderPlus, FolderSymlink, Gauge, GitBranch, GitMerge, GitPullRequest, History, ListChecks, Minimize2, Package, Paperclip, Play, Plug, Plus, Rocket, Server, RotateCcw, ScanSearch, Shrink, Smartphone, Sparkles, Square, Tag, Trash2, Undo2, UserRound, Zap, Download, ShieldCheck } from "lucide-react";
+import { Headphones, Layers, Mic, Volume2, SquareArrowOutUpRight, AlarmClock, Archive, CalendarClock, Check, Cpu, FolderPlus, FolderSymlink, Gauge, GitBranch, GitMerge, GitPullRequest, History, ListChecks, Minimize2, Package, Paperclip, Play, Plug, Plus, Rocket, Server, RotateCcw, ScanSearch, Shrink, Smartphone, Sparkles, Square, Tag, Trash2, Undo2, UserPlus, UserRound, Zap, Download, ShieldCheck } from "lucide-react";
 import { snoozeOptions } from "../lib/attention";
 import { confirmAction } from "../lib/confirm";
 import { openSelectedInEditor } from "../lib/openEditor";
@@ -36,6 +36,8 @@ import { reportProblem } from "../lib/reportProblem";
 import { AgentIcon } from "./ui";
 import { ChatDot } from "./Sidebar";
 import { mergeLabel, mergeQuestion } from "../lib/merge";
+import { canMerge as mergeable } from "../lib/shipState";
+import { usePreview } from "../stores/preview";
 export function Palette() {
   const keyLabel = useKeybindingLabels();
   const codeView = useApp((s) => s.view === "code");
@@ -69,7 +71,7 @@ export function Palette() {
   const openPr = pr && pr.state === "OPEN" ? pr : null;
   const mergeMethod = useApp((s) => s.settings?.mergeMethod);
   const hasStack = useStacks((s) => !!(selectedId && s.stacks[selectedId]));
-  const canMerge = !!openPr && !openPr.isDraft && openPr.mergeable !== "CONFLICTING" && openPr.checks.failed === 0 && openPr.checks.pending === 0;
+  const canMerge = mergeable(openPr);
   const run = (fn: () => void) => () => {
     close();
     fn();
@@ -412,6 +414,15 @@ export function Palette() {
                 {openPr?.isDraft && (
                   <Command.Item className={item} value="Mark PR ready for review" onSelect={run(() => prAct(() => api.markPrReady(selectedId, openPr.number)))}>
                     <Check className="size-3.5" /> Mark PR ready for review
+                  </Command.Item>
+                )}
+                {openPr && (
+                  <Command.Item className={item} value="Request a reviewer (pull request approval)" onSelect={run(() => {
+                    usePreview.getState().setTab(selectedId, false);
+                    useApp.getState().setShipOpen(true);
+                    window.setTimeout(() => document.querySelector<HTMLButtonElement>('[data-testid="ship-reviewers"] button[aria-expanded="false"]')?.click(), 50);
+                  })}>
+                    <UserPlus className="size-3.5" /> Request a reviewer
                   </Command.Item>
                 )}
                 {openPr && canMerge && (

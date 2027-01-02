@@ -84,17 +84,17 @@ const CHANGES: Record<string, FileChange[]> = {
 const PRS: Record<string, PrStatus> = {
   w1: {
     number: 827, title: "fix(onboarding): handle empty org name", url: "https://github.com/acme/relay/pull/827", state: "OPEN",
-    isDraft: true, mergeable: "MERGEABLE", reviewDecision: "REVIEW_REQUIRED",
+    isDraft: true, mergeable: "MERGEABLE", reviewDecision: "REVIEW_REQUIRED", reviewers: [],
     checks: { passed: 6, failed: 1, pending: 0, failing: ["test (ubuntu)"] },
   },
   w2: {
     number: 829, title: "feat(billing): idempotent Stripe webhooks with backoff", url: "https://github.com/acme/relay/pull/829", state: "OPEN",
-    isDraft: true, mergeable: "MERGEABLE", reviewDecision: "REVIEW_REQUIRED",
+    isDraft: true, mergeable: "MERGEABLE", reviewDecision: "REVIEW_REQUIRED", reviewers: [],
     checks: { passed: 5, failed: 0, pending: 2, failing: [] },
   },
   w7: {
     number: 823, title: "feat(billing): export history as CSV", url: "https://github.com/acme/relay/pull/823", state: "OPEN",
-    isDraft: false, mergeable: "MERGEABLE", reviewDecision: "APPROVED",
+    isDraft: false, mergeable: "MERGEABLE", reviewDecision: "APPROVED", reviewers: [{ login: "maya", state: "approved" }],
     checks: { passed: 7, failed: 0, pending: 0, failing: [] },
   },
 };
@@ -232,7 +232,7 @@ function script(text: string, id: string): Script {
     after: () => {
       PRS[id] = {
         number: HERO_PR, title: "fix(invites): links last seven days", url: `https://github.com/acme/relay/pull/${HERO_PR}`, state: "OPEN",
-        isDraft: true, mergeable: "MERGEABLE", reviewDecision: "REVIEW_REQUIRED",
+        isDraft: true, mergeable: "MERGEABLE", reviewDecision: "REVIEW_REQUIRED", reviewers: [],
         checks: { passed: 6, failed: 1, pending: 0, failing: ["test (ubuntu)"] },
       };
     },

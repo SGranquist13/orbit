@@ -127,6 +127,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 | One-click Ship: commit, push, draft PR | ✅ | |
 | Fix checks, Address comments, Rebase, Push updates | ✅ | Fix checks also one click from the inbox |
 | Ready for review and merge, gated on green checks | ✅ | Merge method and branch deletion in Settings > Git |
+| Reviewers in the Ship panel: request someone, see who is waiting, approved or asked for changes | 🧪 | Merge stays off while GitHub needs an approval |
 | Live PR status while checks run | 🧪 | |
 | **AI review after Ship**: a read-only Claude pass over the PR diff; findings in the Ship panel and inbox, sent to the agent or posted to the PR | 🧪 | Settings > Git > Review; off by default |
 | GitHub Issues panel (Alt+5): search, labels, Start or Plan from an issue | ✅ | Branch `<n>-slug`, `Closes #n` in the PR |
@@ -242,7 +243,7 @@ What Orbit does today and where it's heading. For how features were designed, an
 
 | Feature | Status | Notes |
 |---|---|---|
-| Windows 10/11 desktop app (Tauri 2) with installer | ✅ | Latest: v0.5.0 ([changelog](CHANGELOG.md)) |
+| Windows 10/11 desktop app (Tauri 2) with installer | ✅ | Latest: v0.6.0 ([changelog](CHANGELOG.md)) |
 | Content-security-policy in every build | ✅ | |
 | Continuous integration (licence checks, typecheck, Rust tests and lints) | ✅ | |
 | Tested with an end-to-end suite that drives the real app with real agents and real GitHub | ✅ | |

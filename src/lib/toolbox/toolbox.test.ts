@@ -169,7 +169,7 @@ describe("mock engine", () => {
     expect((mock.command("toolbox_approve_commands", { repoId: "r-atlas", hash: found.commandsHash }) as { commandsApproved: boolean }).commandsApproved).toBe(true);
   });
   test("the plan reads as the engine renders it", () => {
-    expect(mockPlan("t").markdown).toContain("## Steps\n\n1. ");
+    expect(mockPlan().markdown).toContain("## Steps\n\n1. ");
   });
 });
 

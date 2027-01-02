@@ -14,7 +14,7 @@ export function ToolboxView() {
   }, []);
   return (
     <main className="flex min-w-0 flex-1 flex-col bg-bg">
-      <PageHeader title="Agent Toolbox" note="Preview" tabs={<Tabs value={tab} options={["Runs", "Toolboxes"] as const} onChange={(next) => useToolbox.setState({ tab: next })} />} />
+      <PageHeader title="Agent Toolbox" tabs={<Tabs value={tab} options={["Runs", "Toolboxes"] as const} onChange={(next) => useToolbox.setState({ tab: next })} />} />
       {tab === "Runs" ? <RunsTab /> : <LibraryTab />}
     </main>
   );

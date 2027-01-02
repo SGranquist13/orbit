@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.6.0 - 2027-01-02
+
+The Ship panel shows who is reviewing a pull request and who approved it.
+
+- Reviewers in the Ship panel. Request someone there or from the command palette, and see who is waiting, approved or asked for changes.
+- Ship says "Waiting for review" and keeps merge off while GitHub still needs an approval. It used to say "Ready to merge".
+- The Change record says who approved the pull request on GitHub, and when the change has moved since.
+- Review comments you send to the agent show their code as code in the chat.
+- A chat waiting for your answer no longer also shows "Thinking" or a working mark.
+- Agent Toolbox names the reviewers still reading instead of repeating the last test line.
+- Agent Toolbox and remote targets no longer carry a Preview label.
+
 ## 0.5.0 - 2026-12-30
 
 Track active agents in Mission control, start tasks from New chat and decide what agents can do before the first run.

@@ -1,6 +1,7 @@
 import { openLink } from "../../lib/openExternal";
+import { Group, IconBtn, Person, RequestReviewer } from "../Reviewers";
 import { Button, IconButton, Menu, Popover, cn } from "../ui";
-import { Check, Ellipsis, ExternalLink, GitBranch, GitMerge, Plus, RefreshCw, RotateCw, UserPlus, X } from "lucide-react";
+import { Check, Ellipsis, ExternalLink, GitBranch, GitMerge, RefreshCw, RotateCw, UserPlus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { MergeMethod, PrDetail } from "../../lib/ipc";
 import { useApp } from "../../stores/app";
@@ -71,7 +72,6 @@ export function PrActions({ pr, review, loading, onReload }: { pr: PrDetail; rev
 }
 
 function Reviewers({ pr }: { pr: PrDetail }) {
-  const [login, setLogin] = useState("");
   // People who reviewed but aren't requested any more can be asked again.
   const reviewed = [...new Set(pr.reviews.filter((r) => r.state !== "PENDING" && r.author !== pr.viewerLogin && r.author !== pr.author).map((r) => r.author))].filter((a) => !pr.requestedReviewers.includes(a));
   const act = (add: string[], remove: string[] = []) => void usePrReview.getState().requestReviewers(add, remove);
@@ -95,33 +95,7 @@ function Reviewers({ pr }: { pr: PrDetail }) {
               ))}
             </Group>
           )}
-          {pr.suggestedReviewers.length > 0 && (
-            <Group title="Suggested">
-              {pr.suggestedReviewers.map((r) => (
-                <Person key={r} login={r}>
-                  <IconBtn title={`Request ${r}`} onClick={() => act([r])}><Plus className="size-3.5" /></IconBtn>
-                </Person>
-              ))}
-            </Group>
-          )}
-          <form
-            className="flex gap-1.5"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const v = login.trim().replace(/^@/, "");
-              if (v) act([v]), setLogin("");
-            }}
-          >
-            <input
-              value={login}
-              onChange={(e) => setLogin(e.target.value)}
-              onKeyDown={(e) => { if (e.key !== "Escape" && e.key !== "Tab") e.stopPropagation(); }}
-              placeholder="username or org/team"
-              aria-label="Reviewer to request"
-              className="h-8 min-w-0 flex-1 rounded-lg bg-bg px-2 text-[13px] placeholder:text-mute"
-            />
-            <Button variant="outline" type="submit" disabled={!login.trim()}>Request</Button>
-          </form>
+          <RequestReviewer suggested={pr.suggestedReviewers} onRequest={(login) => act([login])} />
         </div>
   );
 }
@@ -165,31 +139,5 @@ function Merge({ pr, close }: { pr: PrDetail; close: () => void }) {
             </Button>
           </div>
         </div>
-  );
-}
-
-function Group({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <div className="mb-1 text-mute">{title}</div>
-      <div className="space-y-0.5">{children}</div>
-    </div>
-  );
-}
-
-function Person({ login, children }: { login: string; children: React.ReactNode }) {
-  return (
-    <div className="flex h-7 items-center gap-2 rounded-lg px-1.5 hover:bg-hover">
-      <span className="min-w-0 flex-1 truncate">{login}</span>
-      {children}
-    </div>
-  );
-}
-
-function IconBtn({ title, onClick, children }: { title: string; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button onClick={onClick} title={title} aria-label={title} className="grid size-6 place-items-center rounded-md text-mute hover:bg-raised hover:text-fg">
-      {children}
-    </button>
   );
 }

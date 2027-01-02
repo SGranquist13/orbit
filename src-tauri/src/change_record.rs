@@ -73,6 +73,37 @@ pub fn note_access(state: &AppState, workspace_id: &str, cfg: &SessionConfig) {
     }
 }
 
+/// Someone's approval on GitHub, as of the last time Orbit read the pull request.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Approver {
+    pub login: String,
+    /// The commit they approved.
+    pub commit: Option<String>,
+}
+
+fn approvers_key(workspace_id: &str) -> String {
+    format!("change_approvers:{workspace_id}")
+}
+
+fn approvers_of(state: &AppState, workspace_id: &str) -> Vec<Approver> {
+    let saved = state.db().setting(&approvers_key(workspace_id));
+    saved.ok().flatten().and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default()
+}
+
+/// Keeps who stands by an approval now, so one that is withdrawn goes away here too.
+pub fn note_approvals(state: &AppState, workspace_id: &str, reviewers: &[crate::gh::Reviewer]) {
+    let now: Vec<Approver> = reviewers.iter().filter(|r| r.state == "approved").map(|r| Approver { login: r.login.clone(), commit: r.commit.clone() }).collect();
+    if now == approvers_of(state, workspace_id) {
+        return;
+    }
+    if let Ok(json) = serde_json::to_string(&now) {
+        let saved = state.db().set_setting(&approvers_key(workspace_id), &json);
+        if let Err(e) = saved {
+            eprintln!("could not record the approvals: {e:#}");
+        }
+    }
+}
+
 fn merge_base(path: &Path, base: &str) -> anyhow::Result<String> {
     crate::git::run(path, &["merge-base", "HEAD", &crate::trunk::base_ref(path, base)])
 }
@@ -196,6 +227,7 @@ pub struct ChangeRecord {
     pub agents: Vec<String>,
     pub models: Vec<String>,
     pub access: Vec<String>,
+    pub approvers: Vec<Approver>,
     pub tokens: u64,
     pub toolbox_tokens: u64,
     pub unread: Vec<String>,
@@ -240,6 +272,7 @@ pub struct Loaded {
     pub pr_reviews: Vec<crate::review::Review>,
     pub part_reviews: Vec<PartReview>,
     pub access: Vec<Access>,
+    pub approvers: Vec<Approver>,
     pub asked_by: Option<String>,
     pub git: GitFacts,
 }
@@ -475,6 +508,25 @@ fn reviewed_row(reviews: &[ReviewFact]) -> Row {
     }
 }
 
+/// An approval covers the change only if nothing was committed or edited after it.
+fn approved_row(approvers: &[Approver], change: &Change) -> Row {
+    let on = |a: &Approver| match version(a.commit.as_deref(), change.head_commit.as_deref()) {
+        Version::Current if change.uncommitted == Some(true) => Version::Earlier,
+        v => v,
+    };
+    let by = |v: Version| approvers.iter().filter(|a| on(a) == v).map(|a| a.login.as_str()).collect::<Vec<_>>().join(", ");
+    let (current, earlier, unknown) = (by(Version::Current), by(Version::Earlier), by(Version::Unknown));
+    if !current.is_empty() {
+        row("approved", "check", format!("Approved on GitHub by {current}."))
+    } else if !earlier.is_empty() {
+        row("approved", "none", format!("Approved on GitHub by {earlier}, but the change has moved since."))
+    } else if !unknown.is_empty() {
+        row("approved", "none", format!("Approved on GitHub by {unknown}, but which version was not recorded."))
+    } else {
+        row("approved", "none", "No approval by another person is recorded.")
+    }
+}
+
 fn decisions_row(decisions: &[Decision]) -> Row {
     if decisions.is_empty() {
         return row("decisions", "none", "No approval requests are recorded.");
@@ -524,7 +576,11 @@ fn still_open(r: &ChangeRecord) -> Vec<String> {
     if r.access.is_empty() {
         out.push("The access level during the work was not recorded.".into());
     }
-    out.push("Orbit has no record of another person approving it.".into());
+    if r.approvers.is_empty() {
+        out.push("Orbit has no record of another person approving it.".into());
+    } else if r.rows.iter().any(|row| row.key == "approved" && row.state != "check") {
+        out.push("No approval by another person covers the current change.".into());
+    }
     if !r.agent_test_commands.is_empty() {
         out.push(format!("Reported by the agent, not checked by Orbit: {}.", plural(r.agent_test_commands.len(), "test command")));
     }
@@ -607,12 +663,13 @@ pub fn build(loaded: &Loaded, mask: &dyn Fn(&str) -> String) -> ChangeRecord {
         access: loaded.access.iter().map(|a| a.level.clone()).collect(),
         tokens,
         toolbox_tokens: runs.iter().fold(0, |sum, r| sum.saturating_add(r.run.tokens_used)),
+        approvers: loaded.approvers.iter().map(|a| Approver { login: line(&a.login), commit: a.commit.clone() }).collect(),
         unread,
         plans,
         ..Default::default()
     };
     record.empty = asked.is_none() && runs.is_empty() && record.change.file_count == 0 && record.decisions.is_empty() && record.tests.is_empty();
-    record.rows = vec![plan_row(&record.plans), tested_row(&record.tests), reviewed_row(&record.reviews), decisions_row(&record.decisions)];
+    record.rows = vec![plan_row(&record.plans), tested_row(&record.tests), reviewed_row(&record.reviews), decisions_row(&record.decisions), approved_row(&record.approvers, &record.change)];
     record.open = still_open(&record);
     record.pr_text = pr_text(&record);
     record
@@ -685,8 +742,8 @@ fn pr_text(r: &ChangeRecord) -> String {
         out.push_str(&format!("- Task: {}\n", inline(&title.chars().take(200).collect::<String>())));
     }
     out.push_str(&format!("- Change: {}\n", summary_of_change(&r.change)));
-    for (row, label) in r.rows.iter().zip(["Plan", "Tested", "Reviewed", "Decisions"]) {
-        out.push_str(&format!("- {label}: {}\n", row.text));
+    for (row, label) in r.rows.iter().zip(["Plan", "Tested", "Reviewed", "Decisions", "Approved"]) {
+        out.push_str(&format!("- {label}: {}\n", inline(&row.text)));
     }
     let commands: Vec<String> = r.tests.iter().take(5).map(|t| format!("{} ({})", inline(&t.command), outcome(t))).collect();
     if !commands.is_empty() {
@@ -694,7 +751,7 @@ fn pr_text(r: &ChangeRecord) -> String {
     }
     out.push_str("\n### Still open\n\n");
     list(&mut out, r.open.iter().map(|o| inline(o)));
-    out.push_str("\nTaken from Orbit's records on one PC. Nobody else has checked them.\n");
+    out.push_str("\nTaken from Orbit's records on one PC. Nobody else has checked those records.\n");
     out
 }
 
@@ -766,6 +823,8 @@ pub fn markdown(r: &ChangeRecord, generated: i64) -> String {
         out.push_str(&format!("- {}: {agent}{relation}. Result: {}, on {version}. Open: {}. No longer reported: {}.\n", inline(&v.name), v.outcome, v.open.len(), v.fixed));
         v.open.iter().take(LIST).for_each(|f| out.push_str(&format!("  - {}\n", inline(f))));
     }
+
+    out.push_str(&format!("\n## Approved\n\n{}\nAs GitHub said when Orbit last read the pull request.\n", inline(&r.rows[4].text)));
 
     out.push_str("\n## Written by\n\n");
     let join = |v: &[String]| if v.is_empty() { "not recorded".to_string() } else { v.iter().map(|s| inline(s)).collect::<Vec<_>>().join(", ") };
@@ -880,8 +939,9 @@ fn load(state: &AppState, workspace_id: &str) -> anyhow::Result<(Loaded, Vec<Pat
     });
     let asked_by = crate::git::run(Path::new(&repo.path), &["config", "user.name"]).ok().filter(|n| !n.is_empty());
     let access = access_of(state, workspace_id);
+    let approvers = approvers_of(state, workspace_id);
     let dirs = vec![PathBuf::from(&repo.path)];
-    let loaded = Loaded { project: repo.name, base: repo.base_branch, ws, events, approvals, runs, pr_reviews, part_reviews, access, asked_by, git };
+    let loaded = Loaded { project: repo.name, base: repo.base_branch, ws, events, approvals, runs, pr_reviews, part_reviews, access, approvers, asked_by, git };
     Ok((loaded, dirs))
 }
 

@@ -19,6 +19,7 @@ import { type PrStatus, type Related, type Workspace } from "../lib/ipc";
 import { carriedOn as wentOn, describeTools, failureTail, fold, formatCost, formatDuration, formatTokens, toolSummary, type Block, type ToolCallView } from "../lib/transcript";
 import { firstLine } from "../lib/chatText";
 import { useCode } from "../stores/code";
+import { parseReviewMessage } from "../stores/review";
 import { diffTotals, useApp } from "../stores/app";
 import { detailLevels, useDetail, type Detail } from "../stores/detail";
 import { Composer } from "./prompt/Composer";
@@ -253,6 +254,24 @@ export function scrollToSeq(container: HTMLElement, seq: number): boolean {
   return true;
 }
 
+/** What you sent, as you sent it; review comments show the line they are about as code. */
+function UserText({ text }: { text: string }) {
+  const comments = useMemo(() => parseReviewMessage(text), [text]);
+  if (!comments) return text;
+  return (
+    <div data-review-comments className="space-y-3 whitespace-normal">
+      <p>Review comments on your changes:</p>
+      {comments.map((c, i) => (
+        <div key={i} className="space-y-1.5">
+          <p className="font-mono text-[12px] text-mute">{c.place}</p>
+          <pre className="overflow-x-auto rounded-lg bg-bg px-3 py-2 font-mono text-[12px] text-dim">{c.excerpt}</pre>
+          <p className="whitespace-pre-wrap">{c.text}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Asks the open chat's composer to show its image picker (palette entry). */
 export function requestAttachImage() {
   window.dispatchEvent(new CustomEvent("orbit-attach-image"));
@@ -262,6 +281,7 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
   const loadError = useApp((s) => s.transcriptErrors[wsId]);
   // A held "start after" task says what it is waiting for above; "nothing runs until you send" would contradict it.
   const waiting = useApp((s) => !!s.workspaces.find((w) => w.id === wsId)?.queuedPrompt);
+  const asking = useApp((s) => hasApproval(s.approvals, wsId));
   const rewound = useApp((s) => s.rewound[wsId]);
   const toolboxRun = useWorkspaceRun(wsId);
   const level = useDetail((s) => s.level);
@@ -365,7 +385,7 @@ function Transcript({ blocks, live, running, loading, wsId }: { blocks: Block[];
         )}
         {atLatest && <OrchestrationCard wsId={wsId} />}
         {atLatest && <PlanCard wsId={wsId} running={running} />}
-        {atLatest && running && <LiveCard wsId={wsId} />}
+        {atLatest && running && !asking && <LiveCard wsId={wsId} />}
         {atLatest && !running && <ChatResult wsId={wsId} />}
       </div>
     </div>
@@ -410,7 +430,7 @@ const BlockView = memo(function BlockView({ block, wsId, carriedOn, level, lates
             )}
             {block.images && block.images.length > 0 && <ImageRow workspaceId={wsId} images={block.images} className={cn("justify-end", (block.text || block.files?.length) && "mb-2")} />}
             {block.files && block.files.length > 0 && <FileRow files={block.files} className={cn("justify-end", block.text && "mb-2")} />}
-            {block.text}
+            <UserText text={block.text} />
           </div>
         </div>
       );

@@ -89,7 +89,24 @@ export function reviewMessage(comments: ReviewComment[]): string {
     const f = fence(c.excerpt);
     return `${i + 1}. \`${c.path}:${range}\`\n${f}\n${c.excerpt.replace(/\n+$/, "")}\n${f}\n${c.text.trim()}`;
   });
-  return `Review comments on your changes:\n\n${items.join("\n\n")}`;
+  return `${REVIEW_INTRO}${items.join("\n\n")}`;
+}
+const REVIEW_INTRO = "Review comments on your changes:\n\n";
+
+/** The comments back out of a sent `reviewMessage`, so the chat can show them as code. Null for any other text. */
+export function parseReviewMessage(message: string): { place: string; excerpt: string; text: string }[] | null {
+  if (!message.startsWith(REVIEW_INTRO)) return null;
+  const found: { place: string; excerpt: string; text: string }[] = [];
+  let rest = message.slice(REVIEW_INTRO.length);
+  while (rest) {
+    const n = found.length + 1;
+    // The next comment starts at its own number, so a list or code inside a comment stays part of it.
+    const m = new RegExp(`^${n}\\. \`([^\`\\n]+)\`\\n(\`{3,})\\n([\\s\\S]*?)\\n\\2\\n([\\s\\S]*?)(?:\\n\\n(?=${n + 1}\\. \`[^\`\\n]+\`\\n\`{3,}\\n)|$)`).exec(rest);
+    if (!m) return null;
+    found.push({ place: m[1], excerpt: m[3], text: m[4] });
+    rest = rest.slice(m[0].length);
+  }
+  return found.length ? found : null;
 }
 
 export async function sendReview(ws: string): Promise<boolean> {

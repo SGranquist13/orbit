@@ -670,7 +670,7 @@ export function NewWorkspace() {
             {targets.length > 0 && (
               <Line label="Run on" data-testid="where-control">
                 <QuietSelect aria-label="Run on" data-testid="where-select" value={remote} onChange={(e) => setTargetId(e.target.value)}
-                  title={remote ? "Preview: chat, stop, resume, changes and Ship" : undefined}>
+                  title={remote ? "Works there: chat, stop, resume, changes and Ship" : undefined}>
                   <option value="">This PC</option>
                   {targets.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.kind === "ssh" ? "SSH" : "Docker"})</option>)}
                 </QuietSelect>
