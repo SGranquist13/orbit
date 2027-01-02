@@ -2,7 +2,9 @@ import { chatTitle } from "../lib/chatTitle";
 import { FirstProject } from "./FirstProject";
 import { ChevronDown, Copy, Folder as FolderIcon, GitFork, ImagePlus, Lightbulb, SlidersHorizontal, Target, Zap } from "lucide-react";
 import { GoalFields, goalChecks } from "./Goal";
-import { goalApi, orchestratorApi } from "../lib/ipc";
+import { goalApi, orchestratorApi, taskApi } from "../lib/ipc";
+import { shortGoal } from "../lib/tasks";
+import { useTasks } from "../stores/tasks";
 import { FolderPlus, LoaderCircle, ShieldAlert, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, workspacePackItems, type AgentKind, type Profile, type Template } from "../lib/ipc";
@@ -130,6 +132,8 @@ export function NewWorkspace() {
   const [turns, setTurns] = useState(() => settings?.goalDefaultTurns ?? 20);
   const [minutes, setMinutes] = useState(() => settings?.goalDefaultMinutes ?? 120);
   const [name, setName] = useState("");
+  // "Add a chat to this task" on Tasks.
+  const [task, setTask] = useState(() => useApp.getState().newWorkspacePrefill?.task ?? null);
   // "Start after": hold the task until another live workspace of the repo merges or finishes.
   const allWorkspaces = useApp((s) => s.workspaces);
   const [afterId, setAfterId] = useState(() => useApp.getState().newWorkspacePrefill?.afterWorkspaceId ?? "");
@@ -254,6 +258,7 @@ export function NewWorkspace() {
         setDraftWarning("");
       } else if (asked.prompt) setVisiblePrompt(typed => appendPrompt(typed, asked.prompt));
       if (asked.image) setImage(asked.image);
+      if (asked.task) setTask(asked.task);
       if (asked.profile) { setProfileId(asked.profile); }
       if (asked.afterWorkspaceId) setAfterId(asked.afterWorkspaceId);
       if (asked.pickTemplate) window.setTimeout(() => templateRef.current?.focus(), 0);
@@ -365,6 +370,11 @@ export function NewWorkspace() {
     close();
   };
 
+  /** A failure is shown and the chat stays a task of its own; it has already started. */
+  const joinTask = async (ids: string[]) => {
+    if (task) await useTasks.getState().change(() => taskApi.addChats(task.id, ids, task.goal));
+  };
+
   const create = async () => {
     if (isToolboxCommand(prompt)) return toolboxCommand();
     if (!repoId || untrusted || busy || blocked || missing.length > 0 || (orchestrate && !prompt.trim()) || (goalMode && (!prompt.trim() || turns < 1 || minutes < 1)) || (!!after && !goalMode && !orchestrate && !prompt.trim())) return;
@@ -383,6 +393,7 @@ export function NewWorkspace() {
         const o = await orchestratorApi.plan(repoId, prompt.trim());
         created();
         useApp.getState().upsertOrchestration(o);
+        await joinTask([o.leadWorkspaceId]);
         for (const w of await api.listWorkspaces()) useApp.getState().upsertWorkspace(w);
         useApp.getState().select(o.leadWorkspaceId);
         close();
@@ -400,6 +411,7 @@ export function NewWorkspace() {
         });
         created();
         useApp.getState().upsertAttemptGroup(group);
+        await joinTask(group.workspaceIds);
         close();
         useApp.getState().openAttempts(group.id);
         return;
@@ -416,6 +428,7 @@ export function NewWorkspace() {
         ...(waiting ? { afterWorkspaceId: after, afterMode } : {}),
         ...(remote ? { targetId: remote } : {}),
       });
+      await joinTask([ws.id]);
       // The workspace exists from here on: a failure must open it, not leave the dialog to make a second.
       const unsent = await startOrKeep(ws.id, prompt.trim(), async () => {
         if (withImage && image) {
@@ -531,6 +544,10 @@ export function NewWorkspace() {
                 <span className="flex-1">{attempts ? "Image attached to every attempt" : "Image attached to the first message"}</span>
               </div>
             )}
+            {task && <p data-new-chat-task className="flex items-center gap-2 px-4 pr-14 pt-3 text-[12px] text-dim">
+              <span className="min-w-0 truncate" title={task.goal}>Part of “{shortGoal(task.goal, 80)}”</span>
+              <button type="button" className="shrink-0 rounded text-mute hover:text-fg" aria-label="Make it a task of its own" title="Make it a task of its own" onClick={() => setTask(null)}><X className="size-3.5" /></button>
+            </p>}
             {draftWarning && <p role="status" className="px-4 pr-14 pt-3 text-[12px] text-fg">{draftWarning}</p>}
             {(blocked || needs) && <p role="status" data-start-needs className="px-4 pr-14 pt-3 text-[12px] font-medium text-fg">{blocked || needs}</p>}
             {planning && planFirstNote(agent) && <p role="status" className="px-4 pr-14 pt-3 text-[12px] font-medium text-mute">{planFirstNote(agent)}</p>}

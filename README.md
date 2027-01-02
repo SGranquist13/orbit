@@ -24,7 +24,7 @@ Every task gets its own git worktree, branch and agent. You get one inbox for al
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/dashboard-light.png" />
-  <img src="docs/screenshot.png" alt="Mission control dashboard showing two approval requests, two failures, four running agents, four tasks ready for review and six queued tasks" width="1080" />
+  <img src="docs/screenshot.png" alt="Tasks page showing two tasks that ask to run a command, two that failed, and a working task with its progress, its two chats and the task it holds up" width="1080" />
 </picture>
 
 *Shown with example projects. [Dark dashboard](docs/screenshot.png) · [Light dashboard](docs/dashboard-light.png) · [New chat](docs/new-chat-light.png) · [Workspace](docs/chat.png)*
@@ -36,13 +36,14 @@ Every task gets its own git worktree, branch and agent. You get one inbox for al
 Coding agents are good enough to work in parallel, but a terminal per agent doesn't scale. You lose track of which one is waiting on you, they trample each other's files, and every finished task still needs the same commit, push, PR, CI and merge routine.
 
 - **Separate worktrees.** Each task has its own branch and working directory. You can compare two approaches while your checkout stays on the branch you're using.
-- **One inbox.** Find the agents waiting for a decision, a failed check or a review. Open a task to see its last message and changes.
+- **Every task on one page.** See what each one is for, what its agents are doing now, and which task holds up another.
+- **One queue.** The Inbox puts agents that stopped for an answer first and finished work to review second.
 - **A path to a pull request.** Review the diff, run project checks, push a branch and follow CI from the Ship panel.
 
 ## How it works
 
 1. **Start a task** from a prompt, a GitHub issue or a routine. Orbit uses your existing Claude Code or Codex CLI login.
-2. **Check progress** in Mission control (`Alt+4`). The counts jump to the work that needs you, running agents, finished tasks, the queue and recent history.
+2. **Keep track** in Tasks (`Alt+4`): what needs you, what is working, what is blocked and by what, and what is ready to review.
 3. **Open a workspace** to read the conversation, inspect changes or steer the agent. Review (`Alt+6`) brings local changes and pull requests into one queue.
 4. **Open Ship** to check the branch, create a draft pull request and follow checks, comments and merge status.
 
@@ -65,7 +66,8 @@ To explore with sample data first, run the [UI mock](#build-from-source). It nee
 
 - **New chat** (`Ctrl+N`) starts with a project, agent and prompt. Open **Options** to choose a model, split a task, start from an issue, use a role or template, or set a goal or delayed start. Leave the prompt empty to create an idle workspace.
 - Switch between **Recents** and **Projects** to browse your chats. Right-click a workspace to **pin** it above Recents. Open **Search** for commands and workspaces, or type `?` there to search conversations.
-- **Mission control** (`Alt+4`) puts approvals and failures first. Active cards show the latest activity and progress when a plan, goal check or split provides a total. Use the arrow keys to move between tasks. Choose a project and switch to **Board** (`Alt+8`) to see the same project as columns.
+- **Tasks** (`Alt+4`) lists every task with its goal, its state and what its agents are doing. A task can hold several chats. It says what a task waits for, warns about merge conflicts before they happen, and sums up what happened since you were last there. Use the arrow keys to move between tasks.
+- **A limit on waiting work.** When five tasks wait for you, Orbit stops starting backlog tasks, routines and new split parts until you catch up. Change the number in Settings > Inbox.
 - **Inbox → Library** finds finished and archived workspaces. **Plugins** beside Settings brings skills, installed packs and MCP servers together.
 
 ![New chat in Paper with the new Orbit mark, a prompt, project and agent choices, Options and Create](docs/new-chat-light.png)
@@ -83,7 +85,8 @@ The message box puts attachments, goals, scheduling and skills under **+**. Use 
 ![A workspace with the chat, a paused goal, branch changes and a failing check in Ship](docs/chat.png)
 
 ### Attention inbox
-- Workspaces that finished, failed, asked something, have failing checks or need a sync.
+- **Answer**, then **Review**: agents that stopped for you come first, the longest wait on top, then finished work. Chats of one task stay together.
+- A question waits until you answer or dismiss it, also after you have read it.
 - **Suggested replies**, from rules or a cheap AI pass, sent with a number key. Inline reply, dismiss, snooze, `j`/`k` navigation.
 
 ### Code view
@@ -131,8 +134,8 @@ VS Code keybindings throughout, including the editor and `Ctrl+K` chords.
 | `Ctrl+N` | New chat | `Ctrl+1…9` | Go to chat |
 | `Alt+1` | Inbox | `Alt+2` | Code view |
 | `Alt+3` | Routines | `Alt+5` | Issues |
-| `Alt+4` | Mission control | `Alt+8` | Board |
-| `Ctrl+P` | Quick open file | `Alt+7` | Memory |
+| `Alt+4` | Tasks | `Alt+7` | Memory |
+| `Ctrl+P` | Quick open file | `Alt+9` | Agent Toolbox |
 | `Ctrl+K Ctrl+F` | Search transcripts | `Ctrl+,` | Settings |
 | `Alt+←` | Back | `Alt+→` | Forward |
 | `Ctrl+B` | Toggle sidebar | `Ctrl+K Z` | Focus mode |

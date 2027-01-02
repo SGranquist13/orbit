@@ -42,7 +42,7 @@ export function Chat({ ws, mail }: { ws: Workspace; mail?: { back: React.ReactNo
   const totals = diffTotals(useApp(s => s.changes[ws.id]));
   const shipOpen = useApp(s => s.shipOpen);
   const focusMode = useApp((s) => s.focusMode);
-  const needs = pendingApproval || blocked || (!running && !!summary && summary.lastSeq > ws.seenSeq && asksQuestion(summary.lastAssistantText));
+  const needs = pendingApproval || blocked || (!running && !!summary && ws.dismissedSeq < summary.lastSeq && asksQuestion(summary.lastAssistantText));
   const review = () => {
     useApp.getState().setView("review");
     void usePrReview.getState().open({kind:"local",workspaceId:ws.id});

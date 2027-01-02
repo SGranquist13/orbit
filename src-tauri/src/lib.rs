@@ -50,6 +50,7 @@ mod orchestrator;
 mod parts;
 mod report;
 mod attempts;
+mod tasks;
 mod handoff_brief;
 mod trunk;
 mod trust;
@@ -900,6 +901,8 @@ pub(crate) async fn create_workspace_on(app: &AppHandle, state: &AppState, args:
 
     let ts = db::now();
     let ws = Workspace {
+        task_id: attempt_group.clone().unwrap_or_else(|| ws_id.clone()),
+        seen_at: ts,
         id: ws_id,
         repo_id,
         name,
@@ -2539,6 +2542,8 @@ pub fn run() {
             mcp_server::mcp_server_status, mcp_server::mcp_server_regenerate,
             targets::list_targets, targets::save_target, targets::delete_target, targets::test_target,
             approvals::approvals_list, approvals::approval_decide, approvals::approval_default_rules,
+            tasks::tasks_list,
+            tasks::tasks_waiting, tasks::chat_news, tasks::task_set_goal, tasks::task_set_waits_on, tasks::task_add_chats, tasks::task_separate_chat,
             goals::goal_start, goals::goal_pause, goals::goal_resume, goals::goal_stop, goals::goal_get, goals::goals_list,
             memory::memory_get,
             memory::memory_set,

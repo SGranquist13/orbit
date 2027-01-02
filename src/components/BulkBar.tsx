@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { BULK_LABEL, bulkEligible, type BulkAction } from "../lib/board";
+import { BULK_LABEL, bulkEligible, type BulkAction } from "../lib/bulk";
 import { useApp } from "../stores/app";
 import { reasonOf, runBulk, useBulkRun } from "../stores/bulk";
 import { Button, cn } from "./ui";
 
 const ACTIONS: BulkAction[] = ["message", "sync", "ship", "archive", "dismiss"];
 
-/** Bottom bar for the workspaces picked on the board or in the sidebar; Esc clears the pick. */
+/** Bottom bar for the workspaces picked on Tasks or in the sidebar; Esc clears the pick. */
 export function BulkBar() {
   const bulk = useApp((s) => s.bulk);
   const composer = useApp((s) => s.bulkComposer);

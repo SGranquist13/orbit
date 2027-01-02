@@ -224,15 +224,17 @@ pub fn rewind_workspace(app: AppHandle, state: State<AppState>, workspace_id: St
 
 #[tauri::command]
 pub async fn branch_from_turn(app: AppHandle, state: State<'_, AppState>, workspace_id: String, seq: i64, name: Option<String>) -> CmdResult<Workspace> {
-    let (ws, kept, note) = {
+    let (ws, kept, note, asked) = {
         let _operation = operation_lock(&workspace_id);
         let db = state.db();
         let ws = db.workspace(&workspace_id).map_err(err)?;
+        let asked = db.summary(&workspace_id).ok().and_then(|s| s.first_user_text).filter(|t| !t.starts_with('/')).unwrap_or_else(|| ws.name.clone());
         let rows = db.events(&workspace_id).map_err(err)?;
         let kept = target(&rows, seq).map_err(err)?;
         let note = handover(&rows, &kept);
-        (ws, kept, note)
+        (ws, kept, note, asked)
     };
+    let task_id = ws.task_id.clone();
     let new = create_workspace_inner(&app, &state, NewWorkspaceArgs {
             branch: None, existing_branch: false, effort: Some(ws.effort.clone().unwrap_or_default()),
         repo_id: ws.repo_id,
@@ -241,7 +243,10 @@ pub async fn branch_from_turn(app: AppHandle, state: State<'_, AppState>, worksp
         routine_id: None, branch_prefix: None, start_ref: Some(kept.sha), attempt_group: None, branch_suffix: None,
     }).await?;
     state.db().set_setting(&format!("rewind_note:{}", new.id), &note).map_err(err)?;
-    Ok(new)
+    // Another go at the same piece of work.
+    let joined = state.db().move_to_task(&task_id, std::slice::from_ref(&new.id), Some(&asked)).map_err(err)?.pop().unwrap_or(new);
+    crate::emit_workspace(&app, &joined);
+    Ok(joined)
 }
 
 #[cfg(test)]

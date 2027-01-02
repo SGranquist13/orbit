@@ -24,6 +24,7 @@ export function formerTitle(id: string): string {
     "workbench.searchTranscripts": "Search all transcripts",
     "workbench.shareRun": "Share run as HTML",
     "agent.openChat": "Open workspace chat",
+    "views.control": "Open Mission control, Board",
   }[id] ?? "";
 }
 export const commands: Command[] = [
@@ -39,9 +40,10 @@ export const commands: Command[] = [
   command("code.toggleActivity", "Toggle Activity column", "Code", "global", "ctrl+alt+b"),
   command("workbench.togglePreview", "Toggle preview", "General", "global", "ctrl+k p"),
   command("workbench.toggleShip", "Toggle Ship panel", "General", "global", "ctrl+shift+g"),
-  command("views.control", "Open Mission control", "Views", "global", "alt+4"),
+  // Keeps its old id: saved shortcuts refer to it.
+  command("views.control", "Open Tasks", "Views", "global", "alt+4"),
   command("views.toolbox", "Open Agent Toolbox", "Views", "global", "alt+9"),
-  ...([["inbox", 1], ["code", 2], ["routines", 3], ["issues", 5], ["review", 6], ["memory", 7], ["board", 8]] as const).map(([v, n]) =>
+  ...([["inbox", 1], ["code", 2], ["routines", 3], ["issues", 5], ["review", 6], ["memory", 7]] as const).map(([v, n]) =>
     command(`views.${v}`, `Open ${v}`, "Views", "global", `alt+${n}`),
   ),
   command("workbench.newWorkspace", "New chat", "General", "notEditor", "ctrl+n"),

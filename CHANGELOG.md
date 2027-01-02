@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+Tasks shows what every piece of work is for, what its agents are doing, what blocks it and what waits for you.
+
+- Tasks (Alt+4) replaces Mission control and Board. Each task shows its goal in your words, one state, what its agents are doing now and its pull requests. Queued work starts with a button instead of dragging.
+- A task can hold several chats. Add a chat to a task, combine two tasks or separate them. Existing chats each become a task; the parts of a split and the attempts at one prompt share one.
+- The Inbox is one queue: agents that stopped for an answer first, finished work to review second. A question waits until you answer or dismiss it, and a polite offer at the end of finished work no longer counts as one.
+- A blocked task says what it waits for, and the task behind it says what it holds up. Tasks warns which two will conflict, in how many files and which to merge first. You can mark a task as waiting for another. This replaces the conflict list under Inbox > All chats.
+- Each task sums up what happened since you last opened it.
+- When five tasks wait for you, Orbit stops starting backlog tasks, routines and new split parts, and says why. Chats you start are never held. Change or switch off the limit in Settings > Inbox.
+
 ## 0.6.0 - 2027-01-02
 
 The Ship panel shows who is reviewing a pull request and who approved it.

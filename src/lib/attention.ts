@@ -1,11 +1,17 @@
 // Pure rules for the attention inbox: which workspaces need the user, and why.
 import type { Approval, OrchestrationView, Goal, PrStatus, Review, Summary, Workspace } from "./ipc";
 
-export type Reason = "approval" | "orchPaused" | "orchDone" | "orchPartFailed" | "orchConflict" | "goalDone" | "goalStuck" | "goalBudget" | "goalBlocked" | "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "stackRebase" | "conflictSoon" | "checks" | "changes" | "comments" | "commentsDone" | "review" | "done" | "stale" | "toolbox";
+export type Reason = "approval" | "orchPaused" | "orchFailed" | "orchDone" | "orchPartFailed" | "orchConflict" | "goalDone" | "goalStuck" | "goalBudget" | "goalBlocked" | "contextFull" | "error" | "question" | "checksFailed" | "needsSync" | "stackRebase" | "conflictSoon" | "checks" | "changes" | "comments" | "commentsDone" | "review" | "done" | "stale" | "toolbox";
 
 /** Reasons that wait on the user: the one rule behind every "needs you" count and list. A finished chat, an old branch, a full context or a forecast does not wait. */
-const WAITS = new Set<Reason>(["approval", "orchPaused", "orchPartFailed", "orchConflict", "goalStuck", "goalBudget", "goalBlocked", "error", "question", "checksFailed", "needsSync", "stackRebase", "checks", "changes", "comments", "review", "toolbox"]);
+const WAITS = new Set<Reason>(["approval", "orchPaused", "orchFailed", "orchPartFailed", "orchConflict", "goalStuck", "goalBudget", "goalBlocked", "error", "question", "checksFailed", "needsSync", "stackRebase", "checks", "changes", "comments", "review", "toolbox"]);
+/** Feedback on work that is otherwise finished. It needs you, but no agent is stopped on it. */
+const FEEDBACK = new Set<Reason>(["checks", "changes", "comments", "review", "needsSync", "stackRebase"]);
+/** Plain "it finished": something to look at, not a decision. */
+export const finished = new Set<Reason>(["done", "goalDone", "orchDone", "commentsDone"]);
 export const waitsOnYou = (reason: Reason | null | undefined) => !!reason && WAITS.has(reason);
+/** What to deal with first: a request an agent is paused on, then anything that stopped, then feedback. */
+export const urgency = (reason: Reason | null | undefined) => reason === "approval" ? 0 : waitsOnYou(reason) && !FEEDBACK.has(reason!) ? 1 : 2;
 
 export type Suggestion =
   | { label: string; kind: "orchRetry" }
@@ -65,14 +71,35 @@ export function isUnread(ws: Workspace, summary: Summary | undefined) {
   return !!summary && summary.lastTurnSeq > ws.seenSeq;
 }
 
+/** Offers of extra work at the end of a finished reply. Nothing waits on the answer. */
+const OFFER = /\b(anything else|something else|what'?s next|what next|next steps?)\b|\b(want|like|need) (me )?to (also|now |then )?(commit|push|ship|open (a|the) (pr|pull request)|create (a|the) (pr|pull request))\b|\b((would you|do you|you'?d) (want|like)|want me|shall i|should i|can i|could i) .*\b(also|as well|else|another|follow-?up|while i'?m|any (other|more|further)|further)\b/i;
+/** The work can't go on without the answer, however politely it is put. */
+const HOLDS = /\b(before i|first|or (should|do|would|shall|leave|keep|use)|proceed|go ahead|continue|start)\b/i;
+/** Asked without a question mark. */
+const TOLD = /\b(please (confirm|choose|pick|decide|clarify|advise|tell me|let me know (which|whether|how|what))|let me know (which|whether|how (you|to)|what (you|to)|when you|if (i|you want me to) (should|can|may|proceed|go ahead|continue|start))|tell me (which|whether|how (you|to)|what (you|to))|waiting (for|on) your|i need (your|you to)|need your (input|answer|decision|approval|go-ahead))\b/i;
+
+/** Whether a reply ends by asking for something the work waits on. Errs towards yes: a missed question leaves an agent stopped. */
 export function asksQuestion(text: string | null) {
   if (!text) return false;
-  const trimmed = text.trim();
-  const lastLine = trimmed.split("\n").map((l) => l.trim()).filter(Boolean).pop() ?? "";
-  if (lastLine.endsWith("?")) return true;
-  // A sentence-ending "?" after a word, not code like `a ? b` or a URL query string.
-  return /[\p{L}\p{N})"'”]\?(\s|$)/u.test(trimmed.slice(-200));
+  const prose = text.replace(/```[\s\S]*?(```|$)/g, "\n").split("\n").map((l) => l.trim()).filter((l) => l && !/^[#>|]/.test(l));
+  // The last few lines: a question further up was answered by what follows it.
+  let tail: string[] = [];
+  for (let i = prose.length - 1, size = 0; i >= 0 && tail.length < 8 && size < 400; i--) {
+    size += prose[i].length;
+    tail = [prose[i], ...tail];
+  }
+  // Sentence ends only, not code like `a ? b` or a URL query.
+  const sentences = tail.flatMap((l) => l.replace(/`[^`]*`/g, "`code`").split(/(?<=[\p{L}\p{N})"'”`*][.!?]["'”)*_]*)\s+/u));
+  const last = sentences.slice(-6);
+  return last.some((sentence, i) => {
+    const offer = OFFER.test(sentence) && !HOLDS.test(sentence);
+    if (/[\p{L}\p{N})"'”`*_]\?["'”)*_]*$/u.test(sentence)) return !offer && !/^(because|yes|no|it turns out|turns out)\b/i.test(last[i + 1] ?? "");
+    return i >= last.length - 3 && TOLD.test(sentence) && !offer;
+  });
 }
+
+/** How long an unanswered question keeps waiting after it was read; an older one is a conversation that ended. */
+const QUESTION_DAYS = 7;
 
 const DAY_MS = 86_400_000;
 
@@ -129,6 +156,7 @@ export function attentionReason(
   if (!summary) return ws.status === "error" && !isSnoozed(ws) ? "error" : null;
   if (orchestration?.leadWorkspaceId === ws.id && !isSnoozed(ws) && ws.dismissedSeq < summary.lastSeq) {
     if (orchestration.status === "paused") return "orchPaused";
+    if (orchestration.status === "failed") return "orchFailed";
     if (orchestration.parts.some(p => p.status === "merging")) return "orchConflict";
     if (orchestration.parts.some(p => p.status === "failed")) return "orchPartFailed";
     if (orchestration.status === "done" && summary.lastSeq > ws.seenSeq) return "orchDone";
@@ -145,21 +173,25 @@ export function attentionReason(
   if (failed) return "error";
   if (goal?.status === "blocked") return "goalBlocked";
   if (goal?.status === "stuck") return "goalStuck";
-  if (unseen && asksQuestion(summary.lastAssistantText)) return "question";
-  if (ws.checksFailed) return "checksFailed";
-  if (ws.syncConflicts.length > 0) return "needsSync";
-  if (ws.stackStuck) return "stackRebase";
+  // Reading a question doesn't answer it, so it waits until a reply or a dismissal.
+  const fresh = unseen || (!summary.lastTurnInterrupted && Date.now() - summary.lastActivityTs < QUESTION_DAYS * DAY_MS);
+  if (fresh && asksQuestion(summary.lastAssistantText)) return "question";
+  // These are about a branch that still has to merge; after the merge they ask for nothing.
+  const merged = pr?.state === "MERGED";
+  if (!merged && ws.checksFailed) return "checksFailed";
+  if (!merged && ws.syncConflicts.length > 0) return "needsSync";
+  if (!merged && ws.stackStuck) return "stackRebase";
   if (open && pr.checks.failed > 0) return "checks";
   if (goal?.status === "budget") return "goalBudget";
   if (open && conflictSoon) return "conflictSoon";
   if (open && ws.commentsNew > 0) return "comments";
   if (open && pr.reviewDecision === "CHANGES_REQUESTED") return "changes";
   if (ws.commentsNote && unseen) return "commentsDone";
-  if (reviewBugCount(review) > 0) return "review";
+  if (!merged && reviewBugCount(review) > 0) return "review";
   if (summary.lastTurnSeq > 0 && contextAlmostFull(context)) return "contextFull";
   if (goal?.status === "done" && unseen) return "goalDone";
   if (unseen && summary.lastTurnSeq > ws.seenSeq && !summary.lastTurnInterrupted) return "done";
-  if (isStale(ws, staleLimits)) return "stale";
+  if (!merged && isStale(ws, staleLimits)) return "stale";
   return null;
 }
 
@@ -175,6 +207,7 @@ export function hasApproval(approvals: Pick<Approval, "workspaceId" | "status">[
 const meta: Record<Reason, { label: string; tone: string }> = {
   approval: { label: "Needs approval", tone: "text-warn" },
   orchPaused: { label: "Split paused", tone: "text-warn" },
+  orchFailed: { label: "Split failed", tone: "text-bad" },
   orchDone: { label: "Orchestration done", tone: "text-ok" },
   orchPartFailed: { label: "Part failed", tone: "text-bad" },
   orchConflict: { label: "Merge conflict", tone: "text-warn" },
@@ -235,6 +268,7 @@ export function ruleSuggestions(
   const ship = (label: string, anyway = false): Suggestion => ({ label, kind: "ship", anyway });
   switch (reason) {
     case "orchPaused":
+    case "orchFailed":
     case "orchDone":
     case "orchConflict":
     // The inbox shows the approval card instead of reply chips.
