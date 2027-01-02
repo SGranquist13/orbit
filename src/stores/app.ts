@@ -1,4 +1,6 @@
+import { agentLabel, CORE_AGENTS, offeredAgents } from "../lib/agents";
 import { isOnScreen } from "../lib/attention";
+import { doing } from "../lib/chatText";
 import { actionFailure, afterSuccess, errorDetail } from "../lib/actionErrors";
 import { optimisticSettings } from "../lib/secrets";
 import { startScriptEvents } from "./scripts";
@@ -14,6 +16,7 @@ import {
   type OrchestrationView,
   type Goal,
   type AttemptGroup,
+  type AgentEntry,
   type AgentKind,
   type RateLimits,
   type ModelInfo,
@@ -48,7 +51,7 @@ import { applyUsage } from "../lib/usage";
 
 export type RoutinesTab = "routines" | "backlog";
 export type PluginTab = "Skills" | "MCP servers" | "Installed packs";
-export type View = "plugins" | "memory" | "code" | "workspace" | "inbox" | "issues" | "settings" | "routines" | "attempts" | "review" | "control" | "board" | "toolbox";
+export type View = "plugins" | "memory" | "code" | "workspace" | "inbox" | "issues" | "settings" | "routines" | "attempts" | "review" | "tasks" | "toolbox";
 
 interface AppState {
   orchestrations: Record<string, OrchestrationView>;
@@ -99,6 +102,11 @@ interface AppState {
   settingsSection: string | null;
   settings: Settings | null;
   agentModels: Partial<Record<AgentKind, ModelInfo[]>>;
+  /** Every agent Orbit knows and whether it is on this PC. Empty until looked up. */
+  agents: AgentEntry[];
+  loadAgents: () => Promise<void>;
+  /** One agent's models, if they aren't here yet. */
+  loadAgentModels: (agent: AgentKind) => Promise<void>;
   modelsLoading: boolean;
   loadModels: (refresh?: boolean) => Promise<void>;
   /** undefined = not fetched yet, null = no PR for the branch. */
@@ -126,7 +134,7 @@ interface AppState {
   openAttempts: (id: string) => void;
   upsertAttemptGroup: (g: AttemptGroup) => void;
   newWorkspaceWithAttempts: () => void;
-  newWorkspacePrefill: { prompt: string; repoId?: string; pickTemplate?: boolean; afterWorkspaceId?: string; profile?: string; image?: { data: string; mediaType: string } } | null;
+  newWorkspacePrefill: { prompt: string; repoId?: string; pickTemplate?: boolean; afterWorkspaceId?: string; profile?: string; image?: { data: string; mediaType: string }; /** Start the chat inside this task. */ task?: { id: string; goal: string } } | null;
   /** "New ticket" dialog (Issues view). */
   ticketOpen: boolean;
   ticketRepoId?: string;
@@ -171,7 +179,7 @@ interface AppState {
   /** Confirm, then archive a workspace and delete its worktree (the branch is kept). */
   archiveWorkspace: (id: string) => Promise<void>;
   setView: (view: View) => void;
-  /** Workspaces picked for a bulk action (Ctrl/Shift-click on board cards, Ctrl-click in the sidebar). */
+  /** Workspaces picked for a bulk action (Ctrl/Shift-click on Tasks, Ctrl-click in the sidebar). */
   bulk: string[];
   bulkAnchor: string | null;
   toggleBulk: (id: string) => void;
@@ -345,6 +353,7 @@ export const useApp = create<AppState>((set, get) => ({
   // Quiet: Settings > About reports a status that can't be read.
   loadUpdateStatus: () => api.updateStatus().then((updateStatus) => set({ updateStatus }), () => {}),
   agentModels: {},
+  agents: [],
   modelsLoading: false,
   prs: {},
   prErrors: {},
@@ -381,18 +390,37 @@ export const useApp = create<AppState>((set, get) => ({
     if (get().modelsLoading) return;
     set({ modelsLoading: true });
     try {
-      await Promise.all((["claude", "codex"] as const).map(async (agent) => {
+      // At startup only Claude and Codex: asking the others starts them.
+      await Promise.all((refresh ? offeredAgents(get().agents) : CORE_AGENTS).map(async (agent) => {
         if (!refresh && get().agentModels[agent]) return;
         try {
           const models = await api.agentModels(agent, refresh);
           set((s) => ({ agentModels: { ...s.agentModels, [agent]: models } }));
         } catch (e) {
           // Transport failure: keep the previous list (or the picker's built-in fallback).
-          if (refresh) get().setError(actionFailure("Couldn’t refresh " + agent + " models.", e, "Check the installation in Settings and try again."));
+          if (refresh) get().setError(actionFailure("Couldn’t refresh " + agentLabel[agent] + " models.", e, "Check the installation in Settings and try again."));
         }
       }));
     } finally {
       set({ modelsLoading: false });
+    }
+  },
+
+  loadAgents: async () => {
+    try {
+      set({ agents: await api.agentCatalog() });
+    } catch {
+      // Claude and Codex are offered without it; Settings > Agents shows what was found.
+    }
+  },
+
+  loadAgentModels: async (agent) => {
+    if (get().agentModels[agent]) return;
+    try {
+      const models = await api.agentModels(agent);
+      if (models.length) set((s) => ({ agentModels: { ...s.agentModels, [agent]: models } }));
+    } catch {
+      // The picker still has the agent's default and typing an id.
     }
   },
 
@@ -486,6 +514,7 @@ export const useApp = create<AppState>((set, get) => ({
       await events.onUpdateFound(() => void get().loadUpdateStatus());
       void get().loadUpdateStatus();
       void get().loadModels();
+      void get().loadAgents();
       const last = localStorage.getItem("selectedWorkspace");
       // Don't override navigation made while the async subscriptions were starting.
       if (last && get().view === "workspace" && !get().selectedId && !get().newWorkspaceOpen &&
@@ -1081,10 +1110,13 @@ function foldSummary(prev: Summary | undefined, id: string, seq: number | null, 
   }
   if (event.type === "turnStarted") next.turnStartedAt = ts;
   if (event.type === "turnCompleted" || event.type === "sessionReset" || event.type === "exited") next.turnStartedAt = null;
-  if (event.type === "toolCall") next.activeTool = event.name;
-  else if (event.type === "toolResult" || event.type === "turnStarted" || next.turnStartedAt === null) next.activeTool = null;
+  if (event.type === "toolCall") next.doing = doing(event);
+  else if (event.type === "toolResult" || event.type === "turnStarted" || next.turnStartedAt === null) next.doing = null;
   if (event.type === "message") next.lastAssistantText = event.text;
-  else if (event.type === "userMessage") next.lastUserText = event.skill ? `/${event.skill} ${event.text}`.trim() : event.text;
+  else if (event.type === "userMessage") {
+    next.lastUserText = event.skill ? `/${event.skill} ${event.text}`.trim() : event.text;
+    next.firstUserText ??= next.lastUserText.slice(0, 600);
+  }
   else if (event.type === "turnCompleted") {
     if (seq !== null) next.lastTurnSeq = seq;
     next.lastTurnError = event.isError ? (event.error ?? "Turn failed") : null;

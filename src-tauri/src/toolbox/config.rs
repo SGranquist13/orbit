@@ -561,7 +561,7 @@ impl Reader {
 
     fn agent(&mut self, map: &mut Map<String, Value>, at: &str) -> Option<AgentKind> {
         let mut agent = None;
-        self.take(map, "agent", at, "claude or codex", &mut agent, |v| v.as_str().and_then(AgentKind::parse).map(Some));
+        self.take(map, "agent", at, "claude or codex", &mut agent, |v| v.as_str().and_then(AgentKind::parse).filter(|k| k.provider().can.toolbox).map(Some));
         agent
     }
 

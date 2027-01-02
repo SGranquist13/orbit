@@ -18,10 +18,11 @@ import { Headphones, Layers, Mic, Volume2, SquareArrowOutUpRight, AlarmClock, Ar
 import { snoozeOptions } from "../lib/attention";
 import { confirmAction } from "../lib/confirm";
 import { openSelectedInEditor } from "../lib/openEditor";
-import { goalApi, orchestratorApi, api, activeProfile, workspacePackItems } from "../lib/ipc";
+import { goalApi, orchestratorApi, api, activeProfile, workspacePackItems, type Workspace } from "../lib/ipc";
 import { useApp } from "../stores/app";
-import { BULK_LABEL, type BulkAction } from "../lib/board";
+import { BULK_LABEL, type BulkAction } from "../lib/bulk";
 import { runBulk } from "../stores/bulk";
+import { collectTasks, taskIdOf, useTasks, type TaskDialogKind } from "../stores/tasks";
 import { useStacks } from "../stores/stacks";
 import { useRelease } from "../stores/release";
 import { usePrReview } from "../stores/prReview";
@@ -38,6 +39,16 @@ import { ChatDot } from "./Sidebar";
 import { mergeLabel, mergeQuestion } from "../lib/merge";
 import { canMerge as mergeable } from "../lib/shipState";
 import { usePreview } from "../stores/preview";
+function askAboutTask(ws: Workspace, kind: TaskDialogKind) {
+  useApp.getState().setView("tasks");
+  useTasks.setState({ dialog: { id: taskIdOf(ws), kind } });
+}
+function addChatToTask(ws: Workspace) {
+  const task = collectTasks().find((t) => t.id === taskIdOf(ws));
+  if (!task) return;
+  useApp.setState({ newWorkspacePrefill: { repoId: task.repoId, prompt: "", task: { id: task.id, goal: task.goal } }, newWorkspaceOpen: true });
+}
+
 export function Palette() {
   const keyLabel = useKeybindingLabels();
   const codeView = useApp((s) => s.view === "code");
@@ -149,18 +160,19 @@ export function Palette() {
             })}>Change chat model</Command.Item>}
             {selected && <Command.Item className={item} value={selected.pinned ? "Unpin chat" : "Pin chat"} keywords={["workspace"]} onSelect={run(() => void togglePin(selected))}>{selected.pinned ? "Unpin chat" : "Pin chat"}</Command.Item>}
             {selected && <Command.Item className={item} value="How much to show in a chat (just the answers, steps, everything, thinking)" onSelect={run(() => { useApp.getState().select(selected.id); useDetail.getState().cycle(); })}>Change how much a chat shows</Command.Item>}
+            {selected && <Command.Item className={item} value="Add a chat to this task (agent, session)" onSelect={run(() => addChatToTask(selected))}>Add a chat to this task</Command.Item>}
+            {selected && <Command.Item className={item} value="Edit this task's goal (rename, purpose, what is it for)" onSelect={run(() => askAboutTask(selected, "goal"))}>Edit this task's goal...</Command.Item>}
+            {selected && <Command.Item className={item} value="Combine this task with another (merge, group chats)" onSelect={run(() => askAboutTask(selected, "combine"))}>Combine this task with another...</Command.Item>}
             <Command.Item className={item} value="Copy diagnostics" onSelect={run(() => void api.diagnostics().then(text => navigator.clipboard.writeText(text)).catch(e => useApp.getState().setError(String(e))))}>Copy diagnostics</Command.Item>
             <Command.Item className={item} value="Show welcome (tour and setup again)" onSelect={run(() => useApp.setState({ welcomeOpen: true }))}>Show welcome</Command.Item>
             <Command.Item className={item} value="Report a problem (bug, feedback, issue)" onSelect={run(() => reportProblem())}>Report a problem</Command.Item>
+            <Command.Item className={item} value="Limit on tasks waiting for you (attention, hold automatic work)" onSelect={run(() => openSettingsAt("inbox:attentionLimit"))}>Limit on waiting tasks</Command.Item>
             <Command.Item className={item} value="Weekly digest settings" onSelect={run(() => openSettingsAt("general:weeklyDigest"))}>Weekly digest settings</Command.Item>
             <Command.Item className={item} value="Orbit MCP server settings" onSelect={run(() => useApp.getState().openPlugins("MCP servers"))}>Orbit MCP server settings</Command.Item>
           </Command.Group>
           <Command.Group heading="Conflicts and dependencies" className={heading}>
-            <Command.Item className={item} value="Conflict forecast (which chats will conflict, which workspaces, merge order)" onSelect={run(() => {
-              try { sessionStorage.setItem("inbox:tab", "all"); } catch { /* storage unavailable */ }
-              useApp.getState().setView("inbox");
-              window.dispatchEvent(new CustomEvent("orbit-inbox-tab", { detail: "all" }));
-            })}>Conflict forecast</Command.Item>
+            <Command.Item className={item} value="Conflict forecast (which tasks will conflict, which chats, workspaces, merge order)" onSelect={run(() => useApp.getState().setView("tasks"))}>Show which tasks will conflict</Command.Item>
+            {selected && <Command.Item className={item} value="Waiting for another task (blocked, blocker, depends on)" onSelect={run(() => askAboutTask(selected, "waits"))}>Mark this task as waiting for another...</Command.Item>}
             {selected && <Command.Item className={item} value="Start after... (queue a new task until this chat or workspace merges or finishes)" onSelect={run(() => useApp.setState({ newWorkspaceOpen: true, newWorkspacePrefill: { prompt: "", repoId: selected.repoId, afterWorkspaceId: selected.id } }))}>Start after...</Command.Item>}
             {selected?.afterWorkspaceId && <Command.Item className={item} value="Cancel waiting (start now manually, keep the prompt in the message box, composer)" onSelect={run(() => prAct(() => cancelWaiting(selected.id)))}>Cancel waiting</Command.Item>}
           </Command.Group>

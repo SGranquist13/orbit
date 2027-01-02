@@ -3,6 +3,7 @@
 //! packs and pins are still read from their own keys, and a legacy `branch_prefix` seeds the blob
 //! the first time the blob has no prefix of its own.
 
+use crate::agent::AgentKind;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -13,7 +14,6 @@ pub const PERMISSION_MODES: &[&str] = &["bypassPermissions", "acceptEdits"];
 pub const SANDBOXES: &[&str] = &["danger-full-access", "workspace-write"];
 pub const MERGE_METHODS: &[&str] = &["squash", "merge", "rebase"];
 pub const SUGGESTION_MODELS: &[&str] = &["haiku", "sonnet"];
-pub const AGENTS: &[&str] = &["claude", "codex"];
 pub const CHECKS_MODES: &[&str] = &["off", "warn", "block"];
 pub const SYNC_MODES: &[&str] = &["off", "suggest", "auto"];
 pub const MEMORY_SUGGEST_MODES: &[&str] = &["off", "suggest", "auto"];
@@ -23,9 +23,25 @@ pub const DEFAULT_OLLAMA_URL: &str = "http://localhost:11434";
 pub const DEFAULT_OPENAI_URL: &str = "http://localhost:1234";
 pub const SIMPLIFY_MODELS: &[&str] = &["haiku", "sonnet", "opus"];
 
+/// What the user chose for one agent, by its id. Claude and Codex keep their older fields of their own
+/// for everything but `enabled`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AgentPrefs {
+    /// None = the agent's own default (provider.rs).
+    pub enabled: Option<bool>,
+    pub model: String,
+    /// "" = the model's own default.
+    pub effort: String,
+    pub extra_models: Vec<String>,
+    /// "" = as Claude and Codex have it; `full` | `limited` for this agent alone.
+    pub access: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
+    pub agent_prefs: std::collections::BTreeMap<String, AgentPrefs>,
     pub allow_automation_full_access: bool,
     pub access_pending: bool,
     pub weekly_digest: bool,
@@ -198,6 +214,8 @@ pub struct Settings {
     pub slack_users: Vec<String>,
     // routines
     pub routine_concurrency: u32,
+    /// Tasks waiting for you at which Orbit stops starting work by itself (tasks.rs); 0 = no limit.
+    pub attention_limit: u32,
     // backlog (backlog.rs)
     /// Start the top backlog item by itself when the fleet is idle.
     pub backlog_auto_start: bool,
@@ -248,6 +266,7 @@ impl Default for Settings {
             editor_command: None,
             branch_prefix: default_branch_prefix(),
             default_agent: "claude".into(),
+            agent_prefs: Default::default(),
             default_model_claude: String::new(),
             default_model_codex: String::new(),
             default_effort_claude: String::new(),
@@ -346,6 +365,7 @@ impl Default for Settings {
             slack_channels: vec![],
             slack_users: vec![],
             routine_concurrency: 2,
+            attention_limit: 5,
             backlog_auto_start: false,
             backlog_idle_minutes: 20,
             backlog_concurrency: 1,
@@ -499,7 +519,13 @@ impl Settings {
         check("mergeMethod", &self.merge_method, MERGE_METHODS)?;
         check("autoAddressComments", &self.auto_address_comments, &["off", "suggest", "auto"])?;
         check("suggestionModel", &self.suggestion_model, SUGGESTION_MODELS)?;
-        check("defaultAgent", &self.default_agent, AGENTS)?;
+        check("defaultAgent", &self.default_agent, &AgentKind::ALL.map(AgentKind::id))?;
+        for prefs in self.agent_prefs.values_mut() {
+            check("agentPrefs.access", &prefs.access, &["", "full", "limited"])?;
+            prefs.model = prefs.model.trim().to_string();
+            prefs.extra_models = normalize_models(&prefs.extra_models);
+            if !crate::agent::models::valid_effort(&prefs.effort) { prefs.effort.clear(); }
+        }
         check("turnChecks", &self.turn_checks, &["off", "report", "fix"])?;
         if self.turn_check_retries > 5 { return Err("invalid turnCheckRetries (expected 0-5)".into()); }
         check("checksMode", &self.checks_mode, CHECKS_MODES)?;
@@ -578,6 +604,9 @@ impl Settings {
         if !(1..=8).contains(&self.routine_concurrency) {
             return Err(format!("invalid routineConcurrency {} (expected 1-8)", self.routine_concurrency));
         }
+        if self.attention_limit > 50 {
+            return Err(format!("invalid attentionLimit {} (expected 0-50)", self.attention_limit));
+        }
         if !(5..=240).contains(&self.backlog_idle_minutes) {
             return Err(format!("invalid backlogIdleMinutes {} (expected 5-240)", self.backlog_idle_minutes));
         }
@@ -646,7 +675,7 @@ impl Settings {
             base[key.as_str()] = v.clone();
             match serde_json::from_value::<Settings>(base).ok().and_then(|n| n.validated().ok()) {
                 Some(next) => s = next,
-                None => lost_access |= matches!(key.as_str(), "claudePermissionMode" | "codexSandbox" | "approvalsMode" | "approvalRules"),
+                None => lost_access |= matches!(key.as_str(), "claudePermissionMode" | "codexSandbox" | "approvalsMode" | "approvalRules" | "agentPrefs"),
             }
         }
         if lost_access {
@@ -655,9 +684,51 @@ impl Settings {
         s
     }
 
-    fn careful_access(&mut self) {
+    /// The model a new chat with `agent` gets when none was chosen. None leaves it to the agent.
+    pub fn default_model(&self, agent: &str) -> Option<String> {
+        let model = match AgentKind::parse(agent)? {
+            AgentKind::Claude => &self.default_model_claude,
+            AgentKind::Codex => &self.default_model_codex,
+            _ => &self.agent_prefs.get(agent)?.model,
+        };
+        Some(model.clone()).filter(|m| !m.is_empty())
+    }
+
+    /// "" = the model's own default.
+    pub fn default_effort(&self, agent: AgentKind) -> &str {
+        match agent {
+            AgentKind::Claude => &self.default_effort_claude,
+            AgentKind::Codex => &self.default_effort_codex,
+            _ => self.agent_prefs.get(agent.id()).map_or("", |p| &p.effort),
+        }
+    }
+
+    /// Turned off, an agent starts nothing; its chats stay.
+    pub fn agent_enabled(&self, agent: AgentKind) -> bool {
+        self.agent_prefs.get(agent.id()).and_then(|p| p.enabled).unwrap_or(agent.provider().on_by_default)
+    }
+
+    /// Whether an agent without access settings of its own may do anything. By default only if both
+    /// Claude and Codex may, so a limit set for either is never widened by adding another agent.
+    pub fn full_access(&self, agent: AgentKind) -> bool {
+        match self.agent_prefs.get(agent.id()).map_or("", |p| &p.access) {
+            "full" => true,
+            "limited" => false,
+            _ => self.claude_permission_mode == "bypassPermissions" && self.codex_sandbox == "danger-full-access",
+        }
+    }
+
+    /// Limited access for every agent, whatever was chosen for one of them.
+    pub fn limit_access(&mut self) {
         self.claude_permission_mode = "acceptEdits".into();
         self.codex_sandbox = "workspace-write".into();
+        for prefs in self.agent_prefs.values_mut() {
+            prefs.access = "limited".into();
+        }
+    }
+
+    fn careful_access(&mut self) {
+        self.limit_access();
         self.approvals_mode = "rules".into();
         self.allow_automation_full_access = false;
     }
@@ -992,6 +1063,14 @@ mod tests {
         assert!(d.patched(&json!({"editorAutosave": "always"})).is_err());
         let s = d.patched(&json!({"editorFontSize": 0, "editorTabSize": 100})).unwrap();
         assert_eq!((s.editor_font_size, s.editor_tab_size), (9, 8));
+    }
+
+    #[test]
+    fn attention_limit_defaults_to_five_and_can_be_off() {
+        let d = Settings::default();
+        assert_eq!(d.attention_limit, 5);
+        assert_eq!(d.patched(&json!({"attentionLimit": 0})).unwrap().attention_limit, 0);
+        assert!(d.patched(&json!({"attentionLimit": 51})).is_err());
     }
 
     #[test]

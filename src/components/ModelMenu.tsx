@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
+import { agentProblem, offeredAgents } from "../lib/agents";
 import type { AgentKind } from "../lib/ipc";
 import { chipLabel, EFFORT_LABELS, effortsFor, modelLabelFor, modelsFor, validModelId } from "../lib/settings";
 import { useApp } from "../stores/app";
@@ -21,13 +22,14 @@ export function ModelMenu({ agent, model, effort, onChange, local = [], classNam
   local?: string[];
   /** What "" is called where it doesn't mean the agent's default model. */
   defaultName?: string;
-  /** Offers the other agent in the same menu; the button then carries the agent's logo. */
+  /** Offers the other agents in the same menu; the button then carries the agent's logo. */
   onAgent?: (agent: AgentKind) => void;
   /** Said under the list, before a model is picked. */
   note?: string;
 } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "onChange">) {
   const settings = useApp((s) => s.settings);
   const lists = useApp((s) => s.agentModels);
+  const catalog = useApp((s) => s.agents);
   const [at, setAt] = useState<React.CSSProperties | null>(null);
   const [other, setOther] = useState<string | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -54,7 +56,12 @@ export function ModelMenu({ agent, model, effort, onChange, local = [], classNam
       : { left: r.left, top: r.bottom + 6, maxHeight: below - 14 });
   };
 
-  const ids = [...new Set([...modelsFor(agent, settings, lists), ...local.map((m) => `local:${m}`), model])];
+  // Asking one of the newer agents for its models starts it, so only once its menu is open.
+  const isOpen = !!at;
+  useEffect(() => { if (isOpen) void useApp.getState().loadAgentModels(agent); }, [isOpen, agent]);
+
+  const agents = offeredAgents(catalog, agent);
+  const ids = [...new Set([...modelsFor(agent, settings, lists), ...(agentProblem(agent, { remote: true }) ? [] : local).map((m) => `local:${m}`), model])];
   const efforts = effortsFor(agent, model, lists);
   const shown = efforts.includes(effort) ? effort : "";
   const fallbackName = defaultName ?? chipLabel(agent, "", "", lists);
@@ -65,7 +72,7 @@ export function ModelMenu({ agent, model, effort, onChange, local = [], classNam
     e.preventDefault();
     e.stopPropagation();
     const id = other?.trim() ?? "";
-    if (!validModelId(id)) return;
+    if (!validModelId(id, agent)) return;
     onChange(id, effort);
     close();
   };
@@ -82,10 +89,10 @@ export function ModelMenu({ agent, model, effort, onChange, local = [], classNam
         <Menu ref={menu} onDismiss={close} aria-label="Model and effort" data-model-menu style={at}
           className="fixed z-[70] flex w-[372px] flex-col overflow-hidden rounded-[10px] border-[1.5px] border-line-strong bg-raised p-1 shadow-hard">
           {onAgent && (
-            <div role="group" aria-label="Agent" className="mb-1 flex shrink-0 gap-1 border-b border-line pb-1">
-              {(["claude", "codex"] as const).map((a) => (
+            <div role="group" aria-label="Agent" className="mb-1 flex shrink-0 flex-wrap gap-1 border-b border-line pb-1">
+              {agents.map((a) => (
                 <button type="button" key={a} role="menuitemradio" aria-checked={a === agent} data-agent={a} onClick={() => { if (a !== agent) { setOther(null); onAgent(a); } }}
-                  className={cn("flex h-8 flex-1 items-center justify-center gap-2 rounded-lg text-[12.5px] font-medium", a === agent ? "bg-hover text-fg" : "text-mute hover:text-fg")}>
+                  className={cn("flex h-8 flex-1 items-center justify-center gap-2 rounded-lg px-2 text-[12.5px] font-medium", a === agent ? "bg-hover text-fg" : "text-mute hover:text-fg")}>
                   <AgentIcon agent={a} className="size-3.5" />{agentLabel[a]}
                 </button>
               ))}
@@ -113,7 +120,7 @@ export function ModelMenu({ agent, model, effort, onChange, local = [], classNam
               <form onSubmit={submit} className="px-2.5 py-1.5">
                 <input autoFocus aria-label="Model ID" value={other} onChange={(e) => setOther(e.target.value)} placeholder="Exact model ID, then Enter"
                   className="h-7 w-full rounded-lg border-[1.5px] border-line-strong bg-bg px-2 text-[12px] text-fg" />
-                {other.trim() && !validModelId(other.trim()) && (
+                {other.trim() && !validModelId(other.trim(), agent) && (
                   <p role="alert" className="mt-1 text-[11px] text-warn">Use letters, numbers and . _ - [ ] : / @ only, not starting with -.</p>
                 )}
               </form>

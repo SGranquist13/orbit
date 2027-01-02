@@ -30,6 +30,15 @@ pub fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 256 && !id.starts_with('-') && id.chars().all(|c| c.is_ascii_alphanumeric() || "._-[]:/@".contains(c))
 }
 
+/// As `valid_id`, for a given agent. ACP sends the id as data and never on a command line, and agents
+/// use display names as ids ("Gemini 3 Pro (High)").
+pub fn valid_for(agent: AgentKind, id: &str) -> bool {
+    match agent.provider().connection {
+        super::provider::Connection::Acp { .. } => !id.trim().is_empty() && id.len() <= 256 && !id.chars().any(char::is_control),
+        _ => valid_id(id),
+    }
+}
+
 pub fn valid_effort(effort: &str) -> bool {
     EFFORTS.contains(&effort)
 }
@@ -68,6 +77,8 @@ pub fn fallback(agent: AgentKind) -> Vec<ModelInfo> {
             ("gpt-6.1-sol", "gpt-6.1-sol"), ("gpt-6-astra", "gpt-6-astra"),
             ("gpt-6-sol", "gpt-6-sol"), ("gpt-6-luna", "gpt-6-luna"), ("gpt-5.6-sol", "gpt-5.6-sol"),
         ],
+        // Only the agent knows which models the account has. Without them a chat uses its default.
+        _ => &[],
     };
     entries.iter().map(|(id, label)| ModelInfo {
         id: (*id).into(), label: (*label).into(), is_default: false,
@@ -118,9 +129,8 @@ pub fn parse_claude_models(response: &Value) -> Vec<ModelInfo> {
 }
 
 fn cache(agent: AgentKind) -> &'static Mutex<Option<Vec<ModelInfo>>> {
-    static CACHE: OnceLock<[Mutex<Option<Vec<ModelInfo>>>; 2]> = OnceLock::new();
-    let caches = CACHE.get_or_init(|| [Mutex::new(None), Mutex::new(None)]);
-    &caches[match agent { AgentKind::Claude => 0, AgentKind::Codex => 1 }]
+    static CACHE: OnceLock<[Mutex<Option<Vec<ModelInfo>>>; AgentKind::ALL.len()]> = OnceLock::new();
+    &CACHE.get_or_init(|| AgentKind::ALL.map(|_| Mutex::new(None)))[agent as usize]
 }
 
 pub async fn list(agent: AgentKind, refresh: bool) -> Vec<ModelInfo> {
@@ -132,6 +142,7 @@ pub async fn list(agent: AgentKind, refresh: bool) -> Vec<ModelInfo> {
     let found = match agent {
         AgentKind::Claude => tokio::time::timeout(Duration::from_secs(20), discover_claude()).await,
         AgentKind::Codex => tokio::time::timeout(Duration::from_secs(10), discover_codex()).await,
+        _ => tokio::time::timeout(Duration::from_secs(30), discover_acp(agent)).await,
     };
     let models = match found {
         Ok(Ok(models)) => models,
@@ -144,8 +155,65 @@ pub async fn list(agent: AgentKind, refresh: bool) -> Vec<ModelInfo> {
     models
 }
 
-async fn request<W: AsyncWrite + Unpin, R: AsyncBufRead + Unpin>(stdin: &mut W, lines: &mut Lines<R>, id: u64, method: &str, params: Value) -> anyhow::Result<Value> {
-    stdin.write_all(format!("{}\n", json!({ "id": id, "method": method, "params": params })).as_bytes()).await?;
+/// The models an ACP agent offers in a session, with the effort levels it has for the current one.
+pub fn parse_acp_models(options: &Value) -> Vec<ModelInfo> {
+    let Some(option) = super::acp::config_option(options, "model") else { return vec![] };
+    let levels = super::acp::config_option(options, "thought_level");
+    let efforts: Vec<String> = EFFORTS.iter().filter(|e| levels.is_some_and(|l| super::acp::effort_value(l, e).is_some())).map(|e| e.to_string()).collect();
+    super::acp::choices(option).into_iter().filter(|c| !c.0.chars().any(char::is_control) && c.0.len() <= 256).map(|(id, label, description)| ModelInfo {
+        is_default: option["currentValue"] == id.as_str(), id, label, efforts: efforts.clone(), description, default_effort: None,
+    }).collect()
+}
+
+/// Takes the model list a chat was just given, unless one is already known.
+pub fn learn(agent: AgentKind, options: &Value) {
+    let models = parse_acp_models(options);
+    if models.is_empty() { return; }
+    if let Ok(mut cache) = cache(agent).try_lock() {
+        if cache.as_ref().is_none_or(Vec::is_empty) { *cache = Some(models); }
+    }
+}
+
+/// Opens a session in an empty folder to read its model list. No message is ever sent.
+async fn discover_acp(agent: AgentKind) -> anyhow::Result<Vec<ModelInfo>> {
+    let provider = agent.provider();
+    tokio::task::spawn_blocking(move || process::resolve(provider.bin)).await??;
+    let dir = std::env::temp_dir().join(format!("orbit-models-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir(&dir)?;
+    let result = probe_acp(provider, &dir).await;
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+async fn probe_acp(provider: &'static super::provider::Provider, dir: &std::path::Path) -> anyhow::Result<Vec<ModelInfo>> {
+    let mut command = process::command(provider.bin, &super::acp::args_of(provider), dir)?;
+    command.stderr(Stdio::null());
+    let (mut child, tree) = process::spawn_tree(&mut command)?;
+    let mut stdin = child.stdin.take().context("agent stdin")?;
+    let mut lines = BufReader::new(child.stdout.take().context("agent stdout")?).lines();
+    let talk = async {
+        let hello = request(&mut stdin, &mut lines, 1, "initialize", super::acp::initialize_params(), true).await?;
+        if let Some(method) = super::acp::quiet_auth(provider, &hello["authMethods"]) {
+            request(&mut stdin, &mut lines, 2, "authenticate", json!({ "methodId": method, "_meta": { "headless": true } }), true).await?;
+        }
+        let session = request(&mut stdin, &mut lines, 3, "session/new", json!({ "cwd": dir.display().to_string(), "mcpServers": [] }), true).await?;
+        if !hello["agentCapabilities"]["sessionCapabilities"]["close"].is_null() {
+            let _ = request(&mut stdin, &mut lines, 4, "session/close", json!({ "sessionId": session["sessionId"] }), true).await;
+        }
+        Ok::<_, anyhow::Error>(parse_acp_models(&session["configOptions"]))
+    };
+    let result = talk.await;
+    drop(stdin);
+    let _ = child.kill().await;
+    drop(tree);
+    result
+}
+
+async fn request<W: AsyncWrite + Unpin, R: AsyncBufRead + Unpin>(stdin: &mut W, lines: &mut Lines<R>, id: u64, method: &str, params: Value, acp: bool) -> anyhow::Result<Value> {
+    let mut message = json!({ "id": id, "method": method, "params": params });
+    // Codex's protocol leaves this out; ACP wants it.
+    if acp { message["jsonrpc"] = json!("2.0"); }
+    stdin.write_all(format!("{message}\n").as_bytes()).await?;
     stdin.flush().await?;
     while let Some(line) = lines.next_line().await? {
         let message: Value = serde_json::from_str(&line).context("invalid app-server JSON")?;
@@ -234,7 +302,7 @@ async fn read_catalog<W: AsyncWrite + Unpin, R: AsyncBufRead + Unpin>(stdin: &mu
     request(stdin, lines, 1, "initialize", json!({
         "clientInfo": { "name": "orbit", "title": "Orbit", "version": env!("CARGO_PKG_VERSION") },
         "capabilities": null,
-    })).await?;
+    }), false).await?;
     stdin.write_all(b"{\"method\":\"initialized\"}\n").await?;
     let mut cursor: Option<String> = None;
     let mut cursors = HashSet::new();
@@ -244,7 +312,7 @@ async fn read_catalog<W: AsyncWrite + Unpin, R: AsyncBufRead + Unpin>(stdin: &mu
     loop {
         let page = request(stdin, lines, id, "model/list", json!({
             "cursor": cursor, "limit": 100, "includeHidden": false,
-        })).await?;
+        }), false).await?;
         if !page["data"].is_array() { return Err(anyhow!("model/list missing data array")); }
         models.extend(parse_model_list(&page).into_iter().filter(|m| seen.insert(m.id.clone())));
         cursor = match &page["nextCursor"] {
@@ -346,6 +414,19 @@ mod tests {
     }
 
     #[test]
+    fn acp_models_come_from_the_session_with_their_own_names() {
+        let options = json!([
+            { "id": "m", "category": "model", "currentValue": "b (High)", "options": [{ "group": "g", "name": "G", "options": [{ "value": "a", "name": "A" }, { "value": "b (High)", "name": "B" }] }] },
+            { "id": "t", "category": "thought_level", "options": [{ "value": "low", "name": "Low" }, { "value": "extra", "name": "Extra" }] },
+        ]);
+        let models = parse_acp_models(&options);
+        assert_eq!(models.iter().map(|m| (m.id.as_str(), m.is_default)).collect::<Vec<_>>(), [("a", false), ("b (High)", true)]);
+        assert_eq!(models[0].efforts, ["low", "xhigh"]);
+        assert!(valid_for(AgentKind::Antigravity, "b (High)") && !valid_for(AgentKind::Claude, "b (High)") && !valid_for(AgentKind::Antigravity, " "));
+        assert!(parse_acp_models(&Value::Null).is_empty());
+    }
+
+    #[test]
     fn model_ids() {
         for ok in ["opus", "claude-opus-5-5", "opus[1m]", "local:qwen3:8b", "hf.co/a/b_c", "claude-opus-5-5@20261001"] { assert!(valid_id(ok), "{ok}"); }
         for bad in ["", "-x", "--model", "a b", "a;b", "a&b", "a\"b", "a\nb", "é"] { assert!(!valid_id(bad), "{bad}"); }
@@ -406,7 +487,7 @@ mod tests {
         for response in ["{\"id\":2,\"error\":{\"message\":\"unavailable\"}}\n", ""] {
             let mut writer = tokio::io::sink();
             let mut lines = BufReader::new(response.as_bytes()).lines();
-            assert!(request(&mut writer, &mut lines, 2, "model/list", json!({})).await.is_err());
+            assert!(request(&mut writer, &mut lines, 2, "model/list", json!({}), false).await.is_err());
         }
     }
 

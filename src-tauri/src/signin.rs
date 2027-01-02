@@ -28,15 +28,16 @@ pub enum SignIn {
 const CHECK_LIMIT: std::time::Duration = std::time::Duration::from_secs(8);
 
 pub fn name(kind: AgentKind) -> &'static str {
-    match kind {
-        AgentKind::Claude => "Claude Code",
-        AgentKind::Codex => "Codex",
-    }
+    kind.provider().name
 }
 
 /// What the window looks for to offer a sign-in (`lib/signin.ts`).
 pub fn signed_out_message(kind: AgentKind) -> String {
     format!("{} is signed out. Sign in, then try again.", name(kind))
+}
+
+pub fn is_signed_out_message(text: &str) -> bool {
+    text.contains(" is signed out. Sign in, then try again.")
 }
 
 /// Does an agent's failure mean it needs signing in? The one classifier for chat turns, Toolbox calls
@@ -47,6 +48,9 @@ pub fn is_auth_failure(text: &str) -> bool {
         "failed to authenticate", "oauth session expired", "oauth token", "not logged in", "run /login", "invalid api key", "codex login",
         "authentication_error", "401 unauthorized",
     ];
+    if is_signed_out_message(text) {
+        return true;
+    }
     let text = text.to_lowercase();
     WORDS.iter().any(|w| text.contains(w))
 }
@@ -113,6 +117,7 @@ fn other_provider(kind: AgentKind) -> bool {
             let config = home.and_then(|h| std::fs::read_to_string(h.join("config.toml")).ok()).unwrap_or_default();
             ["OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL"].into_iter().any(set) || custom_codex_provider(&config)
         }
+        _ => kind.provider().key_vars.iter().any(|k| set(k)),
     }
 }
 
@@ -170,6 +175,19 @@ pub fn parse_codex_status(success: bool, output: &str) -> SignIn {
     }
 }
 
+/// `agy login --status` exits 0 when signed in and 1 when not. Versions before it had `login` complain
+/// about the argument, which says nothing about the account.
+pub fn parse_antigravity_status(success: bool, output: &str) -> SignIn {
+    let text = output.to_lowercase();
+    if success {
+        SignIn::SignedIn
+    } else if ["unknown", "unrecognized", "not defined", "usage:", "unexpected"].iter().any(|w| text.contains(w)) {
+        SignIn::Unknown
+    } else {
+        SignIn::SignedOut
+    }
+}
+
 /// Runs `bin args` with a short limit; (success, stdout and stderr).
 #[cfg(not(test))]
 async fn run(home: &Path, bin: &'static str, args: &[&str]) -> Option<(bool, String)> {
@@ -201,6 +219,9 @@ async fn probe(home: &Path, kind: AgentKind) -> SignIn {
             run(home, "claude", &["auth", "status"]).await.map_or(SignIn::Unknown, |(_, text)| parse_claude_status(&text))
         }
         AgentKind::Codex => run(home, "codex", &["login", "status"]).await.map_or(SignIn::Unknown, |(ok, text)| parse_codex_status(ok, &text)),
+        AgentKind::Antigravity => run(home, "agy", &["login", "--status"]).await.map_or(SignIn::Unknown, |(ok, text)| parse_antigravity_status(ok, &text)),
+        // No command that only reports it is documented; a start that needs a sign-in says so.
+        AgentKind::Grok => SignIn::Unknown,
     }
 }
 
@@ -243,13 +264,6 @@ pub struct SignInStart {
     pub command: &'static str,
 }
 
-fn login(kind: AgentKind) -> (&'static str, &'static str, &'static str) {
-    match kind {
-        AgentKind::Claude => ("claude", "auth login", "claude auth login"),
-        AgentKind::Codex => ("codex", "login", "codex login"),
-    }
-}
-
 /// The raw arguments for a `cmd` that opens a new console, waits for the login in it and passes on
 /// whether it worked. The pause after a good login names Windows' own `timeout` (Git's may be first on
 /// PATH) and its exit code is not used. `file` is the CLI's file name only and runs from its own folder, so no path,
@@ -259,7 +273,7 @@ pub fn windows_login_args(file: &str, kind: AgentKind) -> Option<String> {
     if file.is_empty() || !file.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) {
         return None;
     }
-    let args = login(kind).1;
+    let args = kind.provider().login_args;
     Some(format!(
         "/D /C start \"Orbit sign in\" /WAIT \"%ComSpec%\" /D /S /C \".\\{file} {args} && (echo Signed in. & %SystemRoot%\\System32\\timeout.exe /t 5 & exit 0) || (pause & exit 1)\""
     ))
@@ -268,7 +282,7 @@ pub fn windows_login_args(file: &str, kind: AgentKind) -> Option<String> {
 #[cfg(windows)]
 fn open_login(app_state: &AppState, kind: AgentKind) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
-    let cli = agent::process::resolve(login(kind).0).map_err(crate::err)?;
+    let cli = agent::process::resolve(kind.provider().bin).map_err(crate::err)?;
     let (Some(dir), Some(file)) = (cli.parent(), cli.file_name().and_then(|f| f.to_str())) else {
         return Err("Orbit could not tell where the CLI is installed.".into());
     };
@@ -301,7 +315,7 @@ pub async fn agent_sign_in_state(state: State<'_, AppState>, agent: AgentKind) -
 
 #[tauri::command]
 pub async fn agent_sign_in(state: State<'_, AppState>, agent: AgentKind) -> CmdResult<SignInStart> {
-    let command = login(agent).2;
+    let command = agent.provider().login_command;
     #[cfg(windows)]
     {
         let state = state.inner().clone();
@@ -357,6 +371,14 @@ mod tests {
         for garbage in ["", "error: unknown command 'auth'", "{", "} {", "{\"loggedIn\": \"yes\"}", "[]"] {
             assert_eq!(parse_claude_status(garbage), SignIn::Unknown, "{garbage}");
         }
+    }
+
+    #[test]
+    fn antigravity_status_only_trusts_an_answer_about_the_account() {
+        assert_eq!(parse_antigravity_status(true, ""), SignIn::SignedIn);
+        assert_eq!(parse_antigravity_status(false, "Not signed in\n"), SignIn::SignedOut);
+        assert_eq!(parse_antigravity_status(false, "flag provided but not defined: -status\nUsage: agy"), SignIn::Unknown);
+        assert!(is_auth_failure(&signed_out_message(AgentKind::Antigravity)));
     }
 
     #[test]

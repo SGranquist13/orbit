@@ -57,6 +57,7 @@ pub fn note_access(state: &AppState, workspace_id: &str, cfg: &SessionConfig) {
     let full = match cfg.kind {
         AgentKind::Claude => cfg.permission_mode == "bypassPermissions",
         AgentKind::Codex => cfg.sandbox == "danger-full-access",
+        _ => cfg.permission_mode == "bypassPermissions",
     };
     let readonly = cfg.readonly || (cfg.kind == AgentKind::Codex && cfg.sandbox == "read-only");
     let level = access_level(readonly, full, cfg.approvals.is_some());
@@ -278,18 +279,11 @@ pub struct Loaded {
 }
 
 fn agent_name(kind: &str) -> String {
-    match kind {
-        "claude" => "Claude".into(),
-        "codex" => "Codex".into(),
-        other => other.into(),
-    }
+    AgentKind::parse(kind).map_or(kind, |k| k.provider().label).into()
 }
 
 fn kind_name(kind: AgentKind) -> String {
-    agent_name(match kind {
-        AgentKind::Claude => "claude",
-        AgentKind::Codex => "codex",
-    })
+    kind.provider().label.into()
 }
 
 /// Masks first, then cuts, so a secret is never left half shown.

@@ -7,8 +7,10 @@ import { Approvals } from "./Approvals";
 import { useEnvironment } from "./env";
 import { useApp } from "../../stores/app";
 import { api } from "../../lib/ipc";
+import { CORE_AGENTS } from "../../lib/agents";
 import type { AgentName } from "../../lib/signin";
 import { SignInNotice } from "../SignIn";
+import { MoreAgents } from "./MoreAgents";
 
 type Tone = "ok" | "warn" | "bad";
 
@@ -30,7 +32,6 @@ export function codexTone(i: EnvironmentInfo["codex"]): Tone {
   return !i.path ? "bad" : i.loggedIn ? "ok" : "warn";
 }
 
-const AGENTS: AgentName[] = ["claude", "codex"];
 
 export function Agents() {
   const s = useSettings();
@@ -39,7 +40,7 @@ export function Agents() {
   const [signIn, setSignIn] = useState<Partial<Record<AgentName, "signedIn" | "signedOut" | "unknown">>>({});
   const check = useCallback((agent: AgentName) => api.agentSignInState(agent).then((state) => setSignIn((all) => ({ ...all, [agent]: state })), () => {}), []);
   // Again with each re-check of the tools.
-  useEffect(() => { if (info) AGENTS.forEach((agent) => void check(agent)); }, [info, check]);
+  useEffect(() => { if (info) CORE_AGENTS.forEach((agent) => void check(agent)); }, [info, check]);
   if (!s) return null;
   return (
     <>
@@ -108,11 +109,12 @@ export function Agents() {
               status={!info.codex.path ? (info.codex.error ? "Not verified" : "Not found on PATH") : `${info.codex.version ? `v${info.codex.version}` : "Installed"}, ${info.codex.loggedIn ? "signed in" : "not signed in"}`}
               detail={info.codex.path ?? info.codex.error}
             />
-            {AGENTS.filter((agent) => signIn[agent] === "signedOut").map((agent) => <div key={agent} className="py-2"><SignInNotice agent={agent} onRetry={() => check(agent)} /></div>)}
+            {CORE_AGENTS.filter((agent) => signIn[agent] === "signedOut").map((agent) => <div key={agent} className="py-2"><SignInNotice agent={agent} onRetry={() => check(agent)} /></div>)}
             <ToolRow name="git" tone={info.git.version ? "ok" : "bad"} status={info.git.version ? `v${info.git.version}` : "Not found on PATH"} detail={info.git.path} />
           </>
         )}
       </div>
+      <MoreAgents settings={s} checked={info} />
       <Advanced hint="Automation access, splitting into parts, routines, backlog, extra models">
       <Row field="allowAutomationFullAccess" label="Use normal access for automation" description="Slack and review comment runs normally have limited access. Enabling this can grant full access if selected below.">
         <Toggle label="Use normal access for automation" checked={s.allowAutomationFullAccess} onChange={v => void save({ allowAutomationFullAccess: v })} />

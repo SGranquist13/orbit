@@ -43,7 +43,7 @@ pub fn tool_schemas() -> Value {
         tool(
             "create_workspace",
             "Create a local workspace and start its prompt in a repository registered with Orbit.",
-            json!({"repo":{"type":"string","minLength":1},"prompt":{"type":"string","minLength":1,"maxLength":16000},"agent":{"type":"string","enum":["claude","codex"]}}),
+            json!({"repo":{"type":"string","minLength":1},"prompt":{"type":"string","minLength":1,"maxLength":16000},"agent":{"type":"string","enum":crate::agent::AgentKind::ALL.map(crate::agent::AgentKind::id)}}),
             vec!["repo", "prompt"]
         ),
         tool(
@@ -416,12 +416,7 @@ impl Backend for OrbitBackend {
                         .as_str()
                         .unwrap_or(&settings.default_agent)
                         .to_string();
-                    let model = Some(if agent == "claude" {
-                        settings.default_model_claude
-                    } else {
-                        settings.default_model_codex
-                    })
-                    .filter(|m| !m.is_empty());
+                    let model = settings.default_model(&agent);
                     let prompt = text("prompt");
                     let ws = crate::create_workspace_inner(
                         &self.app,

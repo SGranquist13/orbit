@@ -1,5 +1,6 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { offeredAgents } from "../../lib/agents";
 import { confirmAction } from "../../lib/confirm";
 import { chipLabel } from "../../lib/completion";
 import { templateApi, type AgentKind, type Template } from "../../lib/ipc";
@@ -27,6 +28,7 @@ const toDraft = (t: Template): Draft => ({ id: t.id, name: t.name, body: t.body,
 export function Templates() {
   const templates = useApp((s) => s.templates);
   const profiles = useApp((s) => s.profiles);
+  const catalog = useApp((s) => s.agents);
   const [draft, setDraft] = useState<Draft>(blank);
   const [saved, setSaved] = useState(false);
   useEffect(() => void useApp.getState().refreshTemplates(), []);
@@ -96,8 +98,7 @@ export function Templates() {
           <div className="flex flex-wrap items-center gap-2 text-[12px] text-mute">
             <select aria-label="Template agent" value={draft.agent} onChange={(e) => patch({ agent: e.target.value as AgentKind | "" })} className={cn(input, "h-8 py-0")}>
               <option value="">Default agent</option>
-              <option value="claude">{agentLabel.claude}</option>
-              <option value="codex">{agentLabel.codex}</option>
+              {offeredAgents(catalog, draft.agent).map((a) => <option key={a} value={a}>{agentLabel[a]}</option>)}
             </select>
             <input aria-label="Template model" value={draft.model} onChange={(e) => patch({ model: e.target.value })} placeholder="Model (optional)" className={cn(input, "h-8 w-40 py-0")} />
             {profiles.length > 0 && (

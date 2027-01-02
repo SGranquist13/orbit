@@ -12,11 +12,12 @@
 
 ## Command and agent tests without the app
 
-`src-tauri/src/agent_tests/` calls the real commands and `on_agent_event` on Tauri's mock runtime, so no window, account or model is needed. `codex.rs` runs whole turns against `scripts/fakes/codex-app-server.mjs` (needs `node`; without it those tests print `SKIPPED`), and `trust_gates.rs` checks that each way of running something refuses an untrusted project. A working folder holding `fake-codex.json` is what makes a test build start the fake instead of `codex`. Import `AppHandle` from `crate`, not `tauri`, or the test build will not compile.
+`src-tauri/src/agent_tests/` calls the real commands and `on_agent_event` on Tauri's mock runtime, so no window, account or model is needed. `codex.rs` runs whole turns against `scripts/fakes/codex-app-server.mjs` (needs `node`; without it those tests print `SKIPPED`), and `trust_gates.rs` checks that each way of running something refuses an untrusted project. A working folder holding `fake-codex.json` is what makes a test build start the fake instead of `codex`. `acp.rs` does the same for the agents that speak the Agent Client Protocol, with `scripts/fakes/acp-agent.mjs` and `fake-acp.json` in place of `agy` and `grok`. Import `AppHandle` from `crate`, not `tauri`, or the test build will not compile.
 
 ## Running part of the e2e suite
 
 - `bun run e2e:list` lists every step with its tags.
+- The `installer` label on a pull request builds a test installer, then `scripts/installer-check.mjs` installs the previous release and that build over it on GitHub's Windows machine. It checks that the window opens and that sample data survives the upgrade, without agents or accounts.
 - `node scripts/e2e.mjs --group <tag>` runs one feature and what it depends on. `--group fake` covers Linear, Slack, local models, SSH, Docker and the phone with fakes from `scripts/fakes/`, no accounts needed.
 - `node scripts/e2e.mjs --from <step>` resumes after a failure.
 - `node scripts/e2e.mjs <step>` runs a single step.

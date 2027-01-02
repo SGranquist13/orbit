@@ -5,6 +5,7 @@ import { api, goalApi, activeProfile, workspacePackItems, type Workspace } from 
 import { actionFailure, afterSuccess, errorDetail, recoveryHint } from "../../lib/actionErrors";
 import { confirmAction } from "../../lib/confirm";
 import { earlierPrompts } from "../../lib/completion";
+import { agentTitle, fullAccess, isCore } from "../../lib/agents";
 import { planFirstNote } from "../../lib/planFirst";
 import { clearSentDraft, readDraft, writeDraft } from "../../lib/drafts";
 import { markSending, useSending } from "../../lib/sending";
@@ -303,7 +304,7 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
   };
 
   const profileReadonly = !!profile?.readonly;
-  const planBlocked = running || profileReadonly || handsFreeOn || goalMode;
+  const planBlocked = running || !isCore(ws.agent) || profileReadonly || handsFreeOn || goalMode;
   const toggleGoal = () => {
     if (!goalMode) { setTurns(settings?.goalDefaultTurns ?? 20); setMinutes(settings?.goalDefaultMinutes ?? 120); setPlanFirst(false); }
     setGoalMode(!goalMode);
@@ -312,7 +313,7 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
   const hasContent = !!text.trim() || pending.length > 0;
   const agent = agentLabel[ws.agent];
   const access = profile?.readonly || planFirst ? "Read-only" : settings?.approvalsMode === "rules" ? "Asks before risky actions" :
-    (ws.agent === "claude" ? settings?.claudePermissionMode === "acceptEdits" : settings?.codexSandbox === "workspace-write") ? "Accept edits" : "Full access";
+    fullAccess(ws.agent, settings) ? "Full access" : "Accept edits";
   const Place = target?.kind === "docker" ? Container : ws.targetId ? Server : Monitor;
   const placeholder = waitingForYou ? "Or tell it what to do instead" : running ? "Add something, or change direction" : "Ask for a change, or type / for more";
 
@@ -428,7 +429,7 @@ export function Composer({ ws, running }: { ws: Workspace; running: boolean }) {
           <Divider />
           <ActionToggle data-plan-first label="Plan first" on={planFirst} disabled={planBlocked && !planFirst}
             icon={<Lightbulb className="size-[18px]" />}
-            title={profileReadonly ? "This role already only reads" : running ? "Wait for the current turn to finish" : handsFreeOn ? "Turn off hands-free first" : goalMode ? "Turn off the goal first" :
+            title={!isCore(ws.agent) ? `Orbit can't hold ${agentTitle[ws.agent]} to read-only` : profileReadonly ? "This role already only reads" : running ? "Wait for the current turn to finish" : handsFreeOn ? "Turn off hands-free first" : goalMode ? "Turn off the goal first" :
               planFirstNote(ws.agent) || "Plan first: this message runs read-only, so the agent plans and edits nothing"}
             onClick={() => { setPlanFirst(!planFirst); ref.current?.focus(); }} />
           <ActionToggle label="Goal" on={goalMode} icon={<Target className="size-[18px]" />}

@@ -14,8 +14,11 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { previewTimes } from "./routines";
 import { LAUNCH, applyLaunchSeed, launchIssueName, launchMerge, launchSetHero, launchChanges, launchEvents, launchPr, launchSend, launchSuggestions } from "./mock-launch";
 import { fill as fillTemplate } from "./templates";
-import type { Target, TargetInput, Approval, ApprovalDecision, ApprovalRule, BacklogInput, BacklogItem, Template, TemplateInput, Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs, LinearIssue, LinearTeam, LinearFilter, SecretKind, IntegrationsStatus, UpdateStatus, ModelInfo, ChangeRecord } from "./ipc";
+import { AGENT_KINDS, agentLabel, agentTitle, isCore } from "./agents";
+import type { ChatNews, TaskRow, AgentEntry, AgentKind, Target, TargetInput, Approval, ApprovalDecision, ApprovalRule, BacklogInput, BacklogItem, Template, TemplateInput, Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs, LinearIssue, LinearTeam, LinearFilter, SecretKind, IntegrationsStatus, UpdateStatus, ModelInfo, ChangeRecord } from "./ipc";
 
+const mockTasks = new Map<string, TaskRow>();
+const mockNews = new Map<string, ChatNews>();
 const mockReviews = new Map<string, Review>();
 function fakeReview(workspaceId: string): Review {
   return {
@@ -39,8 +42,27 @@ const repos: Repo[] = [
   { id: "r3", name: "patient-portal-web", path: "C:/code/patient-portal-web", baseBranch: "develop", trusted: true },
 ];
 
-/** Shaped like the two agents' own catalogs. */
-function mockModels(agent: "claude" | "codex"): ModelInfo[] {
+/** What `agent_catalog` finds: everything installed, unless `?missing=` names it. */
+function mockCatalog(prefs: Settings["agentPrefs"], missing: string[]): AgentEntry[] {
+  const more: Record<AgentKind, [command: string, url: string]> = {
+    claude: ["claude auth login", "https://claude.com/claude-code"], codex: ["codex login", "https://developers.openai.com/codex/cli"],
+    antigravity: ["agy login", "https://antigravity.google/docs/cli/install"], grok: ["grok login", "https://docs.grok.com/build/overview"],
+  };
+  return AGENT_KINDS.map((id) => {
+    const core = isCore(id), limit = core ? "enforced" : "unavailable";
+    return {
+      id, label: agentLabel[id], name: agentTitle[id], enabled: prefs[id]?.enabled ?? id !== "grok", onByDefault: id !== "grok",
+      path: missing.includes(id) ? null : `C:\\Users\\you\\bin\\${more[id][0].split(" ")[0]}.exe`, error: null, loginCommand: more[id][0], installUrl: more[id][1], apiKey: null,
+      caution: id === "grok" ? "SpaceXSI's terms bar using Grok to build products that compete with SpaceXSI. Check that your work is allowed before you turn it on." : null,
+      can: { approvals: core ? "enforced" : "promise", readOnly: limit, planLimits: limit, plugins: id === "claude", extraFolders: id === "claude", toolbox: core, splitTasks: core, localModels: core, remote: core },
+    };
+  });
+}
+
+/** Shaped like the agents' own catalogs. */
+function mockModels(agent: AgentKind): ModelInfo[] {
+  if (!isCore(agent)) return [["Gemini 3 Pro (High)", "Gemini 3 Pro"], ["Gemini 3 Flash", "Gemini 3 Flash"]].filter(() => agent === "antigravity")
+    .map(([id, label], i) => ({ id, label, description: "", isDefault: i === 0, efforts: [], defaultEffort: null }));
   const efforts = ["low", "medium", "high", "xhigh", "max"];
   const claude: Record<string, [string, string]> = {
     opus: ["Opus 5.6", "For complex work and everyday tasks"],
@@ -54,7 +76,7 @@ function mockModels(agent: "claude" | "codex"): ModelInfo[] {
   }));
 }
 
-const ws = (id: string, repoId: string, name: string, agent: "claude" | "codex", status: Workspace["status"]): Workspace => ({
+const ws = (id: string, repoId: string, name: string, agent: AgentKind, status: Workspace["status"]): Workspace => ({
   id,
   repoId,
   name,
@@ -90,6 +112,8 @@ const ws = (id: string, repoId: string, name: string, agent: "claude" | "codex",
   linearIssue: null,
   linearUrl: null,
   targetId: null,
+  taskId: id,
+  seenAt: now - 3 * 3_600_000,
 });
 
 const workspaces: Workspace[] = [
@@ -110,7 +134,7 @@ Object.assign(workspaces.find((w) => w.id === "w7")!, { targetId: "t-ssh", path:
 // w2's PR has two unresolved reviewer threads that Orbit has not handed to the agent yet.
 const mockCommentsPr: PrStatus = { number: 829, title: "feat(billing): idempotent Stripe webhooks", url: "https://github.com/acme/relay/pull/829", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "", reviewers: [], checks: { passed: 4, failed: 0, pending: 0, failing: [] } };
 Object.assign(workspaces.find((w) => w.id === "w2")!, { commentsNew: 0, commentsNote: "Addressed 3 of 3 comments" });
-// w6 has a green PR you have already looked at, so the board shows it under Review.
+// w6 has a green PR you have already looked at, so Tasks shows it as ready to review.
 const mockReadyPr: PrStatus = { number: 832, title: "perf(sync): batch conversation cursor reads", url: "https://github.com/acme/relay/pull/832", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: "REVIEW_REQUIRED", reviewers: [], checks: { passed: 6, failed: 0, pending: 0, failing: [] } };
 workspaces.find((w) => w.id === "w6")!.seenSeq = 21;
 workspaces.find((w) => w.id === "w3")!.behind = 2;
@@ -125,7 +149,7 @@ const attemptGroups: AttemptGroup[] = [{
   workspaceIds: ["attempt-a", "attempt-b", "attempt-c"],
   attempts: ["attempt-a", "attempt-b", "attempt-c"].map((id, i) => {
     const w = ws(id, "r1", `add-retry-handling · ${"ABC"[i]}`, i === 1 ? "codex" : "claude", "done");
-    w.attemptGroup = "attempt-demo";
+    w.attemptGroup = w.taskId = "attempt-demo";
     w.branch = `you/add-retry-handling-${"abc"[i]}`;
     // Attempts stay available through attempt_group without crowding the demo fleet.
     return { workspaceId: id, finished: true, durationMs: 60_000 + i * 10_000, costUsd: 0.1 + i * 0.05,
@@ -160,6 +184,7 @@ const sum = (id: string, ageMin: number, p: Partial<Summary>): Summary => ({
   lastAssistantText: null,
   lastUserText: null,
   routineName: null,
+  firstUserText: p.lastUserText ?? null,
   ...p,
 });
 const summaries: Summary[] = [
@@ -610,6 +635,7 @@ let settings: Settings = {
   accessPending: typeof location !== 'undefined' && new URLSearchParams(location.search).has('firstRun'),
   branchPrefix: "you/",
   defaultAgent: "claude",
+  agentPrefs: {},
   defaultModelClaude: "",
   defaultModelCodex: "",
   defaultEffortClaude: "",
@@ -741,6 +767,7 @@ let settings: Settings = {
   slackChannels: ["C0ORBIT", "dm"],
   slackUsers: [],
   routineConcurrency: 2,
+  attentionLimit: 5,
   backlogAutoStart: false,
   backlogIdleMinutes: 20,
   backlogConcurrency: 1,
@@ -771,7 +798,7 @@ const ENUMS: Record<string, string[]> = {
   approvalsMode: ["off", "rules"],
   mergeMethod: ["squash", "merge", "rebase"],
   suggestionModel: ["haiku", "sonnet"],
-  defaultAgent: ["claude", "codex"],
+  defaultAgent: AGENT_KINDS,
   checksMode: ["off", "warn", "block"],
   turnChecks: ["off", "report", "fix"],
   orchestratorAgents: ["both", "claude", "codex"],
@@ -1279,6 +1306,13 @@ function seedDashboard(state: string | null) {
     });
   }
   if (state === "single") return;
+  // One task with two chats, one that waits for another, one that will conflict, and news.
+  const chat = (i: number) => workspaces.find((w) => w.id === "dash-" + i)!;
+  chat(8).taskId = "dash-4";
+  mockTasks.set("dash-4", { id: "dash-4", goal: null, waitsOn: null });
+  Object.assign(chat(11), { afterWorkspaceId: "dash-4", afterMode: "merged", queuedPrompt: "Group alerts by project" });
+  mockTasks.set("dash-9", { id: "dash-9", goal: null, waitsOn: "dash-5" });
+  mockNews.set("dash-10", { workspaceId: "dash-10", finished: 3, failed: 1, lastError: null });
   mockBacklog = [
     "Add pagination to the member picker", "Refresh sandbox credentials", "Cover duplicate webhook deliveries",
     "Audit keyboard shortcuts", "Preserve filters in shared links", "Document the new sync flow",
@@ -1286,7 +1320,7 @@ function seedDashboard(state: string | null) {
     i, "queued", { repoId: ["api", "r1", "web"][i % 3], agent: i % 2 ? "claude" : "codex", createdAt: now - (26 + i * 8) * min }));
 }
 
-function seedMissionControl() {
+function seedManyTasks() {
   const tasks = ["Check invitation expiry", "Rotate refresh tokens", "Add webhook retries", "Index team members", "Export usage"];
   const steps = ["Invite test failed", "Testing concurrent refreshes", "Ready for review", "Waiting for a start", "Export shipped"];
   const statuses = ["error", "running", "done", "idle", "done"] as const;
@@ -1339,7 +1373,7 @@ export function installMockBackend() {
   // Development only. Fail a named command once so retry and rollback can be exercised locally.
   const failOnce = new Set(params.get("failOnce")?.split(","));
   // Development only. ?signedOut=claude (or codex) shows the sign-in states; &noTerminal the copy fallback.
-  const signedOut = new Set((params.get("signedOut")?.split(",") ?? []) as ("claude" | "codex")[]);
+  const signedOut = new Set((params.get("signedOut")?.split(",") ?? []) as AgentKind[]);
   const firstRun = params.has("firstRun") || params.has("missing");
   if (firstRun) {
     repos.length = workspaces.length = summaries.length = archived.length = mockGoals.length = 0;
@@ -1351,7 +1385,7 @@ export function installMockBackend() {
     if (missing.has("codex")) environment.codex = { path: null, version: null, loggedIn: false };
   } else if (params.has("dashboard")) seedDashboard(params.get("dashboard"));
   else if (params.has("performance")) seedPerformance();
-  else if (params.has("control")) seedMissionControl();
+  else if (params.has("control")) seedManyTasks();
   mockIPC(
     async (cmd, args) => {
       if (failOnce.delete(cmd)) throw new Error("Mock failure in " + cmd);
@@ -1398,9 +1432,9 @@ export function installMockBackend() {
         }).slice(0,200);
       }
       if (cmd === "agent_sign_in_state") return signedOut.has((args as { agent: "claude" }).agent) ? "signedOut" : "signedIn";
-      if (cmd === "agent_sign_in") return { opened: !params.has("noTerminal"), command: (args as { agent: string }).agent === "codex" ? "codex login" : "claude auth login" };
+      if (cmd === "agent_sign_in") return { opened: !params.has("noTerminal"), command: mockCatalog({}, []).find((a) => a.id === (args as { agent: string }).agent)!.loginCommand };
       if (cmd === "agent_sign_in_retry") return void signedOut.delete((args as { agent: "claude" }).agent);
-      if (signedOut.size && ["toolbox_plan", "toolbox_implement", "toolbox_resume"].includes(cmd) && !(args as { anyway?: boolean }).anyway) throw `${signedOut.has("claude") ? "Claude Code" : "Codex"} is signed out. Sign in, then try again.`;
+      if (signedOut.size && ["toolbox_plan", "toolbox_implement", "toolbox_resume"].includes(cmd) && !(args as { anyway?: boolean }).anyway) throw `${agentTitle[[...signedOut][0]]} is signed out. Sign in, then try again.`;
       if (signedOut.size && cmd === "send_message") {
         emitAgentEvent(id, { type: "userMessage", text: (args as { text: string }).text });
         emitAgentEvent(id, { type: "turnCompleted", durationMs: null, costUsd: null, isError: true, error: "Failed to authenticate: OAuth session expired and could not be refreshed" });
@@ -1410,6 +1444,27 @@ export function installMockBackend() {
       // As the backend: a working run refuses anyone else's message.
       if (["send_message", "run_skill", "compact_session", "new_session", "new_session_with_brief"].includes(cmd) && mockToolbox.working(id)) throw "An Agent Toolbox run is working in this chat. Stop it first, or take it over.";
       if (ORCHESTRATOR_COMMANDS.has(cmd)) return mockOrchestrator.command(cmd, args);
+      if (cmd === "tasks_list") return structuredClone([...mockTasks.values()]);
+      if (cmd === "chat_news") return workspaces.flatMap((w) => {
+        const all = summaries.find((x) => x.workspaceId === w.id);
+        const seeded = mockNews.get(w.id);
+        if (!all || all.lastTurnSeq <= w.seenSeq) return [];
+        return [seeded ?? { workspaceId: w.id, finished: all.lastTurnError ? 0 : 1, failed: all.lastTurnError ? 1 : 0, lastError: all.lastTurnError }];
+      });
+      if (cmd === "tasks_waiting") return null;
+      if (cmd.startsWith("task_")) {
+        const input = args as { id: string; goal?: string | null; other?: string | null; workspaceIds?: string[]; workspaceId?: string };
+        const row = () => { const had = mockTasks.get(input.id) ?? { id: input.id, goal: null, waitsOn: null }; mockTasks.set(input.id, had); return had; };
+        const move = (chat: string, task: string) => { for (const w of [...workspaces, ...archived]) if (w.id === chat) { w.taskId = task; if (workspaces.includes(w)) void emit("workspace", { ...w }); } };
+        if (cmd === "task_set_goal") row().goal = input.goal?.trim() || null;
+        else if (cmd === "task_set_waits_on") {
+          for (let at = input.other; at; at = mockTasks.get(at)?.waitsOn ?? null) if (at === input.id) throw "That would make the tasks wait for each other";
+          row().waitsOn = input.other ?? null;
+        } else if (cmd === "task_add_chats") { row().goal ??= input.goal ?? null; for (const chat of input.workspaceIds ?? []) move(chat, input.id); }
+        else if (cmd === "task_separate_chat") move(input.workspaceId!, `task-${Date.now()}`);
+        void emit("tasks-changed", null);
+        return null;
+      }
       if (cmd === "goals_list") return structuredClone(mockGoals);
       if (cmd === "goal_get") return structuredClone(mockGoals.find(g => g.workspaceId === a.workspaceId) ?? null);
       if (cmd === "goal_start") {
@@ -1480,7 +1535,7 @@ export function installMockBackend() {
             w.model = a.model ?? null;
             w.effort = a.effort || null;
             w.profile = input.profile ?? null;
-            w.attemptGroup = group.id;
+            w.attemptGroup = w.taskId = group.id;
             w.branch += `-${"abcd"[i]}`;
             workspaces.push(w);
             group.workspaceIds.push(w.id);
@@ -1924,9 +1979,11 @@ export function installMockBackend() {
           return { ok: true, latencyMs: 912, output: '{"reply":"pong"}', error: null };
         }
         case "agent_models": {
-          const { agent } = args as { agent: "claude" | "codex" };
+          const { agent } = args as { agent: AgentKind };
           return mockModels(agent);
         }
+        case "agent_catalog":
+          return mockCatalog(settings.agentPrefs, params.get("missing")?.split(",") ?? []);
         case "list_editors":
           return [
             { id: "code", name: "VS Code", command: "code" },
@@ -2429,7 +2486,7 @@ Thanks to everyone who contributed.`;
     },
     { shouldMockEvents: true },
   );
-  if (params.has("toolbox")) mockToolbox.seed(signedOut.values().next().value);
+  if (params.has("toolbox")) mockToolbox.seed([...signedOut].find(isCore));
   let liveTurn = false;
   const simulate = async (force = false) => {
     if (liveTurn || LAUNCH) return;

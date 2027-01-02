@@ -603,7 +603,7 @@ async fn handle_message(rpc: &mut Rpc, st: &mut State, sink: &EventSink, msg: Va
                 Some(ask) => {
                     let (id, answers, turn_id) = (id.clone(), st.answers.clone(), st.turn_id.clone());
                     tokio::spawn(async move {
-                        let decision = gate(ApprovalRequest { tool: ask.tool, input: ask.input }).await;
+                        let decision = gate(ApprovalRequest { tool: ask.tool, input: ask.input, unclear: None }).await;
                         let _ = answers.send(Answered { id, method: ask.method, decision, turn_id });
                     });
                 }

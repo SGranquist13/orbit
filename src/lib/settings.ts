@@ -1,16 +1,20 @@
 // Pure helpers over `Settings` (see src-tauri/src/settings.rs for the source of truth).
 import type { AgentKind, ModelInfo, Settings } from "./ipc";
+import { isCore } from "./agents";
 import { useApp } from "../stores/app";
 
 /** Built-in model ids per agent; blank = the agent's own configured default. */
 export const BUILTIN_MODELS: Record<AgentKind, string[]> = {
   claude: ["opus", "fable", "sonnet", "haiku"],
   codex: ["gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol"],
+  // These list their own once they are signed in.
+  antigravity: [],
+  grok: [],
 };
 
 /** Model ids offered in pickers: agent default, discovered models, then extra ids. */
 export function modelsFor(agent: AgentKind, settings: Settings | null, lists = useApp.getState().agentModels): string[] {
-  const extra = (agent === "claude" ? settings?.extraModelsClaude : settings?.extraModelsCodex) ?? [];
+  const extra = (agent === "claude" ? settings?.extraModelsClaude : agent === "codex" ? settings?.extraModelsCodex : settings?.agentPrefs[agent]?.extraModels) ?? [];
   const ids = lists[agent]?.map((m) => m.id) ?? BUILTIN_MODELS[agent];
   return ["", ...new Set([...ids, ...extra].filter(Boolean))];
 }
@@ -33,7 +37,7 @@ function modelInfo(agent: AgentKind, model: string, lists: Partial<Record<AgentK
 /** The effort levels to offer for a model. None for local models and models without the setting. */
 export function effortsFor(agent: AgentKind, model: string, lists: Partial<Record<AgentKind, ModelInfo[]>>): string[] {
   if (model.startsWith("local:")) return [];
-  return modelInfo(agent, model, lists)?.efforts ?? COMMON_EFFORTS;
+  return modelInfo(agent, model, lists)?.efforts ?? (isCore(agent) ? COMMON_EFFORTS : []);
 }
 
 /** What the model chip reads: "Opus 5.6 · High", or "Default (Opus 5.6)" when no model is set. */
@@ -45,17 +49,18 @@ export function chipLabel(agent: AgentKind, model: string, effort: string, lists
   return effortsFor(agent, model, lists).includes(effort) ? `${name} · ${EFFORT_LABELS[effort] ?? effort}` : name;
 }
 
-/** Mirrors `valid_id` in agent/models.rs. */
-export function validModelId(id: string): boolean {
+/** Mirrors `valid_for` in agent/models.rs. The newer agents use display names as ids. */
+export function validModelId(id: string, agent: AgentKind = "claude"): boolean {
+  if (!isCore(agent)) return !!id.trim() && id.length <= 256 && !/\p{Cc}/u.test(id);
   return /^(?!-)[A-Za-z0-9._\-[\]:/@]{1,256}$/.test(id);
 }
 
 export function defaultEffortFor(agent: AgentKind, settings: Settings | null): string {
-  return (agent === "claude" ? settings?.defaultEffortClaude : settings?.defaultEffortCodex) ?? "";
+  return (agent === "claude" ? settings?.defaultEffortClaude : agent === "codex" ? settings?.defaultEffortCodex : settings?.agentPrefs[agent]?.effort) ?? "";
 }
 
 export function defaultModelFor(agent: AgentKind, settings: Settings | null): string {
-  const m = (agent === "claude" ? settings?.defaultModelClaude : settings?.defaultModelCodex) ?? "";
+  const m = (agent === "claude" ? settings?.defaultModelClaude : agent === "codex" ? settings?.defaultModelCodex : settings?.agentPrefs[agent]?.model) ?? "";
   return m;
 }
 

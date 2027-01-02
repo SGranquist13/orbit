@@ -124,7 +124,7 @@ async fn always_allow_says_when_the_rule_could_not_be_saved() {
     });
     let asked = rig.watch_approvals();
     use crate::agent::{AgentKind, ApprovalDecision, ApprovalRequest};
-    let req = ApprovalRequest { tool: "Bash".into(), input: json!({ "command": "npm publish" }) };
+    let req = ApprovalRequest { tool: "Bash".into(), input: json!({ "command": "npm publish" }), unclear: None };
     let held = tokio::spawn(crate::approvals::request(rig.handle(), rig.state.clone(), rig.ws.clone(), AgentKind::Codex, req));
     rig.until("the approval to be asked", || asked.lock().unwrap().is_some()).await;
     let id = asked.lock().unwrap().clone().unwrap();

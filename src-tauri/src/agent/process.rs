@@ -1,3 +1,4 @@
+use super::provider::by_bin;
 use anyhow::{anyhow, Context};
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -10,11 +11,11 @@ use tokio::process::Command;
 
 /// Resolves an agent binary by identity, not by name. `bun run` puts every ancestor
 /// `node_modules/.bin` on PATH, so the first `codex` / `claude` hit can be an unrelated npm package.
-/// For those two CLIs each candidate (PATH hits in order, then the vendors' own install locations,
+/// For an agent in provider.rs each candidate (PATH hits in order, then the vendors' own install locations,
 /// see `fallback_dirs`) is accepted only when `--version` identifies it; the verified path is cached
 /// for the app's lifetime. Other tools (`gh`, `git`) resolve to the first PATH hit.
 pub fn resolve(bin: &str) -> anyhow::Result<PathBuf> {
-    if identity_of(bin).is_none() {
+    if by_bin(bin).is_none() {
         return resolve_plain(bin);
     }
     let cached = verified_cache().lock().unwrap_or_else(|e| e.into_inner()).get(bin).cloned();
@@ -45,22 +46,6 @@ fn resolve_plain(bin: &str) -> anyhow::Result<PathBuf> {
         .with_context(|| format!("`{bin}` not found on PATH (also looked in {} common install locations)", dirs.len()))
 }
 
-/// What a CLI must look like to be accepted: display name, vendor, official npm package, `--version` matcher.
-struct Identity {
-    name: &'static str,
-    owner: &'static str,
-    package: &'static [&'static str],
-    matches: fn(&str) -> bool,
-}
-
-fn identity_of(bin: &str) -> Option<Identity> {
-    match bin {
-        "codex" => Some(Identity { name: "Codex", owner: "OpenAI's Codex", package: &["@openai", "codex"], matches: codex_version_ok }),
-        "claude" => Some(Identity { name: "Claude Code", owner: "Anthropic's Claude Code", package: &["@anthropic-ai", "claude-code"], matches: claude_version_ok }),
-        _ => None,
-    }
-}
-
 /// `codex --version` prints `codex-cli 0.160.0` (the Codex app's build: `codex-cli 0.162.0-alpha.17.2`).
 pub fn codex_version_ok(out: &str) -> bool {
     out.lines().any(|l| l.trim_start().to_ascii_lowercase().starts_with("codex-cli"))
@@ -81,7 +66,7 @@ pub fn npm_bin_is_official(path: &Path, package: &[&str]) -> bool {
     }
     let mut pkg = dir.parent().map(Path::to_path_buf).unwrap_or_default();
     pkg.extend(package);
-    pkg.join("package.json").is_file()
+    !package.is_empty() && pkg.join("package.json").is_file()
 }
 
 /// Every plausible location for `bin`, best first: PATH hits (npm shims mapped to the native Codex
@@ -113,10 +98,10 @@ pub fn candidates(bin: &str, path_var: Option<OsString>, home: Option<&Path>) ->
 
 /// First candidate that is not a foreign npm package and whose `--version` output identifies the right CLI.
 fn pick(bin: &str, cands: &[PathBuf], version_of: &dyn Fn(&Path) -> Option<String>) -> anyhow::Result<PathBuf> {
-    let id = identity_of(bin).ok_or_else(|| anyhow!("no identity check for `{bin}`"))?;
+    let id = by_bin(bin).ok_or_else(|| anyhow!("no identity check for `{bin}`"))?;
     let mut rejected: Option<&PathBuf> = None;
     for c in cands {
-        if npm_bin_is_official(c, id.package) && version_of(c).is_some_and(|out| (id.matches)(&out)) {
+        if npm_bin_is_official(c, id.package) && (id.path_ok)(c) && version_of(c).is_some_and(|out| (id.version_ok)(&out)) {
             return Ok(c.clone());
         }
         rejected.get_or_insert(c);
@@ -217,6 +202,10 @@ pub fn fallback_dirs(bin: &str, home: Option<&Path>) -> Vec<PathBuf> {
         found.reverse();
         dirs.extend(found);
     }
+    dirs.extend(by_bin(bin).into_iter().flat_map(|p| p.folders).map(|f| home.join(f)));
+    if bin == "grok" {
+        dirs.extend(std::env::var_os("GROK_HOME").filter(|h| !h.is_empty()).map(|h| PathBuf::from(h).join("bin")));
+    }
     dirs.extend([
         home.join("AppData").join("Roaming").join("npm"),
         home.join("AppData").join("Local").join("pnpm"),
@@ -254,13 +243,16 @@ pub fn command(bin: &str, args: &[String], cwd: &Path) -> anyhow::Result<Command
 }
 
 /// Tests only: a working folder holding `fake-codex.json` gets `node scripts/fakes/codex-app-server.mjs`
-/// instead of the real CLI, so nothing on this machine is looked up or run as `codex`.
+/// instead of the real CLI, and `fake-acp.json` gets `acp-agent.mjs` for `agy` and `grok`, so nothing on this
+/// machine is looked up or run as either.
 #[cfg(test)]
 fn fake_codex(bin: &str, args: &[String], cwd: &Path) -> anyhow::Result<Option<Command>> {
-    if bin != "codex" || !cwd.join("fake-codex.json").is_file() {
-        return Ok(None);
-    }
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/fakes/codex-app-server.mjs");
+    let script = match bin {
+        "codex" if cwd.join("fake-codex.json").is_file() => "codex-app-server.mjs",
+        "agy" | "grok" if cwd.join("fake-acp.json").is_file() => "acp-agent.mjs",
+        _ => return Ok(None),
+    };
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/fakes").join(script);
     let mut cmd = Command::new(which::which("node")?);
     cmd.arg(script).args(args).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     Ok(Some(cmd))

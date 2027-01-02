@@ -11,7 +11,6 @@ Ideas being considered, unsorted.
 - **Event-triggered routines.** Run a routine when checks fail, a labelled issue arrives, or the base branch moves.
 - **Stacked branches.** Split a large change into a stack of small PRs; release helpers (version bump, tag, changelog).
 - **Profiles → Modes?** Profiles work like the "modes" in other agent tools; the name may change to match.
-- **Kanban board.** Workspaces as cards in To do → Running → Review → Done, drag a card to start it.
 - **Start a task from Slack or Linear.** Mention Orbit where the work arrives; a workspace starts and reports back there.
 - **Remote and sandboxed workspaces.** Run a workspace on a devbox or in a container, same UI.
 - **Approvals inbox.** Risky actions you define (force push, `rm -rf`, writes outside the worktree, network calls) pause the agent and land in the inbox with Allow, Deny and Always allow.

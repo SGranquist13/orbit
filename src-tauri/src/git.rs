@@ -325,9 +325,7 @@ pub fn not_installed(program: &str) -> String {
     let hint = match program {
         "git" => "install it from git-scm.com",
         "gh" => "install it from cli.github.com and run `gh auth login`",
-        "claude" => "install Claude Code from claude.com/claude-code",
-        "codex" => "install the Codex CLI (npm i -g @openai/codex)",
-        _ => "install it and make sure it is on your PATH",
+        _ => crate::agent::provider::by_bin(program).map_or("install it and make sure it is on your PATH", |p| p.install),
     };
     format!("`{program}` is not installed or not on PATH ({hint})")
 }

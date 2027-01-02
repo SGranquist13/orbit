@@ -681,7 +681,7 @@ pub fn spawn(cfg: SessionConfig, sink: EventSink, mut rx: mpsc::UnboundedReceive
                 if let Some(req) = parse_permission_request(&line) {
                     let (gate, reply) = (gate.clone(), reply_tx.clone());
                     tokio::spawn(async move {
-                        let decision = gate(ApprovalRequest { tool: req.tool_name.clone(), input: req.input.clone() }).await;
+                        let decision = gate(ApprovalRequest { tool: req.tool_name.clone(), input: req.input.clone(), unclear: None }).await;
                         let _ = reply.send(permission_response_line(&req, &decision));
                     });
                     continue;

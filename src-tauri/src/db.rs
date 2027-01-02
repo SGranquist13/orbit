@@ -8,6 +8,9 @@ use std::path::Path;
 /// How far back `recent_prompts` looks, counted in events across all chats.
 const PROMPT_SCAN_EVENTS: i64 = 50_000;
 
+/// How much of the first message a summary carries.
+const FIRST_TEXT: usize = 600;
+
 pub struct Db {
     pub(crate) conn: Connection,
     pub(crate) transcript_fts: bool,
@@ -112,6 +115,17 @@ pub struct Workspace {
     pub linear_url: Option<String>,
     /// The remote target (ssh host or docker sandbox) this workspace runs on; None = this PC.
     pub target_id: Option<String>,
+    /// The task this chat belongs to (`tasks.rs`); its own id unless it shares one.
+    pub task_id: String,
+    /// When the user last had this chat open (ms epoch).
+    pub seen_at: i64,
+}
+
+impl Workspace {
+    /// The task a new chat starts in: the one it was given, its attempts', else one of its own.
+    pub fn own_task_id(&self) -> &str {
+        if self.task_id.is_empty() { self.attempt_group.as_deref().unwrap_or(&self.id) } else { &self.task_id }
+    }
 }
 
 /// What the inbox needs to know about a workspace's recent activity.
@@ -128,6 +142,8 @@ pub struct Summary {
     pub last_turn_interrupted: bool,
     pub last_assistant_text: Option<String>,
     pub last_user_text: Option<String>,
+    /// The first thing that was asked here, clipped: what the chat is for.
+    pub first_user_text: Option<String>,
     /// Name of the routine that started this workspace, if any.
     pub routine_name: Option<String>,
 }
@@ -158,6 +174,13 @@ pub struct StoredEvent {
 }
 
 const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS tasks (
+  id TEXT PRIMARY KEY,
+  goal TEXT,
+  waits_on TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS orchestrations (
  id TEXT PRIMARY KEY, repo_id TEXT NOT NULL, lead_workspace_id TEXT NOT NULL,
  prompt TEXT NOT NULL, summary TEXT NOT NULL, status TEXT NOT NULL,
@@ -444,6 +467,8 @@ fn workspace_from_row(r: &Row) -> rusqlite::Result<Workspace> {
         linear_issue: r.get("linear_issue")?,
         linear_url: r.get("linear_url")?,
         target_id: r.get("target_id")?,
+        task_id: r.get::<_, Option<String>>("task_id")?.map_or_else(|| r.get("id"), Ok)?,
+        seen_at: r.get("seen_at")?,
     })
 }
 
@@ -614,6 +639,32 @@ fn upgrading_from_5_adds_the_effort_column_and_keeps_data() -> anyhow::Result<()
     Ok(())
 }
 
+#[test]
+fn upgrading_from_6_gives_every_chat_a_task() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("state.db");
+    drop(Db::open(&path)?);
+    let old = Connection::open(&path)?;
+    old.execute_batch("ALTER TABLE workspaces DROP COLUMN task_id; ALTER TABLE workspaces DROP COLUMN seen_at; DROP TABLE tasks;
+        INSERT INTO repos (id,name,path,base_branch,created_at) VALUES ('r','repo','path','main',0);")?;
+    for (id, group) in [("solo", None), ("lead", None), ("part", None), ("check", None), ("try1", Some("g")), ("try2", Some("g"))] {
+        old.execute("INSERT INTO workspaces(id,repo_id,name,branch,path,agent,created_at,updated_at,attempt_group) VALUES (?1,'r',?1,'b','d','claude',1,2,?2)", params![id, group])?;
+    }
+    old.execute_batch("INSERT INTO orchestrations VALUES ('o','r','lead','p','s','running',0,0,NULL);
+        INSERT INTO orchestration_parts (id,orchestration_id,idx,title,brief,agent,depends_on,files,checks,workspace_id,reviewer_workspace_id,status,attempts,created_at,updated_at)
+            VALUES ('p','o',0,'t','b','claude','[]','[]','[]','part','check','running',1,0,0);
+        PRAGMA user_version=6;")?;
+    drop(old);
+    let db = Db::open(&path)?;
+    for (id, task) in [("solo", "solo"), ("lead", "lead"), ("part", "lead"), ("check", "lead"), ("try1", "g"), ("try2", "g")] {
+        assert_eq!(db.workspace(id)?.task_id, task, "{id}");
+    }
+    assert!(db.workspace("solo")?.seen_at > 2);
+    assert_eq!(db.workspace("solo")?.name, "solo");
+    assert!(db.tasks()?.is_empty());
+    Ok(())
+}
+
 /// Tables that change under the same version leave everyone's existing data without the change.
 #[test]
 fn a_table_change_raises_the_schema_version() -> anyhow::Result<()> {
@@ -669,7 +720,7 @@ fn upgrade_040_preserves_data_and_rotates_snapshots() -> anyhow::Result<()> {
 
 /// `open` runs `migrate` only for a database below this. Raise it with every change to a table, or
 /// Orbit cannot start on data the previous build has opened.
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 
 fn backup_before_upgrade(conn: &Connection, path: &Path) -> anyhow::Result<()> {
     // SQLite includes committed WAL pages. Publish only a complete snapshot.
@@ -754,6 +805,22 @@ fn migrate(conn: &Connection) -> anyhow::Result<()> {
         if !have.iter().any(|c| c == col) {
             conn.execute(ddl, [])?;
         }
+    }
+    if !cols.iter().any(|c| c == "seen_at") {
+        conn.execute("ALTER TABLE workspaces ADD COLUMN seen_at INTEGER NOT NULL DEFAULT 0", [])?;
+        // Nothing from before the upgrade counts as news.
+        conn.execute("UPDATE workspaces SET seen_at = ?1", [now()])?;
+    }
+    if !cols.iter().any(|c| c == "task_id") {
+        conn.execute("ALTER TABLE workspaces ADD COLUMN task_id TEXT", [])?;
+        // Each chat becomes a task, attempts at the same prompt share one, and a split is one task.
+        conn.execute("UPDATE workspaces SET task_id = COALESCE(attempt_group, id)", [])?;
+        conn.execute("UPDATE workspaces SET task_id = (
+                SELECT lead.task_id FROM orchestrations o JOIN workspaces lead ON lead.id = o.lead_workspace_id
+                JOIN orchestration_parts p ON p.orchestration_id = o.id
+                WHERE workspaces.id IN (p.workspace_id, p.reviewer_workspace_id) LIMIT 1)
+            WHERE id IN (SELECT p.workspace_id FROM orchestration_parts p JOIN orchestrations o ON o.id = p.orchestration_id JOIN workspaces lead ON lead.id = o.lead_workspace_id WHERE p.workspace_id IS NOT NULL
+                UNION SELECT p.reviewer_workspace_id FROM orchestration_parts p JOIN orchestrations o ON o.id = p.orchestration_id JOIN workspaces lead ON lead.id = o.lead_workspace_id WHERE p.reviewer_workspace_id IS NOT NULL)", [])?;
     }
     // Teammates were removed before 1.0. Their tables and columns stay in older databases, unused. A
     // routine one of them owned loses its instructions and read-only setting, so it is switched off
@@ -1041,12 +1108,12 @@ impl Db {
 
     pub fn insert_workspace(&self, ws: &Workspace) -> anyhow::Result<()> {
         self.conn.execute(
-            "INSERT INTO workspaces (id, repo_id, name, branch, path, agent, model, status, issue_number, created_at, updated_at, profile, routine_id, disabled_packs, disabled_mcp_servers, attempt_group, target_id, effort)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+            "INSERT INTO workspaces (id, repo_id, name, branch, path, agent, model, status, issue_number, created_at, updated_at, profile, routine_id, disabled_packs, disabled_mcp_servers, attempt_group, target_id, effort, task_id, seen_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
             params![
                 ws.id, ws.repo_id, ws.name, ws.branch, ws.path, ws.agent, ws.model, ws.status,
                 ws.issue_number, ws.created_at, ws.updated_at, ws.profile, ws.routine_id,
-                serde_json::to_string(&ws.disabled_packs)?, serde_json::to_string(&ws.disabled_mcp_servers)?, ws.attempt_group, ws.target_id, ws.effort
+                serde_json::to_string(&ws.disabled_packs)?, serde_json::to_string(&ws.disabled_mcp_servers)?, ws.attempt_group, ws.target_id, ws.effort, ws.own_task_id(), ws.created_at
             ],
         )?;
         Ok(())
@@ -1130,7 +1197,9 @@ impl Db {
     }
 
     pub fn change_model(&self,id: &str,model: Option<&str>,effort: Option<&str>) -> anyhow::Result<Workspace> {
-        anyhow::ensure!(model.is_none_or(crate::agent::models::valid_id), "Choose a valid model");
+        let agent = self.workspace(id).ok().and_then(|w| crate::agent::AgentKind::parse(&w.agent));
+        let valid = |m: &str| agent.map_or_else(|| crate::agent::models::valid_id(m), |a| crate::agent::models::valid_for(a, m));
+        anyhow::ensure!(model.is_none_or(valid), "Choose a valid model");
         anyhow::ensure!(effort.is_none_or(crate::agent::models::valid_effort), "Choose a valid effort");
         // "" is "back to the default", which Codex has to be told; NULL is "never set".
         let updated = self.conn.execute("UPDATE workspaces SET model=?2, effort=CASE WHEN ?3 IS NULL AND effort IS NOT NULL THEN '' ELSE ?3 END WHERE id=?1 AND status!='running'",params![id,model,effort])?;
@@ -1395,7 +1464,7 @@ impl Db {
     pub fn mark_seen(&self, id: &str) -> anyhow::Result<i64> {
         let seq = self.last_seq(id)?;
         self.conn
-            .execute("UPDATE workspaces SET seen_seq = MAX(seen_seq, ?2) WHERE id = ?1", params![id, seq])?;
+            .execute("UPDATE workspaces SET seen_seq = MAX(seen_seq, ?2), seen_at = ?3 WHERE id = ?1", params![id, seq, now()])?;
         Ok(seq)
     }
 
@@ -1462,6 +1531,12 @@ impl Db {
         }
         if let Some(StoredEvent { event: AgentEvent::UserMessage { text, skill, images, files, .. }, .. }) = self.latest(id, "userMessage")? {
             s.last_user_text = Some(user_preview(text, skill, &images, &files));
+        }
+        let first: Option<String> = self.conn.query_row(
+            r#"SELECT payload FROM events WHERE workspace_id = ?1 AND rewound = 0 AND payload LIKE '{"type":"userMessage"%' ORDER BY seq LIMIT 1"#,
+            [id], |r| r.get(0)).optional()?;
+        if let Some(AgentEvent::UserMessage { text, skill, images, files, .. }) = first.and_then(|p| serde_json::from_str(&p).ok()) {
+            s.first_user_text = Some(user_preview(text, skill, &images, &files).chars().take(FIRST_TEXT).collect());
         }
         Ok(s)
     }
@@ -1716,6 +1791,7 @@ impl Db {
         }
         tx.execute("DELETE FROM workspaces WHERE repo_id = ?1", [repo_id])?;
         tx.execute("DELETE FROM repos WHERE id = ?1", [repo_id])?;
+        self.drop_empty_tasks()?;
         tx.commit()?;
         Ok(ws_ids)
     }
@@ -1938,6 +2014,10 @@ impl Db {
         for p in &o.parts {
             tx.execute("INSERT INTO orchestration_parts (id,orchestration_id,idx,title,brief,agent,model,depends_on,files,checks,workspace_id,status,reason,merged_sha,attempts,created_at,updated_at,base_sha,reviewer_workspace_id,review_verdict,review_findings,review_rounds) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22)", params![p.id,o.id,p.idx as i64,p.title,p.brief,p.agent,p.model,serde_json::to_string(&p.depends_on)?,serde_json::to_string(&p.files)?,serde_json::to_string(&p.checks)?,p.workspace_id,p.status,p.reason,p.merged_sha,p.attempts,p.created_at,p.updated_at,p.base_sha,p.reviewer_workspace_id,p.review_verdict,serde_json::to_string(&p.review_findings)?,p.review_rounds])?;
         }
+        // The parts and their reviewers are the lead's task.
+        tx.execute("UPDATE workspaces SET task_id = (SELECT COALESCE(task_id, id) FROM workspaces WHERE id = ?2)
+            WHERE id IN (SELECT workspace_id FROM orchestration_parts WHERE orchestration_id = ?1 UNION SELECT reviewer_workspace_id FROM orchestration_parts WHERE orchestration_id = ?1)
+            AND EXISTS (SELECT 1 FROM workspaces WHERE id = ?2)", params![o.id, o.lead_workspace_id])?;
         tx.commit()?;
         Ok(())
     }

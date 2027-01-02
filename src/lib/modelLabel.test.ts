@@ -25,4 +25,6 @@ test("effort levels follow the model", () => {
 test("a typed model ID", () => {
   for (const ok of ["opus", "claude-opus-5-5", "opus[1m]", "local:qwen3:8b", "hf.co/a/b_c", "claude-opus-5-5@20261001"]) expect(validModelId(ok)).toBe(true);
   for (const bad of ["", "-x", "--model", "a b", "a;b", "a&b", 'a"b', "a\\b"]) expect(validModelId(bad)).toBe(false);
+  expect(validModelId("Gemini 3 Pro (High)", "antigravity")).toBe(true);
+  expect(validModelId(" ", "antigravity")).toBe(false);
 });

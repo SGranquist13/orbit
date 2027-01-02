@@ -20,7 +20,7 @@ import { setTyping, typingDecorations } from "../../lib/code/typingDecorations";
 import { minimalChange } from "../../lib/code/helpers";
 import { bufferKey, useCode } from "../../stores/code";
 import { useApp } from "../../stores/app";
-import { Button } from "../ui";
+import { Button, agentLabel } from "../ui";
 
 interface CachedEditor {
   state: EditorState;
@@ -274,7 +274,7 @@ export function EditorPane() {
       left = editor.scrollDOM.scrollLeft;
     editor.dispatch({
       changes: minimalChange(editor.state.doc.toString(), shownText),
-      effects: setTyping.of(preview ? { ...preview, label: workspace?.agent === "codex" ? "Codex" : "Claude" } : null),
+      effects: setTyping.of(preview ? { ...preview, label: agentLabel[workspace?.agent ?? "claude"] } : null),
       annotations: [Transaction.addToHistory.of(false), diskReload.of(true)],
     });
     if (preview && followBottom.current)

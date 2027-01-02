@@ -30,10 +30,10 @@ Use the tokens in `src/index.css`. Never put raw hex in a component.
 | Spacing | 4, 8, 12, 16, 24, 32. Rows are 32 to 48px tall; leave 24 to 32px between groups |
 | Radii | 8px controls and rows, 10px chips, 14px menus, 16px cards and dialogs, 20px prompt box, full circle for send and pills |
 | Icons | Lucide, 16px. In a menu either every item has one or none has. Icon-only buttons need a tooltip and an `aria-label` |
-| Agents | Claude and Codex appear with their own published logos (`AgentIcon`), never redrawn |
+| Agents | Claude and Codex appear with their own published logos (`AgentIcon`), never redrawn. An agent without a logo file in the app shows its initial on a neutral tile |
 | Buttons | One primary per view (filled `accent`). Secondary is a quiet `hover` fill. Tertiary is text. No outlined buttons |
 | Shortcuts | In tooltips, menus and the palette, never as permanent badges |
-| Dither | Only for brand art and Mission control's live card |
+| Dither | Only for brand art and the small signal on a task |
 | Motion | 120 to 180 ms, for state changes only. Honour `prefers-reduced-motion` |
 | Pages | A full page opens with `PageTitle`: a sentence that says where things stand ("3 things need you"), or its name. Then one 760px column of rows or cards |
 | Settings | One question per row: a plain label, a control, and a line of help only when the label can't carry it. Rare and technical settings sit under a folded "Advanced" |
@@ -44,7 +44,7 @@ Paper and Void use independently tuned neutral surfaces. Keep the dark core and 
 
 ## Sidebar
 
-Show New chat (Ctrl+N), Search, Inbox (Alt+1), Mission control (Alt+4) and Agent Toolbox, with plain muted counts. The footer has Add project, then small icons for Plugins, Settings and the theme. A neutral dot on Settings, named "Settings, update available", marks a waiting update; no popup. Search includes commands, workspaces and transcripts; before typing it shows recent chats and a few likely commands. Preserve shortcuts and palette routes to every view.
+Show New chat (Ctrl+N), Search, Inbox (Alt+1), Tasks (Alt+4) and Agent Toolbox, with plain muted counts. The footer has Add project, then small icons for Plugins, Settings and the theme. A neutral dot on Settings, named "Settings, update available", marks a waiting update; no popup. Search includes commands, workspaces and transcripts; before typing it shows recent chats and a few likely commands. Preserve shortcuts and palette routes to every view.
 
 Chats are listed under Needs you, Working and Recent. Each chat appears once, empty groups are hidden, and pinned chats lead their group. Needs you holds an approval, a question, a failure or a failing check: a white dot, or a red one when something broke. Inbox counts the same chats. Working rows show the planet and how long the turn has run. Recent holds pinned chats and up to eight others. Unread names are brighter. A small Projects switch shows the expandable tree with attempts and split parts. Number shortcuts follow visible rows first. Use Ctrl+B for the compact sidebar. Back and Forward sit at its top (and at the top of Settings) and bring a page back where it was left.
 
@@ -112,34 +112,32 @@ At 960x600 the header chips truncate, the action names collapse to icons, sugges
 - Tokens, cost and timings show on hover.
 - An approval, a question, a failure or a failed check is one calm block above the prompt box, never over the text. Approvals are a plain question with one line on the consequence, Allow, Don't allow and Always allow. The exact command is one click away, and shown at once unless the case is a plain force push or publish.
 
-## Mission control
+## Tasks
 
-Open the dashboard with Alt+4. Keep the title, clickable state counts, project filter and Live / Board switcher together. Put Needs you first in full-width rows with actions in reach. Use a responsive grid for Running. Place Ready for review and Backlog side by side when space allows and stack them at narrow widths. Show recent history under Done today.
+Open it with Alt+4. It answers three questions without opening a chat: what is each task for, what is happening in it, and does it wait for me. The title counts what needs you. Sections follow in a fixed order, and an empty one is hidden.
 
-Each task appears once. Expand a split to see its parts. A part that needs intervention gets its own actionable row.
+| Section | Shows |
+|---|---|
+| Needs you | A question, approval, failure, failing check or conflict in any of its chats |
+| Working | An agent, goal, split or Toolbox run at work |
+| Blocked | Waiting for another task, started after it or marked by hand |
+| Ready to review | Finished with changes, unread, or an open pull request with nothing wrong |
+| Stopped | Interrupted or paused before it finished |
+| Not started | An empty chat, a split awaiting Start, a backlog item |
+| Done | Merged, put away or archived in the last week; folded |
 
-| Group | Shows | From |
-|---|---|---|
-| Backlog | Backlog items, workspaces waiting on another, a split awaiting Start | backlog, `afterWorkspaceId`, orchestrations |
-| Running | Agents working now | status `running`, running goals |
-| Needs you | Question, approval, failure, failing checks, conflict | `attentionReason` |
-| Ready for review | Finished with changes, or an open PR with nothing wrong | summaries, changes, PR state |
-| Done today | Merged or archived in the last day | PR state, archived |
+Each task is in exactly one section, decided by one pure, tested function in `src/lib/tasks.ts`; what matters most among its chats wins. Show only what Orbit knows: leave out what it can't know instead of guessing.
 
-The names match the Board columns, so one word means one thing in both views. Derive stations in one pure, tested function beside `src/lib/board.ts`. Each workspace is in exactly one, and Needs you wins over the rest. `attentionReason` also reports plain "finished", which belongs in Ready for review.
+A card is the goal in the user's own words, then one plain sentence on what is happening or asked. Further lines appear only when true: what it waits for, which task it will conflict with and which to merge first, what it holds up, and what happened since it was last open. Project, agent, pull request, changed lines and progress are one quiet row. Show progress only from a plan, goal checks or merged parts. A task with several chats lists them.
 
-Show the task, project, agent and status in text. Active cards add elapsed time when known, current activity and diff counts. Show progress only from the agent's plan, goal checks or merged parts. Omit it if the total is unknown.
-
-Use a regular matrix of small dots in place of illustrations, kept quiet. Use compact 28–40 px signals in rows and 60–80 px strips on active cards. Neutral dots breathe slowly for requests, red crosses for failures, violet flows for active agents, green settles on completion and dim dots indicate queued work. This page keeps its own layout and colors: the owner prefers them. Activity can influence intensity. Pause motion outside the viewport and honor reduced motion throughout.
-
-- Click or press Enter to open a workspace or inspect a split. Hover or focus for details. Arrow keys move between tasks. Each task has a complete accessible name.
-- Keep Allow, Deny, Open, Review, Ship and Start next to the task they affect.
-- Test empty, single, busy and 50-task projects down to 960×600. The empty view offers New chat in the selected project.
-- Board (Alt+8) retains drag to start or dismiss, multi-select, bulk actions and the project filter.
+- One button per card, for the likely next step. Only the first task that needs you has the primary one. Everything else is in the card's menu and the palette.
+- Working tasks keep their place, so the list doesn't jump while agents work.
+- The dot matrix stays small and quiet: neutral dots for requests, red crosses for failures, a slow flow for active agents, green on completion, dim dots for work that waits. Pause it outside the viewport and honor reduced motion.
+- Arrow keys move between tasks, Enter opens one, and each has a complete accessible name. Test empty, single, busy and 50-task projects down to 960×600.
 
 ## Inbox
 
-It reads like mail. The title says how many things need you; each chat is one line with its name, a plain sentence, one likely action and the time, bold until it is read. Pointing at a line offers Dismiss and Snooze. Clicking it opens the thread beside the list (over it below 820px): the real chat, with a few quick replies above the message box. A command is only allowed where it is shown, so an approval says Answer and opens its thread. A finished chat stays after it is read until it is dismissed, and putting one away opens the next. Keys: J and K move, Enter opens, R replies, E dismisses, S snoozes, Esc goes back to the list.
+It reads like mail, in two parts: Answer, where an agent or a branch waits for you, then Review, for finished work. Stopped agents lead, the longest wait first, and the chats of one task stay together under its goal. The title counts both; each chat is one line with its name, a plain sentence, one likely action and the time, bold until it is read. Pointing at a line offers Dismiss and Snooze. Clicking it opens the thread beside the list (over it below 820px): the real chat, with a few quick replies above the message box. A command is only allowed where it is shown, so an approval says Answer and opens its thread. A finished chat stays after it is read until it is dismissed, and putting one away opens the next. Keys: J and K move, Enter opens, R replies, E dismisses, S snoozes, Esc goes back to the list.
 
 ## Every other view
 

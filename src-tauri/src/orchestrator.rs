@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use std::{
     collections::{HashSet, VecDeque},
     path::Path,
+    sync::atomic::{AtomicBool, Ordering},
 };
 use crate::AppHandle;
 use tauri::{Emitter, State};
@@ -243,11 +244,7 @@ pub fn is_limit_error(text: &str) -> bool {
         .any(|w| w == ["hit", "your", "limit"] || w == ["hit", "the", "limit"])
 }
 fn agent_name(agent: &str) -> &str {
-    if agent == "claude" {
-        "Claude"
-    } else {
-        "Codex"
-    }
+    AgentKind::parse(agent).map_or(agent, |k| k.provider().label)
 }
 fn other_agent(agent: &str) -> &str {
     if agent == "claude" {
@@ -771,7 +768,10 @@ pub async fn orchestrate_retry_part(
             Some("Retry requested".into()),
         );
     }
-    advance(&app, &state, &id).await;
+    {
+        let _guard = ADVANCE.lock().await;
+        advance_locked(&app, &state, &id, Some(part_idx)).await;
+    }
     load(&state, &id)
 }
 #[tauri::command]
@@ -1353,9 +1353,27 @@ enum FinalCheck {
 
 pub async fn advance(app: &AppHandle, state: &AppState, id: &str) {
     let _guard = ADVANCE.lock().await;
-    advance_locked(app, state, id).await;
+    advance_locked(app, state, id, None).await;
 }
-async fn advance_locked(app: &AppHandle, state: &AppState, id: &str) {
+/// Set when a part was kept back because too many tasks wait for the user.
+static HELD: AtomicBool = AtomicBool::new(false);
+/// Goes on with the splits that kept a part back, now that there is room.
+pub async fn release_held(app: &AppHandle, state: &AppState) {
+    if !HELD.swap(false, Ordering::Relaxed) {
+        return;
+    }
+    let running = state.db().orchestrations(None).unwrap_or_default();
+    for o in running.into_iter().filter(|o| o.status == "running") {
+        advance(app, state, &o.id).await;
+    }
+}
+/// Which parts may start now. While work is held, the first parts of a split the user just started and a part they
+/// retried (`asked`) still go; the ones that would follow by themselves wait.
+fn allowed(parts: &[Part], holding: bool, asked: Option<usize>) -> Vec<usize> {
+    let begun = parts.iter().any(|p| p.workspace_id.is_some());
+    startable(parts).into_iter().filter(|i| !holding || !begun || asked == Some(*i)).collect()
+}
+async fn advance_locked(app: &AppHandle, state: &AppState, id: &str, asked: Option<usize>) {
     let Ok(mut o) = load(state, id) else { return };
     if o.status != "running" {
         return;
@@ -1377,7 +1395,12 @@ async fn advance_locked(app: &AppHandle, state: &AppState, id: &str) {
         .workspace(&o.lead_workspace_id)
         .map(|w| w.status == "running")
         .unwrap_or(true);
-    for i in startable(&o.parts).into_iter().filter(|_| !lead_running) {
+    let holding = crate::tasks::holding(state);
+    let next = allowed(&o.parts, holding, asked);
+    if next.len() < startable(&o.parts).len() {
+        HELD.store(true, Ordering::Relaxed);
+    }
+    for i in next.into_iter().filter(|_| !lead_running) {
         if let Err(e) = start_part(app, state, &mut o, i).await {
             fail_part(app, state, &mut o, i, e);
         }
@@ -1601,7 +1624,7 @@ fn enqueue_completion(
                     fail_part(&app, &state, &mut o, i, e);
                 }
             }
-            advance_locked(&app, &state, &o.id).await;
+            advance_locked(&app, &state, &o.id, None).await;
             return;
         }
         if let Some(i) = o
@@ -1664,7 +1687,7 @@ fn enqueue_completion(
                 return;
             }
         }
-        advance_locked(&app, &state, &o.id).await;
+        advance_locked(&app, &state, &o.id, None).await;
     });
 }
 
@@ -2063,6 +2086,18 @@ mod tests {
         assert_eq!(startable(&o.parts), vec![3]);
     }
 
+    #[test]
+    fn a_full_queue_holds_only_the_parts_that_would_follow_by_themselves() {
+        let mut o = saved_split("running", &["merged", "waiting", "waiting"]);
+        o.parts[1].depends_on = vec![0];
+        for p in &mut o.parts { p.workspace_id = None; }
+        // Just started: what the user pressed Start on goes ahead.
+        assert_eq!(allowed(&o.parts, true, None), vec![1, 2]);
+        o.parts[0].workspace_id = Some("child-0".into());
+        assert!(allowed(&o.parts, true, None).is_empty());
+        assert_eq!(allowed(&o.parts, true, Some(2)), vec![2]);
+        assert_eq!(allowed(&o.parts, false, None), vec![1, 2]);
+    }
     #[test]
     fn cancelling_interrupts_only_owned_turns_and_blocks_late_dispatch() {
         let mut o = saved_split("running", &["running", "reviewing", "merging", "merged", "failed", "waiting"]);

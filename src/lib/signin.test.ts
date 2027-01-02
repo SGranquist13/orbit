@@ -16,6 +16,8 @@ describe("sign in", () => {
   test("reads the agent out of a refusal", () => {
     expect(signedOutAgent("Codex is signed out. Sign in, then try again.")).toBe("codex");
     expect(signedOutAgent("Claude Code is signed out. Sign in, then try again.")).toBe("claude");
+    expect(signedOutAgent("Grok Build is signed out. Sign in, then try again.")).toBe("grok");
+    expect(isAuthFailure("Antigravity is signed out. Sign in, then try again.")).toBe(true);
     expect(signedOutAgent("Describe the task to plan.")).toBeNull();
     expect(signedOutAgent(undefined)).toBeNull();
   });

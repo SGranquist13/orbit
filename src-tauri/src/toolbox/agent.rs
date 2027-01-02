@@ -81,6 +81,7 @@ pub async fn ask(state: &AppState, cwd: &Path, kind: AgentKind, model: Option<&s
     let result = match kind {
         AgentKind::Claude => claude(state, cwd, model, effort, prompt, schema, calls).await,
         AgentKind::Codex => codex(state, cwd, model, effort, prompt, calls).await,
+        other => Err(fail(format!("Agent Toolbox can't use {} yet.", other.provider().name))),
     };
     if model.and_then(agent::local_model).is_none() {
         crate::signin::note(&state.home, kind, result.as_ref().map(drop).map_err(|e| e.message.as_str()));

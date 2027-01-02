@@ -5,7 +5,34 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { isToolboxCommand } from "./toolbox/slash";
 
-export type AgentKind = "claude" | "codex";
+export type AgentKind = "claude" | "codex" | "antigravity" | "grok";
+
+/** One agent on this PC (`AgentEntry` in maintenance.rs). */
+export interface AgentEntry {
+  id: AgentKind;
+  label: string;
+  name: string;
+  enabled: boolean;
+  onByDefault: boolean;
+  /** Null when it isn't installed; `error` then says why it wasn't accepted. */
+  path: string | null;
+  error: string | null;
+  loginCommand: string;
+  installUrl: string;
+  /** A set environment variable that may bill an API key instead of the plan. */
+  apiKey: string | null;
+  caution: string | null;
+  can: { approvals: "enforced" | "promise" | "unavailable"; readOnly: "enforced" | "promise" | "unavailable"; planLimits: "enforced" | "promise" | "unavailable"; plugins: boolean; extraFolders: boolean; toolbox: boolean; splitTasks: boolean; localModels: boolean; remote: boolean };
+}
+export interface AgentPrefs {
+  /** Null = the agent's own default. */
+  enabled: boolean | null;
+  model: string;
+  effort: string;
+  extraModels: string[];
+  /** "" = as Claude and Codex have it. */
+  access: "" | "full" | "limited";
+}
 
 export interface EditorInfo {
   id: string;
@@ -106,6 +133,10 @@ export interface Workspace {
   linearUrl: string | null;
   /** The remote target (ssh host or Docker sandbox) this workspace runs on; null = this PC. */
   targetId: string | null;
+  /** The task this chat belongs to: its own id unless it shares one. */
+  taskId?: string;
+  /** When you last had this chat open (ms epoch). */
+  seenAt?: number;
 }
 
 /** A place a workspace's agent can run besides this PC (Preview). */
@@ -510,6 +541,7 @@ export interface PrStatus {
   url: string;
   state: "OPEN" | "CLOSED" | "MERGED";
   mergedAt?: number | null;
+  createdAt?: number | null;
   isDraft: boolean;
   mergeable: string;
   /** "" (no review needed or given) | "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" */
@@ -623,12 +655,15 @@ export interface Summary {
   lastSeq: number;
   lastActivityTs: number;
   turnStartedAt?: number | null;
-  activeTool?: string | null;
+  /** What the unfinished tool call is doing, in plain words. Known only while Orbit is watching. */
+  doing?: string | null;
   lastTurnSeq: number;
   lastTurnError: string | null;
   lastTurnInterrupted: boolean;
   lastAssistantText: string | null;
   lastUserText: string | null;
+  /** The first thing asked here, clipped: what the chat is for. */
+  firstUserText?: string | null;
   /** Name of the routine that started this workspace, if any. */
   routineName: string | null;
 }
@@ -689,6 +724,8 @@ export type AutoAddressMode = "off" | "suggest" | "auto";
 export interface Settings {
   branchPrefix: string;
   defaultAgent: AgentKind;
+  /** By agent id. Claude and Codex keep their own fields below. */
+  agentPrefs: Record<string, AgentPrefs>;
   defaultModelClaude: string;
   defaultModelCodex: string;
   defaultEffortClaude: string;
@@ -829,6 +866,8 @@ export interface Settings {
   slackUsers: string[];
   /** Max routine runs going at once (1-8). */
   routineConcurrency: number;
+  /** Tasks waiting for you at which Orbit stops starting work by itself (0-50, 0 = no limit). */
+  attentionLimit: number;
   /** Start the top backlog item by itself when the fleet is idle. */
   backlogAutoStart: boolean;
   /** Minutes without a message from you before the backlog may start something (5-240). */
@@ -1017,6 +1056,7 @@ export const api = {
   pickAttempt: (groupId: string, workspaceId: string) => invoke<AttemptGroup>("pick_attempt", { groupId, workspaceId }),
   cancelAttempts: (groupId: string) => invoke<AttemptGroup>("cancel_attempts", { groupId }),
   agentModels: (agent: AgentKind, refresh = false) => invoke<ModelInfo[]>("agent_models", { agent, refresh }),
+  agentCatalog: () => invoke<AgentEntry[]>("agent_catalog"),
   listRoutines: () => invoke<Routine[]>("list_routines"),
   saveRoutine: (input: RoutineInput) => invoke<Routine>("save_routine", { input }),
   deleteRoutine: (id: string) => invoke<void>("delete_routine", { id }),
@@ -1049,11 +1089,11 @@ export const api = {
   remoteRevoke: (id: string) => invoke<void>("remote_revoke", { id }),
   environmentInfo: (versionsOnly = false) => invoke<EnvironmentInfo>("environment_info", { versionsOnly }),
   /** "unknown" (old CLI, API key, other provider) never blocks anything. */
-  agentSignInState: (agent: "claude" | "codex") => invoke<"signedIn" | "signedOut" | "unknown">("agent_sign_in_state", { agent }),
+  agentSignInState: (agent: AgentKind) => invoke<"signedIn" | "signedOut" | "unknown">("agent_sign_in_state", { agent }),
   /** Opens the CLI's own login in a terminal; `opened` is false where the user has to run `command`. */
-  agentSignIn: (agent: "claude" | "codex") => invoke<{ opened: boolean; command: string }>("agent_sign_in", { agent }),
+  agentSignIn: (agent: AgentKind) => invoke<{ opened: boolean; command: string }>("agent_sign_in", { agent }),
   /** Forgets a remembered sign-in failure, since signing in can happen outside Orbit. */
-  agentSignInRetry: (agent: "claude" | "codex") => invoke<void>("agent_sign_in_retry", { agent }),
+  agentSignInRetry: (agent: AgentKind) => invoke<void>("agent_sign_in_retry", { agent }),
   listArchivedWorkspaces: () => invoke<Workspace[]>("list_archived_workspaces"),
   restoreWorkspace: (id: string) => invoke<Workspace>("restore_workspace", { id }),
   cleanupMergedWorktrees: (dryRun: boolean) => invoke<CleanupCandidate[]>("cleanup_merged_worktrees", { dryRun }),
@@ -1700,6 +1740,23 @@ export interface BacklogInput {
   repoId: string; text?: string | null; templateId?: string | null; values?: Record<string, string>;
   agent?: AgentKind | null; model?: string | null; runAsGoal?: boolean | null;
 }
+/** Something saved about a task. One without a row has nothing saved; `Workspace.taskId` says which chats are in it. */
+export interface TaskRow { id: string; goal: string | null; waitsOn: string | null }
+/** Turns that ended in a chat since you last had it open. */
+export interface ChatNews { workspaceId: string; finished: number; failed: number; lastError: string | null }
+export const taskApi = {
+  news: () => invoke<ChatNews[]>("chat_news"),
+  list: () => invoke<TaskRow[]>("tasks_list"),
+  /** An empty goal goes back to the first thing that was asked. */
+  setGoal: (id: string, goal: string) => invoke<void>("task_set_goal", { id, goal }),
+  setWaitsOn: (id: string, other: string | null) => invoke<void>("task_set_waits_on", { id, other }),
+  /** `goal`: what the task shows now, kept so it outlives the chat it came from. */
+  addChats: (id: string, workspaceIds: string[], goal?: string) => invoke<void>("task_add_chats", { id, workspaceIds, goal: goal ?? null }),
+  /** How many tasks wait for you, so Orbit can hold work it would start by itself. */
+  waiting: (count: number) => invoke<void>("tasks_waiting", { count }),
+  separate: (workspaceId: string) => invoke<void>("task_separate_chat", { workspaceId }),
+  onChanged: (cb: () => void): Promise<UnlistenFn> => listen("tasks-changed", () => cb()),
+};
 export const templateApi = {
   list: () => invoke<Template[]>("template_list"),
   save: (input: TemplateInput) => invoke<Template>("template_save", { input }),

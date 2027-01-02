@@ -94,41 +94,35 @@ export async function batchB({ h, ui, mkWs, selectWsInSidebar, withSettings, ope
     await stop(ws.id);
   };
 
-  await step('board-view', async () => scenario(async () => {
-    const idle = await openWs('E2E board idle');
+  await step('tasks-view', async () => scenario(async () => {
+    const idle = await openWs('E2E tasks idle');
     const repoId = idle.repoId;
     const item = await invoke('backlog_add', { input: { repoId, text: 'Run node -e "setTimeout(()=>{},10000)"; reply OK.', agent: 'claude', model: 'haiku' } });
     let started;
-    const drag = async (id, column) => {
-      // Separate evaluations let React commit drag state before dragover/drop reads it.
-      await js(`window.__e2eDrag = new DataTransfer(); document.querySelector('[data-board-card="${id}"]').dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: window.__e2eDrag }))`);
-      await js(`document.querySelector('[data-testid="board-col-${column}"]').dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: window.__e2eDrag }))`);
-      await js(`document.querySelector('[data-testid="board-col-${column}"]').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: window.__e2eDrag })); document.querySelector('[data-board-card="${id}"]')?.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: window.__e2eDrag })); delete window.__e2eDrag`);
-    };
+    const card = (state, id) => `[data-tasks-state="${state}"] [data-task="${id}"]`;
+    const shown = (label, state, id) => waitFor(label, `return !!document.querySelector(${q(card(state, id))})`, 10_000);
     try {
       await js(`document.activeElement?.blur()`);
-      await key('8', { alt: true });
-      await waitFor('five board columns', `return ['backlog','running','needs','review','done'].every(c => document.querySelector('[data-testid="board-col-' + c + '"]')) && document.querySelectorAll('[data-testid^="board-col-"]').length === 5`, 10_000);
-      await waitFor('column labels', `return ['Backlog','Running','Needs you','Review','Done'].every(t => [...document.querySelectorAll('[data-testid=board] h2')].some(h => h.textContent.startsWith(t)))`, 5000);
-      await waitFor('idle without activity is hidden', `return !document.querySelector('[data-board-card="${idle.id}"]') && document.querySelector('[data-testid=board]').innerText.includes('idle not shown')`, 5000);
-      await waitFor('queued card', `return !!document.querySelector('[data-testid=board-col-backlog] [data-board-card="${item.id}"]')`, 10_000);
-      await drag(item.id, 'running');
+      await key('4', { alt: true });
+      await shown('a chat without a message is not started', 'todo', idle.taskId);
+      await shown('queued item is not started', 'todo', 'queue-' + item.id);
+      await click(card('todo', 'queue-' + item.id), 'Start');
       started = await until('backlog workspace starts', async () => {
         const b = (await invoke('backlog_list', { repoId })).find(b => b.id === item.id);
         return b?.workspaceId ? workspace(b.workspaceId) : null;
       }, 60_000, 100);
-      if (!started.branch.startsWith('backlog/')) throw new Error('Backlog drag did not create a backlog/ branch');
-      await waitFor('running card in Running', `return !!document.querySelector('[data-testid=board-col-running] [data-board-card="${started.id}"]')`, 10_000);
-      const beforeForbidden = await workspace(started.id);
-      await drag(started.id, 'needs');
-      const afterForbidden = await workspace(started.id);
-      if (afterForbidden.status !== 'running' || afterForbidden.dismissedSeq !== beforeForbidden.dismissedSeq) throw new Error('Forbidden drag changed running workspace');
-      await waitFor('forbidden move leaves card in Running', `return !!document.querySelector('[data-testid=board-col-running] [data-board-card="${started.id}"]') && !document.querySelector('[data-testid=board-col-needs] [data-board-card="${started.id}"]')`, 5000);
+      if (!started.branch.startsWith('backlog/')) throw new Error('Starting a backlog item did not create a backlog/ branch');
+      await shown('started task is working', 'working', started.taskId);
+      await waitFor('task says what it is for', `return document.querySelector(${q(card('working', started.taskId))}).innerText.includes('setTimeout')`, 5000);
+      await invoke('task_set_waits_on', { id: idle.taskId, other: started.taskId });
+      await shown('a marked task is blocked', 'blocked', idle.taskId);
+      await waitFor('the other task says what it holds up', `return !!document.querySelector(${q(card('working', started.taskId))} + ' [data-task-holds]')`, 5000);
+      await invoke('task_set_waits_on', { id: idle.taskId, other: null });
       await stop(started.id);
       // A background reply creates real attention without injecting workspace status.
       await invoke('send_message', { id: idle.id, text: 'Reply OK. Do not use tools.' });
       await finished(idle.id);
-      await waitFor('finished background workspace in Needs you', `return !!document.querySelector('[data-testid=board-col-needs] [data-board-card="${idle.id}"]')`, 10_000);
+      await shown('finished background task is ready to review', 'review', idle.taskId);
     } finally {
       if (started) await stop(started.id);
       await stop(idle.id);

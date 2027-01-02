@@ -7,11 +7,10 @@ const tools = [
   ["gh", "GitHub CLI", "For pull requests, install from cli.github.com and run gh auth login."],
 ] as const;
 
-export function toolChecks(info: Pick<EnvironmentInfo, "git" | "gh" | AgentKind>, preferred: AgentKind) {
+export function toolChecks(info: Pick<EnvironmentInfo, "git" | "gh" | "claude" | "codex">, preferred: AgentKind) {
   const rows = tools.map(([key, label, fix]) => ({
     key, label, fix, version: info[key].version, path: info[key].path,
   }));
-  const other = preferred === "claude" ? "codex" : "claude";
-  const agent = info[preferred].version ? preferred : info[other].version ? other : null;
+  const agent = (preferred === "codex" ? ["codex", "claude"] as const : ["claude", "codex"] as const).find((a) => info[a].version) ?? null;
   return { rows, agent, canAdd: !!info.git.version };
 }

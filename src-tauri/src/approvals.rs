@@ -233,6 +233,12 @@ pub fn norm_path(raw: &str, worktree: &str) -> String {
     if rooted { format!("/{out}").to_lowercase() } else { out.to_lowercase() }
 }
 
+/// Whether an agent's path lands in its worktree, by its spelling alone.
+pub fn inside_worktree(path: &str, worktree: &Path) -> bool {
+    let root = norm_path(&worktree.to_string_lossy(), "");
+    inside(&norm_path(path, &root), &root)
+}
+
 fn inside(path: &str, root: &str) -> bool {
     let root = root.trim_end_matches('/');
     path == root || path.starts_with(&format!("{root}/"))
@@ -719,6 +725,16 @@ pub fn gate(app: AppHandle, state: AppState, ws_id: String, agent: AgentKind) ->
     })
 }
 
+const NO_RECORD: &str = "Orbit could not record the approval request.";
+const NO_ANSWER: &str = "No one answered the approval request in time.";
+const TURN_ENDED: &str = "The turn ended before the approval was answered.";
+const BLOCKED: &str = "Blocked by an approval rule (";
+
+/// A refusal's text that came from Orbit, not from the user.
+pub fn is_own_note(note: &str) -> bool {
+    [NO_RECORD, NO_ANSWER, TURN_ENDED, crate::AUTOMATION_LIMIT].contains(&note) || note.starts_with(BLOCKED)
+}
+
 /// Decides one agent request: allow at once, deny by rule, or hold for the user.
 pub async fn request(app: AppHandle, state: AppState, ws_id: String, agent: AgentKind, req: ApprovalRequest) -> ApprovalDecision {
     let settings = state.settings();
@@ -727,16 +743,29 @@ pub async fn request(app: AppHandle, state: AppState, ws_id: String, agent: Agen
     }
     let ws = state.db().workspace(&ws_id);
     let Ok(ws) = ws else { return ApprovalDecision::Allow };
-    let Some(hit) = classify(&settings.approval_rules, &req.tool, &req.input, Path::new(&ws.path)) else {
-        return ApprovalDecision::Allow;
+    let classified = classify(&settings.approval_rules, &req.tool, &req.input, Path::new(&ws.path));
+    let hit = match (classified, &req.unclear) {
+        // Rules match what a call does. Without knowing that, only the user can say.
+        (None, Some(_)) => RuleMatch { rule: rule("unclear", "", "ask"), why: format!("{} didn't say exactly what it will do", agent.provider().name) },
+        (Some(hit), _) => hit,
+        (None, None) => return ApprovalDecision::Allow,
     };
-    let shown = crate::toolbox::mask_input(&ws_id, req.input.clone());
-    let suggested = suggest_pattern(&settings.approval_rules, &req.tool, &shown, &req.input, Path::new(&ws.path));
-    let (kind, summary) = describe(&req.tool, &shown);
+    let (suggested, (kind, summary)) = match &req.unclear {
+        Some(said) => {
+            let shown = crate::toolbox::mask_input(&ws_id, json!({ "said": said }));
+            let said = shown["said"].as_str().unwrap_or_default().chars().take(SUMMARY_MAX).collect();
+            (String::new(), ("tool".to_string(), said))
+        }
+        None => {
+            let shown = crate::toolbox::mask_input(&ws_id, req.input.clone());
+            let suggested = suggest_pattern(&settings.approval_rules, &req.tool, &shown, &req.input, Path::new(&ws.path));
+            (suggested, describe(&req.tool, &shown))
+        }
+    };
     let mut row = Approval {
         id: uuid::Uuid::new_v4().to_string(),
         workspace_id: ws_id.clone(),
-        agent: match agent { AgentKind::Claude => "claude", AgentKind::Codex => "codex" }.into(),
+        agent: agent.id().into(),
         kind,
         summary,
         detail: json!({ "tool": req.tool, "why": hit.why, "suggestedPattern": suggested }),
@@ -753,7 +782,7 @@ pub async fn request(app: AppHandle, state: AppState, ws_id: String, agent: Agen
         if saved.is_ok() {
             let _ = app.emit("approval-resolved", &row);
         }
-        return ApprovalDecision::Deny(Some(format!("Blocked by an approval rule ({}).", hit.why)));
+        return ApprovalDecision::Deny(Some(format!("{BLOCKED}{}).", hit.why)));
     }
     let (tx, mut rx) = oneshot::channel();
     relock(&WAITERS).insert(row.id.clone(), Waiter { workspace_id: ws_id.clone(), tx });
@@ -761,7 +790,7 @@ pub async fn request(app: AppHandle, state: AppState, ws_id: String, agent: Agen
     if let Err(e) = saved {
         take_waiter(&row.id);
         eprintln!("could not save approval: {e:#}");
-        return ApprovalDecision::Deny(Some("Orbit could not record the approval request.".into()));
+        return ApprovalDecision::Deny(Some(NO_RECORD.into()));
     }
     let _ = app.emit("approval-requested", &row);
     crate::toolbox::on_approval(&app, &ws_id, &row.summary);
@@ -775,11 +804,11 @@ pub async fn request(app: AppHandle, state: AppState, ws_id: String, agent: Agen
             Err(_) if take_waiter(&row.id).is_none() => rx.await.ok(),
             Err(_) => {
                 finish(&app, &state, &row.id, "expired", Some("No answer in time".into()));
-                return ApprovalDecision::Deny(Some("No one answered the approval request in time.".into()));
+                return ApprovalDecision::Deny(Some(NO_ANSWER.into()));
             }
         },
     };
-    answer.unwrap_or_else(|| ApprovalDecision::Deny(Some("The turn ended before the approval was answered.".into())))
+    answer.unwrap_or_else(|| ApprovalDecision::Deny(Some(TURN_ENDED.into())))
 }
 
 /// Records the outcome and tells the UI.

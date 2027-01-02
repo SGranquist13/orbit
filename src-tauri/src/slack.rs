@@ -523,9 +523,7 @@ where
 }
 
 fn default_model(state: &AppState, agent: &str) -> Option<String> {
-    let s = state.settings();
-    let m = if agent == "codex" { s.default_model_codex } else { s.default_model_claude };
-    (!m.is_empty()).then_some(m)
+    state.settings().default_model(agent)
 }
 
 async fn process(app: AppHandle, state: AppState, bot: String, bot_user: String, inc: Incoming) {

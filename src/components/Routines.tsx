@@ -6,9 +6,11 @@ import { SIMPLIFY_NAME, TEMPLATES, actionText, defaultSchedule, describeSchedule
 import { defaultAgentModel, modelLabelFor, modelsFor } from "../lib/settings";
 import { timeAgo } from "../lib/attention";
 import { useApp } from "../stores/app";
+import { useHeld } from "../stores/tasks";
 import { Segmented, Select, Toggle } from "./settings/controls";
 import { WhenControl, SchedulePreview, field } from "./ScheduleControls";
 import { Backlog } from "./Backlog";
+import { offeredAgents } from "../lib/agents";
 import { Button, PageColumn, PageHeader, PageTitle, Tabs, ErrorState, Skeleton, agentLabel, cn } from "./ui";
 
 const runTone: Record<RunStatus, string> = {
@@ -85,7 +87,8 @@ export function Routines() {
 function RoutineRow({ routine: r, repo, selected, now }: { routine: Routine; repo: string | undefined; selected: boolean; now: number }) {
   const [busy, setBusy] = useState(false);
   const finishedOnce = r.schedule.kind === "once" && !r.enabled && r.lastStatus;
-  const next = r.enabled && r.nextRunAt ? `Next ${formatNext(r.nextRunAt, now)}` : finishedOnce ? "Done" : "Off";
+  const held = useHeld();
+  const next = held && r.enabled && r.nextRunAt && r.nextRunAt <= now && r.schedule.kind !== "once" ? `On hold: ${held}` : r.enabled && r.nextRunAt ? `Next ${formatNext(r.nextRunAt, now)}` : finishedOnce ? "Done" : "Off";
   const chatGone = useApp((s) => r.enabled && r.mode === "standing" && !!r.standingWorkspaceId && !s.workspaces.some((w) => w.id === r.standingWorkspaceId));
   const runNow = async () => {
     setBusy(true);
@@ -164,6 +167,8 @@ function Editor({ routine }: { routine: Routine | null }) {
   const [advanced, setAdvanced] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  const catalog = useApp((s) => s.agents);
+  useEffect(() => { void useApp.getState().loadAgentModels(agent); }, [agent]);
   const modelLists = useApp((s) => s.agentModels);
   const models = modelsFor(agent, settings, modelLists);
   if (model && !models.includes(model)) models.push(model);
@@ -294,7 +299,7 @@ function Editor({ routine }: { routine: Routine | null }) {
               <Select
                 label="Agent"
                 value={agent}
-                options={(["claude", "codex"] as const).map((a) => ({ value: a, label: agentLabel[a] }))}
+                options={offeredAgents(catalog, agent).map((a) => ({ value: a, label: agentLabel[a] }))}
                 onChange={(a) => {
                   setAgent(a);
                   setModel(a === agent ? model : "");

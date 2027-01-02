@@ -7,10 +7,11 @@ export function createOrchestratorMock(workspaces: Workspace[], settings: () => 
   let seeding = true;
   const uid = () => `orch-mock-${++serial}`;
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
-  function workspace(title: string, repoId: string, agent: Workspace["agent"], model: string | null) {
+  function workspace(title: string, repoId: string, agent: Workspace["agent"], model: string | null, task?: string) {
     const base = workspaces.find(w => w.repoId === repoId) ?? workspaces[0];
     if (!base) throw "Repository not found";
     const w: Workspace = { ...structuredClone(base), id: uid(), repoId, name: title, branch: `orch/${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${serial}`, path: `${base.path}/orchestrator-${serial}`, agent, model, status: "idle", agentSessionId: null, attemptGroup: null, routineId: null, seenSeq: 0, dismissedSeq: 0, createdAt: Date.now(), updatedAt: Date.now() };
+    w.taskId = task ?? w.id;
     Object.assign(w, { issueNumber: null, linearIssue: null, linearUrl: null, targetId: null, profile: null, checksFailed: false, checksOutput: null, syncConflicts: [], behind: 0, ahead: 0, commentsNew: 0, commentsNote: null, afterWorkspaceId: null, afterMode: null, queuedPrompt: null });
     workspaces.push(w); if (!seeding) emit("workspace", structuredClone(w)); return w;
   }
@@ -37,7 +38,8 @@ export function createOrchestratorMock(workspaces: Workspace[], settings: () => 
   running.status = "running";
   for (const idx of [0, 1]) {
     const p = running.parts[idx];
-    const w = (idx === 1 && demo ? workspaces.find(w => w.id === demo.tests) : undefined) ?? workspace(p.title, repo, p.agent, p.model);
+    const w = (idx === 1 && demo ? workspaces.find(w => w.id === demo.tests) : undefined) ?? workspace(p.title, repo, p.agent, p.model, running.leadWorkspaceId);
+    w.taskId = running.leadWorkspaceId;
     w.name = p.title;
     p.workspaceId = w.id; p.attempts = 1;
     p.status = idx === 0 ? (demo ? "review" : "merged") : "running";
@@ -72,7 +74,7 @@ export function createOrchestratorMock(workspaces: Workspace[], settings: () => 
       const s = settings();
       if (s.orchestratorAgents !== "both" && p.agent !== s.orchestratorAgents) { p.agent = s.orchestratorAgents; p.model = null; p.reason = `Restricted to ${p.agent} by settings`; }
       p.model ??= p.agent === "claude" ? s.orchestratorClaudeModel : s.orchestratorCodexModel;
-      const w = interrupted ? workspaces.find(w => w.id === p.workspaceId) : workspace(p.title, o.repoId, p.agent, p.model);
+      const w = interrupted ? workspaces.find(w => w.id === p.workspaceId) : workspace(p.title, o.repoId, p.agent, p.model, o.leadWorkspaceId);
       if (!w) {
         p.status = "failed";
         p.reason = "Restore the workspace from Library.";
