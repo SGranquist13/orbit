@@ -27,11 +27,35 @@ function install(setup, what) {
   return hash;
 }
 
+/** What the machine shows when the app did not come up. */
+function explain(name) {
+  const shots = path.join(scratch, "shots");
+  fs.mkdirSync(shots, { recursive: true });
+  process.env.CHECK_SHOT = path.join(shots, `${name}-desktop.png`);
+  console.error(powershell(`
+    Get-Process orbit -ErrorAction SilentlyContinue | Format-List Id, MainWindowTitle, StartTime, Responding
+    Get-CimInstance Win32_Process | Where-Object Name -in 'orbit.exe','msedgewebview2.exe' | Format-List ProcessId, ParentProcessId, CommandLine
+    Get-NetTCPConnection -LocalPort 9333 -ErrorAction SilentlyContinue | Format-Table LocalAddress, State, OwningProcess
+    Get-ChildItem 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application' -ErrorAction SilentlyContinue | Format-Table Name
+    Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error'} -MaxEvents 3 -ErrorAction SilentlyContinue | Format-List Message
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $i = New-Object Drawing.Bitmap $b.Width, $b.Height
+    [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
+    $i.Save($env:CHECK_SHOT)
+    try { (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:9333/json -TimeoutSec 5).Content } catch { "$_" }`));
+}
+
 /** Starts the installed app, runs `check` in it, and makes sure its window was open and it did not crash. */
 async function inApp(name, folder, check) {
   process.env.ORBIT_E2E_EXE = exe;
   const h = createHarness({ scratch: folder });
-  await h.launch();
+  try {
+    await h.launch();
+  } catch (e) {
+    explain(name);
+    throw e;
+  }
   try {
     await h.waitFor("the first screen", `return document.querySelector("#root")?.innerText.trim().length > 20`, 60_000);
     const result = await check(h);
