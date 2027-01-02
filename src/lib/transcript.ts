@@ -164,7 +164,7 @@ export function withNextStep(error: string): string {
   const step = isAuthFailure(error)
     ? "Sign in again, then send your message again."
     : /hit your (usage )?limit|usage limit|rate.?limit|\b429\b/i.test(error)
-      ? "Send it again after the limit resets, or switch to the other agent."
+      ? "Send it again after the limit resets, or switch to another agent."
       : error.startsWith("The agent exited (")
         ? "Send a message to try again with a new agent process."
         : "";

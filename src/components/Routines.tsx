@@ -9,6 +9,7 @@ import { useApp } from "../stores/app";
 import { Segmented, Select, Toggle } from "./settings/controls";
 import { WhenControl, SchedulePreview, field } from "./ScheduleControls";
 import { Backlog } from "./Backlog";
+import { offeredAgents } from "../lib/agents";
 import { Button, PageColumn, PageHeader, PageTitle, Tabs, ErrorState, Skeleton, agentLabel, cn } from "./ui";
 
 const runTone: Record<RunStatus, string> = {
@@ -164,6 +165,8 @@ function Editor({ routine }: { routine: Routine | null }) {
   const [advanced, setAdvanced] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  const catalog = useApp((s) => s.agents);
+  useEffect(() => { void useApp.getState().loadAgentModels(agent); }, [agent]);
   const modelLists = useApp((s) => s.agentModels);
   const models = modelsFor(agent, settings, modelLists);
   if (model && !models.includes(model)) models.push(model);
@@ -294,7 +297,7 @@ function Editor({ routine }: { routine: Routine | null }) {
               <Select
                 label="Agent"
                 value={agent}
-                options={(["claude", "codex"] as const).map((a) => ({ value: a, label: agentLabel[a] }))}
+                options={offeredAgents(catalog, agent).map((a) => ({ value: a, label: agentLabel[a] }))}
                 onChange={(a) => {
                   setAgent(a);
                   setModel(a === agent ? model : "");

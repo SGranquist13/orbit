@@ -4,6 +4,7 @@ import { Check, Circle, FolderPlus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { actionFailure, errorDetail } from "../lib/actionErrors";
 import { toolChecks } from "../lib/firstRun";
+import type { CORE_AGENTS } from "../lib/agents";
 import { api, type AgentKind, type EnvironmentInfo, type Repo } from "../lib/ipc";
 import { openLink } from "../lib/openExternal";
 import { useApp } from "../stores/app";
@@ -11,6 +12,8 @@ import { askToTrust } from "./ProjectTrust";
 import { pickRepo } from "./Sidebar";
 import { Button, cn } from "./ui";
 
+/** Setup asks for Claude Code or Codex; other agents are added in Settings > Agents. */
+type Core = (typeof CORE_AGENTS)[number];
 type SignedIn = "signedIn" | "signedOut" | "unknown";
 const installAt = {
   git: "https://git-scm.com/downloads",
@@ -21,7 +24,7 @@ const installAt = {
 
 export function useTools(preferred: AgentKind) {
   const [info, setInfo] = useState<EnvironmentInfo>();
-  const [auth, setAuth] = useState<Partial<Record<AgentKind, SignedIn>>>({});
+  const [auth, setAuth] = useState<Partial<Record<Core, SignedIn>>>({});
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -62,16 +65,16 @@ function Row({ id, ok, label, detail, children }: { id: string; ok: boolean; lab
 
 export function ToolList({ tools }: { tools: ReturnType<typeof useTools> }) {
   const { info, auth, error, again, loading } = tools;
-  const [started, setStarted] = useState<{ agent: AgentKind; opened: boolean; command: string }>();
+  const [started, setStarted] = useState<{ agent: Core; opened: boolean; command: string }>();
   const [failed, setFailed] = useState("");
-  const signIn = async (agent: AgentKind) => {
+  const signIn = async (agent: Core) => {
     setFailed("");
     try { setStarted({ agent, ...await api.agentSignIn(agent) }); }
     catch (e) { setFailed(errorDetail(e)); }
   };
   const help = (key: keyof typeof installAt) =>
     <Button variant="outline" aria-label={`Install help for ${key}`} onClick={() => void openLink(installAt[key])}>Install help</Button>;
-  const agentRow = (agent: AgentKind, label: string) => {
+  const agentRow = (agent: Core, label: string) => {
     const tool = info![agent];
     const state = auth[agent];
     const other = agent === "claude" ? "codex" : "claude";

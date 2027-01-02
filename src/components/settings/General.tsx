@@ -1,4 +1,6 @@
+import { Fragment } from "react";
 import { WeeklyDigestSettings } from "./WeeklyDigestSettings";
+import { agentLabel, agentPrefsPatch, isCore, offeredAgents } from "../../lib/agents";
 import type { AgentKind } from "../../lib/ipc";
 import { defaultEffortFor, defaultModelFor, EFFORT_LABELS, effortsFor, modelLabelFor, modelsFor } from "../../lib/settings";
 import { Advanced, NumberInput, Row, Segmented, Select, SubHeading, Toggle, save, useSettings } from "./controls";
@@ -6,17 +8,21 @@ import { useApp } from "../../stores/app";
 
 export function General() {
   const modelLists = useApp((s) => s.agentModels);
+  const catalog = useApp((a) => a.agents);
   const s = useSettings();
   const profiles = useApp((a) => a.profiles);
   if (!s) return null;
 
+  const agents = offeredAgents(catalog, s.defaultAgent);
   const modelSelect = (agent: AgentKind, part: "model" | "effort") => {
     const current = defaultModelFor(agent, s);
     const options = modelsFor(agent, s, modelLists);
     if (!options.includes(current)) options.push(current);
-    const field = agent === "claude" ? "defaultModelClaude" : "defaultModelCodex";
-    const name = agent === "claude" ? "Claude" : "Codex";
-    const effortField = agent === "claude" ? "defaultEffortClaude" : "defaultEffortCodex";
+    const field = agent === "claude" ? "defaultModelClaude" : agent === "codex" ? "defaultModelCodex" : "agentPrefs";
+    const name = agentLabel[agent];
+    const effortField = agent === "claude" ? "defaultEffortClaude" : agent === "codex" ? "defaultEffortCodex" : "agentPrefs";
+    const store = (key: typeof field | typeof effortField, v: string) =>
+      void save(isCore(agent) ? { [key]: v } : agentPrefsPatch(s, agent, { [part]: v }));
     const effort = defaultEffortFor(agent, s);
     const efforts = effortsFor(agent, current, modelLists);
     if (effort && !efforts.includes(effort)) efforts.push(effort);
@@ -26,7 +32,7 @@ export function General() {
             label={`Default ${agent} model`}
             value={current}
             options={options.map((m) => ({ value: m, label: modelLabelFor(agent, m, modelLists) || "Agent default" }))}
-            onChange={(v) => void save({ [field]: v })}
+            onChange={(v) => store(field, v)}
           />
         </Row>
     ) : (
@@ -35,7 +41,7 @@ export function General() {
             label={`Default ${agent} effort`}
             value={effort}
             options={["", ...efforts].map((e) => ({ value: e, label: e ? (EFFORT_LABELS[e] ?? e) : "Model default" }))}
-            onChange={(v) => void save({ [effortField]: v })}
+            onChange={(v) => store(effortField, v)}
           />
         </Row>
     );
@@ -47,15 +53,11 @@ export function General() {
         <Segmented<AgentKind>
           label="Default agent"
           value={s.defaultAgent}
-          options={[
-            { value: "claude", label: "Claude" },
-            { value: "codex", label: "Codex" },
-          ]}
+          options={agents.map((a) => ({ value: a, label: agentLabel[a] }))}
           onChange={(v) => void save({ defaultAgent: v })}
         />
       </Row>
-      {modelSelect("claude", "model")}
-      {modelSelect("codex", "model")}
+      {agents.map((a) => <Fragment key={a}>{modelSelect(a, "model")}</Fragment>)}
       <Row label="Desktop notifications" field="notifications" description="Notify when an agent finishes a turn or fails.">
         <Toggle label="Desktop notifications" checked={s.notifications} onChange={(v) => void save({ notifications: v })} />
       </Row>
@@ -68,8 +70,7 @@ export function General() {
         />
       </Row>
       <Advanced hint="Effort, role, pair mode, preview, memory, weekly digest">
-      {modelSelect("claude", "effort")}
-      {modelSelect("codex", "effort")}
+      {agents.map((a) => <Fragment key={a}>{modelSelect(a, "effort")}</Fragment>)}
       <Row label="Default role" field="defaultProfile" description="Pre-selected for new chats.">
         <Select
           label="Default role"

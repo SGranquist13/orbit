@@ -4,6 +4,7 @@ import codexDark from "../assets/agents/codex-dark.png";
 import codexLight from "../assets/agents/codex-light.png";
 import { Moon, Sun } from "lucide-react";
 import { cn } from "../lib/cn";
+import { agentLabel, isCore } from "../lib/agents";
 import type { AgentKind, WorkspaceStatus } from "../lib/ipc";
 
 import { resolvedTheme, useTheme } from "../lib/theme";
@@ -148,9 +149,12 @@ export function StatusDot({ status, unread, needsYou }: { status: WorkspaceStatu
   );
 }
 
-/** The agents' own logos, as published. Never redrawn or recoloured. */
+/** The agents' own logos, as published. Never redrawn or recoloured. An agent Orbit has no logo file for gets its initial. */
 export function AgentIcon({ agent, className }: { agent: AgentKind; className?: string }) {
   const css = cn("size-4 shrink-0 object-contain", className);
+  if (!isCore(agent)) return (
+    <span aria-hidden className={cn(css, "grid place-items-center rounded-[4px] bg-line text-[10px] font-semibold leading-none text-dim")}>{agentLabel[agent][0]}</span>
+  );
   return agent === "claude" ? <img src={claudeLogo} alt="" className={css} /> : (
     <>
       <img src={codexDark} alt="" className={cn(css, "on-dark")} />
@@ -196,7 +200,7 @@ export function PageColumn({ children, className, scroll }: { children: React.Re
   return scroll ? <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]">{column}</div> : column;
 }
 
-export const agentLabel: Record<AgentKind, string> = { claude: "Claude", codex: "Codex" };
+export { agentLabel };
 
 export function Kbd({ children }: { children: React.ReactNode }) {
   return (

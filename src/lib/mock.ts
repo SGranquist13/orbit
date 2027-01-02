@@ -14,7 +14,8 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { previewTimes } from "./routines";
 import { LAUNCH, applyLaunchSeed, launchIssueName, launchMerge, launchSetHero, launchChanges, launchEvents, launchPr, launchSend, launchSuggestions } from "./mock-launch";
 import { fill as fillTemplate } from "./templates";
-import type { Target, TargetInput, Approval, ApprovalDecision, ApprovalRule, BacklogInput, BacklogItem, Template, TemplateInput, Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs, LinearIssue, LinearTeam, LinearFilter, SecretKind, IntegrationsStatus, UpdateStatus, ModelInfo, ChangeRecord } from "./ipc";
+import { AGENT_KINDS, agentLabel, agentTitle, isCore } from "./agents";
+import type { AgentEntry, AgentKind, Target, TargetInput, Approval, ApprovalDecision, ApprovalRule, BacklogInput, BacklogItem, Template, TemplateInput, Goal, MemoryProposal, ReleaseInfo, ReleaseOptions, ReleaseResult, Stack, StackLayer, StackPlan, StackPlanLayer, VoiceModel, VoiceModelId, VoiceResult, RepoScripts, WorkspaceRunStatus, AgentEvent, Attachment, FileRef, ImageRef, CleanupCandidate, EnvironmentInfo, FileChange, Issue, Pack, PrStatus, Profile, Related, RemoteDevice, Repo, Routine, RoutineInput, RoutineRun, Settings, SimplifyCandidate, SimplifyRow, SimplifyState, Skill, StoredEvent, Summary, UsageReport, UsageTotals, Workspace, WorkspaceUsage, McpServer, Review, AttemptGroup, StartAttemptsArgs, LinearIssue, LinearTeam, LinearFilter, SecretKind, IntegrationsStatus, UpdateStatus, ModelInfo, ChangeRecord } from "./ipc";
 
 const mockReviews = new Map<string, Review>();
 function fakeReview(workspaceId: string): Review {
@@ -39,8 +40,27 @@ const repos: Repo[] = [
   { id: "r3", name: "patient-portal-web", path: "C:/code/patient-portal-web", baseBranch: "develop", trusted: true },
 ];
 
-/** Shaped like the two agents' own catalogs. */
-function mockModels(agent: "claude" | "codex"): ModelInfo[] {
+/** What `agent_catalog` finds: everything installed, unless `?missing=` names it. */
+function mockCatalog(prefs: Settings["agentPrefs"], missing: string[]): AgentEntry[] {
+  const more: Record<AgentKind, [command: string, url: string]> = {
+    claude: ["claude auth login", "https://claude.com/claude-code"], codex: ["codex login", "https://developers.openai.com/codex/cli"],
+    antigravity: ["agy login", "https://antigravity.google/docs/cli/install"], grok: ["grok login", "https://docs.grok.com/build/overview"],
+  };
+  return AGENT_KINDS.map((id) => {
+    const core = isCore(id), limit = core ? "enforced" : "unavailable";
+    return {
+      id, label: agentLabel[id], name: agentTitle[id], enabled: prefs[id]?.enabled ?? id !== "grok", onByDefault: id !== "grok",
+      path: missing.includes(id) ? null : `C:\\Users\\you\\bin\\${more[id][0].split(" ")[0]}.exe`, error: null, loginCommand: more[id][0], installUrl: more[id][1], apiKey: null,
+      caution: id === "grok" ? "SpaceXSI's terms bar using Grok to build products that compete with SpaceXSI. Check that your work is allowed before you turn it on." : null,
+      can: { approvals: core ? "enforced" : "promise", readOnly: limit, planLimits: limit, plugins: id === "claude", extraFolders: id === "claude", toolbox: core, splitTasks: core, localModels: core, remote: core },
+    };
+  });
+}
+
+/** Shaped like the agents' own catalogs. */
+function mockModels(agent: AgentKind): ModelInfo[] {
+  if (!isCore(agent)) return [["Gemini 3 Pro (High)", "Gemini 3 Pro"], ["Gemini 3 Flash", "Gemini 3 Flash"]].filter(() => agent === "antigravity")
+    .map(([id, label], i) => ({ id, label, description: "", isDefault: i === 0, efforts: [], defaultEffort: null }));
   const efforts = ["low", "medium", "high", "xhigh", "max"];
   const claude: Record<string, [string, string]> = {
     opus: ["Opus 5.6", "For complex work and everyday tasks"],
@@ -54,7 +74,7 @@ function mockModels(agent: "claude" | "codex"): ModelInfo[] {
   }));
 }
 
-const ws = (id: string, repoId: string, name: string, agent: "claude" | "codex", status: Workspace["status"]): Workspace => ({
+const ws = (id: string, repoId: string, name: string, agent: AgentKind, status: Workspace["status"]): Workspace => ({
   id,
   repoId,
   name,
@@ -610,6 +630,7 @@ let settings: Settings = {
   accessPending: typeof location !== 'undefined' && new URLSearchParams(location.search).has('firstRun'),
   branchPrefix: "you/",
   defaultAgent: "claude",
+  agentPrefs: {},
   defaultModelClaude: "",
   defaultModelCodex: "",
   defaultEffortClaude: "",
@@ -771,7 +792,7 @@ const ENUMS: Record<string, string[]> = {
   approvalsMode: ["off", "rules"],
   mergeMethod: ["squash", "merge", "rebase"],
   suggestionModel: ["haiku", "sonnet"],
-  defaultAgent: ["claude", "codex"],
+  defaultAgent: AGENT_KINDS,
   checksMode: ["off", "warn", "block"],
   turnChecks: ["off", "report", "fix"],
   orchestratorAgents: ["both", "claude", "codex"],
@@ -1339,7 +1360,7 @@ export function installMockBackend() {
   // Development only. Fail a named command once so retry and rollback can be exercised locally.
   const failOnce = new Set(params.get("failOnce")?.split(","));
   // Development only. ?signedOut=claude (or codex) shows the sign-in states; &noTerminal the copy fallback.
-  const signedOut = new Set((params.get("signedOut")?.split(",") ?? []) as ("claude" | "codex")[]);
+  const signedOut = new Set((params.get("signedOut")?.split(",") ?? []) as AgentKind[]);
   const firstRun = params.has("firstRun") || params.has("missing");
   if (firstRun) {
     repos.length = workspaces.length = summaries.length = archived.length = mockGoals.length = 0;
@@ -1398,9 +1419,9 @@ export function installMockBackend() {
         }).slice(0,200);
       }
       if (cmd === "agent_sign_in_state") return signedOut.has((args as { agent: "claude" }).agent) ? "signedOut" : "signedIn";
-      if (cmd === "agent_sign_in") return { opened: !params.has("noTerminal"), command: (args as { agent: string }).agent === "codex" ? "codex login" : "claude auth login" };
+      if (cmd === "agent_sign_in") return { opened: !params.has("noTerminal"), command: mockCatalog({}, []).find((a) => a.id === (args as { agent: string }).agent)!.loginCommand };
       if (cmd === "agent_sign_in_retry") return void signedOut.delete((args as { agent: "claude" }).agent);
-      if (signedOut.size && ["toolbox_plan", "toolbox_implement", "toolbox_resume"].includes(cmd) && !(args as { anyway?: boolean }).anyway) throw `${signedOut.has("claude") ? "Claude Code" : "Codex"} is signed out. Sign in, then try again.`;
+      if (signedOut.size && ["toolbox_plan", "toolbox_implement", "toolbox_resume"].includes(cmd) && !(args as { anyway?: boolean }).anyway) throw `${agentTitle[[...signedOut][0]]} is signed out. Sign in, then try again.`;
       if (signedOut.size && cmd === "send_message") {
         emitAgentEvent(id, { type: "userMessage", text: (args as { text: string }).text });
         emitAgentEvent(id, { type: "turnCompleted", durationMs: null, costUsd: null, isError: true, error: "Failed to authenticate: OAuth session expired and could not be refreshed" });
@@ -1924,9 +1945,11 @@ export function installMockBackend() {
           return { ok: true, latencyMs: 912, output: '{"reply":"pong"}', error: null };
         }
         case "agent_models": {
-          const { agent } = args as { agent: "claude" | "codex" };
+          const { agent } = args as { agent: AgentKind };
           return mockModels(agent);
         }
+        case "agent_catalog":
+          return mockCatalog(settings.agentPrefs, params.get("missing")?.split(",") ?? []);
         case "list_editors":
           return [
             { id: "code", name: "VS Code", command: "code" },
@@ -2429,7 +2452,7 @@ Thanks to everyone who contributed.`;
     },
     { shouldMockEvents: true },
   );
-  if (params.has("toolbox")) mockToolbox.seed(signedOut.values().next().value);
+  if (params.has("toolbox")) mockToolbox.seed([...signedOut].find(isCore));
   let liveTurn = false;
   const simulate = async (force = false) => {
     if (liveTurn || LAUNCH) return;

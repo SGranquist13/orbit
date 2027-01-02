@@ -1,3 +1,4 @@
+import { AGENT_KINDS, agentLabel } from "../lib/agents";
 import { Dialog } from "./ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Command } from "cmdk";
@@ -72,7 +73,7 @@ export function TranscriptSearch({ search, setSearch, close, children }: {
         {onlyHistory && <div className="flex flex-wrap gap-2 border-b border-line px-3 py-2"
           onKeyDown={event => { if (event.key !== "Escape" && event.key !== "Tab") event.stopPropagation(); }}>
           <select aria-label="Project filter" className={control} value={filters.repo ?? ""} onChange={e => setFilters({ ...filters, repo: e.target.value || undefined })}><option value="">All projects</option>{repos.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
-          <select aria-label="Agent filter" className={control} value={filters.agent ?? ""} onChange={e => setFilters({ ...filters, agent: e.target.value || undefined })}><option value="">All agents</option><option value="claude">Claude</option><option value="codex">Codex</option></select>
+          <select aria-label="Agent filter" className={control} value={filters.agent ?? ""} onChange={e => setFilters({ ...filters, agent: e.target.value || undefined })}><option value="">All agents</option>{AGENT_KINDS.map(a => <option key={a} value={a}>{agentLabel[a]}</option>)}</select>
           <select aria-label="Kind filter" className={control} value={filters.kind ?? ""} onChange={e => setFilters({ ...filters, kind: e.target.value || undefined })}><option value="">All event kinds</option><option value="userMessage">User messages</option><option value="message">Assistant messages</option><option value="toolCall">Tool calls</option><option value="error">Errors</option></select>
           <input type="date" aria-label="Since date" value={since} className={control} onChange={e => { setSince(e.target.value); setFilters({ ...filters, since: e.target.value ? new Date(e.target.value + "T00:00:00").getTime() : undefined }); }} />
         </div>}

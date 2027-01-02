@@ -10,6 +10,7 @@ import { clearCreatedTask, MAX_DRAFT_CHARS, newChatStart, rememberProject, start
 import { IMAGE_INTRO } from "../lib/debugPrompt";
 import { appendPrompt, blankMark, draftText, placeholders, unfilled } from "../lib/templates";
 import { chipLabel } from "../lib/completion";
+import { agentProblem, agentTitle, isCore, offeredAgents } from "../lib/agents";
 import { planFirstNote } from "../lib/planFirst";
 import { defaultEffortFor, defaultModelFor, modelLabelFor, modelsFor } from "../lib/settings";
 import { ModelMenu } from "./ModelMenu";
@@ -81,6 +82,7 @@ export function NewWorkspace() {
     setModel(defaultModelFor(next, settings));
     setEffort(defaultEffortFor(next, settings));
   };
+  const catalog = useApp((s) => s.agents);
   const modelLists = useApp((s) => s.agentModels);
   // Experimental: installed Ollama models, offered for both agents (`local:<name>` in the workspace's model).
   const [localModels, setLocalModels] = useState<string[]>([]);
@@ -316,12 +318,13 @@ export function NewWorkspace() {
   const [planFirst, setPlanFirst] = useState(false);
   const planBlocker = orchestrate ? "Split into parts has its own plan" : goalMode ? "Turn off the goal first" :
     after ? "Turn off Start after first" : count > 1 ? "Use a single attempt first" :
-    profile?.readonly ? "This role already only reads" : isToolboxCommand(prompt) ? "Toolbox commands plan by themselves" :
+    profile?.readonly ? "This role already only reads" : !isCore(agent) ? `Orbit can't hold ${agentTitle[agent]} to read-only` : isToolboxCommand(prompt) ? "Toolbox commands plan by themselves" :
     skill ? "Plan first works with a plain message, not a skill" : "";
   const planning = planFirst && !planBlocker;
   const runSkill = skillsBlocker ? undefined : skill;
   const skillProblem = runSkill && image ? "Skills can't take attachments. Remove the image or send a plain message." : "";
-  const blocked = imageBlocker || skillProblem;
+  const blocked = imageBlocker || skillProblem ||
+    (orchestrate ? "" : [agent, ...(attempts ? extras.slice(0, count - 1).map((x) => x.agent) : [])].map((a) => agentProblem(a, { readOnly: profile?.readonly, remote: !!remote })).find(Boolean) ?? "");
   const [recent, setRecent] = useState<string[]>([]);
   useEffect(() => {
     let live = true;
@@ -641,8 +644,7 @@ export function NewWorkspace() {
                   <AgentIcon agent={x.agent} />
                   <QuietSelect aria-label={`Agent for attempt ${"BCD"[i]}`} value={x.agent}
                     onChange={(e) => { const a = e.target.value as AgentKind; patchExtra(i, { agent: a, model: defaultModelFor(a, settings), effort: defaultEffortFor(a, settings) }); }}>
-                    <option value="claude">{agentLabel.claude}</option>
-                    <option value="codex">{agentLabel.codex}</option>
+                    {offeredAgents(catalog, x.agent).map((a) => <option key={a} value={a}>{agentLabel[a]}</option>)}
                   </QuietSelect>
                   <ModelMenu aria-label={`Model for attempt ${"BCD"[i]}`} agent={x.agent} model={x.model} effort={x.effort}
                     onChange={(m, e) => patchExtra(i, { model: m, effort: e })}

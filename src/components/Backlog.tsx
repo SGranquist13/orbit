@@ -5,6 +5,7 @@ import { backlogApi, type AgentKind, type BacklogItem } from "../lib/ipc";
 import { timeAgo } from "../lib/attention";
 import { fill, placeholders } from "../lib/templates";
 import { useApp } from "../stores/app";
+import { offeredAgents } from "../lib/agents";
 import { Button, PageColumn, PageTitle, agentLabel, cn } from "./ui";
 
 const inputCls = "rounded-lg border border-transparent bg-raised px-2.5 py-1.5 text-[13px] text-fg placeholder:text-mute";
@@ -232,11 +233,11 @@ function EditItem({ item, onDone }: { item: BacklogItem; onDone: () => void }) {
 }
 
 function AgentSelect({ value, onChange }: { value: AgentKind | ""; onChange: (v: AgentKind | "") => void }) {
+  const agents = offeredAgents(useApp((s) => s.agents), value);
   return (
     <select aria-label="Agent" value={value} onChange={(e) => onChange(e.target.value as AgentKind | "")} className={cn(inputCls, "h-8 py-0")}>
       <option value="">Default agent</option>
-      <option value="claude">{agentLabel.claude}</option>
-      <option value="codex">{agentLabel.codex}</option>
+      {agents.map((a) => <option key={a} value={a}>{agentLabel[a]}</option>)}
     </select>
   );
 }

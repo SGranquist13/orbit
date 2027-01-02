@@ -1,3 +1,4 @@
+import { agentLabel, CORE_AGENTS, offeredAgents } from "../lib/agents";
 import { isOnScreen } from "../lib/attention";
 import { actionFailure, afterSuccess, errorDetail } from "../lib/actionErrors";
 import { optimisticSettings } from "../lib/secrets";
@@ -14,6 +15,7 @@ import {
   type OrchestrationView,
   type Goal,
   type AttemptGroup,
+  type AgentEntry,
   type AgentKind,
   type RateLimits,
   type ModelInfo,
@@ -99,6 +101,11 @@ interface AppState {
   settingsSection: string | null;
   settings: Settings | null;
   agentModels: Partial<Record<AgentKind, ModelInfo[]>>;
+  /** Every agent Orbit knows and whether it is on this PC. Empty until looked up. */
+  agents: AgentEntry[];
+  loadAgents: () => Promise<void>;
+  /** One agent's models, if they aren't here yet. */
+  loadAgentModels: (agent: AgentKind) => Promise<void>;
   modelsLoading: boolean;
   loadModels: (refresh?: boolean) => Promise<void>;
   /** undefined = not fetched yet, null = no PR for the branch. */
@@ -345,6 +352,7 @@ export const useApp = create<AppState>((set, get) => ({
   // Quiet: Settings > About reports a status that can't be read.
   loadUpdateStatus: () => api.updateStatus().then((updateStatus) => set({ updateStatus }), () => {}),
   agentModels: {},
+  agents: [],
   modelsLoading: false,
   prs: {},
   prErrors: {},
@@ -381,18 +389,37 @@ export const useApp = create<AppState>((set, get) => ({
     if (get().modelsLoading) return;
     set({ modelsLoading: true });
     try {
-      await Promise.all((["claude", "codex"] as const).map(async (agent) => {
+      // At startup only Claude and Codex: asking the others starts them.
+      await Promise.all((refresh ? offeredAgents(get().agents) : CORE_AGENTS).map(async (agent) => {
         if (!refresh && get().agentModels[agent]) return;
         try {
           const models = await api.agentModels(agent, refresh);
           set((s) => ({ agentModels: { ...s.agentModels, [agent]: models } }));
         } catch (e) {
           // Transport failure: keep the previous list (or the picker's built-in fallback).
-          if (refresh) get().setError(actionFailure("Couldn’t refresh " + agent + " models.", e, "Check the installation in Settings and try again."));
+          if (refresh) get().setError(actionFailure("Couldn’t refresh " + agentLabel[agent] + " models.", e, "Check the installation in Settings and try again."));
         }
       }));
     } finally {
       set({ modelsLoading: false });
+    }
+  },
+
+  loadAgents: async () => {
+    try {
+      set({ agents: await api.agentCatalog() });
+    } catch {
+      // Claude and Codex are offered without it; Settings > Agents shows what was found.
+    }
+  },
+
+  loadAgentModels: async (agent) => {
+    if (get().agentModels[agent]) return;
+    try {
+      const models = await api.agentModels(agent);
+      if (models.length) set((s) => ({ agentModels: { ...s.agentModels, [agent]: models } }));
+    } catch {
+      // The picker still has the agent's default and typing an id.
     }
   },
 
@@ -486,6 +513,7 @@ export const useApp = create<AppState>((set, get) => ({
       await events.onUpdateFound(() => void get().loadUpdateStatus());
       void get().loadUpdateStatus();
       void get().loadModels();
+      void get().loadAgents();
       const last = localStorage.getItem("selectedWorkspace");
       // Don't override navigation made while the async subscriptions were starting.
       if (last && get().view === "workspace" && !get().selectedId && !get().newWorkspaceOpen &&

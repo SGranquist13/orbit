@@ -12,6 +12,8 @@ const AXES: Record<string, string> = {
 const VALUES: Record<string, string> = {
   "agent: claude": "Claude",
   "agent: codex": "Codex",
+  "agent: antigravity": "Antigravity",
+  "agent: grok": "Grok",
   "model: default": "Default model",
   "source: manual": "You",
   "source: routine": "A routine",

@@ -5,7 +5,34 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { isToolboxCommand } from "./toolbox/slash";
 
-export type AgentKind = "claude" | "codex";
+export type AgentKind = "claude" | "codex" | "antigravity" | "grok";
+
+/** One agent on this PC (`AgentEntry` in maintenance.rs). */
+export interface AgentEntry {
+  id: AgentKind;
+  label: string;
+  name: string;
+  enabled: boolean;
+  onByDefault: boolean;
+  /** Null when it isn't installed; `error` then says why it wasn't accepted. */
+  path: string | null;
+  error: string | null;
+  loginCommand: string;
+  installUrl: string;
+  /** A set environment variable that may bill an API key instead of the plan. */
+  apiKey: string | null;
+  caution: string | null;
+  can: { approvals: "enforced" | "promise" | "unavailable"; readOnly: "enforced" | "promise" | "unavailable"; planLimits: "enforced" | "promise" | "unavailable"; plugins: boolean; extraFolders: boolean; toolbox: boolean; splitTasks: boolean; localModels: boolean; remote: boolean };
+}
+export interface AgentPrefs {
+  /** Null = the agent's own default. */
+  enabled: boolean | null;
+  model: string;
+  effort: string;
+  extraModels: string[];
+  /** "" = as Claude and Codex have it. */
+  access: "" | "full" | "limited";
+}
 
 export interface EditorInfo {
   id: string;
@@ -689,6 +716,8 @@ export type AutoAddressMode = "off" | "suggest" | "auto";
 export interface Settings {
   branchPrefix: string;
   defaultAgent: AgentKind;
+  /** By agent id. Claude and Codex keep their own fields below. */
+  agentPrefs: Record<string, AgentPrefs>;
   defaultModelClaude: string;
   defaultModelCodex: string;
   defaultEffortClaude: string;
@@ -1017,6 +1046,7 @@ export const api = {
   pickAttempt: (groupId: string, workspaceId: string) => invoke<AttemptGroup>("pick_attempt", { groupId, workspaceId }),
   cancelAttempts: (groupId: string) => invoke<AttemptGroup>("cancel_attempts", { groupId }),
   agentModels: (agent: AgentKind, refresh = false) => invoke<ModelInfo[]>("agent_models", { agent, refresh }),
+  agentCatalog: () => invoke<AgentEntry[]>("agent_catalog"),
   listRoutines: () => invoke<Routine[]>("list_routines"),
   saveRoutine: (input: RoutineInput) => invoke<Routine>("save_routine", { input }),
   deleteRoutine: (id: string) => invoke<void>("delete_routine", { id }),
@@ -1049,11 +1079,11 @@ export const api = {
   remoteRevoke: (id: string) => invoke<void>("remote_revoke", { id }),
   environmentInfo: (versionsOnly = false) => invoke<EnvironmentInfo>("environment_info", { versionsOnly }),
   /** "unknown" (old CLI, API key, other provider) never blocks anything. */
-  agentSignInState: (agent: "claude" | "codex") => invoke<"signedIn" | "signedOut" | "unknown">("agent_sign_in_state", { agent }),
+  agentSignInState: (agent: AgentKind) => invoke<"signedIn" | "signedOut" | "unknown">("agent_sign_in_state", { agent }),
   /** Opens the CLI's own login in a terminal; `opened` is false where the user has to run `command`. */
-  agentSignIn: (agent: "claude" | "codex") => invoke<{ opened: boolean; command: string }>("agent_sign_in", { agent }),
+  agentSignIn: (agent: AgentKind) => invoke<{ opened: boolean; command: string }>("agent_sign_in", { agent }),
   /** Forgets a remembered sign-in failure, since signing in can happen outside Orbit. */
-  agentSignInRetry: (agent: "claude" | "codex") => invoke<void>("agent_sign_in_retry", { agent }),
+  agentSignInRetry: (agent: AgentKind) => invoke<void>("agent_sign_in_retry", { agent }),
   listArchivedWorkspaces: () => invoke<Workspace[]>("list_archived_workspaces"),
   restoreWorkspace: (id: string) => invoke<Workspace>("restore_workspace", { id }),
   cleanupMergedWorktrees: (dryRun: boolean) => invoke<CleanupCandidate[]>("cleanup_merged_worktrees", { dryRun }),
