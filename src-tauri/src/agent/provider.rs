@@ -180,6 +180,31 @@ static PROVIDERS: [Provider; AgentKind::ALL.len()] = [
         connection: Connection::Acp { args: &["acp"], quiet_auth: &[], ask_mode: Some("default") },
         can: ACP,
     },
+    Provider {
+        kind: AgentKind::Grok,
+        id: "grok",
+        label: "Grok",
+        name: "Grok Build",
+        owner: "SpaceXSI's Grok Build",
+        bin: "grok",
+        package: &[],
+        version_ok: plain_version,
+        path_ok: grok_path,
+        folders: &[".grok/bin"],
+        install_url: "https://docs.grok.com/build/overview",
+        key_vars: &["XAI_API_KEY"],
+        on_by_default: false,
+        caution: Some("SpaceXSI's terms bar using Grok to build products that compete with SpaceXSI. Check that your work is allowed before you turn it on."),
+        install: "install Grok Build from docs.grok.com/build/overview",
+        login_args: "login",
+        login_command: "grok login",
+        connection: Connection::Acp {
+            args: &["agent", "stdio"],
+            quiet_auth: &[("cached_token", None), ("xai.api_key", Some("XAI_API_KEY"))],
+            ask_mode: None,
+        },
+        can: ACP,
+    },
 ];
 
 /// What any agent can do over ACP alone. It decides itself what to ask about, and nothing holds it to
@@ -199,6 +224,12 @@ const ACP: Capabilities = Capabilities {
 /// A program that prints its version and little else, such as `1.5.18`.
 fn plain_version(out: &str) -> bool {
     out.lines().map(str::trim).find(|l| !l.is_empty()).is_some_and(|l| crate::maintenance::parse_version(l).is_some())
+}
+
+/// Other command line tools are called `grok` too, so only the folders of its own installer count.
+fn grok_path(path: &std::path::Path) -> bool {
+    let Some(dir) = path.parent() else { return false };
+    dir.ends_with(".grok/bin") || std::env::var_os("GROK_HOME").is_some_and(|home| !home.is_empty() && dir == std::path::Path::new(&home).join("bin"))
 }
 
 impl AgentKind {
@@ -255,6 +286,13 @@ mod tests {
                 assert!(!kind.can_be_read_only() && kind.provider().can.approvals != Control::Enforced, "{kind:?}");
             }
         }
+    }
+
+    #[test]
+    fn another_program_called_grok_is_not_taken_for_grok_build() {
+        assert!(grok_path(std::path::Path::new("/home/me/.grok/bin/grok")));
+        assert!(!grok_path(std::path::Path::new("/home/me/AppData/Roaming/npm/grok.cmd")));
+        assert!(!AgentKind::Grok.provider().on_by_default);
     }
 
     #[test]

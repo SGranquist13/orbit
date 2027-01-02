@@ -348,3 +348,22 @@ async fn compacting_runs_the_agents_own_command() {
     assert_eq!(prompt(&rig.requests("session/prompt")[1]), "/compact");
     rig.close().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn grok_build_stays_off_until_turned_on_and_then_uses_its_saved_sign_in() {
+    if !node_present() {
+        return;
+    }
+    let rig = Rig::grok(r#"{"auth":"cached_token"}"#);
+    let sent = crate::send(&rig.handle(), &rig.state, &rig.ws, "hi".into(), None, "hi".into());
+    assert!(sent.unwrap_err().to_string().contains("Grok Build is turned off"));
+    assert!(rig.pids().is_empty());
+    rig.settings(|s| {
+        s.agent_prefs.insert("grok".into(), crate::settings::AgentPrefs { enabled: Some(true), ..Default::default() });
+    });
+    rig.send("hello");
+    assert!(!rig.turn_end(2).await.0, "the refusal ended the first");
+    assert_eq!(rig.requests("authenticate")[0]["methodId"], "cached_token");
+    assert_eq!(rig.requests("session/new").len(), 1);
+    rig.close().await;
+}

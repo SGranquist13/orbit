@@ -203,6 +203,9 @@ pub fn fallback_dirs(bin: &str, home: Option<&Path>) -> Vec<PathBuf> {
         dirs.extend(found);
     }
     dirs.extend(by_bin(bin).into_iter().flat_map(|p| p.folders).map(|f| home.join(f)));
+    if bin == "grok" {
+        dirs.extend(std::env::var_os("GROK_HOME").filter(|h| !h.is_empty()).map(|h| PathBuf::from(h).join("bin")));
+    }
     dirs.extend([
         home.join("AppData").join("Roaming").join("npm"),
         home.join("AppData").join("Local").join("pnpm"),
@@ -240,13 +243,13 @@ pub fn command(bin: &str, args: &[String], cwd: &Path) -> anyhow::Result<Command
 }
 
 /// Tests only: a working folder holding `fake-codex.json` gets `node scripts/fakes/codex-app-server.mjs`
-/// instead of the real CLI, and `fake-acp.json` gets `acp-agent.mjs` for `agy`, so nothing on this
+/// instead of the real CLI, and `fake-acp.json` gets `acp-agent.mjs` for `agy` and `grok`, so nothing on this
 /// machine is looked up or run as either.
 #[cfg(test)]
 fn fake_codex(bin: &str, args: &[String], cwd: &Path) -> anyhow::Result<Option<Command>> {
     let script = match bin {
         "codex" if cwd.join("fake-codex.json").is_file() => "codex-app-server.mjs",
-        "agy" if cwd.join("fake-acp.json").is_file() => "acp-agent.mjs",
+        "agy" | "grok" if cwd.join("fake-acp.json").is_file() => "acp-agent.mjs",
         _ => return Ok(None),
     };
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/fakes").join(script);

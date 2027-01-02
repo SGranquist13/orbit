@@ -22,11 +22,12 @@ pub enum AgentKind {
     Claude,
     Codex,
     Antigravity,
+    Grok,
 }
 
 impl AgentKind {
     /// In declaration order, which is also the order of the entries in provider.rs.
-    pub const ALL: [Self; 3] = [Self::Claude, Self::Codex, Self::Antigravity];
+    pub const ALL: [Self; 4] = [Self::Claude, Self::Codex, Self::Antigravity, Self::Grok];
 }
 
 /// An image attached to a message or produced by a tool. `path` is an absolute file path.

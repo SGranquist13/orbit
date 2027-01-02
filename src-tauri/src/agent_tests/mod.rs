@@ -73,6 +73,11 @@ impl Rig {
         Self::with(true, "antigravity", "acp", options)
     }
 
+    /// The same fake, as Grok Build would be started.
+    pub fn grok(options: &str) -> Self {
+        Self::with(true, "grok", "acp", options)
+    }
+
     fn with(trusted: bool, agent: &str, fake: &'static str, options: &str) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         for dir in ["repo", "work"] {

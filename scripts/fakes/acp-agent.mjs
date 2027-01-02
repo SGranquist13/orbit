@@ -2,6 +2,7 @@
 // No model, account or network. A word in the prompt picks what a turn does (see `turn` below); an
 // optional `fake-acp.json` in the working folder changes the rest: {"fail": "auth" | "session" | "silent"}
 // refuses a session or never answers, {"old": true} offers no resume, {"load": true} replays history instead,
+// {"auth": "cached_token"} names the sign-in it offers,
 // {"mode": "auto"} starts in a mode that does not ask, {"noMode": true} refuses to leave it.
 // Everything received is appended to `acp-received.jsonl` there, and the process id to `acp-pid`.
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
@@ -136,9 +137,11 @@ createInterface({ input: process.stdin })
         return reply({
           protocolVersion: 1,
           agentInfo: { name: "fake-acp", version: "1" },
-          authMethods: [{ id: "oauth-personal", name: "Sign in" }],
+          authMethods: [{ id: options.auth ?? "oauth-personal", name: "Sign in" }],
           agentCapabilities: { loadSession: !!options.load, promptCapabilities: { image: true }, mcpCapabilities: { http: true }, sessionCapabilities: options.old || options.load ? {} : { resume: {}, close: {} } },
         });
+      case "authenticate":
+        return reply({});
       case "session/new":
         return started();
       case "session/resume":

@@ -220,6 +220,8 @@ async fn probe(home: &Path, kind: AgentKind) -> SignIn {
         }
         AgentKind::Codex => run(home, "codex", &["login", "status"]).await.map_or(SignIn::Unknown, |(ok, text)| parse_codex_status(ok, &text)),
         AgentKind::Antigravity => run(home, "agy", &["login", "--status"]).await.map_or(SignIn::Unknown, |(ok, text)| parse_antigravity_status(ok, &text)),
+        // No command that only reports it is documented; a start that needs a sign-in says so.
+        AgentKind::Grok => SignIn::Unknown,
     }
 }
 
