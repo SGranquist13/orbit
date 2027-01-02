@@ -6,7 +6,7 @@ use serde::Serialize;
 use std::path::PathBuf;
 
 /// The views and dialogs the window can name. Anything else is "other".
-const SCREENS: [&str; 14] = ["new chat", "plugins", "memory", "code", "workspace", "inbox", "issues", "settings", "routines", "attempts", "review", "control", "board", "toolbox"];
+const SCREENS: [&str; 13] = ["new chat", "plugins", "memory", "code", "workspace", "inbox", "issues", "settings", "routines", "attempts", "review", "tasks", "toolbox"];
 /// The newest lines of the diagnostics log that go in, so the report still fits in a GitHub issue.
 const LOG_LINES: usize = 200;
 
@@ -216,9 +216,9 @@ mod tests {
         crate::diagnostics::note(&rig.state.home, "ship failed");
         std::fs::write(rig.state.home.join("diagnostics.previous.log"), "1 secret line\n2 turn failed secret\n").unwrap();
         let tools = Tools { git: Some("2.47.1".into()), ..Default::default() };
-        let out = details(&rig.state, "secret-screen", Some("board"), "dark", &tools);
+        let out = details(&rig.state, "secret-screen", Some("tasks"), "dark", &tools);
         assert!(!out.to_lowercase().contains("secret"), "{out}");
-        for want in ["Screen: other", "Before that: board", "git: 2.47.1", "claude: not found", "Projects: 2", "Running: 1", "Approvals: rules", "State: failed", "Passes: 2 of 3", "Tokens: 4321", "Reviewers: findings", "ship failed"] {
+        for want in ["Screen: other", "Before that: tasks", "git: 2.47.1", "claude: not found", "Projects: 2", "Running: 1", "Approvals: rules", "State: failed", "Passes: 2 of 3", "Tokens: 4321", "Reviewers: findings", "ship failed"] {
             assert!(out.contains(want), "{want} is missing from {out}");
         }
     }
