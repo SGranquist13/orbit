@@ -11,6 +11,9 @@ use crate::{emit_workspace, err, AppHandle, AppState, CmdResult};
 use anyhow::{bail, ensure};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 use tauri::{Emitter, State};
 
 const MAX_GOAL: usize = 2000;
@@ -148,6 +151,36 @@ fn changed(app: &AppHandle, chats: &[Workspace]) {
     let _ = app.emit("tasks-changed", ());
 }
 
+// ---------------------------------------------------------------- the limit on waiting work
+
+/// How many tasks wait for the user. Only the UI knows (`lib/tasks.ts` decides it), so it reports the number.
+static WAITING: AtomicUsize = AtomicUsize::new(UNKNOWN);
+const UNKNOWN: usize = usize::MAX;
+static BOOT: LazyLock<Instant> = LazyLock::new(Instant::now);
+/// Routines that came due while Orbit was closed wait this long for the first number.
+const FIRST_COUNT: Duration = Duration::from_secs(60);
+
+fn over_limit(waiting: usize, limit: u32, up: Duration) -> bool {
+    limit > 0 && if waiting == UNKNOWN { up < FIRST_COUNT } else { waiting >= limit as usize }
+}
+
+/// Whether Orbit should hold work it would start by itself. Anything the user starts never asks.
+pub fn holding(state: &AppState) -> bool {
+    let up = BOOT.elapsed();
+    over_limit(WAITING.load(Ordering::Relaxed), state.settings().attention_limit, up)
+}
+
+/// The UI reports how many tasks wait for the user. Splits that held a part go on once there is room again;
+/// the backlog and routines look at their next tick.
+#[tauri::command]
+pub async fn tasks_waiting(app: AppHandle, state: State<'_, AppState>, count: usize) -> CmdResult<()> {
+    WAITING.store(count.min(UNKNOWN - 1), Ordering::Relaxed);
+    if !holding(&state) {
+        crate::orchestrator::release_held(&app, &state).await;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn tasks_list(state: State<AppState>) -> CmdResult<Vec<Task>> {
     state.db().tasks().map_err(err)
@@ -197,6 +230,16 @@ mod tests {
             db.insert_workspace(&Workspace { id: id.into(), repo_id: "r".into(), ..Default::default() }).unwrap();
         }
         db
+    }
+    #[test]
+    fn work_is_held_at_the_limit_and_until_the_first_count() {
+        let (early, later) = (Duration::from_secs(5), Duration::from_secs(600));
+        assert!(!over_limit(4, 5, later));
+        assert!(over_limit(5, 5, later));
+        assert!(!over_limit(50, 0, later));
+        assert!(over_limit(UNKNOWN, 5, early));
+        assert!(!over_limit(UNKNOWN, 5, later));
+        assert!(!over_limit(UNKNOWN, 0, early));
     }
     fn task_of(db: &Db, id: &str) -> String {
         db.workspace(id).unwrap().task_id

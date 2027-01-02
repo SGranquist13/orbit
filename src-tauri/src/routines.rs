@@ -475,7 +475,12 @@ pub fn start(app: AppHandle, state: AppState) {
 
 async fn tick(app: &AppHandle, state: &AppState) {
     let now = db::now();
-    let routines = state.db().routines().unwrap_or_default();
+    let mut routines = state.db().routines().unwrap_or_default();
+    // Too much waits for the user already: what repeats stays due until there is room. A one-off is a message
+    // they scheduled themselves, so it goes out on time.
+    if crate::tasks::holding(state) {
+        routines.retain(|r| r.schedule.kind == ScheduleKind::Once);
+    }
     let running = state.db().running_runs_count().unwrap_or(0);
     let cap = state.settings().routine_concurrency as usize;
     let plan = plan_tick(&routines, now, running, cap, &|r| is_busy(state, r));

@@ -14,7 +14,7 @@ import { STATES, headline, shortGoal, type TaskState } from "../lib/tasks";
 import { diffTotals, useApp } from "../stores/app";
 import { usePreview } from "../stores/preview";
 import { usePrReview } from "../stores/prReview";
-import { collectTasks, inOrder, startTasks, useTaskInputs, useTasks, type ChatView, type TaskDialogKind, type TaskView } from "../stores/tasks";
+import { collectTasks, inOrder, startTasks, useHeld, useTaskInputs, useTasks, type ChatView, type TaskDialogKind, type TaskView } from "../stores/tasks";
 import { useToolbox } from "../stores/toolbox";
 import { SignalMatrix } from "./SignalMatrix";
 import { AgentIcon, Button, Dialog, DiffStat, IconButton, Menu, PageColumn, PageHeader, PageTitle, Skeleton, StatusDot, agentLabel, cn } from "./ui";
@@ -112,6 +112,9 @@ export function Tasks() {
   const order = STATES.flatMap((s) => inOrder(tasks, s.id));
   const names = useMemo(() => Object.fromEntries(repos.map((r) => [r.id, r.name])), [repos]);
   const ready = count("review");
+  const held = useHeld();
+  // Only worth saying when there is something to hold.
+  const automatic = useApp((s) => s.routines.some((r) => r.enabled && r.schedule.kind !== "once") || !!s.settings?.backlogAutoStart || Object.values(s.orchestrations).some((o) => o.status === "running"));
   const dialog = useTasks((s) => s.dialog);
   const asked = dialog && all.find((t) => t.id === dialog.id);
 
@@ -148,6 +151,10 @@ export function Tasks() {
           <PageTitle sub={!tasks.length ? "Start a chat and you can follow it from here." : ready ? `${ready} ready to review.` : undefined}>
             {headline(count("needs"), count("working"))}
           </PageTitle>
+          {held && automatic && <p data-tasks-held className="mt-1 text-[13px] text-dim">
+            {held}, so Orbit starts nothing by itself. Chats you start are not held.{" "}
+            <button className="font-medium underline-offset-2 hover:text-fg hover:underline" onClick={() => useApp.getState().openSettingsAt("inbox:attentionLimit")}>Change the limit</button>
+          </p>}
           {STATES.map(({ id, label }) => {
             const rows = inOrder(tasks, id);
             if (!rows.length) return null;

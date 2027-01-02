@@ -8,7 +8,7 @@ import { conflictPeers, mergeOrder } from "../lib/forecast";
 import { taskApi, type Approval, type AttemptGroup, type BacklogItem, type ChatNews, type OrchestrationView, type PrStatus, type TaskRow, type Workspace } from "../lib/ipc";
 import { progressFor, type Progress } from "../lib/matrix";
 import { reasonText } from "../lib/reasonText";
-import { catchUp, chatState, prLine, purpose, recentlyArchived, shortGoal, taskState, waitsFor, type TaskState } from "../lib/tasks";
+import { catchUp, chatState, heldBecause, holds, waitingCount, prLine, purpose, recentlyArchived, shortGoal, taskState, waitsFor, type TaskState } from "../lib/tasks";
 import { atWork, stateLabel } from "../lib/toolbox/view";
 import { actionFailure } from "../lib/actionErrors";
 import { diffTotals, useApp } from "./app";
@@ -25,11 +25,14 @@ interface TasksStore {
   refresh: () => Promise<void>;
   refreshNews: () => Promise<void>;
   /** Runs a change to a task; false, with the error shown, when it failed. */
+  /** Tasks waiting for you, as last counted; null until the first count. */
+  waiting: number | null;
   change: (work: () => Promise<unknown>) => Promise<boolean>;
 }
 
 export const useTasks = create<TasksStore>((set, get) => ({
   dialog: null,
+  waiting: null,
   rows: {},
   news: {},
   refresh: async () => {
@@ -64,6 +67,41 @@ export function startTasks() {
       watching = undefined;
       useApp.getState().setError(actionFailure("Couldn’t load tasks.", e, "Reopen Tasks to try again."));
     });
+  counting ??= countWaiting();
+}
+
+let counting: (() => void) | undefined;
+/** Keeps the number of tasks that wait for you current, here and in the backend, which holds its own work at the limit. */
+function countWaiting() {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let told = "";
+  const count = async () => {
+    timer = undefined;
+    const limit = useApp.getState().settings?.attentionLimit;
+    if (limit === undefined) return;
+    const waiting = waitingCount(collectTasks());
+    if (useTasks.getState().waiting !== waiting) useTasks.setState({ waiting });
+    // A new limit counts too: raising it lets held work go on.
+    const now = `${waiting}/${limit}`;
+    if (now === told) return;
+    told = now;
+    try { await taskApi.waiting(waiting); }
+    catch { told = ""; }
+  };
+  // At most once a second, also while agents are writing.
+  const soon = () => { timer ??= setTimeout(() => void count(), 1000); };
+  const off = [useApp.subscribe(soon), useToolbox.subscribe(soon), useTasks.subscribe((s, old) => { if (s.rows !== old.rows) soon(); })];
+  // A snooze runs out without anything changing.
+  const tick = setInterval(soon, 60_000);
+  soon();
+  return () => { off.forEach((stop) => stop()); clearInterval(tick); clearTimeout(timer); };
+}
+
+/** Why Orbit holds back the work it would start by itself ("5 tasks wait for you"), or null while it holds nothing. */
+export function useHeld() {
+  const waiting = useTasks((s) => s.waiting);
+  const limit = useApp((s) => s.settings?.attentionLimit);
+  return holds(waiting, limit) ? heldBecause(waiting!) : null;
 }
 
 /** Everything `collectTasks` reads, without rerendering for every streamed token. */
@@ -126,6 +164,13 @@ export interface TaskView {
   queued?: BacklogItem;
 }
 
+/** Why the next part of a split has not started, when the limit is the reason. */
+function partsHeld(split: OrchestrationView, limit: number | undefined) {
+  const { waiting } = useTasks.getState();
+  const next = split.parts.some((p) => p.status === "waiting" && p.dependsOn.every((d) => split.parts.find((x) => x.idx === d)?.status === "merged"));
+  return next && split.parts.some((p) => p.workspaceId) && holds(waiting, limit) ? `Next part on hold: ${heldBecause(waiting!)}` : null;
+}
+
 type App = ReturnType<typeof useApp.getState>;
 
 function viewOf(s: App, ws: Workspace, parts: Set<string>): ChatView {
@@ -154,7 +199,7 @@ function viewOf(s: App, ws: Workspace, parts: Set<string>): ChatView {
     detail = toolboxWorking && run ? `Agent Toolbox: ${run.shipping ? "opening a draft pull request" : stateLabel[run.state].toLowerCase()}`
       : split?.status === "planning" ? "Planning how to split the work"
       : split?.status === "merging" ? "Merging the parts"
-      : split?.status === "running" && ws.status !== "running" ? (active.length ? `${active.length} of ${split.parts.length} parts at work` : "Getting the next part ready")
+      : split?.status === "running" && ws.status !== "running" ? partsHeld(split, s.settings?.attentionLimit) ?? (active.length ? `${active.length} of ${split.parts.length} parts at work` : "Getting the next part ready")
       : plan && step >= 0 ? `${doing}. Step ${step + 1} of ${plan.length}: ${plan[step].text}` : doing;
   } else if (state === "review") detail = pr?.state === "OPEN" ? prLine(pr) : changed || ws.ahead > 0 ? "Finished, with changes you haven’t shipped" : "Finished, and you haven’t read it yet";
   else if (state === "stopped") detail = goal?.status === "paused" ? `Goal paused${goal.reason ? `: ${goal.reason}` : ""}` : "Stopped before it finished";
@@ -249,9 +294,11 @@ export function collectTasks(extra: { backlog?: BacklogItem[]; archived?: Worksp
     for (const b of t.blockers) if (b.kind !== "conflict" && b.taskId) byId.get(b.taskId)?.holdsUp.push(t.id);
   }
 
+  const { waiting } = useTasks.getState();
+  const backlogHeld = s.settings?.backlogAutoStart && holds(waiting, s.settings.attentionLimit) ? heldBecause(waiting!) : null;
   for (const item of (extra.backlog ?? []).filter((i) => i.status === "queued").sort((a, b) => a.priority - b.priority || a.createdAt - b.createdAt)) {
     tasks.push({
-      id: `queue-${item.id}`, goal: item.text.replace(/\s+/g, " ").trim(), edited: false, repoId: item.repoId, state: "todo", detail: "In the backlog",
+      id: `queue-${item.id}`, goal: item.text.replace(/\s+/g, " ").trim(), edited: false, repoId: item.repoId, state: "todo", detail: backlogHeld ? `On hold: ${backlogHeld}` : "In the backlog",
       chats: [], archived: [], blockers: [], holdsUp: [], waits: null, catchUp: null, since: item.createdAt, waitsOn: null, queued: item,
     });
   }

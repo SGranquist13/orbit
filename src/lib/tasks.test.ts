@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PrStatus } from "./ipc";
-import { catchUp, chatState, headline, prLine, purpose, recentlyArchived, shortGoal, taskState, waitsFor, type ChatFacts } from "./tasks";
+import { catchUp, chatState, headline, heldBecause, holds, prLine, purpose, recentlyArchived, shortGoal, taskState, waitingCount, waitsFor, type ChatFacts } from "./tasks";
 
 const chat = (over: Partial<Omit<ChatFacts, "ws">> & { ws?: Partial<ChatFacts["ws"]> } = {}): ChatFacts => ({
   reason: null, summary: { lastSeq: 9, lastTurnInterrupted: false }, ...over,
@@ -97,6 +97,14 @@ describe("catchUp", () => {
     expect(catchUp([{ pr: pr({ state: "MERGED", mergedAt: 4 }), seenAt: 5 }])).toBeNull();
     expect(catchUp([{ pr: pr({ createdAt: 9 }), seenAt: 5 }])).toBe("#12 opened");
   });
+});
+
+test("the limit counts what waits for you, not work in progress or left alone", () => {
+  const now = 30 * 86_400_000;
+  const t = (waits: "answer" | "review" | null, state: "needs" | "working" | "review", days = 0) => ({ waits, state, since: now - days * 86_400_000 });
+  expect(waitingCount([t("answer", "needs"), t("review", "review"), t("review", "working"), t(null, "review"), t("review", "review", 8)], now)).toBe(2);
+  expect([holds(4, 5), holds(5, 5), holds(50, 0), holds(null, 5)]).toEqual([false, true, false, false]);
+  expect(heldBecause(1)).toBe("1 task waits for you");
 });
 
 test("the headline leads with what needs you", () => {

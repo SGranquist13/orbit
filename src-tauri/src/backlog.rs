@@ -5,7 +5,8 @@
 //! the routines tick starts the top item (a workspace on a `backlog/` branch) when the fleet has been idle
 //! for `backlogIdleMinutes`. "Idle" is deliberately conservative: nothing running (backlog's own
 //! workspaces aside, up to `backlogConcurrency`), no goal or orchestration running, you have not typed to
-//! an agent recently, and neither agent is close to its 5-hour limit.
+//! an agent recently, and neither agent is close to its 5-hour limit. It also waits while too many tasks
+//! wait for you (`tasks::holding`).
 use crate::agent::{AgentKind, RateLimits};
 use crate::db::{self, Workspace};
 use crate::{create_workspace_inner, err, AppState, CmdResult, NewWorkspaceArgs};
@@ -423,7 +424,7 @@ fn finish_started(app: &AppHandle, state: &AppState) {
 pub async fn pickup(app: &AppHandle, state: &AppState) {
     finish_started(app, state);
     let settings = state.settings();
-    if !settings.backlog_auto_start {
+    if !settings.backlog_auto_start || crate::tasks::holding(state) {
         return;
     }
     let mut queued = state.db().backlog_queued().unwrap_or_default();

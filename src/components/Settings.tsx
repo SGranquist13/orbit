@@ -34,7 +34,7 @@ const SECTIONS: SectionIdAndBody[] = [
   { id: "skills", title: "Skills & roles", body: <Skills />, description: "Extra commands and ways of working for your agents." },
   { id: "templates", title: "Templates", body: <Templates />, description: "Saved prompts. Pick one in New chat, or type # in the message box." },
   { id: "mcp", title: "MCP servers", body: <Mcp />, description: "Extra tools your agents can use." },
-  { id: "inbox", title: "Inbox", body: <InboxSettings />, description: "What to suggest next." },
+  { id: "inbox", title: "Inbox", body: <InboxSettings />, description: "How much may wait for you, and what to suggest next." },
   { id: "models", title: "Models", body: <Models />, description: "For Orbit's small background tasks. Coding stays on Claude or Codex." },
   { id: "voice", title: "Voice", body: <Voice />, description: "Talk instead of typing. Speech stays on this computer." },
   { id: "remote", title: "Remote", body: <Remote />, description: "Run agents on another machine or in Docker." },

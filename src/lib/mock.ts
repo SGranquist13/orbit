@@ -746,6 +746,7 @@ let settings: Settings = {
   slackChannels: ["C0ORBIT", "dm"],
   slackUsers: [],
   routineConcurrency: 2,
+  attentionLimit: 5,
   backlogAutoStart: false,
   backlogIdleMinutes: 20,
   backlogConcurrency: 1,
@@ -1429,6 +1430,7 @@ export function installMockBackend() {
         if (!all || all.lastTurnSeq <= w.seenSeq) return [];
         return [seeded ?? { workspaceId: w.id, finished: all.lastTurnError ? 0 : 1, failed: all.lastTurnError ? 1 : 0, lastError: all.lastTurnError }];
       });
+      if (cmd === "tasks_waiting") return null;
       if (cmd.startsWith("task_")) {
         const input = args as { id: string; goal?: string | null; other?: string | null; workspaceIds?: string[]; workspaceId?: string };
         const row = () => { const had = mockTasks.get(input.id) ?? { id: input.id, goal: null, waitsOn: null }; mockTasks.set(input.id, had); return had; };

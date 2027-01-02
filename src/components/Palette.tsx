@@ -166,6 +166,7 @@ export function Palette() {
             <Command.Item className={item} value="Copy diagnostics" onSelect={run(() => void api.diagnostics().then(text => navigator.clipboard.writeText(text)).catch(e => useApp.getState().setError(String(e))))}>Copy diagnostics</Command.Item>
             <Command.Item className={item} value="Show welcome (tour and setup again)" onSelect={run(() => useApp.setState({ welcomeOpen: true }))}>Show welcome</Command.Item>
             <Command.Item className={item} value="Report a problem (bug, feedback, issue)" onSelect={run(() => reportProblem())}>Report a problem</Command.Item>
+            <Command.Item className={item} value="Limit on tasks waiting for you (attention, hold automatic work)" onSelect={run(() => openSettingsAt("inbox:attentionLimit"))}>Limit on waiting tasks</Command.Item>
             <Command.Item className={item} value="Weekly digest settings" onSelect={run(() => openSettingsAt("general:weeklyDigest"))}>Weekly digest settings</Command.Item>
             <Command.Item className={item} value="Orbit MCP server settings" onSelect={run(() => useApp.getState().openPlugins("MCP servers"))}>Orbit MCP server settings</Command.Item>
           </Command.Group>

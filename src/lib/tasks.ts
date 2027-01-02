@@ -134,6 +134,17 @@ export function catchUp(chats: NewsInput[]): string | null {
   return [done && `finished ${plural(done, "turn")}`, failed && `failed ${failed === 1 ? "once" : `${failed} times`}`, ...prs].filter(Boolean).join(", ");
 }
 
+/** A task left alone this long no longer counts towards the limit: it isn't what keeps you busy. */
+const COUNTS_DAYS = 7;
+/** How many tasks wait for you, for the limit on work Orbit starts by itself. */
+export function waitingCount(tasks: { waits: "answer" | "review" | null; state: TaskState; since: number }[], now = Date.now()) {
+  return tasks.filter((t) => (t.waits === "answer" || (t.waits === "review" && t.state !== "working" && t.state !== "blocked")) && now - t.since < COUNTS_DAYS * 86_400_000).length;
+}
+/** Whether Orbit holds the work it would start by itself. The same rule as `tasks::over_limit`. */
+export const holds = (waiting: number | null, limit: number | undefined) => !!limit && waiting !== null && waiting >= limit;
+/** Why something that should have started has not. */
+export const heldBecause = (waiting: number) => `${waiting === 1 ? "1 task waits" : `${waiting} tasks wait`} for you`;
+
 /** What to say at the top of the page. */
 export function headline(needs: number, working: number) {
   const work = working ? `${working} working` : "";

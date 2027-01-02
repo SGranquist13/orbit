@@ -837,6 +837,8 @@ export interface Settings {
   slackUsers: string[];
   /** Max routine runs going at once (1-8). */
   routineConcurrency: number;
+  /** Tasks waiting for you at which Orbit stops starting work by itself (0-50, 0 = no limit). */
+  attentionLimit: number;
   /** Start the top backlog item by itself when the fleet is idle. */
   backlogAutoStart: boolean;
   /** Minutes without a message from you before the backlog may start something (5-240). */
@@ -1720,6 +1722,8 @@ export const taskApi = {
   setWaitsOn: (id: string, other: string | null) => invoke<void>("task_set_waits_on", { id, other }),
   /** `goal`: what the task shows now, kept so it outlives the chat it came from. */
   addChats: (id: string, workspaceIds: string[], goal?: string) => invoke<void>("task_add_chats", { id, workspaceIds, goal: goal ?? null }),
+  /** How many tasks wait for you, so Orbit can hold work it would start by itself. */
+  waiting: (count: number) => invoke<void>("tasks_waiting", { count }),
   separate: (workspaceId: string) => invoke<void>("task_separate_chat", { workspaceId }),
   onChanged: (cb: () => void): Promise<UnlistenFn> => listen("tasks-changed", () => cb()),
 };

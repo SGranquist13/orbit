@@ -5,7 +5,7 @@ import { reportProblem } from "../../lib/reportProblem";
 import { FolderOpen } from "lucide-react";
 import pkg from "../../../package.json";
 import { Button } from "../ui";
-import { Dot, Row, Toggle, save, useSettings } from "./controls";
+import { Dot, Row, Select, Toggle, save, useSettings } from "./controls";
 import { useEnvironment } from "./env";
 import { Updates } from "./Updates";
 
@@ -43,6 +43,11 @@ export function InboxSettings() {
   if (!s) return null;
   return (
     <>
+      <Row label="Limit on waiting tasks" field="attentionLimit" description="When this many tasks wait for you, Orbit stops starting work by itself: backlog tasks, routines and the next parts of a split. They go on once you catch up. Chats you start and messages you schedule are never held. Tasks untouched for a week don't count.">
+        <Select label="Limit on waiting tasks" value={String(s.attentionLimit)}
+          options={[...new Set([0, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, s.attentionLimit])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: n === 0 ? "No limit" : n === 1 ? "1 task" : `${n} tasks` }))}
+          onChange={(v) => void save({ attentionLimit: Number(v) })} />
+      </Row>
       <Row label="AI suggestions" field="aiSuggestions" description="Ideas for what to ask next. Costs a fraction of a cent per item.">
         <Toggle label="AI suggestions" checked={s.aiSuggestions} onChange={(v) => void save({ aiSuggestions: v })} />
       </Row>
